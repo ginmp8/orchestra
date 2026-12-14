@@ -48,6 +48,12 @@ test('criterion 2: B answers a question → the reply the dialog sends (answers 
   assert.equal((await answerForHuman({ callerWs: 'B', method: 'agentSdkAnswerableReply', args: ['A', 'p1', ['x']] }, d)).ok, false, 'answer on a permission refused');
   assert.equal((await answerForHuman({ callerWs: 'B', method: 'agentSdkAnswerableReply', args: ['A', 'q1', ['main', 'dev']] }, d)).ok, false, 'two labels for a single-select refused');
   assert.equal(calls.length, 2, 'no refused call reached the handler');
+  const eqLive = [{ type: 'permission-request', requestId: 'q2', name: 'AskUserQuestion', input: { questions: [{ question: 'Use a=b?', options: [{ label: 'yes' }] }] } } as never];
+  const eq = deps(eqLive);
+  await answerForHuman({ callerWs: 'B', method: 'agentSdkAnswerableReply', args: ['A', 'q2', ['Use a=b?=yes']] }, eq.d);
+  assert.deepEqual((eq.calls[0].reply as { reply: { updatedInput: { answers: unknown } } }).reply.updatedInput.answers, { 'Use a=b?': 'yes' }, 'a question containing = is named correctly');
+  const plan = deps([{ type: 'permission-request', requestId: 'x', name: 'ExitPlanMode', input: {} } as never]);
+  assert.equal((await answerForHuman({ callerWs: 'B', method: 'agentSdkPermissionReply', args: ['A', 'x', 'allow'] }, plan.d)).ok, false, 'plan approval stays in the window');
 });
 
 test('criterion 3: A answering its OWN request is refused — reason names self-approval, the handler is never called', async () => {

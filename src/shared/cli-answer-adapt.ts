@@ -21,7 +21,8 @@ export function adaptPermission(
   if (decision !== 'allow' && decision !== 'deny') return { ok: false, error: `decision must be allow or deny, got ${JSON.stringify(decision)}` };
   const req = pending(live, requestId);
   if (typeof req === 'string') return { ok: false, error: req };
-  if (req.name === ASK_USER_QUESTION) return { ok: false, error: `${requestId} is a question: answer it with \`orchestra agent answer\`` };
+  if (req.name === ASK_USER_QUESTION && parseAskUserQuestion(req.name, req.input)) return { ok: false, error: `${requestId} is a question: answer it with \`orchestra agent answer\`` };
+  if (req.name === 'ExitPlanMode') return { ok: false, error: `${requestId} is a plan approval (it also leaves plan mode): answer it in the window` };
   return decision === 'allow'
     ? { ok: true, reply: { behavior: 'allow', updatedInput: req.input } }
     : { ok: true, reply: { behavior: 'deny', message: `Denied by ${deniedBy} through the CLI.` } };
@@ -38,11 +39,10 @@ export function adaptAnswer(live: AgentAnswerableEvent[] | null, requestId: stri
   if (tokens.length === 0) return { ok: false, error: 'no answer given' };
   const picked = new Map<string, string[]>();
   for (const tok of tokens) {
-    const eq = tok.indexOf('=');
-    const named = eq > 0 ? parsed.questions.find((q) => q.question === tok.slice(0, eq)) : undefined;
+    const named = [...parsed.questions].sort((a, b) => b.question.length - a.question.length).find((q) => tok.startsWith(`${q.question}=`));
     const target = named ?? parsed.questions.find((q) => !picked.has(q.question));
     if (!target) return { ok: false, error: `more answers than questions (${parsed.questions.length}): ${tok.slice(0, 60)}` };
-    const label = (named ? tok.slice(eq + 1) : tok).trim();
+    const label = (named ? tok.slice(named.question.length + 1) : tok).trim();
     if (!label || label.length > 2000) return { ok: false, error: `empty or too long answer for: ${target.question.slice(0, 80)}` };
     picked.set(target.question, [...(picked.get(target.question) ?? []), label]);
   }
