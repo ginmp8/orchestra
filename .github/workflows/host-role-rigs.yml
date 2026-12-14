@@ -1,0 +1,60 @@
+# #847 / #461: `test:host-role-rigs` (the 4 composed rigs under both host roles, ~90 min, zero tokens: fake API + packaged app) on a runner, not on a developer machine.
+# Too long for the per-PR budget (ci-rigs.json LOCAL_ONLY); runs by hand, on a PR that touches it, and is the gate before the switch (#461).
+name: Host-role rigs
+
+on:
+  workflow_dispatch:
+    inputs:
+      runs_on:
+        description: 'runs-on as JSON; empty = the repo variable CI_RUNS_ON, else ubuntu-latest'
+        required: false
+        default: ''
+  pull_request:
+    paths:
+      - '.github/workflows/host-role-rigs.yml'
+      - 'scripts/host-role/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: host-role-rigs-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  host-role-rigs:
+    runs-on: ${{ fromJSON(inputs.runs_on || vars.CI_RUNS_ON || '"ubuntu-latest"') }}
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: ./.github/actions/setup
+        with:
+          bundles: 'true'
+          desktop: 'true'
+      - name: test:host-role-rigs
+        run: |
+          set -o pipefail
+          free -g; nproc
+          pnpm run test:host-role-rigs 2>&1 | tee "$RUNNER_TEMP/host-role-rigs.log"
+      - name: HOST-ROLE result lines
+        if: always()
+        run: |
+          { echo '### Host-role rigs'; echo '```'; grep -h '^HOST-ROLE' "$RUNNER_TEMP/host-role-rigs.log" || echo '(no HOST-ROLE line)'; grep -E '^# (pass|fail|skipped)' "$RUNNER_TEMP/host-role-rigs.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: host-role-rigs-logs
+          path: |
+            ${{ runner.temp }}/host-role-rigs.log
+            ~/.cache/pause-canary/**/*.md
+            ~/.cache/pause-canary/**/*.json
+          retention-days: 14
+          if-no-files-found: warn
