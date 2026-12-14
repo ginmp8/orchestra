@@ -16517,9 +16517,13 @@
     "src/main/inbox-tray.ts",
     "src/main/session-identity-host.ts",
     "src/main/store.ts",
-    "src/shared/inbox-blocks.ts"
+    "src/shared/inbox-blocks.ts",
+    "scripts/cli-grammar-mutants.mjs"
    ],
-   "group": 7
+   "group": 7,
+   "pathsExtra": [
+    "scripts/cli-grammar-mutants.mjs"
+   ]
   }
  ],
  "lateGroups": 0,
