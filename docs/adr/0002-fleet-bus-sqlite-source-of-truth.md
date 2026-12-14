@@ -43,4 +43,4 @@ user on [#108](https://github.com/lcsmas/orchestra/issues/108); numbers in the
   main process and the packaged CLI; a system-node CLI would need a second
   build. `require()` passes under the wrong ABI — only `new Database()` proves
   it.
-- Vocabulary in `CONTEXT.md`.
+- Vocabulary in `GLOSSARY.md`.
