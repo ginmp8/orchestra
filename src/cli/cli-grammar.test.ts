@@ -66,6 +66,6 @@ test('8. the rig is classified in .github/ci-rigs.json with its paths; ADR 0016 
   assert.ok(adr, 'docs/adr/0016-*.md');
   const text = fs.readFileSync(path.join(root, 'docs/adr', adr), 'utf8');
   assert.match(text, /human's authority/i);
-  assert.match(text, /self-approval/i);
+  assert.match(text, /OWN session/);
   assert.match(text, /argv/i);
 });
