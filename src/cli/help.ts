@@ -573,6 +573,7 @@ Exit codes: 0 = landed, 2 = unmerged commits remain,
        orchestra settings get <key> [--json]
        orchestra settings set <key> <value>
        orchestra settings set <secret-key> --stdin       (linear.key, slack.bot-token, slack.app-token: printf %s "$VALUE" | …)
+       orchestra settings clear <secret-key>             (forget a stored secret)
 
 \`list\` shows each key with its type and current value; a wrong type is refused naming the type (exit 2). It writes what the window's Settings
 dialog reads, at once. A secret is read from stdin only: in argv it is refused naming --stdin, it is never printed, and \`get\` only says stored / not set.
@@ -585,7 +586,7 @@ Per-method verbs (settings model-defaults, settings set-bus-switches '<json>', s
     detail: `usage: orchestra account list | encrypted | secrets-state | api-key-ids | base-url-ids | usage-all | workspace-accounts | refresh | inheritables
        orchestra account replace '<accounts JSON array>'
        orchestra account set-api-key <account> --stdin   |   orchestra account clear-api-key <account>
-       orchestra account set-base-url <account> --stdin
+       orchestra account set-base-url <account> --stdin   |   orchestra account clear-base-url <account>
        orchestra account set-repo <repo> <account|->      (\`-\` clears: the default login)
        orchestra account migrate <workspace> <account|->
        orchestra account usage <account>

@@ -38,7 +38,7 @@ test('4. the unmutated copy passes the refusal clause (the instrument can go gre
   try {
     const r = clause(dir);
     assert.equal(r.status, 0, r.stdout.slice(-2000) + r.stderr.slice(-1000));
-    assert.match(r.stdout, /^# pass 3$/m, 'the clause ran its 3 tests (not zero)');
+    assert.match(r.stdout, /^# pass 5$/m, 'the clause ran its 5 tests (not zero)');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

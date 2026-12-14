@@ -66,9 +66,13 @@ function usageOf(noun: 'settings' | 'account'): string {
     ? [...SETTINGS_FRONT_VERBS.map((v) => `  ${v.usage.padEnd(62)}  ${v.help}`)]
     : [];
   const entries = SETTINGS_ACCOUNT_REGISTRY_ENTRIES.filter((x) => x.noun === noun && (noun === 'account' || false));
+  lines.push(noun === 'settings' ? `  ${'orchestra settings clear <secret-key>'.padEnd(62)}  forget a stored secret (linear.key, slack.bot-token, slack.app-token)` : `  ${'orchestra account clear-base-url <account>'.padEnd(62)}  forget an account's stored base URL`);
   for (const x of entries) lines.push(`  ${`orchestra ${x.noun} ${x.verb}${x.args.map((g) => ` <${g.name}>`).join('')}${x.secret ? ' --stdin' : ''}`.padEnd(62)}  ${x.help}`);
   return `usage: orchestra ${noun} <verb> [--json]\n${lines.join('\n')}`;
 }
+
+/** An unknown key is echoed only when it is key-shaped: a token like `linear.key=lin_api_…` never reaches a message. */
+const keyName = (raw: string | undefined): string => (raw && /^[a-z][a-z0-9.-]{0,40}$/.test(raw) ? `"${raw}"` : '(not echoed)');
 
 const typed = (type: string, raw: string, name: string): { ok: true; value: unknown } | { ok: false; error: string } => {
   switch (type) {
@@ -139,7 +143,7 @@ async function settingsList(json: boolean, deps: SettingsDeps): Promise<CmdResul
 
 async function settingsGet(rest: string[], json: boolean, deps: SettingsDeps): Promise<CmdResult> {
   const k = rest[0] ? findSettingsKey(rest[0]) : undefined;
-  if (!k) return refuse(EXIT_USAGE, rest[0] ? `unknown settings key "${rest[0]}" — 'orchestra settings list' lists them` : 'usage: orchestra settings get <key> [--json]');
+  if (!k) return refuse(EXIT_USAGE, rest[0] ? `unknown settings key ${keyName(rest[0])} — 'orchestra settings list' lists them` : 'usage: orchestra settings get <key> [--json]');
   const r = await readKey(k, deps);
   if (!r.ok) return refuse(EXIT_HOST, r.error);
   const shown = displaySettingValue(k, r.raw);
@@ -148,7 +152,7 @@ async function settingsGet(rest: string[], json: boolean, deps: SettingsDeps): P
 
 async function settingsSet(rest: string[], json: boolean, deps: SettingsDeps): Promise<CmdResult> {
   const k = rest[0] && !rest[0].startsWith('--') ? findSettingsKey(rest[0]) : undefined;
-  if (!k) return refuse(EXIT_USAGE, rest[0] && !rest[0].startsWith('--') ? `unknown settings key "${rest[0]}" — 'orchestra settings list' lists them` : 'usage: orchestra settings set <key> <value> | set <secret-key> --stdin');
+  if (!k) return refuse(EXIT_USAGE, rest[0] && !rest[0].startsWith('--') ? `unknown settings key ${keyName(rest[0])} — 'orchestra settings list' lists them` : 'usage: orchestra settings set <key> <value> | set <secret-key> --stdin');
   if (k.setMethod === null) return refuse(EXIT_USAGE, `${k.key} is read-only (${k.help})`);
   let secret = '';
   let raw: string;
@@ -156,6 +160,8 @@ async function settingsSet(rest: string[], json: boolean, deps: SettingsDeps): P
     // The synthetic entry of `set <secret-key>`: the key is positional, the value comes on stdin.
     const why = refuseArgvSecret({ secret: true, noun: 'settings', verb: 'set', args: [{ name: 'key', positional: true }, { name: 'value', positional: true }] } satisfies SecretArgEntry, rest);
     if (why) return refuse(EXIT_USAGE, why);
+    const stray = rest.find((a) => a.startsWith('--') && a !== '--stdin');
+    if (stray) return refuse(EXIT_USAGE, `settings set ${k.key}: unknown flag ${stray.split('=')[0]}`);
     const v = secretFromStdin(deps.readStdin());
     if (v === null) return refuse(EXIT_USAGE, `settings set ${k.key}: stdin was empty — pipe the value in (printf %s "$VALUE" | orchestra settings set ${k.key} --stdin)`);
     secret = raw = v;
@@ -183,11 +189,29 @@ async function settingsSet(rest: string[], json: boolean, deps: SettingsDeps): P
   return ok(json ? JSON.stringify({ key: k.key, value: now ?? null }) : `${k.key} = ${displaySettingValue(k, now)}`);
 }
 
+/** The deliberate « forget the stored secret » verbs (the window clears with an empty string; stdin may never be empty): `account clear-base-url <account>`, `settings clear <secret-key>`. */
+async function runClear(argv: string[], json: boolean, deps: SettingsDeps, label: string, method: string, args: unknown[]): Promise<CmdResult> {
+  void argv;
+  const res = await deps.call(method, args);
+  if (!res.ok) return refuse(EXIT_HOST, res.error ?? 'refused');
+  const why = hostRefusal(res.result);
+  if (why) return refuse(EXIT_HOST, why);
+  return ok(json ? JSON.stringify({ ok: true, cleared: label }) : `${label} cleared`);
+}
+
 export async function runNounCommand(noun: 'settings' | 'account', argv: string[], deps: SettingsDeps): Promise<CmdResult> {
   const { json, rest: all } = splitFlags(argv);
   const [verb, ...rest] = all;
   if (!verb || verb === '--help' || verb === 'help') return ok(usageOf(noun));
+  if (noun === 'account' && verb === 'clear-base-url') {
+    return rest.length === 1 && !rest[0].startsWith('--') ? runClear(rest, json, deps, `base URL of ${rest[0]}`, 'saveAccountBaseUrl', [rest[0], '']) : refuse(EXIT_USAGE, 'usage: orchestra account clear-base-url <account>');
+  }
   if (noun === 'settings') {
+    if (verb === 'clear') {
+      const k = rest.length === 1 ? findSettingsKey(rest[0]) : undefined;
+      if (!k || !k.secret) return refuse(EXIT_USAGE, `usage: orchestra settings clear <${SETTINGS_KEYS.filter((x) => x.secret).map((x) => x.key).join('|')}>`);
+      return k.form === 'kind' ? runClear(rest, json, deps, k.key, k.setMethod as string, [k.fixed, '']) : runClear(rest, json, deps, k.key, 'clearLinearKey', []);
+    }
     if (verb === 'list') return settingsList(json, deps);
     if (verb === 'get') return settingsGet(rest, json, deps);
     if (verb === 'set') return settingsSet(rest, json, deps);

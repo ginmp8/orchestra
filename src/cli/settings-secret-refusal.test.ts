@@ -46,3 +46,29 @@ test('via --stdin the value goes to the host as the LAST argument and is printed
   assert.ok(!r.stdout.includes(PLAIN) && !r.stderr.includes(PLAIN));
   calls.length = 0;
 });
+
+test('review fixes: a legit account id shaped like a key is fine, a stray flag / key=value never reaches a message or the host', async () => {
+  const okId = await runNounCommand('account', ['set-api-key', 'sk-work', '--stdin'], deps(`${PLAIN}\n`));
+  assert.equal(okId.exit, 0, okId.stderr);
+  calls.length = 0;
+  const stray = await runNounCommand('settings', ['set', 'linear.key', '--stdin', '--note=hunter2plain'], deps(`${PLAIN}\n`));
+  assert.equal(stray.exit, 2);
+  const kv = await runNounCommand('settings', ['set', `linear.key=${PLAIN}`], deps());
+  assert.equal(kv.exit, 2);
+  assert.ok(!kv.stderr.includes(PLAIN) && !stray.stderr.includes('hunter2plain'));
+  assert.deepEqual(calls, []);
+});
+
+test('clear verbs forget a stored secret deliberately (an empty stdin never does)', async () => {
+  calls.length = 0;
+  assert.equal((await runNounCommand('account', ['clear-base-url', 'acc1'], deps())).exit, 0);
+  assert.equal((await runNounCommand('settings', ['clear', 'slack.bot-token'], deps())).exit, 0);
+  assert.equal((await runNounCommand('settings', ['clear', 'linear.key'], deps())).exit, 0);
+  assert.equal((await runNounCommand('settings', ['clear', 'bloc-html'], deps())).exit, 2);
+  assert.deepEqual(calls, [
+    { method: 'saveAccountBaseUrl', args: ['acc1', ''] },
+    { method: 'setSlackBotToken', args: ['bot', ''] },
+    { method: 'clearLinearKey', args: [] },
+  ]);
+  calls.length = 0;
+});

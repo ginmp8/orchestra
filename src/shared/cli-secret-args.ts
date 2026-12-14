@@ -28,8 +28,9 @@ export function refuseArgvSecret(entry: SecretArgEntry, argv: readonly string[])
   for (const a of argv) {
     const flag = bareFlag(a);
     if (flag === byName || SECRET_FLAGS.includes(flag)) return `${flag} is refused: a secret is never an argument — ${how}`;
-    const val = a.startsWith('--') && a.includes('=') ? a.slice(a.indexOf('=') + 1) : a;
-    if (looksLikeSecret(val)) return `an argument looks like a credential (not echoed): a secret is never an argument — ${how}`;
+    // Only a FLAG value is scanned by shape: a positional beyond the entry's own ones is refused by the count below, and an account id like `sk-work` is legitimate.
+    const val = a.startsWith('--') && a.includes('=') ? a.slice(a.indexOf('=') + 1) : '';
+    if (val && looksLikeSecret(val)) return `an argument looks like a credential (not echoed): a secret is never an argument — ${how}`;
   }
   const wanted = entry.args.filter((x) => x.positional).length - (secretArg.positional ? 1 : 0);
   if (positionalsOf(argv).length > wanted) return `the ${secretArg.name} is refused as an argument (not echoed): a secret is never an argument — ${how}`;
@@ -40,7 +41,7 @@ export function refuseArgvSecret(entry: SecretArgEntry, argv: readonly string[])
 /** The text a refused / failed call may show: the stdin value, wherever it appears, becomes `[redacted]`. */
 export const redactSecret = (text: string, secret: string): string => (secret ? text.split(secret).join('[redacted]') : text);
 
-/** Stdin → the secret: ONE trailing newline dropped (`echo`), nothing else touched. Empty → null (a blank would CLEAR the stored value on the host: that has its own verb). */
+/** Stdin → the secret: ONE trailing newline dropped (`echo`), nothing else touched. Empty → null (a blank would CLEAR the stored value on the host: `clear-*` / `settings clear` do that on purpose). */
 export function secretFromStdin(raw: string): string | null {
   const v = raw.replace(/\r?\n$/, '');
   return v.length ? v : null;
