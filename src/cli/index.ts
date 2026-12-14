@@ -55,6 +55,7 @@ import {
   switchStateWord,
 } from '../shared/bus-switches.ts';
 import { resolveHandle, type HandleCandidate } from './resolve-handle.ts';
+import { runAgentWait, runWatch } from './watch-cmd.ts';
 import { memberRunOf, runIdOf, type RunNode as WaveNode } from '../shared/run-position.ts';
 import { renderPauseStatusLine, type PauseStatusView } from '../shared/pause-douce.ts';
 import { formatMemoryGuardLine, type MemoryGuardSnapshot, type MemoryPausedRunView } from '../shared/memory-guard.ts';
@@ -2059,6 +2060,23 @@ async function main(argv: string[]): Promise<void> {
       if (out.stdout) process.stdout.write(out.stdout);
       if (out.stderr) process.stderr.write(out.stderr);
       exitWith(out.code);
+    }
+
+    case 'watch': {
+      // #898: stream the host's pushes as NDJSON until Ctrl-C (watch-cmd.ts; the host side is POST /watch).
+      const ac = new AbortController();
+      process.once('SIGINT', () => ac.abort());
+      const code = await runWatch(args, { out: (t) => void process.stdout.write(t), err: (t) => void process.stderr.write(t) }, ac.signal);
+      if (code !== 0) throw new CliExit(code);
+      return;
+    }
+
+    case 'agent': {
+      // #898: `agent wait` — block until another workspace is idle / needs input / ends its turn; the timeout has its own exit code.
+      if (args[0] !== 'wait') fail(`orchestra agent: unknown verb '${args[0] ?? ''}' — see \`orchestra agent --help\``);
+      const code = await runAgentWait(args.slice(1), { out: (t) => void process.stdout.write(t), err: (t) => void process.stderr.write(t) });
+      if (code !== 0) throw new CliExit(code);
+      return;
     }
 
     case 'whoami': {

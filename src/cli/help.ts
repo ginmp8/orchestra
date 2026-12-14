@@ -9,6 +9,7 @@ import { ACCEPTANCE_USAGE } from './fanout-acceptance.ts';
 import { CLOSEOUT_USAGE } from './fanout-closeout.ts';
 import { CHECK_USAGE } from './fanout-check.ts';
 import { HOSTD_USAGE } from './hostd-cmd.ts';
+import { AGENT_USAGE, WATCH_USAGE } from './watch-cmd.ts';
 
 export interface CommandHelp {
   name: string;
@@ -120,6 +121,18 @@ printed): same CommonMark conversion and workspace link, same thread, same bot.
 A ts this workspace did not post — a human's message, the automatic turn reply,
 another workspace's — is refused. Use it to fix a typo, not to post news: a new
 fact is a new reply.`,
+  },
+  {
+    name: 'watch',
+    group: 'Workspaces',
+    summary: "Stream the host's pushes (agent events, needs-input, workspace updates…) as NDJSON",
+    detail: WATCH_USAGE,
+  },
+  {
+    name: 'agent',
+    group: 'Workspaces',
+    summary: 'Drive another agent: `agent wait <ws> --for idle|needs-input|turn-end [--timeout D]`',
+    detail: AGENT_USAGE,
   },
   {
     name: 'whoami',

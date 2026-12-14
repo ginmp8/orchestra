@@ -1,4 +1,6 @@
 import { hookBodyCap } from '../shared/hook-body-cap.ts';
+import { closeAllWatchStreams, startWatchStream } from './watch-host.ts';
+import { watchHostDeps } from './watch-wiring.ts';
 import http from 'node:http';
 import path from 'node:path';
 import os from 'node:os';
@@ -222,6 +224,11 @@ export async function startHooksServer(): Promise<void> {
           msg = JSON.parse(body) as Record<string, unknown>;
         } catch {
           send(400, { ok: false, error: 'invalid JSON' });
+          return;
+        }
+        if (route === '/watch') {
+          // #898: `orchestra watch` / `agent wait` — the ONE streaming route: NDJSON of the host's pushes until the client closes (watch-host.ts).
+          startWatchStream(req, res, msg, watchHostDeps);
           return;
         }
         try {
@@ -695,6 +702,7 @@ export async function startHooksServer(): Promise<void> {
 }
 
 export function stopHooksServer(): void {
+  closeAllWatchStreams(); // #898: a streaming `/watch` connection would keep `server.close` waiting
   tabFollower?.stop();
   tabFollower = null;
   if (server) {
