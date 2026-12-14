@@ -61,7 +61,9 @@ export function parseSince(raw: string, now: number): { ok: true; at: number } |
   const v = raw.trim();
   const dur = /^(\d+)\s*(s|m|h|d)$/.exec(v);
   if (dur) return { ok: true, at: now - Number(dur[1]) * { s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000 }[dur[2] as 's' | 'm' | 'h' | 'd'] };
-  if (/^\d{10,}$/.test(v)) return { ok: true, at: Number(v) };
+  if (/^\d{13,}$/.test(v)) return { ok: true, at: Number(v) }; // epoch ms
+  if (/^\d{10}$/.test(v)) return { ok: true, at: Number(v) * 1000 }; // epoch seconds
+  if (/^\d+$/.test(v)) return { ok: false, error: `--since: "${raw}" is not a duration (30m, 2h, 7d), an ISO date or an epoch` };
   const t = Date.parse(v);
   if (Number.isFinite(t)) return { ok: true, at: t };
   return { ok: false, error: `--since: "${raw}" is not a duration (30m, 2h, 7d), an ISO date or an epoch in ms` };

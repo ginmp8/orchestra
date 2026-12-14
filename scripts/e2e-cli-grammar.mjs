@@ -171,16 +171,17 @@ const listedBlocks = json(inboxList);
 const refuseText = parked[0]?.text ?? '';
 const refuse = await run(['workspace', 'inbox-refuse', A.id, refuseText], { method: 'refuseInboxMessage' });
 const afterRefuse = readInbox(A.id);
-const rel = await run(['workspace', 'inbox-release', A.id, afterRefuse[0]?.text ?? 'x', '--json'], { method: 'releaseInboxMessage' });
-const relRes = json(rel);
-const relAll = await run(['workspace', 'inbox-release-all', A.id, '--json'], { method: 'releaseAllInboxMessages' });
-const relAllRes = json(relAll);
+const rel = await run(['workspace', 'inbox-release', A.id, afterRefuse[0]?.text ?? 'x', '--json'], { method: 'releaseInboxMessage', outcome: 'refused' });
+const gone = await run(['workspace', 'inbox-refuse', A.id, 'a message nobody parked'], { method: 'refuseInboxMessage', outcome: 'refused' });
+const relAll = await run(['workspace', 'inbox-release-all', A.id, '--json'], { method: 'releaseAllInboxMessages', outcome: 'refused' });
 clause('inbox',
   parked.length === 2 && Array.isArray(listedBlocks) && listedBlocks.length === 2 &&
   refuse.code === 0 && afterRefuse.length === 1 && afterRefuse[0].text !== refuseText &&
-  rel.code === 0 && relRes && relRes.ok === false && relRes.reason === 'not-delivered' && readInbox(A.id).length === 1 &&
-  relAll.code === 0 && relAllRes && relAllRes.released === 0 && relAllRes.remaining === 1,
-  { parked: parked.length, afterRefuse: afterRefuse.length, rel: relRes?.reason, relAll: relAllRes });
+  // no live session here: the host's own `not-delivered` is a REFUSAL (exit 1, reason on stderr, a `refused` journal line), the block stays parked
+  rel.code === 1 && /not-delivered/.test(rel.stderr) && rel.stdout === '' && rel.line?.outcome === 'refused' && /not-delivered/.test(rel.line?.reason ?? '') && readInbox(A.id).length === 1 &&
+  gone.code === 1 && /gone/.test(gone.stderr) &&
+  relAll.code === 1 && /not-delivered/.test(relAll.stderr) && /released 0/.test(relAll.stderr) && readInbox(A.id).length === 1,
+  { parked: parked.length, afterRefuse: afterRefuse.length, rel: rel.stderr.trim(), relAll: relAll.stderr.trim() });
 
 // ── target (criterion 4): refused without one — by the CLI, and by the host when the CLI is bypassed; unknown / ambiguous refused
 const before = journal().length;

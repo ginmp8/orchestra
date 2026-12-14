@@ -82,6 +82,16 @@ function buildArgs(entry: CliRegistryEntry, target: string | undefined, rawArgs:
   return { ok: true, args: out, targetId };
 }
 
+/** The reason when a handler's RESULT says it did not do what was asked, else null. */
+export function reportedFailure(result: unknown): string | null {
+  if (!result || typeof result !== 'object' || Array.isArray(result)) return null;
+  const r = result as { ok?: unknown; reason?: unknown; error?: unknown; released?: unknown; remaining?: unknown };
+  const left = typeof r.remaining === 'number' ? ` (${r.remaining} remaining)` : '';
+  if (r.ok === false) return `${typeof r.reason === 'string' ? r.reason : typeof r.error === 'string' ? r.error : 'refused by the host'}${left}`;
+  if (typeof r.error === 'string' && r.error) return `${typeof r.released === 'number' ? `released ${r.released}, then stopped: ` : ''}${r.error}${left}`;
+  return null;
+}
+
 /** The route's logic over injected deps (the product wires the real ones in `dispatchCallRequest`; call-route-host.test.ts and the rig drive both). */
 export async function callRouteReply(msg: Record<string, unknown>, deps: CallRouteDeps): Promise<CallReply> {
   const method = typeof msg.method === 'string' ? msg.method : '';
@@ -124,6 +134,9 @@ export async function callRouteReply(msg: Record<string, unknown>, deps: CallRou
   if (typeof handler !== 'function') return finish({ ok: false, error: `the host has no handler for ${method}` }, target);
   try {
     const result = await handler(...built.args);
+    // A handler that REPORTS a failure instead of throwing (the inbox actions: `{ok:false, reason}`, `{released, remaining, error}`) is a refusal — exit non-zero, a `refused` journal line.
+    const failure = reportedFailure(result);
+    if (failure) return finish({ ok: false, error: failure }, target);
     return finish({ ok: true, result: result === undefined ? null : JSON.parse(JSON.stringify(result)) }, target);
   } catch (e) {
     return finish({ ok: false, error: e instanceof Error ? e.message : String(e) }, target);
