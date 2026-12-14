@@ -392,8 +392,33 @@ test('#457 C6 must-FAIL arm — the refusal is the LOCK\'s: a raw second connect
   // a socket file with nobody behind it: attach fails with a connect error (the app then hosts itself), it is NOT a refusal
   const stale = path.join(tmp, 'stale.sock');
   await new Promise<void>((resolve) => net.createServer().listen(stale, resolve).close(() => resolve()));
-  const err = await attachHostdClient({ socketPath: stale }).catch((e) => e);
+  const err = await attachHostdClient({ socketPath: stale, firstAttachWindowMs: 0 }).catch((e) => e);
   assert.ok(err instanceof Error && !(err instanceof HostdLinkError && err.reason === 'refused'), `no daemon behind the file: ${String(err)}`);
+});
+
+test('#461 — the FIRST attach waits for a restarting daemon (an app update restarts the unit; the window must not give up), a refusal never waits, a dead socket rejects once the window is over', async () => {
+  const d = await startDaemon({ openBus: false, socketName: 'late.sock' });
+  await d.server.close();   // the daemon is restarting: nothing answers on its path yet
+  const tries: number[] = [];
+  const pending = attachHostdClient({ socketPath: d.socketPath, retryMinMs: 50, retryMaxMs: 200, firstAttachWindowMs: 10_000, onFirstAttachRetry: (_e, ms) => tries.push(ms) });
+  await until(() => tries.length >= 2, 3000, 'the client retries while the daemon is down');
+  const again = track(await createAttachServer({ socketPath: d.socketPath, methods: buildHostMethods(d.captured, d.tableChannels), hostPid: 424243, hostVersion: '9.9.9', parked: () => [], subscribe: d.m.onBroadcast }));
+  const c = track(await pending);
+  assert.equal(c.link().state, 'attached', 'the window attaches to the daemon once it is up');
+  assert.equal(again.clientCount(), 1);
+  // must-FAIL arm: with no window (the pre-#461 behaviour) the same down daemon rejects at once
+  await again.close();
+  const t0 = Date.now();
+  const err = await attachHostdClient({ socketPath: d.socketPath, firstAttachWindowMs: 0 }).catch((e) => e);
+  assert.ok(err instanceof Error && Date.now() - t0 < 2000, 'no window: rejects at once');
+  // a refusal is never retried, whatever the window
+  const live2 = track(await createAttachServer({ socketPath: d.socketPath, methods: buildHostMethods(d.captured, d.tableChannels), hostPid: 424244, hostVersion: '9.9.9', parked: () => [], subscribe: d.m.onBroadcast }));
+  const owner = track(await attachHostdClient({ socketPath: d.socketPath }));
+  const t1 = Date.now();
+  const refused = await attachHostdClient({ socketPath: d.socketPath, pid: process.pid + 7, firstAttachWindowMs: 60_000 }).catch((e) => e);
+  assert.ok(refused instanceof HostdLinkError && refused.reason === 'refused' && Date.now() - t1 < 5000, `refused at once: ${String(refused)}`);
+  owner.close();
+  await live2.close();
 });
 
 // ── the forwarders the app installs (frontend-only stays local) ─────────────────────────────────────────────────
