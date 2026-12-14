@@ -6462,7 +6462,7 @@
    "id": "test:host-role-rigs",
    "command": "pnpm run test:host-role-rigs",
    "class": "LOCAL_ONLY",
-   "reason": "runs the four composed rigs end to end under both host roles (real claude + bwrap; canary:pause needs the packaged app, sway and the heavy-rig token): ~90 min, over the per-PR budget — by hand, before the switch (#461).",
+   "reason": "runs the four composed rigs end to end under both host roles (real claude + bwrap; canary:pause needs the packaged app, sway and the heavy-rig token): ~90 min, over the per-PR budget — runs in .github/workflows/host-role-rigs.yml (dispatch), the gate before the switch (#461).",
    "paths": [
     "@bundle:app",
     "@bundle:cli",
