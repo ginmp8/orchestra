@@ -1,5 +1,5 @@
 // #328 (wave H, ledger #329; epic #319; contract FI-1 v1) — a member's memory read from ITS kernel scope, Reliquats counted. PURE half (the I/O half is
-// src/main/member-memory.ts). A Reliquat (CONTEXT.md §Memory) = a process the member launched that left its tree; the process-tree walk cannot see it, the scope can.
+// src/main/member-memory.ts). A Reliquat (GLOSSARY.md §Memory) = a process the member launched that left its tree; the process-tree walk cannot see it, the scope can.
 // Dependency-free so `node --test` covers it without cgroups. Structural inputs only: this file never imports H1's memory-scope.ts types (FI-1.3 stays one-way).
 
 import { keeperRoomOf, type KeeperRoom } from './keeper-room.ts';

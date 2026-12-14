@@ -1,4 +1,4 @@
-// The two user-chosen default models (see CONTEXT.md "Default model"): one for
+// The two user-chosen default models (see GLOSSARY.md "Default model"): one for
 // workspaces a human creates, one for agents spawned by an agent. Pure, so the
 // resolution rules are testable without Electron.
 
