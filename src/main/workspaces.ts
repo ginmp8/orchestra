@@ -1517,7 +1517,7 @@ export async function dispatchSpawnRequest(
     effort?: string;
     /** Which default model applies with no `model`: 'spawned' when an AGENT
      *  spawns (`orchestra spawn`), 'workspace' when a human's click reuses this
-     *  path (spawn from a pinned Linear ticket). See CONTEXT.md "Spawned agent". */
+     *  path (spawn from a pinned Linear ticket). See GLOSSARY.md "Spawned agent". */
     defaultKind: ModelDefaultKind;
     /** Explicit branch name for the new worktree (see
      * {@link CreateWorkspaceInput.branch}). Omitted → the usual random name.
