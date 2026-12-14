@@ -16360,6 +16360,26 @@
     "src/shared/session-budget.test.ts"
    ],
    "group": 36
+  },
+  {
+   "id": "scripts/e2e-cli-agent.sh",
+   "command": "bash scripts/e2e-cli-agent.sh",
+   "class": "RUNS_IN_CI",
+   "nightly": true,
+   "wallSec": 40,
+   "paths": [
+    "scripts/.r2-register.mjs",
+    "scripts/e2e-cli-agent.mjs",
+    "scripts/e2e-cli-agent.sh",
+    "src/main/activity.ts",
+    "src/main/agent-sdk.ts",
+    "src/main/api-handlers.ts",
+    "src/main/platform/index.ts",
+    "src/main/store.ts",
+    "src/shared/cli-registry-agent.ts",
+    "src/shared/host-api-split.ts"
+   ],
+   "group": 2
   }
  ],
  "lateGroups": 0,

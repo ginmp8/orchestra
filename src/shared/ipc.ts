@@ -30,6 +30,7 @@ import type {
   AgentEvent,
   AgentImage,
   AgentMcpServer,
+  BackgroundTask,
   AgentModelInfo,
   AgentPermissionMode,
   AgentAnswerableReply,
@@ -563,6 +564,13 @@ export interface OrchestraAPI {
    *  (0.3.241); live state comes from the organic `background_tasks_changed`
    *  level signal folded into `AgentSession.tasks`. */
   agentSdkBackgroundTasks: (wsId: string, toolUseId?: string) => Promise<boolean>;
+  /** #896 — the parked prompts of the workspace's live session, as the window's queue tray shows them (the CLI's `agent queue-list`). */
+  agentSdkQueueList: (wsId: string) => Promise<Array<{ id: string; text: string; coalesceWithNext: boolean }>>;
+  /** #896 — the live background tasks of the workspace's session (the tasks panel's source; the CLI's `agent tasks-list`). */
+  agentSdkTaskList: (wsId: string) => Promise<BackgroundTask[]>;
+  /** #896 (absorbs #259) — compact the workspace's context: delivers the composer's literal `/compact [instructions]` through the same
+   *  send path as a human prompt. Resolves `queued` when a turn is running (it runs at that turn's end), else `sent`. */
+  agentSdkCompact: (wsId: string, instructions?: string) => Promise<'sent' | 'queued'>;
   /** Skills (slash commands) available to the workspace's agent, for the
    *  composer's `/` autocomplete. */
   agentSkills: (wsId: string) => Promise<AgentSkillInfo[]>;
