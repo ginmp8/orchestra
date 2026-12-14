@@ -10201,6 +10201,7 @@
    "reason": "needs `gh` auth, the network and a SCRATCH repository (ORCHESTRA_SCRATCH_REPO=<owner>/<…scratch…>, never this repo; keep it PRIVATE); it exits 1 without it. Real PR host: start-check probe, flaky job re-run, merge commit through deliver.",
    "paths": [
     ".github/workflows/ci.yml",
+    ".github/workflows/host-role-rigs.yml",
     ".github/workflows/mutants.yml",
     ".github/workflows/release.yml",
     "scripts/e2e-live-ports-scratch.mjs",

@@ -5,6 +5,7 @@ import { orchestraHome } from './platform';
 import { log } from './logger';
 import { APPIMAGE_PATH } from './app-image';
 import { GUI_LAUNCH_SHIM_NAMES, guiLaunchShimBody } from '../shared/gui-launch-shim';
+import { posixCliShimBody } from '../shared/cli-shim-body';
 
 // The shipped `orchestra` CLI lives inside the app bundle (dist-electron/cli.js,
 // reached via `<app> cli …`). A package.json `bin` entry only helps npm
@@ -56,9 +57,7 @@ function planShim(): ShimPlan | null {
     if (!appImage) return null;
     const dir = path.join(os.homedir(), '.local', 'bin');
     // exec replaces the shell so the CLI's exit code propagates unchanged.
-    const body = ['#!/bin/sh', `# ${SHIM_MARKER}. Safe to delete.`, `exec "${appImage}" cli "$@"`, ''].join(
-      '\n',
-    );
+    const body = posixCliShimBody(SHIM_MARKER, `"${appImage}" cli`, true);
     return { dir, file: path.join(dir, 'orchestra'), body };
   }
 
@@ -157,9 +156,7 @@ export function installAgentCliShim(): void {
       fs.writeFileSync(path.join(dir, 'orchestra.cmd'), body);
     } else {
       // exec replaces the shell so the CLI's exit code propagates unchanged.
-      const body = ['#!/bin/sh', `# ${SHIM_MARKER}. Safe to delete.`, `exec ${invoke} "$@"`, ''].join(
-        '\n',
-      );
+      const body = posixCliShimBody(SHIM_MARKER, invoke, !!process.versions.electron);
       fs.writeFileSync(path.join(dir, 'orchestra'), body, { mode: 0o755 });
     }
   } catch (e) {
