@@ -1,12 +1,12 @@
 // #904 — the route's rules over injected deps (the built-CLI → real host flow is scripts/e2e-cli-grammar.mjs, src/cli/cli-grammar.test.ts).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { callRouteReply, reportedFailure, type CallRouteDeps, type CallRefusal } from './call-route-host.ts';
+import { callRouteReply, reportedFailure, type CallRouteDeps, type CallRefusal, type CallOverride } from './call-route-host.ts';
 import { recordHostChannels, resolveHostHandler } from './host-method-table.ts';
 import { parseSince } from '../shared/call-journal-format.ts';
 
 const WS = [{ id: 'aaaa1111-0000', branch: 'feat-a', name: 'A' }, { id: 'bbbb2222-0000', branch: 'feat-b', name: 'B' }];
-function deps(handlers: Record<string, (...a: unknown[]) => unknown>, refusals: CallRefusal[] = []) {
+function deps(handlers: Record<string, (...a: unknown[]) => unknown>, refusals: CallRefusal[] = [], overrides: CallOverride[] = []) {
   const journal: Array<Record<string, unknown>> = [];
   const d: CallRouteDeps = {
     verify: (id, key) => (key === 'good' ? 'ok' : key === 'old' ? 'superseded' : 'unregistered'),
@@ -15,6 +15,7 @@ function deps(handlers: Record<string, (...a: unknown[]) => unknown>, refusals: 
     journal: (l) => journal.push(l),
     now: () => 42,
     refusals,
+    overrides,
   };
   return { d, journal };
 }
@@ -111,4 +112,21 @@ test('/call takes a large body (an inbox text, a long reorder list), like /spawn
   const { hookBodyCap, LARGE_BODY_MAX, SMALL_BODY_MAX } = await import('../shared/hook-body-cap.ts');
   assert.equal(hookBodyCap('/call'), LARGE_BODY_MAX);
   assert.equal(hookBodyCap('/whoami'), SMALL_BODY_MAX);
+});
+
+test('an override answers INSTEAD of the host handler; its refusal is journaled refused with its error; a human is callerWs \'\'', async () => {
+  let ran = 0;
+  const seen: string[] = [];
+  const ov: CallOverride = ({ method, callerWs, target }) => {
+    if (method !== 'markSeen') return null;
+    seen.push(callerWs);
+    return callerWs === target ? { ok: false, error: 'an agent never answers for its own session' } : { ok: true, result: 'adapted' };
+  };
+  const { d, journal } = deps({ markSeen: () => { ran++; } }, [], [ov]);
+  assert.deepEqual(await callRouteReply({ method: 'markSeen', target: 'feat-a' }, d), { ok: true, result: 'adapted' });
+  assert.deepEqual(await callRouteReply({ id: 'aaaa1111-0000', key: 'good', method: 'markSeen', target: 'feat-a' }, d), { ok: false, error: 'an agent never answers for its own session' });
+  assert.equal((await callRouteReply({ id: 'aaaa1111-0000', method: 'markSeen', target: 'feat-a' }, d)).ok, false, 'an unresolved agent identity never reaches the override');
+  assert.deepEqual(seen, ['', 'aaaa1111-0000']);
+  assert.equal(ran, 0, 'the host handler never ran');
+  assert.deepEqual(journal.map((l) => [l.caller, l.outcome, l.reason ?? null]), [[null, 'ok', null], ['aaaa1111-0000', 'refused', 'an agent never answers for its own session'], [null, 'refused', 'the host cannot vouch for this session (workspace id and session key must come together) — restart the workspace session']]);
 });

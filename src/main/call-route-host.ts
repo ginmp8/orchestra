@@ -8,6 +8,13 @@ import { resolveWorkspaceRef, type WorkspaceRefCandidate } from '../shared/works
 export interface CallRefusalCtx { callerWs: string; target: string | null; method: string; entry: CliRegistryEntry; args: readonly unknown[] }
 export type CallRefusal = (ctx: CallRefusalCtx) => string | null | Promise<string | null>;
 const registeredRefusals: CallRefusal[] = [];
+/** A method whose call is NOT the plain handler call (#897: `answerForHuman` adapts the CLI words and refuses self-approval before calling the window's handler). Returns null = not mine. An `{ok:false}` is journaled `refused` with its error. */
+export type CallOverride = (ctx: CallRefusalCtx) => Promise<{ ok: true; result: unknown } | { ok: false; error: string } | null> | { ok: true; result: unknown } | { ok: false; error: string } | null;
+const registeredOverrides: CallOverride[] = [];
+/** The first override that answers (non-null) runs INSTEAD of the host handler; `callerWs` is '' only for a human (no workspace identity sent — an unresolved agent identity never reaches here). */
+export function registerCallOverride(o: CallOverride): void {
+  registeredOverrides.push(o);
+}
 /** A later ticket's refusal (e.g. #897's `answerForHuman` for agentSdkPermissionReply / agentSdkAnswerableReply); runs on EVERY `/call`, after the caller + target are resolved. */
 export function registerCallRefusal(r: CallRefusal): void {
   registeredRefusals.push(r);
@@ -23,6 +30,7 @@ export interface CallRouteDeps {
   handlerFor(method: string): ((...a: unknown[]) => unknown) | undefined;
   /** The refusals of later tickets (self-approval #897, secret in argv): a reason = the call is refused, nothing runs. `callerWs` is '' ONLY for a human's shell (no workspace identity sent). */
   refusals?: readonly CallRefusal[];
+  overrides?: readonly CallOverride[];
   journal(line: { at: number; caller: string | null; method: string; target: string | null; outcome: 'ok' | 'refused'; reason?: string }): void;
   now(): number;
   warn?(msg: string, err?: unknown): void;
@@ -147,6 +155,12 @@ export async function callRouteReply(msg: Record<string, unknown>, deps: CallRou
     if (why) return finish({ ok: false, error: why }, target);
   }
 
+  for (const override of deps.overrides ?? []) {
+    const out = await override({ callerWs: caller ?? '', target, method, entry, args: built.args });
+    if (!out) continue;
+    return out.ok ? finish({ ok: true, result: out.result === undefined ? null : JSON.parse(JSON.stringify(out.result)) }, target) : finish({ ok: false, error: out.error }, target);
+  }
+
   const handler = deps.handlerFor(method);
   if (typeof handler !== 'function') return finish({ ok: false, error: `the host has no handler for ${method}` }, target);
   try {
@@ -176,6 +190,7 @@ export async function dispatchCallRequest(msg: Record<string, unknown>): Promise
     workspaces: () => store.workspaces,
     handlerFor: (m) => resolveHostHandler(m, apiHandlers as unknown as Record<string, unknown>),
     refusals: registeredRefusals,
+    overrides: registeredOverrides,
     journal: appendCallJournal,
     now: () => Date.now(),
     warn: (m, e) => log.warn(m, e),
