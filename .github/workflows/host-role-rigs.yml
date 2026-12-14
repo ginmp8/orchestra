@@ -1,4 +1,4 @@
-# #847 / #461: `test:host-role-rigs` (the 4 composed rigs under both host roles, ~90 min, zero tokens: fake API + packaged app) on a runner, not on a developer machine.
+# #847 / #461: `test:host-role-rigs` (the 4 composed rigs under both host roles, 13 parallel legs, zero tokens: fake API + packaged app) on a runner, not on a developer machine.
 # Too long for the per-PR budget (ci-rigs.json LOCAL_ONLY); runs by hand, on a PR that touches it, and is the gate before the switch (#461).
 name: Host-role rigs
 
@@ -25,9 +25,15 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
+  # one job per leg of scripts/host-role/criteria.test.mjs (HOST_ROLE_LEG): ~25 min wall instead of ~90 in series
   host-role-rigs:
     runs-on: ${{ fromJSON(inputs.runs_on || vars.CI_RUNS_ON || '"ubuntu-latest"') }}
-    timeout-minutes: 240
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        leg: [c1-vague-app, c2-relance-app, c2-cn-app, c2-vague-hostd, c2-relance-hostd, c2-cn-hostd, c2-canary-attached, c2-canary-none, c4-cn-stop, c4-vague-stop, c4-relance-stop, c4-canary-attached, c4-canary-none]
+    name: leg ${{ matrix.leg }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -39,23 +45,21 @@ jobs:
         with:
           bundles: 'true'
           desktop: 'true'
-      - name: test:host-role-rigs
+      - name: test:host-role-rigs (leg)
+        env:
+          HOST_ROLE_LEG: ${{ matrix.leg }}
         run: |
           set -o pipefail
-          free -g; nproc
-          pnpm run test:host-role-rigs 2>&1 | tee "$RUNNER_TEMP/host-role-rigs.log"
+          pnpm run test:host-role-rigs 2>&1 | tee "$RUNNER_TEMP/leg.log"
       - name: HOST-ROLE result lines
         if: always()
         run: |
-          { echo '### Host-role rigs'; echo '```'; grep -h '^HOST-ROLE' "$RUNNER_TEMP/host-role-rigs.log" || echo '(no HOST-ROLE line)'; grep -E '^# (pass|fail|skipped)' "$RUNNER_TEMP/host-role-rigs.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo '### leg ${{ matrix.leg }}'; echo '```'; grep -h '^HOST-ROLE' "$RUNNER_TEMP/leg.log" || echo '(no HOST-ROLE line)'; grep -E '^# (pass|fail|skipped)' "$RUNNER_TEMP/leg.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: host-role-rigs-logs
-          path: |
-            ${{ runner.temp }}/host-role-rigs.log
-            ~/.cache/pause-canary/**/*.md
-            ~/.cache/pause-canary/**/*.json
+          name: leg-${{ matrix.leg }}
+          path: ${{ runner.temp }}/leg.log
           retention-days: 14
           if-no-files-found: warn
 

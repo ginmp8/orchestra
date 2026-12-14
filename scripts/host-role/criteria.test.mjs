@@ -39,9 +39,16 @@ function run(rig, extraArgs, env) {
     child.on('close', (code, sig) => resolve({ code: code ?? sig, out, lines: out.split('\n').map(parseRoleLine).filter(Boolean) }));
   });
 }
+// CI splits the drive into parallel legs (host-role-rigs.yml): HOST_ROLE_LEG=<leg> runs that leg only; the cross-leg record checks run only unsplit.
+const LEG = process.env.HOST_ROLE_LEG || '';
+const want = (leg) => !LEG || LEG === leg;
+export const LEGS = ['c1-vague-app', 'c2-relance-app', 'c2-cn-app', 'c2-vague-hostd', 'c2-relance-hostd', 'c2-cn-hostd', 'c2-canary-attached', 'c2-canary-none', 'c4-cn-stop', 'c4-vague-stop', 'c4-relance-stop', 'c4-canary-attached', 'c4-canary-none'];
+if (LEG && !LEGS.includes(LEG)) throw new Error(`HOST_ROLE_LEG=${LEG} — expected one of ${LEGS.join(', ')}`);
+const slugOf = { 'test:vague': 'vague', 'test:relance': 'relance', 'test:composed-night': 'cn' };
 const recorded = () => (fs.existsSync(record) ? fs.readFileSync(record, 'utf8').split('\n').map(parseRoleLine).filter(Boolean) : []);
 
-test('criterion 1 — test:vague is green with HOST_ROLE=app (the package script: `--proof`: control + every mutant arm)', async () => {
+test('criterion 1 — test:vague is green with HOST_ROLE=app (the package script: `--proof`: control + every mutant arm)', async (t) => {
+  if (!want('c1-vague-app')) return t.skip('other leg');
   const r = await run('test:vague', ['--proof'], { HOST_ROLE: 'app' });
   assert.equal(r.code, 0, r.out.slice(-1500));
   assert.match(r.out, /^vague: CLEAN$/m);
@@ -51,10 +58,12 @@ test('criterion 1 — test:vague is green with HOST_ROLE=app (the package script
 test('criterion 2 — the 4 rigs run with HOST_ROLE=hostd (PASS with the daemon on the tree, VOID without — never a PASS of a role that did not run); both roles are recorded', async () => {
   // the app role of the two cheap rigs (vague's app role is criterion 1's record line)
   for (const rig of ['test:relance', 'test:composed-night']) {
+    if (!want(`c2-${slugOf[rig]}-app`)) continue;
     const a = await run(rig, [], { HOST_ROLE: 'app' });
     assert.equal(a.code, 0, `${rig} app: ${a.out.slice(-1200)}`);
   }
   for (const rig of ['test:vague', 'test:relance', 'test:composed-night']) {
+    if (!want(`c2-${slugOf[rig]}-hostd`)) continue;
     const h = await run(rig, [], { HOST_ROLE: 'hostd' });
     const l = h.lines.find((x) => x.rig === rig && x.role === 'hostd');
     assert.ok(l, `${rig} hostd printed no result line: ${h.out.slice(-800)}`);
@@ -75,11 +84,13 @@ test('criterion 2 — the 4 rigs run with HOST_ROLE=hostd (PASS with the daemon 
   } else if (process.env.HOST_ROLE_SKIP_CANARY !== '1') {
     // the daemon is on the tree: the packaged canary RUNS under it — the window an attached client (#457), or no window (prompts through Accès mobile) — and reads PASS
     for (const client of ['attached', 'none']) {
+      if (!want(`c2-canary-${client}`)) continue;
       const c = await run('canary:pause', ['--exercise', 'dure', '--cycles', '1', '--members', '6'], { HOST_ROLE: 'hostd', HOST_CLIENT: client });
       assert.equal(c.code, 4, `${client}: ${c.out.slice(-1500)}`);   // 4 = green but PARTIAL (1 cycle, not the full shape)
       assert.ok(c.lines.some((l) => l.rig === 'canary:pause' && l.role === 'hostd' && l.client === client && l.verdict !== 'VOID'), `${client}: no non-VOID hostd line`);
     }
   }
+  if (LEG) return;   // the record spans legs: checked only on an unsplit run
   // both roles of the cheap rigs are in the record
   const lines = recorded();
   for (const rig of ['test:relance', 'test:composed-night']) {
@@ -96,11 +107,14 @@ test('criterion 4 — the daemon stopped mid-rig reddens each rig (the must-FAIL
     const v = await run('test:composed-night', [], { HOST_ROLE: 'hostd', HOST_ROLE_STOP_AT_MS: '10000' });
     assert.equal(v.code, 3);
   }
+  if (want('c4-cn-stop')) {
   const cn = await run('test:composed-night', [], { ...env, HOST_ROLE_STOP_AT_MS: '10000' });
   assert.notEqual(cn.code, 0, 'a night whose daemon was stopped exited 0');
   assert.doesNotMatch(cn.out, /COMPOSED NIGHT: ALL PASS/);
   assert.ok(cn.lines.some((l) => l.rig.startsWith('test:composed-night') && l.verdict === 'FAIL'), cn.out.slice(-600));
+  }
   for (const [rig, label] of [['test:vague', 'vague-daemon-stopped'], ['test:relance', 'relance-daemon-stopped']]) {
+    if (!want(`c4-${slugOf[rig]}-stop`)) continue;
     const r = await run(rig, ['--only', label], env);
     assert.equal(r.code, 0, `${rig}: ${r.out.slice(-1200)}`);   // the arm's own expectation (RED) was met
     assert.match(r.out, new RegExp(`^${label}: RED \\[.*\\] \\(expected\\)`, 'm'), r.out.slice(-1200));
@@ -111,6 +125,7 @@ test('criterion 4 — the daemon stopped mid-rig reddens each rig (the must-FAIL
     assert.equal(c.code, 3);
   } else if (process.env.HOST_ROLE_SKIP_CANARY !== '1') {
     for (const client of ['attached', 'none']) {
+      if (!want(`c4-canary-${client}`)) continue;
       const c = await run('canary:pause', ['--inject', 'daemon-stop', '--exercise', 'dure', '--cycles', '1', '--members', '6'], { HOST_ROLE: 'hostd', HOST_CLIENT: client });
       assert.notEqual(c.code, 0, `${client}: ${c.out.slice(-1500)}`);
       assert.match(c.out, /RED \[dure c1\] daemon_still_the_host_after_inject/, `${client}: ${c.out.slice(-1500)}`);
