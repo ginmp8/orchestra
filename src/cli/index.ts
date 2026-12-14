@@ -129,6 +129,7 @@ import { runChoice } from './fanout-choice.ts';
 import { runMemberVerb, runSubagentModelRefusedVerb, type MemberPing } from './fanout-member.ts';
 import { fanoutCoordinatorOf, inboxAdmits, isLoopRun, journalMemberRefusal, memberSendRefusal, type FanoutNode } from '../shared/fanout-member.ts';
 import { runOpenPoint } from './fanout-open-point.ts';
+import { runNounCommand } from './settings-cmd.ts';
 
 // Standalone Node.js CLI client for the Orchestra Electron app. It speaks plain
 // HTTP POST over the app's Unix socket using Node's `http.request` with the
@@ -2832,6 +2833,28 @@ async function main(argv: string[]): Promise<void> {
       if (printed.stdout) process.stdout.write(`${printed.stdout}\n`);
       if (printed.stderr) process.stderr.write(`${printed.stderr}\n`);
       if (printed.exit !== 0) throw new CliExit(printed.exit);
+      return;
+    }
+
+    case 'settings':
+    case 'account': {
+      // #899: settings / account = registry entries called through the host's /call route (#904), with the human's authority; a secret comes from stdin only.
+      const done = await runNounCommand(command, args, {
+        readStdin: () => fs.readFileSync(0, 'utf8'),
+        call: async (method, callArgs, target) => {
+          const r = await request('/call', {
+            id: process.env.ORCHESTRA_WS_ID || process.env.ORCHESTRA_WS_ID_IDENTITY || '',
+            key: process.env[SESSION_KEY_ENV]?.trim() ?? '',
+            method,
+            args: callArgs,
+            ...(target ? { target } : {}),
+          });
+          return { ok: r.ok === true, result: r.result, error: typeof r.error === 'string' ? r.error : undefined };
+        },
+      });
+      if (done.stdout) process.stdout.write(`${done.stdout}\n`);
+      if (done.stderr) process.stderr.write(`${done.stderr}\n`);
+      if (done.exit !== 0) throw new CliExit(done.exit);
       return;
     }
 
