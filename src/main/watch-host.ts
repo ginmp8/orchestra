@@ -48,6 +48,7 @@ export function startWatchStream(req: http.IncomingMessage, res: http.ServerResp
     ws = r.id;
     status = r.status;
   }
+  if (res.destroyed) return; // the client was gone before we ran: 'close' will not fire again
   const wanted = new Set(resolved.subs.map((s: WatchSubscription) => s.channel));
 
   res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-cache' });

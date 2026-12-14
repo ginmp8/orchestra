@@ -173,3 +173,15 @@ test('pin: hooks-server routes `/watch` to startWatchStream with the live wiring
   assert.match(src, /if \(route === '\/watch'\) \{[^}]*startWatchStream\(req, res, msg, watchHostDeps\);\s*return;\s*\}/s);
   assert.match(src, /export function stopHooksServer\(\): void \{\s*closeAllWatchStreams\(\);/);
 });
+
+test('2c. a target removed while waiting ends the wait with the failure code, never a hang', async () => {
+  const w = io();
+  let code: number | null = null;
+  void runAgentWait(['B', '--for', 'idle'], w).then((c) => (code = c));
+  await until(() => watchStreamCount() === 1, 'armed');
+  platform.broadcast('workspace:removed', 'B');
+  await until(() => code !== null, 'removal released the wait');
+  assert.equal(code, 1);
+  assert.match(w.errs.join(''), /removed/);
+  assert.equal(await runAgentWait(['B', '--for', 'idle', '--timeout', '1000h'], io()), 1, 'an overflowing timeout is refused');
+});

@@ -3,7 +3,7 @@ import http from 'node:http';
 import { getSocketPath } from './host-socket.ts';
 import { ensureHostd } from './ensure-hostd.ts';
 import { WAIT_TIMEOUT_EXIT_CODE } from '../shared/cli-exit-codes.ts';
-import { WAIT_STATES, WAIT_SUBSCRIPTIONS, alreadyReached, isWaitState, lineReaches, parseDuration, type WaitState } from '../shared/agent-wait.ts';
+import { WAIT_STATES, WAIT_SUBSCRIPTIONS, alreadyReached, isWaitState, lineReaches, lineRemoved, parseDuration, type WaitState } from '../shared/agent-wait.ts';
 import { WATCH_SUBSCRIPTIONS, type WatchLine, type WatchReadyLine } from '../shared/watch-subscriptions.ts';
 
 export const WATCH_USAGE = `usage: orchestra watch <subscription…> [--ws <workspace>]
@@ -19,9 +19,9 @@ ${WATCH_SUBSCRIPTIONS.map((s) => `  ${s.name.padEnd(26)} ${s.help}`).join('\n')}
 export const AGENT_USAGE = `usage: orchestra agent wait <workspace> --for ${WAIT_STATES.join('|')} [--timeout <D>] [--json]
 
 Block until the workspace reaches the state, then exit 0:
-  idle         the workspace is idle now, or its turn ends
+  idle         the workspace is idle now, or its turn ends (right after a send, before it flips to running, it reads idle: prefer turn-end then)
   needs-input  it already waits for the human, or raises a permission request / question
-  turn-end     its NEXT turn ends (start the turn first; \`idle\` is the race-free form)
+  turn-end     its NEXT turn ends (a turn that ended before the wait armed is missed)
 --timeout D (500ms, 30s, 5m, 1h) gives up: exit ${WAIT_TIMEOUT_EXIT_CODE}, distinct from a failure (exit 1).`;
 
 export interface WatchStream {
@@ -132,6 +132,7 @@ export async function runWatch(argv: string[], io: WatchCmdIo, stop?: AbortSigna
     return (io.err(`${e instanceof Error ? e.message : String(e)}\n`), 1);
   }
   void json; // the stream IS NDJSON: --json is accepted, never needed
+  if (stop?.aborted) return (stream.close(), 0); // Ctrl-C during the connect
   stop?.addEventListener('abort', () => stream.close(), { once: true });
   try {
     for await (const l of stream.lines) {
@@ -186,6 +187,7 @@ export async function runAgentWait(argv: string[], io: WatchCmdIo): Promise<numb
         continue;
       }
       if (lineReaches(want, l as unknown as WatchLine)) return (finish(), reached(io, json, wsId, want, false));
+      if (lineRemoved(l as unknown as WatchLine)) return (finish(), io.err(`orchestra agent wait: ${wsId} was removed before it was ${want}\n`), 1);
     }
   } catch (e) {
     if (!timedOut) return (finish(), io.err(`orchestra agent wait: the stream broke: ${e instanceof Error ? e.message : String(e)}\n`), 1);
