@@ -119,10 +119,10 @@ test('ci.yml: the suite shard step is continue-on-error with a verdict step behi
   assert.match(wf, /if: always\(\)\n\s+run: node [^\n]*run-job\.mjs suite /);
   assert.match(wf, /SUITE_OUTCOME: \$\{\{ steps\.suite\.outcome \}\}/);
   assert.match(wf, /SUITE_SHARD: \$\{\{ matrix\.shard \}\}\n\s+SUITE_SHARDS: \$\{\{ matrix\.shards \}\}/);
-  // package.json: the shard script is node's own sharding over the SAME glob as `test`, preceded by the same build:cli (the 12 CLI tests self-skip without it)
+  // package.json: the shard script is node's own sharding (through the same hermetic-test.mjs wrapper) over the SAME glob as `test`, preceded by the same build:cli (the 12 CLI tests self-skip without it)
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as { scripts: Record<string, string> };
   assert.equal(pkg.scripts['presuite:shard'], pkg.scripts.pretest);
-  assert.equal(pkg.scripts['suite:shard'], pkg.scripts.test.replace("--experimental-strip-types 'src", "--experimental-strip-types --test-shard=${SUITE_SHARD}/${SUITE_SHARDS} 'src"));
+  assert.equal(pkg.scripts['suite:shard'], pkg.scripts.test.replace("hermetic-test.mjs 'src", "hermetic-test.mjs --test-shard=${SUITE_SHARD}/${SUITE_SHARDS} 'src"));
   // without continue-on-error a plain runner step would be derived as a check named for its job — the property the pin replaces (the job is `tests`, never `suite`)
   assert.ok(!suiteJobsOf(wf.replace('        continue-on-error: true\n', '')).includes('suite'));
 });

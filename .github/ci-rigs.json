@@ -8285,6 +8285,7 @@
     "scripts/disk-guard.cjs",
     "scripts/e2e-contained-rig-selftest.sh",
     "scripts/e2e-contained-rig.sh",
+    "scripts/hermetic-test.mjs",
     "scripts/run-rig-selftest.sh"
    ],
    "group": 20
@@ -8310,6 +8311,7 @@
     "scripts/disk-guard.cjs",
     "scripts/e2e-contained-rig-selftest.sh",
     "scripts/e2e-contained-rig.sh",
+    "scripts/hermetic-test.mjs",
     "scripts/run-gates.sh",
     "scripts/run-rig-selftest.sh",
     "scripts/verify-cli-pipe-flush.mjs",
@@ -10050,6 +10052,7 @@
     "scripts/e2e-contained-rig-mutants.mjs",
     "scripts/e2e-contained-rig-selftest.sh",
     "scripts/e2e-contained-rig.sh",
+    "scripts/hermetic-test.mjs",
     "scripts/run-rig-selftest.sh"
    ],
    "group": 11
