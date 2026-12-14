@@ -58,3 +58,34 @@ jobs:
             ~/.cache/pause-canary/**/*.json
           retention-days: 14
           if-no-files-found: warn
+
+  # #461's judge needs canary:pause under BOTH roles; criteria.test.mjs drives only the hostd one. Same shape (dure, 1 cycle, 6 members): exit 4 = green PARTIAL.
+  canary-app-role:
+    runs-on: ${{ fromJSON(inputs.runs_on || vars.CI_RUNS_ON || '"ubuntu-latest"') }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: ./.github/actions/setup
+        with:
+          bundles: 'true'
+          desktop: 'true'
+      - name: canary:pause HOST_ROLE=app
+        env:
+          HOST_ROLE: app
+        run: |
+          set +e -o pipefail
+          node scripts/pause-canary/run.mjs --exercise dure --cycles 1 --members 6 2>&1 | tee "$RUNNER_TEMP/canary-app.log"
+          rc=$?
+          { echo '### canary:pause (app role)'; echo '```'; grep -h '^HOST-ROLE' "$RUNNER_TEMP/canary-app.log" || echo '(no HOST-ROLE line)'; echo "exit $rc"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          [ "$rc" = 0 ] || [ "$rc" = 4 ]
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: canary-app-role-logs
+          path: ${{ runner.temp }}/canary-app.log
+          retention-days: 14
