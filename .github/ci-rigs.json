@@ -6477,6 +6477,12 @@
     "src/shared/ci-rigs.test.ts"
    ],
    "paths": [
+    "scripts/cli-surface/mutants.mjs",
+    "scripts/e2e-cli-surface-roles.mjs",
+    "scripts/lib/host-role.mjs",
+    "src/main/host-services.ts",
+    "src/main/hostd.ts",
+    "scripts/cli-surface/cli-surface.test.mjs",
     "scripts/cli-surface/cli-surface.test.mjs",
     "scripts/cli-surface/mutants.mjs",
     "scripts/e2e-cli-surface-roles.mjs",
@@ -6491,6 +6497,11 @@
    "reason": "drives the composed CLI-surface rig (#904: built CLI + real host + fake Anthropic API) under HOST_ROLE=app and hostd plus 4 source-patching mutants, each followed by a CLI rebuild — minutes, over the per-PR budget; the mutant mechanics run in CI as test:cli-surface (#903).",
    "paths": [
     "@bundle:cli",
+    "scripts/cli-surface/mutants.mjs",
+    "scripts/e2e-cli-surface-roles.mjs",
+    "scripts/lib/host-role.mjs",
+    "src/main/host-services.ts",
+    "src/main/hostd.ts",
     "scripts/cli-surface/mutants.mjs",
     "scripts/e2e-cli-surface-roles.mjs",
     "scripts/e2e-cli-surface.mjs",
