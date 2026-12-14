@@ -106,3 +106,9 @@ test('registrar-owned host methods (HOST_REGISTRAR_CHANNELS) resolve through the
   assert.equal(resolveHostHandler('pauseOverview', { pauseOverview: () => 'table' })!(), 'table');
   void store;
 });
+
+test('/call takes a large body (an inbox text, a long reorder list), like /spawn', async () => {
+  const { hookBodyCap, LARGE_BODY_MAX, SMALL_BODY_MAX } = await import('../shared/hook-body-cap.ts');
+  assert.equal(hookBodyCap('/call'), LARGE_BODY_MAX);
+  assert.equal(hookBodyCap('/whoami'), SMALL_BODY_MAX);
+});
