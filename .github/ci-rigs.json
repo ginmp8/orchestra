@@ -6464,6 +6464,46 @@
    "group": 3
   },
   {
+   "id": "test:cli-surface",
+   "command": "pnpm run test:cli-surface",
+   "class": "RUNS_IN_CI",
+   "wallSec": 5,
+   "group": 3,
+   "pathsExtra": [
+    "scripts/cli-surface/cli-surface.test.mjs",
+    "scripts/cli-surface/mutants.mjs",
+    "scripts/e2e-cli-surface-roles.mjs",
+    "scripts/lib/host-role.mjs",
+    "src/shared/ci-rigs.test.ts"
+   ],
+   "paths": [
+    "scripts/cli-surface/cli-surface.test.mjs",
+    "scripts/cli-surface/mutants.mjs",
+    "scripts/e2e-cli-surface-roles.mjs",
+    "scripts/lib/host-role.mjs",
+    "src/shared/ci-rigs.test.ts"
+   ]
+  },
+  {
+   "id": "test:cli-surface-roles",
+   "command": "pnpm run test:cli-surface-roles",
+   "class": "LOCAL_ONLY",
+   "reason": "drives the composed CLI-surface rig (#904: built CLI + real host + fake Anthropic API) under HOST_ROLE=app and hostd plus 4 source-patching mutants, each followed by a CLI rebuild — minutes, over the per-PR budget; the mutant mechanics run in CI as test:cli-surface (#903).",
+   "paths": [
+    "@bundle:cli",
+    "scripts/cli-surface/mutants.mjs",
+    "scripts/e2e-cli-surface-roles.mjs",
+    "scripts/e2e-cli-surface.mjs",
+    "scripts/lib/host-role.mjs"
+   ],
+   "pathsExtra": [
+    "scripts/cli-surface/mutants.mjs",
+    "scripts/e2e-cli-surface-roles.mjs",
+    "scripts/e2e-cli-surface.mjs",
+    "scripts/lib/host-role.mjs"
+   ]
+  },
+  {
    "id": "test:host-role-rigs",
    "command": "pnpm run test:host-role-rigs",
    "class": "LOCAL_ONLY",
