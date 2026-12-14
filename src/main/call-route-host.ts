@@ -5,13 +5,24 @@
 import { registryEntryForMethod, type CliArg, type CliRegistryEntry } from '../shared/cli-registry.ts';
 import { resolveWorkspaceRef, type WorkspaceRefCandidate } from '../shared/workspace-ref.ts';
 
+export interface CallRefusalCtx { callerWs: string; target: string | null; method: string; entry: CliRegistryEntry; args: readonly unknown[] }
+export type CallRefusal = (ctx: CallRefusalCtx) => string | null | Promise<string | null>;
+const registeredRefusals: CallRefusal[] = [];
+/** A later ticket's refusal (e.g. #897's `answerForHuman` for agentSdkPermissionReply / agentSdkAnswerableReply); runs on EVERY `/call`, after the caller + target are resolved. */
+export function registerCallRefusal(r: CallRefusal): void {
+  registeredRefusals.push(r);
+}
+
 export type CallReply = { ok: true; result: unknown } | { ok: false; error: string };
 
 export interface CallRouteDeps {
   verify(id: string, key: string): 'ok' | 'superseded' | 'unregistered';
   /** Every workspace, archived ones included (`unarchive` names one). */
   workspaces(): readonly WorkspaceRefCandidate[];
-  handlers: Readonly<Record<string, (...a: unknown[]) => unknown>>;
+  /** The host handler of a method (the table's or a registrar's, host-method-table.ts). */
+  handlerFor(method: string): ((...a: unknown[]) => unknown) | undefined;
+  /** The refusals of later tickets (self-approval #897, secret in argv): a reason = the call is refused, nothing runs. `callerWs` is '' ONLY for a human's shell (no workspace identity sent). */
+  refusals?: readonly CallRefusal[];
   journal(line: { at: number; caller: string | null; method: string; target: string | null; outcome: 'ok' | 'refused'; reason?: string }): void;
   now(): number;
   warn?(msg: string, err?: unknown): void;
@@ -112,10 +123,12 @@ export async function callRouteReply(msg: Record<string, unknown>, deps: CallRou
     return reply;
   };
 
-  // Caller: resolved by the HOST. A keyless call (a human's shell) has no workspace; an id with a key the host cannot vouch for is refused.
+  // Caller: resolved by the HOST. A call with NO workspace identity at all (a human's shell) has no caller; a call that sends an id and/or a key the host cannot vouch for
+  // (an agent session whose identity is unresolved) is REFUSED — never treated as the human (#897 point: the self-approval check keys on this).
   const id = typeof msg.id === 'string' ? msg.id.trim() : '';
   const key = typeof msg.key === 'string' ? msg.key.trim() : '';
-  if (id && key) {
+  if (id || key) {
+    if (!id || !key) return finish({ ok: false, error: 'the host cannot vouch for this session (workspace id and session key must come together) — restart the workspace session' }, null);
     const verdict = deps.verify(id, key);
     if (verdict === 'superseded') return finish({ ok: false, error: 'this session was replaced by a newer one for the same workspace' }, null);
     if (verdict !== 'ok') return finish({ ok: false, error: 'the host cannot vouch for this session — restart the workspace session' }, null);
@@ -128,9 +141,13 @@ export async function callRouteReply(msg: Record<string, unknown>, deps: CallRou
   if (!built.ok) return finish({ ok: false, error: built.error }, built.targetId);
   target = built.targetId;
 
-  // REFUSALS: the self-approval and secret-in-argv checks of later tickets run here, over `caller`, `target` and `entry`.
+  // REFUSALS: the self-approval and secret-in-argv checks of later tickets run here, over `caller` ('' = a human), `target` and `entry`.
+  for (const refuse of deps.refusals ?? []) {
+    const why = await refuse({ callerWs: caller ?? '', target, method, entry, args: built.args });
+    if (why) return finish({ ok: false, error: why }, target);
+  }
 
-  const handler = deps.handlers[method];
+  const handler = deps.handlerFor(method);
   if (typeof handler !== 'function') return finish({ ok: false, error: `the host has no handler for ${method}` }, target);
   try {
     const result = await handler(...built.args);
@@ -146,8 +163,9 @@ export async function callRouteReply(msg: Record<string, unknown>, deps: CallRou
 /** The `/call` route body → reply, over the real session-key registry, store, handler table and journal. */
 export async function dispatchCallRequest(msg: Record<string, unknown>): Promise<{ ok: boolean; result?: unknown; error?: string }> {
   // Lazy: api-handlers imports hooks-server (which imports this module).
-  const [{ apiHandlers }, { sessionKeys }, { store }, { appendCallJournal }, { log }] = await Promise.all([
+  const [{ apiHandlers }, { resolveHostHandler }, { sessionKeys }, { store }, { appendCallJournal }, { log }] = await Promise.all([
     import('./api-handlers.ts'),
+    import('./host-method-table.ts'),
     import('./session-identity-host.ts'),
     import('./store.ts'),
     import('./call-journal.ts'),
@@ -156,7 +174,8 @@ export async function dispatchCallRequest(msg: Record<string, unknown>): Promise
   return callRouteReply(msg, {
     verify: (id, key) => sessionKeys().verify(id, key),
     workspaces: () => store.workspaces,
-    handlers: apiHandlers as unknown as Record<string, (...a: unknown[]) => unknown>,
+    handlerFor: (m) => resolveHostHandler(m, apiHandlers as unknown as Record<string, unknown>),
+    refusals: registeredRefusals,
     journal: appendCallJournal,
     now: () => Date.now(),
     warn: (m, e) => log.warn(m, e),

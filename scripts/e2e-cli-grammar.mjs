@@ -218,12 +218,13 @@ clause('json', jsonOk.every(Boolean) && failJson.code !== 0 && failJson.stderr.t
 // ── journal (criterion 5): one line per write (time, host-resolved caller, method, target, ok/refused + reason), none per read
 const lines = journal();
 const forged = await run(['workspace', 'archive', B.id], { env: { ORCHESTRA_WS_ID: O.id, ORCHESTRA_SESSION_KEY: 'a-forged-key' }, method: 'archiveWorkspace', outcome: 'refused' });
+const noKey = await run(['workspace', 'archive', B.id], { env: { ORCHESTRA_WS_ID: O.id }, method: 'archiveWorkspace', outcome: 'refused' }); // an agent id with no key is never the human
 const lineArc = lines.find((l) => l.method === 'archiveWorkspace' && l.caller === A.id);
 const lineRefused = lines.find((l) => l.method === 'archiveWorkspace' && l.outcome === 'refused' && /unknown workspace/.test(l.reason ?? ''));
 clause('journal',
   journalChecks.every((c) => c.okDelta) && lines.length > 10 &&
   !!lineArc && lineArc.target === B.id && typeof lineArc.at === 'number' && Math.abs(Date.now() - lineArc.at) < 600_000 &&
-  !!lineRefused && forged.code !== 0 && forged.line?.caller === null && /vouch/.test(forged.line?.reason ?? '') && ws(B.id)?.archived !== true &&
+  !!lineRefused && noKey.code !== 0 && noKey.line?.caller === null && ws(B.id)?.archived !== true && forged.code !== 0 && forged.line?.caller === null && /vouch/.test(forged.line?.reason ?? '') && ws(B.id)?.archived !== true &&
   lines.every((l) => !JSON.stringify(l).includes('key-of-A')),
   { lines: lines.length, badDelta: journalChecks.filter((c) => !c.okDelta).map((c) => c.args) });
 

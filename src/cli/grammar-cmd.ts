@@ -32,13 +32,14 @@ export async function runGrammarCommand(noun: string, argv: readonly string[], d
     return { exit: 0, stdout: parsed.json ? `${JSON.stringify(lines)}\n` : lines.length ? `${lines.map(formatJournalLine).join('\n')}\n` : '(no calls)\n', stderr: '' };
   }
 
-  // The caller rides as {id, key}: the HOST vouches for it per call (ADR 0008). No key (a human's shell) = no caller sent.
+  // The caller rides as {id, key}: the HOST vouches for it per call (ADR 0008). Neither set (a human's shell) = no caller; an id or a key alone is refused by the host.
   const id = deps.env.ORCHESTRA_WS_ID?.trim();
   const key = deps.env.ORCHESTRA_SESSION_KEY?.trim();
   let reply: { ok: boolean; result?: unknown; error?: string };
   try {
     reply = await deps.post('/call', {
-      ...(id && key ? { id, key } : {}),
+      ...(id ? { id } : {}),
+      ...(key ? { key } : {}),
       method: parsed.entry.method,
       args: parsed.args,
       ...(parsed.target !== undefined ? { target: parsed.target } : {}),

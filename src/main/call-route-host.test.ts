@@ -1,18 +1,20 @@
 // #904 — the route's rules over injected deps (the built-CLI → real host flow is scripts/e2e-cli-grammar.mjs, src/cli/cli-grammar.test.ts).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { callRouteReply, reportedFailure, type CallRouteDeps } from './call-route-host.ts';
+import { callRouteReply, reportedFailure, type CallRouteDeps, type CallRefusal } from './call-route-host.ts';
+import { recordHostChannels, resolveHostHandler } from './host-method-table.ts';
 import { parseSince } from '../shared/call-journal-format.ts';
 
 const WS = [{ id: 'aaaa1111-0000', branch: 'feat-a', name: 'A' }, { id: 'bbbb2222-0000', branch: 'feat-b', name: 'B' }];
-function deps(handlers: Record<string, (...a: unknown[]) => unknown>) {
+function deps(handlers: Record<string, (...a: unknown[]) => unknown>, refusals: CallRefusal[] = []) {
   const journal: Array<Record<string, unknown>> = [];
   const d: CallRouteDeps = {
     verify: (id, key) => (key === 'good' ? 'ok' : key === 'old' ? 'superseded' : 'unregistered'),
     workspaces: () => WS,
-    handlers,
+    handlerFor: (m) => handlers[m],
     journal: (l) => journal.push(l),
     now: () => 42,
+    refusals,
   };
   return { d, journal };
 }
@@ -62,4 +64,45 @@ test('--since: a duration, an ISO date, epoch ms / seconds; a bare small number 
   assert.equal(parseSince('7', 0).ok, false);
   assert.equal(parseSince('2026-12-14T10:00:00Z', 0).ok, true);
   assert.equal(parseSince('yesterday-ish', 0).ok, false);
+});
+
+test('an agent identity the host cannot resolve is refused, never the human: id alone, key alone; callerWs is \'\' only with NO identity sent', async () => {
+  const seen: string[] = [];
+  const { d, journal } = deps({ markSeen: () => undefined }, [({ callerWs }) => (seen.push(callerWs), null)]);
+  assert.equal((await callRouteReply({ id: 'bbbb2222-0000', method: 'markSeen', target: 'feat-a' }, d)).ok, false);
+  assert.equal((await callRouteReply({ key: 'good', method: 'markSeen', target: 'feat-a' }, d)).ok, false);
+  assert.deepEqual(seen, [], 'no refusal ran: the identity was refused first');
+  assert.equal((await callRouteReply({ method: 'markSeen', target: 'feat-a' }, d)).ok, true);
+  assert.equal((await callRouteReply({ id: 'bbbb2222-0000', key: 'good', method: 'markSeen', target: 'feat-a' }, d)).ok, true);
+  assert.deepEqual(seen, ['', 'bbbb2222-0000']);
+  assert.deepEqual(journal.map((l) => l.outcome), ['refused', 'refused', 'ok', 'ok']);
+});
+
+test('a registered refusal refuses the call: nothing runs, one refused journal line with its reason', async () => {
+  let ran = 0;
+  const { d, journal } = deps({ markSeen: () => { ran++; } }, [({ method, callerWs, target }) => (method === 'markSeen' && callerWs === 'bbbb2222-0000' && target === 'bbbb2222-0000' ? 'no self-approval' : null)]);
+  const r = await callRouteReply({ id: 'bbbb2222-0000', key: 'good', method: 'markSeen', target: 'feat-b' }, d);
+  assert.deepEqual(r, { ok: false, error: 'no self-approval' });
+  assert.equal(ran, 0);
+  assert.equal(journal[0].outcome, 'refused');
+  assert.equal(journal[0].reason, 'no self-approval');
+});
+
+test('registrar-owned host methods (HOST_REGISTRAR_CHANNELS) resolve through the recorded ipc handlers; the table wins; unknown = none', async () => {
+  const real: Array<[string, unknown[]]> = [];
+  const ipc = { handle: (c: string, fn: (e: unknown, ...a: unknown[]) => unknown) => void real.push([c, [fn]]) };
+  const store = new Map<string, (e: any, ...a: any[]) => unknown>();
+  recordHostChannels(ipc, () => {
+    ipc.handle('pause:overview', async (e, ...a) => ({ event: e, a }));
+    ipc.handle('bus:setSwitches', async (_e, patch) => ({ patch }));
+  });
+  assert.equal(real.length, 2, 'the original handle still ran for each channel');
+  const h = resolveHostHandler('pauseOverview', {});
+  assert.ok(h, 'pauseOverview is owned by the pause registrar');
+  assert.deepEqual(await h!('x'), { event: undefined, a: ['x'] });
+  assert.deepEqual(await resolveHostHandler('setBusSwitches', {})!({ a: true }), { patch: { a: true } });
+  assert.equal(resolveHostHandler('busSnapshot', {}), undefined, 'a channel nobody registered');
+  assert.equal(resolveHostHandler('noSuchThing', {}), undefined);
+  assert.equal(resolveHostHandler('pauseOverview', { pauseOverview: () => 'table' })!(), 'table');
+  void store;
 });
