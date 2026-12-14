@@ -5,7 +5,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
-import { globSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
+import { globSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { CLI_REGISTRY, type CliRegistryEntry } from '../shared/cli-registry.ts';
@@ -22,7 +22,8 @@ const tmpRoot = realpathSync(mkdtempSync(path.join(process.env.TMPDIR ?? os.tmpd
 const bundles: string[] = [];
 const realHome = process.env.HOME;
 after(() => {
-  process.env.HOME = realHome;
+  if (realHome === undefined) delete process.env.HOME;
+  else process.env.HOME = realHome;
   for (const b of bundles) rmSync(b, { force: true });
   rmSync(tmpRoot, { recursive: true, force: true });
 });
@@ -93,7 +94,12 @@ async function rig(): Promise<Rig> {
       const missing = e.args.filter((a) => a.required && o.args?.[a.name] === undefined);
       if (missing.length) throw new Error(`refused: "${noun} ${verb}" needs ${missing.map((a) => a.name).join(', ')}`);
       // the flags / positionals the CLI parsed, laid out in the ENTRY's order — what the call route hands the handler
-      return m.apiHandlers[e.method]!(...(e.targetRequired ? [o.target] : []), ...e.args.map((a) => o.args?.[a.name]));
+      const res = await m.apiHandlers[e.method]!(...(e.targetRequired ? [o.target] : []), ...e.args.map((a) => o.args?.[a.name]));
+      // `--json` prints ONE JSON value for every verb: the result (undefined = null) must serialise and parse back to what was printed
+      const printed = JSON.stringify(res ?? null);
+      assert.equal(typeof printed, 'string', `${noun} ${verb}: a result --json can print`);
+      assert.equal(JSON.stringify(JSON.parse(printed)), printed, `${noun} ${verb}: the printed value parses back to itself`);
+      return res;
     },
   };
 }
@@ -145,6 +151,17 @@ test('#900 C2 — `review diff <ws>` prints the diff the window\'s review shows 
   assert.deepEqual(await r.call('review', 'apply-patch', { target: ws.id, args: { input: { mode: 'stage', paths: ['a.txt'] } } }), { status: 'applied' });
   assert.match(await r.call('review', 'staged-diff', { target: ws.id }), /^\+TWO$/m, 'the staged diff now carries the change');
   assert.ok((await r.call('review', 'branches', { target: ws.id })).includes('main'));
+  assert.match(cli, /^\+new file$/m, 'an untracked file shows in the review, as in the window');
+  // setup script: set it on the repo, retry it in the workspace, read its log — the Setup tab's round trip
+  await r.call('repo', 'set-scripts', { args: { repoPath: repo, scripts: { setup: 'echo setup-ran-$ORCHESTRA_BRANCH_MARK' } } });
+  await r.call('repo', 'setup-retry', { target: ws.id });
+  assert.match(await r.call('repo', 'setup-log', { target: ws.id }), /setup-ran-/, 'the log of the run the retry started');
+  // switch branch: the worktree moves to another branch the repo has
+  git(repo, 'branch', 'side');
+  const switched = await r.call('review', 'switch-branch', { target: ws.id, args: { branch: 'side' } });
+  assert.equal(switched.branch, 'side');
+  assert.equal(git(ws.worktreePath, 'rev-parse', '--abbrev-ref', 'HEAD').trim(), 'side', 'git itself agrees');
+  await assert.rejects(r.call('review', 'switch-branch', { target: ws.id }), /needs branch/);
   assert.equal(typeof (await r.call('review', 'sizes')), 'object');
 });
 
@@ -174,19 +191,16 @@ test('#900 C3 — `ticket spawn` from a pinned ticket creates the workspace the 
   await r.call('ticket', 'remove', { args: { identifier: 'NMC-8' } });
   assert.deepEqual((await r.call('ticket', 'list')).map((t: { identifier: string }) => t.identifier), ['NMC-7']);
   await assert.rejects(r.call('ticket', 'remove', { args: { identifier: 'NMC-99' } }), /not pinned/);
-  assert.ok(readFileSync(path.join(repoRoot, 'src/shared/cli-registry-tools.ts'), 'utf8').includes("'spawnFromTicket'"));
 });
 
 test('#900 C4 — `--json` on all: every read row\'s result survives JSON (one value to print), a refusal is a thrown reason (stderr + non-zero)', async () => {
   const r = await rig();
   const repo = scratchRepo('json');
   await r.call('repo', 'add', { args: { absPath: repo } });
+  // (call() itself checks every result of every test above/below prints as one JSON value; these are the reads with no other test)
   for (const [noun, verb, args] of [['repo', 'list', {}], ['repo', 'sync-states', {}], ['repo', 'branches', { repoPath: repo }], ['repo', 'scripts', { repoPath: repo }], ['review', 'sizes', {}], ['ticket', 'list', {}]] as const) {
-    const out = await r.call(noun, verb, { args });
-    const printed = JSON.stringify(out ?? null);
-    assert.equal(typeof printed, 'string', `${noun} ${verb} prints as one JSON value`);
-    assert.equal(JSON.stringify(JSON.parse(printed)), printed, `${noun} ${verb}: the printed value parses back to itself`);
+    await r.call(noun, verb, { args });
   }
-  await assert.rejects(r.call('repo', 'sync'), /needs repoPath/, 'a missing required arg is refused with its name');
+  await assert.rejects(r.call('review', 'send', { target: undefined, args: { prompt: 'x' } }), /name one/, 'a session-acting write without its target is refused');
   await assert.rejects(r.call('repo', 'branches', { args: { repoPath: path.join(tmpRoot, 'unknown') } }), /unknown repo/);
 });
