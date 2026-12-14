@@ -3,7 +3,7 @@
  * (`delegate-or-do`: "the mechanics are verified-fanout"). Judged by CONTENT (name + description + body), never by a list of names: the bench image ships user skills Orchestra has never heard of.
  * Pure; the directory scan that feeds it is agent-sdk.ts (`loopMemberSkillNames`), the install-time twin is `genericSkillsFor` (workspaces.ts).
  */
-export const FANOUT_POINTER = /verified-fanout|\bledger\b|\borchestra send\b/i;
+export const FANOUT_POINTER = /verified-fanout|\bledger\b|\borchestra (?:bus )?send\b/i;
 
 export interface SkillText { name: string; description: string; body: string }
 

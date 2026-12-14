@@ -72,7 +72,7 @@ const bodies = (home: string): string[] => rows(home, 'SELECT body FROM messages
 
 test('send with an unknown option is REFUSED and writes no row (the incident shape)', needsBuild, (t) => {
   const home = freshHome(t);
-  const r = cli(home, ['send', '--type', 'status', '--to', 'human', '--file', '/tmp/w6b-tooltips.txt']);
+  const r = cli(home, ['bus', 'send', '--type', 'status', '--to', 'human', '--file', '/tmp/w6b-tooltips.txt']);
   assert.equal(r.code, 1, r.stderr);
   assert.match(r.stderr, /orchestra send: unknown option --file — nothing was sent/);
   assert.deepEqual(bodies(home), []);
@@ -82,14 +82,14 @@ test('send --body-file delivers the file content; "-" reads stdin', needsBuild, 
   const home = freshHome(t);
   const f = path.join(home, 'order.txt');
   writeFileSync(f, 'LEAD ORDER: add tooltips.\n\n1. badges\n2. legend\n');
-  assert.equal(cli(home, ['send', '--type', 'status', '--body-file', f]).code, 0);
-  assert.equal(cli(home, ['send', '--type', 'status', '--body-file', '-'], 'from stdin\n').code, 0);
+  assert.equal(cli(home, ['bus', 'send', '--type', 'status', '--body-file', f]).code, 0);
+  assert.equal(cli(home, ['bus', 'send', '--type', 'status', '--body-file', '-'], 'from stdin\n').code, 0);
   assert.deepEqual(bodies(home), ['LEAD ORDER: add tooltips.\n\n1. badges\n2. legend', 'from stdin']);
 });
 
 test('send: text after "--" is delivered verbatim, options before it still parse', needsBuild, (t) => {
   const home = freshHome(t);
-  const r = cli(home, ['send', '--type', 'status', '--', '--file', 'is', 'a', 'word', 'here']);
+  const r = cli(home, ['bus', 'send', '--type', 'status', '--', '--file', 'is', 'a', 'word', 'here']);
   assert.equal(r.code, 0, r.stderr);
   assert.deepEqual(bodies(home), ['--file is a word here']);
 });
@@ -98,7 +98,7 @@ test('send: --body-file together with inline text is refused, no row', needsBuil
   const home = freshHome(t);
   const f = path.join(home, 'b.txt');
   writeFileSync(f, 'x');
-  const r = cli(home, ['send', '--type', 'status', '--body-file', f, 'inline']);
+  const r = cli(home, ['bus', 'send', '--type', 'status', '--body-file', f, 'inline']);
   assert.equal(r.code, 1);
   assert.match(r.stderr, /not both/);
   assert.deepEqual(bodies(home), []);
@@ -106,7 +106,7 @@ test('send: --body-file together with inline text is refused, no row', needsBuil
 
 test('ask with an unknown option is refused, no row', needsBuild, (t) => {
   const home = freshHome(t);
-  const r = cli(home, ['ask', '--to', 'human', '--body', 'what now?']);
+  const r = cli(home, ['bus', 'ask', '--to', 'human', '--body', 'what now?']);
   assert.equal(r.code, 1);
   assert.match(r.stderr, /orchestra ask: unknown option --body — nothing was sent/);
   assert.deepEqual(bodies(home), []);
@@ -135,7 +135,7 @@ test('ask --body-file delivers the question body verbatim', needsBuild, (t) => {
   const home = freshHome(t);
   const f = path.join(home, 'q.txt');
   writeFileSync(f, 'Ruling needed: A or B?\nOptions in ledger Q3.\n');
-  const r = cli(home, ['ask', '--to', 'human', '--body-file', f]);
+  const r = cli(home, ['bus', 'ask', '--to', 'human', '--body-file', f]);
   assert.equal(r.code, 0, r.stderr);
   assert.deepEqual(bodies(home), ['Ruling needed: A or B?\nOptions in ledger Q3.']);
 });

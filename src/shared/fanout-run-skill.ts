@@ -32,7 +32,7 @@ Done when: both hold — or you stopped and told the user which one failed and w
 ## 3. Launch
 
 \`\`\`sh
-orchestra spawn --no-agent --name ops-<object> --repo <repo path> --base <target> --run-command "orchestra fanout run --tickets <ids> --criteria-tests"
+orchestra workspace spawn --no-agent --name ops-<object> --repo <repo path> --base <target> --run-command "orchestra fanout run --tickets <ids> --criteria-tests"
 \`\`\`
 
 - Nothing to set up first: the loop creates the run's state itself, with its own switches and the workspace's GitHub repository (its \`origin\`). \`--repo <owner/name>\` only to target another repository; with none resolvable the run is refused before anything is spawned (\`[run-repo]\`).

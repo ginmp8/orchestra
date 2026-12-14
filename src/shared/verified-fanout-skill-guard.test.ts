@@ -66,10 +66,14 @@ function matrix(): Array<[string, Role | null, (w: string) => object, 0 | 2]> {
   for (const r of NOT_COORD) { if (r !== 'scribe') m.push([`orchestra fanout state set denied: ${r}`, r, () => bash('orchestra fanout state set T1 --status merged'), 2]); m.push([`orchestra fanout state show allowed: ${r}`, r, () => bash('orchestra fanout state show'), 0]); }
   m.push(['orchestra fanout state set allowed: coordinator', 'coordinator', () => bash('orchestra fanout state set T1 --status merged'), 0]);
   m.push(['orchestra fanout deliver allowed: coordinator', 'coordinator', () => bash('orchestra fanout deliver --branch b --into master --ticket 1'), 0]);
-  for (const r of NOT_COORD) { m.push([`orchestra delete denied: ${r}`, r, () => bash('orchestra delete ws-9'), 2]); m.push([`orchestra archive denied: ${r}`, r, () => bash('orchestra archive ws-9'), 2]); }
-  m.push(['orchestra delete allowed: coordinator', 'coordinator', () => bash('orchestra delete ws-9'), 0]);
-  for (const r of ALL) m.push([`check chained with a destructive act in ONE command denied: ${r}`, r, () => bash('orchestra verify-landed ws-9 && orchestra delete ws-9'), 2]);
-  m.push(['the same two as separate calls: the check alone is allowed', 'coordinator', () => bash('orchestra verify-landed ws-9'), 0]);
+  for (const r of NOT_COORD) { m.push([`orchestra workspace delete denied: ${r}`, r, () => bash('orchestra workspace delete ws-9'), 2]); m.push([`orchestra archive denied: ${r}`, r, () => bash('orchestra archive ws-9'), 2]); }
+  // #902: the OLD spelling stays denied (an old skill still in a session), and so does the grammar form.
+  for (const r of NOT_COORD) { m.push([`old orchestra delete denied: ${r}`, r, () => bash('orchestra delete ws-9'), 2]); m.push([`orchestra workspace archive denied: ${r}`, r, () => bash('orchestra workspace archive ws-9'), 2]); }
+  for (const r of ALL) m.push([`old verify-landed chained with delete denied: ${r}`, r, () => bash('orchestra verify-landed ws-9 && orchestra delete ws-9'), 2]);
+  m.push(['old orchestra verify-landed alone allowed', 'coordinator', () => bash('orchestra verify-landed ws-9'), 0]);
+  m.push(['orchestra workspace delete allowed: coordinator', 'coordinator', () => bash('orchestra workspace delete ws-9'), 0]);
+  for (const r of ALL) m.push([`check chained with a destructive act in ONE command denied: ${r}`, r, () => bash('orchestra workspace verify-landed ws-9 && orchestra workspace delete ws-9'), 2]);
+  m.push(['the same two as separate calls: the check alone is allowed', 'coordinator', () => bash('orchestra workspace verify-landed ws-9'), 0]);
   m.push(['inert without the sentinel: gh pr merge allowed', null, () => bash('gh pr merge 1'), 0]);
   m.push(['inert without the sentinel: AskUserQuestion allowed', null, () => ask, 0]);
   return m;
@@ -87,7 +91,7 @@ function drift(script: string): string[] {
 
 test('the guard-script claims of the skill text hold against master\'s role-guard.sh (each with an allow and a deny arm)', () => {
   const m = matrix();
-  assert.ok(m.some((c) => c[3] === 0) && m.some((c) => c[3] === 2) && m.length === 74, `${m.length} probes, both outcomes present`);
+  assert.ok(m.some((c) => c[3] === 0) && m.some((c) => c[3] === 2) && m.length === 91, `${m.length} probes, both outcomes present`);
   assert.deepEqual(drift(ROLE_GUARD_SCRIPT), []);
   // the text still states what is probed
   for (const re of [/gh pr merge` and workspace delete\/archive to every role but the coordinator/, /a check[\s\S]*chained with a destructive act[\s\S]*in ONE command/, /a push of master\/main to an implementer/, /inert/, /`fanout state init\|set` to every role but the\s+coordinator/]) assert.match(VERIFIED_FANOUT_SKILL, re);

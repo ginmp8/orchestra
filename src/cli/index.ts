@@ -38,6 +38,7 @@ import {
   unknownRunReadRefusalMessage,
   type BusVerbCtx,
 } from './bus-verbs.ts';
+import { ALIAS_NOUNS, aliasHint, formatAliasLine, rewriteGrammar, type AliasCallView } from '../shared/cli-aliases.ts';
 import { keyOf, parseAccountsArgs, printRefusal, printReply } from './accounts-cmd.ts';
 import { runDeliver } from './fanout-deliver.ts';
 import { runGate } from './fanout-gate.ts';
@@ -78,6 +79,7 @@ import type { RunPauseInfo } from '../main/bus-pause.ts';
 import {
   commandHelp,
   isHelpFlag,
+  nounHelp,
   overview,
   roleFollowsPositionMessage,
   unknownCommandMessage,
@@ -1132,25 +1134,55 @@ function busIdentityOrFail(flags: { run?: string; as?: string }): {
   return id;
 }
 
-async function main(argv: string[]): Promise<void> {
+/** #902: tell the host an OLD verb name is about to run (it counts it per name). Best effort, bounded: the count never blocks or fails the verb it counts. */
+async function announceOldName(old: string): Promise<void> {
+  try {
+    await requestOnce('/aliasCall', { name: old }, { timeoutMs: 2000 });
+  } catch {
+    /* host unreachable: the verb runs, this call goes uncounted */
+  }
+}
+
+async function main(rawArgv: string[]): Promise<void> {
+  // #902 / ADR 0016: `orchestra <noun> <verb>` and the old verb name reach the same code; the old name prints the hint and is counted.
+  const { argv, oldName } = rewriteGrammar(rawArgv);
   const [command, ...args] = argv;
 
   if (!command || isHelpFlag(command)) {
     process.stdout.write(USAGE);
     return;
   }
+  // `orchestra workspace` / `orchestra bus --help` list the noun's verbs; `orchestra bus bogus` names them in the refusal.
+  if (ALIAS_NOUNS.includes(command)) {
+    if (args.length === 0 || isHelpFlag(args[0])) {
+      process.stdout.write(nounHelp(command));
+      return;
+    }
+    fail(`unknown verb: ${command} ${args[0]}\n${nounHelp(command)}`);
+  }
   // `help <cmd>` and `<cmd> --help` print that command's help and NEVER run it
   // (before this, `status --help` set the status note to "--help").
   if (command === 'help' || wantsCommandHelp(args, command)) {
-    const target = command === 'help' ? args[0] : command;
+    // `help workspace spawn` = `help spawn`; `help workspace` = the noun page.
+    const target = command === 'help' ? rewriteGrammar(args).argv[0] : command;
     if (!target) {
       process.stdout.write(USAGE);
+      return;
+    }
+    if (ALIAS_NOUNS.includes(target)) {
+      process.stdout.write(nounHelp(target));
       return;
     }
     const text = commandHelp(target);
     if (!text) fail(unknownCommandMessage(target));
     process.stdout.write(text);
     return;
+  }
+
+  // #902: an OLD name runs unchanged, with the hint on stderr and one count on the host (help above never reaches here).
+  if (oldName) {
+    process.stderr.write(`${aliasHint(oldName, args)}\n`);
+    await announceOldName(oldName);
   }
 
   // #379 / ADR 0008: the bus verbs' run + generation come from the HOST (per call), not from the env baked at session start.
@@ -2453,6 +2485,8 @@ async function main(argv: string[]): Promise<void> {
       if (Array.isArray(res.asleepVagues)) {
         for (const l of formatAsleepVaguesLines(res.asleepVagues as AsleepVagueView[], Date.now(), shownRunId)) process.stdout.write(`${l}\n`);
       }
+      // #902: how many calls each OLD verb name got (the removal gate: zero for 14 days). Always printed; absent from an older host → no line.
+      if (Array.isArray(res.aliasCalls)) process.stdout.write(`${formatAliasLine(res.aliasCalls as AliasCallView[])}\n`);
       // #134 — frozen (run row) vs live (store) flags, one row per mechanism.
       // No run row → the frozen column prints "—" (#206), never OFF. WIRE names
       // (`ask_gate`), never the camel key, to match the notice and the verbs.

@@ -49,7 +49,7 @@ Gate rhythm:
   and answers in the nomination comment: for each headline claim, what observation would DIFFER on a broken
   build; did the unfixed arm actually FAIL through the same rig; does any test assert the thing the ticket
   promises. No answers, no nomination. **Then a fresh-context PRE-REVIEW:** ONE in-process reviewer
-  subagent (Agent tool, not an ¤orchestra spawn¤) on its diff + the ticket, flagging only correctness/ticket-promise gaps; BLOCKING/MAJOR fixed before nominating, the rest listed in the nomination.
+  subagent (Agent tool, not an ¤orchestra workspace spawn¤) on its diff + the ticket, flagging only correctness/ticket-promise gaps; BLOCKING/MAJOR fixed before nominating, the rest listed in the nomination.
 - **Rebase onto current master BEFORE nominating**; a nominated ref's NAME is frozen.
 <!--sw preNominationChecks=on-->
 - **Run the repo's fast checks before nominating:** from a clean worktree at the candidate head, ¤orchestra fanout check <ticket> --run <coordinator run>¤ (the commands are discovered from the files you changed — the nearest ¤package.json¤ ¤lint¤ script; the repo may override them in ¤.orchestra/pre-nomination-checks.json¤; nothing found = refused). ¤state set --status nominated¤ is refused without a passing record for that head's tree; a rebase that keeps the tree needs no re-run.

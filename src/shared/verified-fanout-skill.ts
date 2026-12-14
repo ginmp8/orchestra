@@ -42,7 +42,7 @@ description: Mechanics of running a fan-out — N implementation agents in isola
 No model leads a run: you **prepare**, **launch**, **read the report** (¤orchestra fanout loop-help¤). §§1–4 below are what the loop does (the plan, ¤--depends-on¤ and spawn steps included): hand-run them only to finish a ticket it parked.
 
 1. **Prepare** — one ticket per spec, disjoint files, the ledger open (§0). Write NO order about sequencing: the brief is rendered by code and says every implementer starts at once on frozen names; a ¤--run-decision¤ after the plan is refused (¤decision-after-plan¤).
-2. **Launch** — ¤orchestra fanout run --tickets <id,id,…>¤ (or ¤--plan <plan.json>¤; ¤--start-check¤ when the CI is doubtful). ¤--tickets¤ has a single-use ¤explo-plan-<run8>¤ agent write the plan; code refuses it on a missing ticket, a cycle or an interface with no exact name (¤plan-refused-final¤: exit 2, nothing starts). Run it from a workspace with no agent (¤orchestra spawn --no-agent --name ops-<object> --run-command "orchestra fanout run …"¤) and you may close your session: the loop is the ONLY reader of the run's mail.
+2. **Launch** — ¤orchestra fanout run --tickets <id,id,…>¤ (or ¤--plan <plan.json>¤; ¤--start-check¤ when the CI is doubtful). ¤--tickets¤ has a single-use ¤explo-plan-<run8>¤ agent write the plan; code refuses it on a missing ticket, a cycle or an interface with no exact name (¤plan-refused-final¤: exit 2, nothing starts). Run it from a workspace with no agent (¤orchestra workspace spawn --no-agent --name ops-<object> --run-command "orchestra fanout run …"¤) and you may close your session: the loop is the ONLY reader of the run's mail.
 3. **Read the report** — exit **0** every ticket merged · **3** ≥1 parked (cause ¤question¤ / ¤situation¤ / ¤ci¤ / ¤upstream¤ + reason; dependents park too) · **4** paused by hand (an environment pause is waited out, never exit 4) — ¤orchestra fanout state set --run <id> --resume-run¤, run the same command again (it adopts every live agent, opens no second PR) · **2** refused · **1** could not run. The report lists the agents' choices (each recorded by its implementer), findings left, cost per ticket.
 4. **A parked ticket** — settle its cause, ¤orchestra fanout state set <ticket> --unpark¤, run again. An irreversible need is a PR script, never run, recorded ¤--taken "irreversible: <what>"¤, listed FIRST in the report.
 
@@ -72,10 +72,10 @@ The role is the ¤--name¤ prefix the spawner gave (§1): ¤ops-¤ coordinator,
 
 - **Model and effort per role** — ¤roleSpec()¤; strong roles pin nothing (the Settings
   default applies), ¤scribe-¤ pins the cheap model at low effort; ¤--model¤ / ¤--effort¤
-  on ¤orchestra spawn¤ win; ¤<ORCHESTRA_HOME>/fleet-roles.json¤ overrides (¤orchestra help spawn¤).
+  on ¤orchestra workspace spawn¤ win; ¤<ORCHESTRA_HOME>/fleet-roles.json¤ overrides (¤orchestra help spawn¤).
 - **A scribe only for steps that need turns BETWEEN them (poll, retry, read-then-act) with NO judgement.** A batch one Bash call can run (for / &&) or a single call you run yourself:
   spawn + ¤worker_done¤ + delete cost more turns than they save. #476: scribe-able turns are a
-  ~6.4% ceiling, ≥49% is the static prefix: keep this file small, ¤orchestra handoff¤ late, §0a. Shape: ¤orchestra spawn --name
+  ~6.4% ceiling, ≥49% is the static prefix: keep this file small, ¤orchestra agent handoff¤ late, §0a. Shape: ¤orchestra workspace spawn --name
   scribe-<object> --task "<body text or absolute path, run id, fixed commands, ledger #N>"¤; it ends with ¤worker_done --cap¤, then
   you delete it. A scribe's ¤state set¤ never carries ¤--accept-merged¤, ¤--json¤ or ¤mergedAccepted¤ (guard-denied).
 - **Tool limits — the PreToolUse role guard** (exit 2, ¤[orchestra] BLOCKED (role: …): <reason>¤)
@@ -103,16 +103,16 @@ The role is the ¤--name¤ prefix the spawner gave (§1): ¤ops-¤ coordinator,
 
 ## 0a. Two tiers when a human sits on the orchestrator: LEAD and OPS
 
-Run ¤orchestra whoami¤ first (role and run). A **mission** is the run of a top-level agent (the **LEAD**: no parent, talks to the human); a **vague** is
-the run of an **OPS** (has a parent, spawned its own: one batch of tickets). Roles follow position.
+Run ¤orchestra workspace whoami¤. A **mission** is the run of a top-level agent (the **LEAD**: no parent); a **vague** is
+the run of an **OPS** (has a parent, spawned its own: one batch of tickets).
 
-- **A LEAD never coordinates a vague directly (ADR 0012):** a multi-ticket vague goes through an OPS (¤orchestra spawn¤ one with the vague as its task), or inline/plain-spawn; an OPS fans out directly under itself. ONE self-contained task → plain ¤orchestra spawn¤.
+- **A LEAD never coordinates a vague directly (ADR 0012):** a multi-ticket vague goes through an OPS (¤orchestra workspace spawn¤ one), or inline/plain-spawn; an OPS fans out directly under itself. ONE self-contained task → plain ¤orchestra workspace spawn¤.
 - **LEAD**: quiet, freezes specs with the human before the wave, gets only MILESTONE digests, answers by
   PULLING the ledger; **its report to the human is a TEAM LEAD'S SYNTHESIS**: ~5 lines, links not shas, done / next / needs their call (format: the reference below). **OPS**: opens the ledger, absorbs ALL fleet pings, merges on the §4 rule, runs the
   close-out, keeps the ledger's NEXT current. **Ops→lead digests are ≤5 headline lines**; the body is a ledger comment.
 - **A decision you cannot make yourself**: take the REVERSIBLE default, apply it and write it in your ledger
   comment (¤AskUserQuestion¤ is denied, see Roles). Only a spec-axis change, an irreversible act or anything
-  outside the repo is a ledger **§Open-questions entry** + ONE-LINE ping (¤orchestra ask¤ UP one level);
+  outside the repo is a ledger **§Open-questions entry** + ONE-LINE ping (¤orchestra bus ask¤ UP one level);
   ask ONCE, **poll §Decisions** before any re-ask, never address the human; meanwhile WORK ON WHAT DOESN'T DEPEND ON IT.
 - **Ops dies mid-wave** → respawn ops pointed at the ledger number, its first act ¤orchestra fanout resume¤
   (exit 0 = the state file matches git + gh; 2 = divergences reported, never auto-corrected: settle each with
@@ -120,7 +120,7 @@ the run of an **OPS** (has a parent, spawned its own: one batch of tickets). Rol
 - **No incoming message = no next turn, EVER.** An OPS whose §NEXT waits on something that will NOT arrive as a
   bus row (a background rig, CI) arms a ScheduleWakeup before ending its turn — never for fleet traffic.
   **Every spawned agent's final report goes out in the SAME turn as the final act.**
-- **A long-lived member re-reads its whole context every turn** → ¤orchestra handoff --summary-file <path>¤
+- **A long-lived member re-reads its whole context every turn** → ¤orchestra agent handoff --summary-file <path>¤
   (STATE, NEXT STEPS, REFS, NOT VERIFIED, each non-empty), then END YOUR TURN: the host starts a fresh
   session in the SAME workspace, worktree, branch and run. Refused, nothing ended: ¤handoff-summary-invalid¤
   (fix the section), ¤handoff-outside-run¤ (not in an open run), ¤handoff-unvouched¤ (run it yourself).
@@ -169,7 +169,7 @@ Churn burns a fleet's tokens and wall-clock. Caps, carried in every brief:
 
 - **Every report, verdict and blocking question lands as a LEDGER COMMENT**; the message channel
   carries ONE thing: the ping "new comment on ledger". **The FINAL report's ping is
-  ¤orchestra send --type worker_done --cap "$(orchestra token)"¤, never ¤status¤**, in the SAME turn as the
+  ¤orchestra bus send --type worker_done --cap "$(orchestra bus token)"¤, never ¤status¤**, in the SAME turn as the
   final act: the host counts a dispatched task finished ONLY on its ¤worker_done¤ (#160); a status-only close leaves it unreleased.
 - **Fixed report format, ≤15 lines:** ¤STATE: <tip via ls-remote>¤ · each gate
   as ¤command → exact counts/RC¤ side by side · findings · NOT VERIFIED. Only the **delta since the last report**.
@@ -197,7 +197,7 @@ Gate rhythm:
   and answers in the nomination comment: for each headline claim, what observation would DIFFER on a broken
   build; did the unfixed arm actually FAIL through the same rig; does any test assert the thing the ticket
   promises. No answers, no nomination. **Then a fresh-context PRE-REVIEW:** ONE in-process reviewer
-  subagent (Agent tool, not an ¤orchestra spawn¤) on its diff + the ticket, flagging only correctness/ticket-promise gaps; BLOCKING/MAJOR fixed before nominating, the rest listed in the nomination.
+  subagent (Agent tool, not an ¤orchestra workspace spawn¤) on its diff + the ticket, flagging only correctness/ticket-promise gaps; BLOCKING/MAJOR fixed before nominating, the rest listed in the nomination.
 <!--/sw-->
 <!--sw verifier=on-->
 - **Gate merge candidates, not pushes.** The verifier gates when the coordinator names a candidate ref.
@@ -223,25 +223,25 @@ Gate rhythm:
 
 ## 0c. The fleet bus (every live run is all-ON)
 
-Every run is all-ON (six switches; mail cannot be switched off). Mail: ¤orchestra send --type <kind> [--to <handle>] [--thread <id>] <body>¤ (a long body:
-¤--body-file <path>¤; an unknown ¤--option¤ is refused, never sent as text); pull with ¤orchestra check¤, confirm with
-¤orchestra ack <lot-id>¤ (only the reader acks) or ¤orchestra check --ack-previous¤. ¤orchestra message¤ is refused for every target (except ¤--emergency <id> <text>¤); agents with no common ancestry may
+Every run is all-ON (six switches; mail cannot be switched off). Mail: ¤orchestra bus send --type <kind> [--to <handle>] [--thread <id>] <body>¤ (a long body:
+¤--body-file <path>¤; an unknown ¤--option¤ is refused, never sent as text); pull with ¤orchestra bus check¤, confirm with
+¤orchestra bus ack <lot-id>¤ (only the reader acks) or ¤orchestra bus check --ack-previous¤. ¤orchestra bus message¤ is refused for every target (except ¤--emergency <id> <text>¤); agents with no common ancestry may
 send each other ¤status¤ and ¤ask¤ only. **Only a real task assignment is ¤--type dispatch¤: it mints a
 capability and SUPERSEDES the recipient's previous one** — orders, pings and FYIs are ¤status¤; the one final
 <!--sw seatRecords=off-->
 report of a dispatched task is ¤worker_done --cap¤ (§0b). A worker sends gate failures, decision asks and ONE
-final report, nothing per phase. A coordinator waits for a verdict with ¤orchestra check --run <your run id>¤, never by counting ledger comments.
+final report, nothing per phase. A coordinator waits for a verdict with ¤orchestra bus check --run <your run id>¤, never by counting ledger comments.
 <!--/sw-->
 <!--sw seatRecords=on-->
-report of a dispatched task is ¤worker_done --cap¤ (§0b). A coordinator waits for a verdict with ¤orchestra check --run <your run id>¤, never by counting ledger comments.
+report of a dispatched task is ¤worker_done --cap¤ (§0b). A coordinator waits for a verdict with ¤orchestra bus check --run <your run id>¤, never by counting ledger comments.
 <!--/sw-->
 
-→ **Read ¤references/fleet-bus.md¤ when a message does not arrive, before ¤orchestra ask¤ / ¤gate¤ / ¤token¤, or on a ¤=OFF¤ notice line.**
+→ **Read ¤references/fleet-bus.md¤ when a message does not arrive, before ¤orchestra bus ask¤ / ¤gate¤ / ¤token¤, or on a ¤=OFF¤ notice line.**
 
 ## 1. Split and brief
 
 Break the feature into 2–4 self-contained subtasks, disjoint files. Each brief is standalone: goal, files, definition of done, ledger pointer. The COMMON CONTRACT (the two pull-first rules, the §0b report format and self-gate + pre-review, "reports are ledger comments + ping <your-ws-id>; the final one
-pings with ¤worker_done --cap "$(orchestra token)"¤", "outward actions stay with the coordinator") lives ONCE in the ledger's **Briefing** section; every spawn prompt says "the contract is
+pings with ¤worker_done --cap "$(orchestra bus token)"¤", "outward actions stay with the coordinator") lives ONCE in the ledger's **Briefing** section; every spawn prompt says "the contract is
 the Briefing section of ledger #N — pull it first".
 
 <!--sw seatRecords=on-->
@@ -260,9 +260,9 @@ the Briefing section of ledger #N — pull it first".
 **Routing rule: a gap found in an upstream is fixed by a follow-up ON the upstream, never by changing the dependent's spec interface (the one it was specified and tested against); a follow-up that must change the frozen interface goes through a ledger decision first.**
 
 <!--/sw-->
-**The spawner names the child at spawn** — ¤orchestra spawn --name <rôle>-<object>-<ticket>¤
-(¤orchestra-spawn¤ skill); the prefix IS the role. You rename it when its scope grows
-(¤orchestra rename <ws-id> <name>¤); every brief says "your name is set by your parent". A fleet nests under the coordinator; ¤--detached¤ is for one-offs.
+**The spawner names the child at spawn** — ¤orchestra workspace spawn --name <rôle>-<object>-<ticket>¤
+the prefix IS the role. You rename it when its scope grows
+(¤orchestra workspace rename¤); every brief says "your name is set by your parent". A fleet nests under the coordinator; ¤--detached¤ is for one-offs.
 
 **Done when:** every brief names your literal workspace id and its file set, shared files marked as seams (§4).
 
@@ -289,8 +289,7 @@ Code forces it; you do not spawn the writer.
 <!--/sw-->
 ## 2. Spawn the implementers
 
-One ¤orchestra spawn --name <rôle>-<object>-<ticket> --task "<brief>"¤ per subtask (flags: ¤orchestra-spawn¤
-skill); record each printed workspace id + branch in the ledger.
+One ¤orchestra workspace spawn --name <rôle>-<object>-<ticket> --task "<brief>"¤ per subtask; record each printed workspace id + branch in the ledger.
 <!--sw seatRecords=on-->
 
 **Launch implementers with ¤orchestra fanout start¤** (one per plan ticket with no live implementer; a dead one is respawned on its branch): the brief is rendered by code — the ticket, its interfaces with versions, the base, the run's decisions, and its rules file ¤${FANOUT_IMPLEMENTER_SKILL_PATH}¤ (the self-gate, the pre-review, the nomination, the reports; it tells the implementer NOT to load ¤verified-fanout¤: that skill is yours). No flag takes free text — your words go in ¤state set --run-decision¤. An implementer you hand-spawn gets that file named in its brief.
@@ -507,7 +506,7 @@ calls, never one: the role guard denies a check (¤verify-landed¤, ¤gh pr chec
 ¤rev-list¤…) chained with a destructive act (delete, force-push, merge, ¤branch -D¤,
 ¤worktree remove¤) in ONE command — run the check, read it, THEN act in a second call (the LEAD, role-less, is unguarded: its discipline).
 
-**Gate a delete on BOTH checks, not on ¤verify-landed¤ alone.** ¤orchestra verify-landed <ws> --into <integration>¤ (the default target is YOUR branch) exits ¤0¤ landed /
+**Gate a delete on BOTH checks, not on ¤verify-landed¤ alone.** ¤orchestra workspace verify-landed <ws> --into <integration>¤ (the default target is YOUR branch) exits ¤0¤ landed /
 ¤2¤ not-landed / ¤1¤ could-not-check — gate on ¤$? == 0¤. Porcelain is never literally empty in Orchestra worktrees: filter the generated
 noise (¤.claude/skills/orchestra-*¤, ¤.claude/skills/verified-fanout¤), judge every other line; rescue an orphan
 by committing it to the agent's own branch and verify **by content**.
@@ -516,7 +515,7 @@ Then confirm each deliverable **file** exists on the integration branch, and re-
 rather than inheriting it from the agent's first report (¤orchestra fanout resume¤ re-derives it for every
 ticket of the state file). When your check contradicts a specific claim, run a second check with a different reference before speaking.
 
-**A wave is closed only when the LEAD has itself gated and deleted the OPS workspace and ¤orchestra peers¤ greps ZERO wave workspaces (plus one grep for a workspace that must still exist); then close the ledger.**
+**A wave is closed only when the LEAD has itself gated and deleted the OPS workspace and ¤orchestra workspace peers¤ greps ZERO wave workspaces (plus one grep for a workspace that must still exist); then close the ledger.**
 
 **Done when:** both commands print nothing, every deliverable file resolves on the integration tip, and each agent's name still fits.
 

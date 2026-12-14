@@ -117,37 +117,37 @@ const reply = (extra: Record<string, unknown>, frozenOn: string[], runExists = t
 const cap = { softBytes: 3 * GIB, hardBytes: 6 * GIB, scopes: 2, supported: true };
 
 test('memory cap ON for the run: the line shows the levels, that it applies at the next session start, and the live scope count; the switch table row is ON', needsBuild, () => {
-  const r = driveCli(['bus-status'], reply({ memoryCap: cap }, ['memoryCap']), { runIdEnv: 'wave-h' });
+  const r = driveCli(['bus', 'status'], reply({ memoryCap: cap }, ['memoryCap']), { runIdEnv: 'wave-h' });
   assert.equal(r.code, 0, r.stderr);
   assert.match(r.stdout, /^memory cap: ON for this run \(frozen\) — hard 6\.0 GB \(kernel kill, no swap\) · soft 3\.0 GB \(warning level, no kernel throttle\); read at each member's next session start, running sessions keep what they started with · 2 member scope\(s\) live$/m);
   assert.match(r.stdout, /memory_cap\s+ON\s+OFF/, 'frozen ON, live OFF — the table row exists under its wire name');
 });
 
 test('memory cap OFF for the run (the default): says OFF and that no member scope exists; a run with NO row says nothing is frozen', needsBuild, () => {
-  const off = driveCli(['bus-status'], reply({ memoryCap: cap }, []), { runIdEnv: 'wave-h' });
+  const off = driveCli(['bus', 'status'], reply({ memoryCap: cap }, []), { runIdEnv: 'wave-h' });
   assert.match(off.stdout, /^memory cap: OFF for this run \(frozen\) — no member scope/m);
-  const norun = driveCli(['bus-status'], reply({ memoryCap: cap }, [], false), { runIdEnv: 'standalone' });
+  const norun = driveCli(['bus', 'status'], reply({ memoryCap: cap }, [], false), { runIdEnv: 'standalone' });
   assert.match(norun.stdout, /^memory cap: no run — nothing frozen/m);
 });
 
 test('an app that sends no memoryCap (older build): no `memory cap:` line, the rest of the output unchanged', needsBuild, () => {
-  const r = driveCli(['bus-status'], reply({}, ['memoryCap']), { runIdEnv: 'wave-h' });
+  const r = driveCli(['bus', 'status'], reply({}, ['memoryCap']), { runIdEnv: 'wave-h' });
   assert.doesNotMatch(r.stdout, /memory cap:/);
   assert.match(r.stdout, /^memory: 4\.2 GB available/m);
 });
 
 test('D1 must-FAIL on master: the guard says "due now: none" but the bus has a run under a memory Pause ⇒ `memory Pause IN EFFECT`, never `memory Pause none`', needsBuild, () => {
   const paused = [{ runId: '36773f53-0000-4000-8000-000000000000', label: 'bloc2-ops', since: Date.UTC(2026, 9, 8, 12, 51), resuming: false }];
-  const r = driveCli(['bus-status'], reply({ memoryCap: cap, memoryPausedRuns: paused }, ['memoryCap']), { runIdEnv: 'wave-h' });
+  const r = driveCli(['bus', 'status'], reply({ memoryCap: cap, memoryPausedRuns: paused }, ['memoryCap']), { runIdEnv: 'wave-h' });
   assert.match(r.stdout, /memory Pause IN EFFECT on 1 run\(s\) \(bloc2-ops\) since 2026-10-08T12:51:00\.000Z \(lifts above 6\.0 GB\)/);
   assert.doesNotMatch(r.stdout, /memory Pause none/);
-  const none = driveCli(['bus-status'], reply({ memoryCap: cap, memoryPausedRuns: [] }, ['memoryCap']), { runIdEnv: 'wave-h' });
+  const none = driveCli(['bus', 'status'], reply({ memoryCap: cap, memoryPausedRuns: [] }, ['memoryCap']), { runIdEnv: 'wave-h' });
   assert.match(none.stdout, /memory Pause none \(due below 3\.0 GB\)/, 'control: no run paused ⇒ none');
 });
 
 test('review m: scopes with NO limit applied and an unsupported host are shown — never a silent "ON … 2 live"', needsBuild, () => {
-  const r = driveCli(['bus-status'], reply({ memoryCap: { ...cap, scopes: 4, unlimited: 1 } }, ['memoryCap']), { runIdEnv: 'wave-h' });
+  const r = driveCli(['bus', 'status'], reply({ memoryCap: { ...cap, scopes: 4, unlimited: 1 } }, ['memoryCap']), { runIdEnv: 'wave-h' });
   assert.match(r.stdout, /4 member scope\(s\) live, 1 WITHOUT a limit applied$/m);
-  const un = driveCli(['bus-status'], reply({ memoryCap: { ...cap, scopes: null, supported: false, unsupportedReason: 'systemd-run not found on PATH' } }, ['memoryCap']), { runIdEnv: 'wave-h' });
+  const un = driveCli(['bus', 'status'], reply({ memoryCap: { ...cap, scopes: null, supported: false, unsupportedReason: 'systemd-run not found on PATH' } }, ['memoryCap']), { runIdEnv: 'wave-h' });
   assert.match(un.stdout, /NOT TRACKED on this host \(systemd-run not found on PATH\)/);
 });

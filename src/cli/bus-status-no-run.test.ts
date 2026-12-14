@@ -116,7 +116,7 @@ const reply = (runExists: string) => `return {
 };`;
 
 test('bus-status on a run with no run row: says so, frozen column is "—", never OFF', needsBuild, () => {
-  const r = driveCli(['bus-status'], reply('runExists: false,'), { runIdEnv: 'standalone-ws' });
+  const r = driveCli(['bus', 'status'], reply('runExists: false,'), { runIdEnv: 'standalone-ws' });
   assert.equal(r.code, 0, r.stderr);
   assert.equal(r.seen[0].runId, 'standalone-ws');
   assert.match(r.stdout, /run: standalone-ws — no such run \(no row in the bus 'runs' table\)/);
@@ -126,7 +126,7 @@ test('bus-status on a run with no run row: says so, frozen column is "—", neve
 });
 
 test('bus-status on an existing run frozen OFF still prints OFF', needsBuild, () => {
-  const r = driveCli(['bus-status'], reply('runExists: true,'), { runIdEnv: 'real-run' });
+  const r = driveCli(['bus', 'status'], reply('runExists: true,'), { runIdEnv: 'real-run' });
   assert.equal(r.code, 0, r.stderr);
   assert.match(r.stdout, /^run: real-run\n/m);
   assert.doesNotMatch(r.stdout, /no such run/);
@@ -134,7 +134,7 @@ test('bus-status on an existing run frozen OFF still prints OFF', needsBuild, ()
 });
 
 test('bus-status against an older app (no runExists field) keeps the previous rendering', needsBuild, () => {
-  const r = driveCli(['bus-status'], reply(''), { runIdEnv: 'old-app-run' });
+  const r = driveCli(['bus', 'status'], reply(''), { runIdEnv: 'old-app-run' });
   assert.equal(r.code, 0, r.stderr);
   assert.doesNotMatch(r.stdout, /no such run/);
   assert.match(r.stdout, /wake\s+OFF\s+ON/);
@@ -145,7 +145,7 @@ test('bus-status against an older app (no runExists field) keeps the previous re
 test('bus-status prints a HELD run: since <iso> by <holder> (F3)', needsBuild, () => {
   // MUTANT: the CLI ignores heldAt/heldBy → no `hold:` line → RED.
   const r = driveCli(
-    ['bus-status'],
+    ['bus', 'status'],
     reply('runExists: true, heldAt: 1700000000000, heldBy: "alice",'),
     { runIdEnv: 'held-run' },
   );
@@ -156,14 +156,14 @@ test('bus-status prints a HELD run: since <iso> by <holder> (F3)', needsBuild, (
 test('bus-status on a held run with an unknown holder says "unknown", and a NOT-held run prints no hold line (F3)', needsBuild, () => {
   // MUTANT: print the hold line unconditionally / print "by null" → RED.
   const unknown = driveCli(
-    ['bus-status'],
+    ['bus', 'status'],
     reply('runExists: true, heldAt: 1700000000000, heldBy: null,'),
     { runIdEnv: 'held-run' },
   );
   assert.match(unknown.stdout, /^hold: HELD since .* by unknown/m);
   assert.doesNotMatch(unknown.stdout, /by null/);
   const open = driveCli(
-    ['bus-status'],
+    ['bus', 'status'],
     reply('runExists: true, heldAt: null, heldBy: null,'),
     { runIdEnv: 'open-run' },
   );

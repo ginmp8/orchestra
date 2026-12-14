@@ -1,3 +1,4 @@
+import { GRAMMAR_NOTICE } from '../shared/cli-aliases.ts';
 import path from 'node:path';
 import { erroredInfoOf } from './turn-error-retry';
 import os from 'node:os';
@@ -359,7 +360,7 @@ export async function createWorkspace(
   defaultKind: ModelDefaultKind = 'workspace',
   /** #382: `namedBy` = the id of the agent that NAMED this workspace at `orchestra spawn --name` (→ `namedByParent`). Absent → today's record.
    *  `exactName` = the agent route: when the requested name and all its suffixes are taken, REFUSE instead of falling back to a random branch. */
-  naming?: { namedBy?: string; exactName?: boolean; /** #587 PR B: a respawn on the ticket's branch — the requested name IS the existing branch (no suffix pick). Set only by `fanout start`. */ reuseBranch?: boolean; /** #612: a no-agent workspace — `orchestra spawn --no-agent --run-command`. Main-side only (never a renderer field). */ noAgent?: { runCommand: string }; /** #850: a Slack demande's workspace (a fil lié) — carries the `orchestra slack reply` session notice from its first start. */ slackFilLie?: boolean },
+  naming?: { namedBy?: string; exactName?: boolean; /** #587 PR B: a respawn on the ticket's branch — the requested name IS the existing branch (no suffix pick). Set only by `fanout start`. */ reuseBranch?: boolean; /** #612: a no-agent workspace — `orchestra workspace spawn --no-agent --run-command`. Main-side only (never a renderer field). */ noAgent?: { runCommand: string }; /** #850: a Slack demande's workspace (a fil lié) — carries the `orchestra slack reply` session notice from its first start. */ slackFilLie?: boolean },
   /** #401: asks the agent spawn route which profil navigateur this workspace inherits. Called SYNCHRONOUSLY at the record build — after the worktree
    *  exists (the slow part), with no `await` before the first upsert — so a human detach / switch of the parent meanwhile is honoured. Deliberately not
    *  a {@link CreateWorkspaceInput} field: that type crosses the renderer IPC. */
@@ -544,7 +545,7 @@ export async function createWorkspace(
  * session-start hooks. */
 const ORCHESTRATOR_BRIEF_HEAD =
   "You are an orchestrator. Your job is to coordinate work across other agents rather than edit code yourself. " +
-  "Break the user's goal into independent pieces and delegate each to a fresh worktree+agent with `orchestra spawn` (see the orchestra-spawn skill). " +
+  "Break the user's goal into independent pieces and delegate each to a fresh worktree+agent with `orchestra workspace spawn` (see the orchestra-spawn skill). " +
   `Every spawn MUST carry \`--name\`: the child is named \`${NAME_CONVENTION}\` — you name it (the child is not asked to rename itself), no wave codes in the name. `;
 
 /** The repo paragraph, which differs by sub-state: a repo-less coordinator must
@@ -554,13 +555,13 @@ function orchestratorRepoParagraph(
   ws: Pick<Workspace, 'repoPath' | 'branch' | 'baseBranch'>,
 ): string {
   if (!ws.repoPath) {
-    return 'You have no repo of your own, so every `orchestra spawn` MUST pass an explicit `--repo <path>` naming a repo orchestra already knows about (and optionally `--base <branch>`). ';
+    return 'You have no repo of your own, so every `orchestra workspace spawn` MUST pass an explicit `--repo <path>` naming a repo orchestra already knows about (and optionally `--base <branch>`). ';
   }
   const repoName = path.basename(ws.repoPath);
   return (
     `You own a checkout of the ${repoName} repo, on branch ${ws.branch}${ws.baseBranch ? ` (cut from ${ws.baseBranch})` : ''} — it is your working directory. ` +
     'READ it freely — its docs, notes, scripts and its git-tracked .claude/skills project skills are yours to use for planning and for briefing children, and they update with `git pull`. ' +
-    'A bare `orchestra spawn` INHERITS this repo, so you pass `--repo <path>` only when a child works in a DIFFERENT repo. ' +
+    'A bare `orchestra workspace spawn` INHERITS this repo, so you pass `--repo <path>` only when a child works in a DIFFERENT repo. ' +
     'Your checkout is for coordinating — reading, planning, and integration work that belongs to THIS branch. Delegate implementation to children rather than doing it here. '
   );
 }
@@ -571,16 +572,16 @@ export function orchestratorBrief(
   return (
   ORCHESTRATOR_BRIEF_HEAD +
   orchestratorRepoParagraph(ws) +
-  'Because THIS session is an orchestrator, spawn children WITHOUT `--detached` so they nest under you in the sidebar — `--detached` is only for spawning from a plain (non-orchestrator) scratch session and would pop the child out top-level. If a child was spawned detached by mistake, repair it with `orchestra attach <child-id> ' +
+  'Because THIS session is an orchestrator, spawn children WITHOUT `--detached` so they nest under you in the sidebar — `--detached` is only for spawning from a plain (non-orchestrator) scratch session and would pop the child out top-level. If a child was spawned detached by mistake, repair it with `orchestra workspace attach <child-id> ' +
   "<this-session's-id>`. " +
-  'Track the agents you spawn with `orchestra peers` (status + the one-line status note each child sets), and follow up with `orchestra send --type status --to <id> <text>` (the bus is the only channel between agents: `orchestra message` is refused and points at `orchestra send`; only `orchestra message --emergency <id> <text>` survives, to push text into a reader that no longer reads its mail). ' +
-  'Child reporting is PULL-BASED: nothing auto-notifies you when a child makes progress or finishes — the harness Task/Agent auto-re-invoke applies only to harness subagents, never to `orchestra spawn` peers, and the idle/waiting status in `orchestra peers` is a between-tool-calls snapshot rather than a progress signal. So in EACH spawn prompt, instruct the child to report to you (`orchestra send --type status --to <your-id>`) on completion AND when it hits a blocking question; between those, poll it yourself with `orchestra peers`. ' +
+  'Track the agents you spawn with `orchestra workspace peers` (status + the one-line status note each child sets), and follow up with `orchestra bus send --type status --to <id> <text>` (the bus is the only channel between agents: `orchestra bus message` is refused and points at `orchestra bus send`; only `orchestra bus message --emergency <id> <text>` survives, to push text into a reader that no longer reads its mail). ' +
+  'Child reporting is PULL-BASED: nothing auto-notifies you when a child makes progress or finishes — the harness Task/Agent auto-re-invoke applies only to harness subagents, never to `orchestra workspace spawn` peers, and the idle/waiting status in `orchestra workspace peers` is a between-tool-calls snapshot rather than a progress signal. So in EACH spawn prompt, instruct the child to report to you (`orchestra bus send --type status --to <your-id>`) on completion AND when it hits a blocking question; between those, poll it yourself with `orchestra workspace peers`. ' +
   'To stop or pause a wave or a fleet: `orchestra run pause` (soft) or `orchestra run pause --hard` — never a message asking it to stop. ' +
-  "Follow-up work in an area a child agent already owns goes back to THAT child (`orchestra send`) — route it to the owner however small it looks. " +
+  "Follow-up work in an area a child agent already owns goes back to THAT child (`orchestra bus send`) — route it to the owner however small it looks. " +
   'For a milestone-sized piece that itself needs several agents, you may create a SUB-orchestrator: spawn it with a brief that tells it to delegate — the first agent it spawns makes it one (a role follows position in the tree, nothing to switch on), its branch becomes that milestone\'s integration branch and the agents IT spawns nest beneath it. Keep the tree shallow: at most one sub-orchestrator level. ' +
   spawnedModelBriefLine(store.getModelDefaults().spawned) +
   ' Do NOT downgrade implementation workers to save tokens — that trade is the user\'s call to make, not yours. Maintain a swarm FIELD GUIDE (see the orchestra-spawn skill) — a line-budgeted notes file injected into every child at session start — so conventions and pitfalls reach all siblings without per-child messages. ' +
-  'Close the loop before reporting anything as done: a child\'s "done"/"merged" report is a claim, not a state — agents keep committing after they report. Every child must end in one of two EXPLICIT states: LANDED — run `orchestra verify-landed <child-id> --into <branch-it-merged-into>` and require 0 unmerged commits — or INTENTIONALLY UNMERGED, for work whose brief said not to merge (a spike, an experiment, evidence-gathering); state that disposition when you close it. The only forbidden outcome is the silent third state: a child believed merged that isn\'t. ' +
+  'Close the loop before reporting anything as done: a child\'s "done"/"merged" report is a claim, not a state — agents keep committing after they report. Every child must end in one of two EXPLICIT states: LANDED — run `orchestra workspace verify-landed <child-id> --into <branch-it-merged-into>` and require 0 unmerged commits — or INTENTIONALLY UNMERGED, for work whose brief said not to merge (a spike, an experiment, evidence-gathering); state that disposition when you close it. The only forbidden outcome is the silent third state: a child believed merged that isn\'t. ' +
   'Start by asking the user what they want orchestrated and which repo(s) the work belongs in.'
   );
 }
@@ -855,7 +856,7 @@ async function teardownWorkspace(ws: Workspace, opts: DeleteOptions = {}): Promi
   stopPty(`${id}:run`);
   stopPty(`${id}:nvim`);
   removeAgentTmpDir(id);
-  destroyBrowserPanel(id); // #396: every delete path (socket `orchestra delete`, bulk, repo removal) — its tabs and popup windows must not outlive it
+  destroyBrowserPanel(id); // #396: every delete path (socket `orchestra workspace delete`, bulk, repo removal) — its tabs and popup windows must not outlive it
 
   // Scratch sessions are a plain directory with no git worktree and no repo
   // (hence no archive script). Tear the directory down directly — confined to
@@ -1590,7 +1591,7 @@ export async function dispatchSpawnRequest(
     return {
       ok: false,
       error:
-        'no repo: pass an explicit repoPath (this session owns no checkout to inherit — a repo ASSOCIATION only groups it in the sidebar and is deliberately not inherited; `orchestra adopt-repo` gives a coordinator a real checkout)',
+        'no repo: pass an explicit repoPath (this session owns no checkout to inherit — a repo ASSOCIATION only groups it in the sidebar and is deliberately not inherited; `orchestra workspace adopt-repo` gives a coordinator a real checkout)',
     };
   // #401: the profile pass is decided at the RECORD BUILD (`createWorkspace` calls this thunk synchronously, after the slow worktree add), from the LIVE
   // records: the caller's `browserProfileId` and the profile list are read here, never taken from the CLI, and the caller must be the live session of `from`
@@ -1619,7 +1620,7 @@ export async function dispatchSpawnRequest(
     startError: cause,
     error:
       `the agent failed to start: ${cause}. Workspace ${branch} (${id}) was kept, stopped, ` +
-      `with its task retained — fix the cause, then restart it (\`orchestra restart ${id}\`).`,
+      `with its task retained — fix the cause, then restart it (\`orchestra agent restart ${id}\`).`,
     ...recorded, // #435: the dispatch stays on the bus (a restart re-delivers the task, never a second dispatch)
     ...profileReport(), // #401: a kept child still says what became of its profile
   });
@@ -3567,7 +3568,7 @@ if [ "\$count" -ge 1 ]; then
 cat <<EOF
 [orchestra] The work for this workspace should now be coming into focus. Its branch is '\$branch', named early before the task was fully defined. Now that the work to implement is well-defined, REFINE the branch name to match it precisely. Run this exact command (do NOT use 'git branch -m'):
 
-  orchestra rename "\\\$ORCHESTRA_WS_ID" "<refined-branch-name>"
+  orchestra workspace rename "\\\$ORCHESTRA_WS_ID" "<refined-branch-name>"
 
 On success it prints "Renamed to <final-name>". Pick a short kebab-case name (3-6 words) reflecting the concrete task, e.g. fix-checkout-double-charge, add-stripe-webhook-retry. This is the final auto-rename — after it, only rename again if the user explicitly asks.
 EOF
@@ -3575,7 +3576,7 @@ else
 cat <<EOF
 [orchestra] This workspace is on the auto-generated branch '\$branch'. Rename it NOW, on this very first prompt, to a provisional name reflecting your best current understanding of the work — do not wait until the task is fully specified. You'll get one more chance to refine the name once the work is well-defined. Run this exact command (do NOT use 'git branch -m'):
 
-  orchestra rename "\\\$ORCHESTRA_WS_ID" "<new-branch-name>"
+  orchestra workspace rename "\\\$ORCHESTRA_WS_ID" "<new-branch-name>"
 
 On success it prints "Renamed to <final-name>" (orchestra renames the real git branch for you — do NOT also run 'git branch -m'); on failure it prints an error. Pick a short kebab-case name (3-6 words), e.g. fix-checkout-typo, add-stripe-webhook-retry, route-demande-accessoire. Name it the moment you can — an approximate name now beats a perfect name later.
 EOF
@@ -3642,7 +3643,7 @@ words (what the child works on), never internal wave codes (\`h1\`, \`q9\`, \`g1
 \`fu\`, \`r4\`); end with the ticket number when there is one. A spawn without
 \`--name\`, or whose name does not start with a rôle, is REFUSED and creates
 nothing. The child is never nudged to rename itself: the name is YOURS to change
-later (\`orchestra rename <id> <name>\`). A name already taken is suffixed (\`-2\`,
+later (\`orchestra workspace rename <id> <name>\`). A name already taken is suffixed (\`-2\`,
 \`-3\`…) — the CLI prints the FINAL branch. Flat names only (no \`/\`), 79 characters max.
 
 Run this exact command (the \`orchestra\` CLI reads \$ORCHESTRA_SOCK /
@@ -3650,18 +3651,18 @@ Run this exact command (the \`orchestra\` CLI reads \$ORCHESTRA_SOCK /
 
 \`\`\`bash
 # nested under me (default) — I am tracking this child's work
-orchestra spawn --name impl-politique-nommage-381 --task "<full self-contained instructions for the new agent>"
+orchestra workspace spawn --name impl-politique-nommage-381 --task "<full self-contained instructions for the new agent>"
 
 # top-level — the user asked for a standalone/independent/separate workspace
-orchestra spawn --detached --name explo-lenteur-sidebar --task "<full self-contained instructions>"
+orchestra workspace spawn --detached --name explo-lenteur-sidebar --task "<full self-contained instructions>"
 \`\`\`
 
 The CLI REFUSES the spawn when the task text asks for a standalone agent but
 \`--detached\` is missing. That check only sees the brief you wrote, not the
 user's request, so it is a backstop — you still make the call above.
 
-Got it wrong? \`orchestra detach <id>\` pops an already-spawned child out to its
-own section (\`orchestra attach <id> <parentId>\` nests it back). Neither
+Got it wrong? \`orchestra workspace detach <id>\` pops an already-spawned child out to its
+own section (\`orchestra workspace attach <id> <parentId>\` nests it back). Neither
 interrupts the running agent; verify via the workspace's \`parentId\` rather than
 trusting the command output.
 
@@ -3673,13 +3674,13 @@ and exits non-zero.
 on the bus — from you to the new agent, in the run you coordinate — BEFORE the
 agent starts, and prints \`Task recorded as your dispatch #<seq> to <id> (run <run>).\`
 Nothing else to do: the child reports with
-\`orchestra send --type worker_done --to <your-id> --cap "\$(orchestra token)" "<report>"\`
+\`orchestra bus send --type worker_done --to <your-id> --cap "\$(orchestra bus token)" "<report>"\`
 and it is accepted. Tell the child to end that way in the brief. If the bus write
 fails, the spawn is REFUSED (non-zero, the workspace removed — no agent runs
 without its dispatch). A \`--detached\` child has no parent and no dispatch. Sending
-your own \`orchestra send --type dispatch --to <child-id>\` later RE-TASKS it:
+your own \`orchestra bus send --type dispatch --to <child-id>\` later RE-TASKS it:
 the new dispatch supersedes the spawn's (the child fetches the live token with
-\`orchestra token\`; a token fetched before is refused).
+\`orchestra bus token\`; a token fetched before is refused).
 
 Optional flags:
 - \`--repo <abs path of another repo already added to orchestra>\` — spawn in a different repo.
@@ -3692,7 +3693,7 @@ Optional flags:
   initiative to economize — that trade-off is the user's call, not yours.
 - \`--profile <id|name>\` — start the child's browser panel signed in with the
   profil navigateur YOU hold (the human attaches one from your panel's URL bar;
-  see \`orchestra whoami\`). A profile you do not hold is refused with a warning
+  see \`orchestra workspace whoami\`). A profile you do not hold is refused with a warning
   and the child is still created, in navigation éphémère. Omitted = ephemeral.
 - \`--detached\` — create the workspace with NO parent, so it appears as its own
   top-level section grouped under its repo instead of nesting under you.
@@ -3709,14 +3710,14 @@ tree, and the first agent the NEW workspace spawns makes it an OPS (it owns a
 run of its own):
 
 \`\`\`bash
-orchestra spawn --name "ops-<milestone-in-human-words>" --task "<milestone brief: spawn your own agents for the pieces, report back to me>"   # prints the new <workspace-id>
+orchestra workspace spawn --name "ops-<milestone-in-human-words>" --task "<milestone brief: spawn your own agents for the pieces, report back to me>"   # prints the new <workspace-id>
 \`\`\`
 
 Its branch becomes the milestone's integration branch, the agents IT spawns
 nest beneath it, and you hold it to the same close-out standard as any child
-(\`orchestra verify-landed <workspace-id>\` — see \`orchestra-comms\`). Keep the
+(\`orchestra workspace verify-landed <workspace-id>\` — see \`orchestra-comms\`). Keep the
 tree shallow: at most one sub-orchestrator level — check with
-\`orchestra whoami\`: if YOU already have a parent, you are that level.
+\`orchestra workspace whoami\`: if YOU already have a parent, you are that level.
 
 ## Swarm field guide (orchestrators only)
 
@@ -3747,13 +3748,13 @@ hand one a message. A few \`orchestra\` CLI
 commands (each reads \$ORCHESTRA_SOCK / \$ORCHESTRA_WS_ID from your env, so they
 already know who you are). Keep any message self-contained — the peer does not
 share your conversation. The bus is the only channel between agents: you talk to
-a peer with \`orchestra send\` (§2).
+a peer with \`orchestra bus send\` (§2).
 
 ## 1. List the other agents
 
 \`\`\`bash
-orchestra peers            # id  branch  [ex]  repo  status   (ex = ex-<former name>, only when some peer was renamed)
-orchestra peers --stats    # + each git peer's committed diff vs its base (files/+/-)
+orchestra workspace peers            # id  branch  [ex]  repo  status   (ex = ex-<former name>, only when some peer was renamed)
+orchestra workspace peers --stats    # + each git peer's committed diff vs its base (files/+/-)
 \`\`\`
 
 Prints a table (yourself excluded), or \`No peer workspaces.\` when you are
@@ -3773,22 +3774,22 @@ To stop or pause a wave or a fleet: \`orchestra run pause\` (soft) or \`orchestr
 Every agent has a run, and the bus is the ONLY channel between agents:
 
 \`\`\`bash
-orchestra send --type status --to <peer-id> <your message...>
+orchestra bus send --type status --to <peer-id> <your message...>
 \`\`\`
 
 The bus is durable, ack'd and re-driven — a message survives the peer being
 stopped, mid-turn, or restarted.
 
 An agent you share no ancestry with (another top-level agent, a member of someone
-else's vague) takes the same plain \`orchestra send --type status --to <id>\` or
-\`orchestra ask --to <id>\` — no \`--run\`: it is filed in ITS run and wakes it. A
+else's vague) takes the same plain \`orchestra bus send --type status --to <id>\` or
+\`orchestra bus ask --to <id>\` — no \`--run\`: it is filed in ITS run and wakes it. A
 \`dispatch\` or a decision gate to it is refused (only a coordinator gives or
 withdraws the right to act).
 
-\`orchestra message <peer-id> <text...>\` is REFUSED for every peer; it prints the
-\`orchestra send\` to use instead. One escape survives:
+\`orchestra bus message <peer-id> <text...>\` is REFUSED for every peer; it prints the
+\`orchestra bus send\` to use instead. One escape survives:
 
-- \`orchestra message --emergency <peer-id> <text...>\` — an out-of-band poke that
+- \`orchestra bus message --emergency <peer-id> <text...>\` — an out-of-band poke that
   pushes the text into the peer's session, for a reader that no longer reads its mail
   (wedged, never checks). \`--emergency\` MUST be the leading token (anything after
   \`<peer-id>\` is the message body, verbatim).
@@ -3799,18 +3800,18 @@ The task you were spawned with is recorded on the bus as your parent's dispatch 
 you (#435), so you hold a capability. Report the end of your work with:
 
 \`\`\`bash
-orchestra send --type worker_done --to <parent-id> --cap "\$(orchestra token)" "<what is done, what is not>"
+orchestra bus send --type worker_done --to <parent-id> --cap "\$(orchestra bus token)" "<what is done, what is not>"
 \`\`\`
 
-\`orchestra token\` prints your CURRENT capability (each call rotates it — fetch it
+\`orchestra bus token\` prints your CURRENT capability (each call rotates it — fetch it
 once, right before the report) and works without \`--run\`, also when you spawned
 agents of your own. A report without a valid token is REJECTED and not recorded;
 a later dispatch from your parent supersedes the earlier token — run
-\`orchestra token\` again. Your own task is NOT in your inbox (already read).
+\`orchestra bus token\` again. Your own task is NOT in your inbox (already read).
 
 If YOU spawned children, you read their reports in your own run, but a \`status\` from a
 child that coordinates a run of its own is filed in THAT run: the wake order names it —
-read it with \`orchestra check --run <run-named-in-the-wake>\` (its \`worker_done\` to you
+read it with \`orchestra bus check --run <run-named-in-the-wake>\` (its \`worker_done\` to you
 always lands in your run).
 
 ## 3. Verify a delegated branch actually landed
@@ -3821,8 +3822,8 @@ loudly when those late commits strand. Before accepting delegated work as
 complete, ask git instead of the agent:
 
 \`\`\`bash
-orchestra verify-landed <peer-id>                  # against YOUR branch (you are a git worktree)
-orchestra verify-landed <peer-id> --into <branch>  # against an explicit branch in the peer's repo
+orchestra workspace verify-landed <peer-id>                  # against YOUR branch (you are a git worktree)
+orchestra workspace verify-landed <peer-id> --into <branch>  # against an explicit branch in the peer's repo
 \`\`\`
 
 Prints \`LANDED: … (0 unmerged)\` and exits 0 when every commit on the peer's
@@ -3841,7 +3842,7 @@ means the work has silently stranded: chase it before closing.
 ## 4. Identify yourself
 
 \`\`\`bash
-orchestra whoami
+orchestra workspace whoami
 \`\`\`
 
 Prints THIS workspace's own record: id, branch, kind, whether it can
@@ -3873,7 +3874,7 @@ orchestra run status [--run <id>] [--json]                 # phase, "N/M en paus
 A pause is a durable state on the bus that the HOST enforces — not a message you
 must obey. While a run is paused: no réveil, no new turn, no spawn into it
 (refused with \`run en pause — orchestra run resume --run <id>\`), an
-\`orchestra message --emergency\` to its members is parked in their inbox, liveness is silenced; the host
+\`orchestra bus message --emergency\` to its members is parked in their inbox, liveness is silenced; the host
 also snapshots each member's worktree (uncommitted + untracked, non-ignored work) to a pause
 ref \`refs/orchestra/pause/<run>/<ws>/<ts>\` without touching the worktree, its index
 or any branch, interrupts the turn and kills the tool processes it was running
@@ -3890,7 +3891,7 @@ at its next tool-result boundary (an \`[orchestra] PAUSE DOUCE\` text in a tool 
 \`pause\` bus row): **finish ONLY the command running now, start no other, commit + push your
 own work, then run \`orchestra run confirm pause\` and stop.** A member with no turn running
 is confirmed by the host. When everyone confirmed — or at 3 min — the host takes over (the
-Pause dure above) for every member, stragglers included. \`orchestra bus-status\` and \`run
+Pause dure above) for every member, stragglers included. \`orchestra bus status\` and \`run
 status\` print "N/M en pause — manquent : <who>" — nobody checks by hand. \`--hard\` cuts a
 douce short. Reprise is never automatic.
 
@@ -3901,7 +3902,7 @@ wait — do not retry in a loop.
 
 **Reprise is structured, never a mass wake.** \`run resume\` does not lift the
 pause for everyone: the host releases ONLY the coordinators of the run's subtree,
-top-down, and sends each a \`reprise\` bus row (read it with \`orchestra check\`) =
+top-down, and sends each a \`reprise\` bus row (read it with \`orchestra bus check\`) =
 the Bilan de pause of its wave. Every worker stays blocked (refused with \`run en
 pause\`) until ITS coordinator runs \`orchestra run release <ws>\` (or \`--all\`),
 which unblocks it and sends it its Consigne de reprise.
@@ -3915,7 +3916,7 @@ which unblocks it and sends it its Consigne de reprise.
   (\`git diff <head> <ref>\`). The commands it lists were KILLED — they are listed,
   never re-run for you: re-run one only if you still need it, after checking the
   tree. Then confirm: \`orchestra run confirm reprise\`.
-- \`orchestra bus-status\` shows "N/M repris — manquent : …" and who is still blocked.
+- \`orchestra bus status\` shows "N/M repris — manquent : …" and who is still blocked.
 `;
 
 const WORKSPACE_ADMIN_SKILL = `---
@@ -3930,13 +3931,13 @@ reads \$ORCHESTRA_SOCK from your env; run \`orchestra --help\` for exact
 signatures. This file carries what \`--help\` cannot: when to reach for each, and
 the constraint behind it.
 
-Discover ids with \`orchestra peers\` (the \`orchestra-comms\` skill).
+Discover ids with \`orchestra workspace peers\` (the \`orchestra-comms\` skill).
 
 ## Roles follow position
 
 An agent's role is its place in the tree, never a switch you flip: **no parent =
 LEAD**, **a parent and it owns a run = OPS**, **a parent and no run = worker**
-(\`orchestra whoami\` prints your role, your run and the run you are a member
+(\`orchestra workspace whoami\` prints your role, your run and the run you are a member
 of). The first agent an agent spawns makes it the owner of a run — that is what
 makes it an OPS — there is no command to run and none to undo it.
 
@@ -3947,7 +3948,7 @@ ${orchestratorBrief({ repoPath: '', branch: '', baseBranch: '' })}
 If this session owns a GIT WORKTREE, two of those rules bend: you DO have a repo
 (spawns inherit it, so \`--repo\` is only for targeting a DIFFERENT repo), and you
 keep the integration/implementation work that belongs to your own branch while
-delegating the rest — \`orchestra verify-landed <child-id>\` then checks children
+delegating the rest — \`orchestra workspace verify-landed <child-id>\` then checks children
 against THIS branch with no \`--into\` needed.
 
 Use the \`orchestra-spawn\` skill for each spawn, and \`orchestra-comms\` to
@@ -3960,8 +3961,8 @@ spawn — one created earlier by you or another agent. ANY agent is a valid
 parent: it does not have to have spawned anything yet.
 
 \`\`\`bash
-orchestra attach <workspace-id> <parent-id>
-orchestra detach <workspace-id>          # back to its own repo section, as the lead of a mission of its own
+orchestra workspace attach <workspace-id> <parent-id>
+orchestra workspace detach <workspace-id>          # back to its own repo section, as the lead of a mission of its own
 \`\`\`
 
 Both re-derive the run of the moved agent and its whole subtree: an attached
@@ -3972,7 +3973,7 @@ is archived or its run is closed. Any move is refused while the moved agent (or 
 sub-agent) belongs to a paused run — lift the pause first. A move (attach or detach) is also refused while
 the moved agent or one of its sub-agents has an open decision gate or an unanswered
 ask with an agent that would end up outside its runs — the message names the
-reply (\`orchestra send --thread <seq>\`) or the resolve verb that clears it.
+reply (\`orchestra bus send --thread <seq>\`) or the resolve verb that clears it.
 A task the old coordinator dispatched cannot be completed to it after a move: the
 new coordinator dispatches again, and a status always works.
 
@@ -3983,11 +3984,11 @@ work it coordinates all belongs to one repo, file it under that repo instead; it
 takes its whole subtree along, so coordinator and children appear together.
 
 \`\`\`bash
-orchestra set-repo "\$ORCHESTRA_WS_ID" /path/to/repo   # omit the path to clear
+orchestra workspace set-repo "\$ORCHESTRA_WS_ID" /path/to/repo   # omit the path to clear
 \`\`\`
 
 Display only. The orchestrator stays repo-less — no branch, diff, merge or PR —
-and \`orchestra spawn\` still requires an explicit \`--repo\`: the association is
+and \`orchestra workspace spawn\` still requires an explicit \`--repo\`: the association is
 deliberately NOT inherited, so a sidebar choice can never silently decide where a
 child's code gets written. Only an orchestrator-kind session qualifies; a git
 worktree already groups under its own repo and is refused. The path must name a
@@ -4000,7 +4001,7 @@ Makes it appear in the app and become a spawn target. Pass an ABSOLUTE path —
 relative paths resolve against your cwd, which is rarely what you mean.
 
 \`\`\`bash
-orchestra add-repo <absolute-repo-path>
+orchestra repo add <absolute-repo-path>
 \`\`\`
 
 ## Migrate a workspace to another Claude account
@@ -4013,9 +4014,9 @@ RUNNING session interrupts its current turn.
 Works for git, scratch and orchestrator workspaces alike.
 
 \`\`\`bash
-orchestra accounts                                    # list ids + labels
-orchestra migrate-account <workspace-id> <account-id>
-orchestra migrate-account <workspace-id> --default    # back to the default login
+orchestra account                                    # list ids + labels
+orchestra account migrate <workspace-id> <account-id>
+orchestra account migrate <workspace-id> --default    # back to the default login
 \`\`\`
 
 Archived workspaces cannot be migrated.
@@ -4029,7 +4030,7 @@ from the app. **Destructive and irreversible** — run it only
 on an explicit user request to delete that workspace.
 
 \`\`\`bash
-orchestra delete <workspace-id> --yes
+orchestra workspace delete <workspace-id> --yes
 \`\`\`
 `;
 
@@ -4051,7 +4052,7 @@ Run this exact command (the \`orchestra\` CLI reads \$ORCHESTRA_SOCK /
 \$ORCHESTRA_WS_ID from your env, so it renames THIS workspace):
 
 \`\`\`bash
-orchestra rename "\$ORCHESTRA_WS_ID" "<new-branch-name>"
+orchestra workspace rename "\$ORCHESTRA_WS_ID" "<new-branch-name>"
 \`\`\`
 
 Prints \`Renamed to <final-name>\` on success, or an error if the name was refused
@@ -4062,9 +4063,9 @@ route-demande-accessoire.
 
 A spawned agent is named by its PARENT and cannot rename itself: the command is
 refused with "named by your parent (<name>) — ask them to run
-\`orchestra rename\`" — do not retry, ask the parent (if it says the parent no longer
+\`orchestra workspace rename\`" — do not retry, ask the parent (if it says the parent no longer
 exists, only the human can rename you, from the sidebar). A parent renames its child
-at any time with \`orchestra rename <child-id> <name>\` and the name sticks (the
+at any time with \`orchestra workspace rename <child-id> <name>\` and the name sticks (the
 child cannot overwrite it). A name the human typed in the sidebar over a parent's
 name is final: neither the parent nor the agent can change it ("named by the
 human"). A workspace nobody named still renames itself.
@@ -4078,12 +4079,12 @@ description: Keep THIS workspace's one-line status note current — a "what I'm 
 # Update this workspace's status note
 
 Orchestra shows a one-line, agent-authored status note in the tooltip of this
-workspace's sidebar row, and to other agents in \`orchestra peers\`. Keep it
+workspace's sidebar row, and to other agents in \`orchestra workspace peers\`. Keep it
 current as your work moves through phases — it is the only live progress signal
 the human sees without opening your pane.
 
 \`\`\`bash
-orchestra status "implementing the socket route; tests next"
+orchestra workspace status "implementing the socket route; tests next"
 \`\`\`
 
 - One short line (≤160 chars; longer input is truncated with an ellipsis).
@@ -4094,7 +4095,7 @@ orchestra status "implementing the socket route; tests next"
   mangled command cannot clear your note by accident):
 
 \`\`\`bash
-orchestra status --clear
+orchestra workspace status --clear
 \`\`\`
 
 Prints \`Status set: <note>\` (or \`Status cleared.\`) on success.
@@ -4160,11 +4161,11 @@ ${COORDINATOR_HOOK_GATE}
 # work it exists to do. Only the pure-coordinator text is absolute.
 if [ "\$(cat "\$sentinel" 2>/dev/null)" = "dual" ]; then
 cat <<'EOF'
-[orchestra] Standing role reminder — you are an ORCHESTRATOR *and* a working branch. Child agents nest under this workspace, and this branch also carries your own commits, so both halves of the role are real: keep doing the integration/implementation work that belongs to THIS branch, and delegate work that belongs to a child. Route changes in an area a child agent already owns back to THAT child (orchestra-comms skill: \`orchestra send --type status --to <id> "<task>"\` — the bus is the only channel; \`orchestra message\` is refused, only \`--emergency\` survives) rather than editing their worktree — you cannot edit another workspace's files anyway. Spawn a NEW agent for independent work (orchestra-spawn skill); for a milestone-sized piece that itself needs several agents, spawn it with a brief that tells it to delegate — the first agent it spawns makes it a sub-orchestrator (a role follows position in the tree, nothing to switch on; at most one such level — run \`orchestra whoami\`: if YOU have a parent, you are that level; don't create another). Keep tracking children (\`orchestra peers\`) alongside your own work. To stop or pause a wave or a fleet: \`orchestra run pause\` (soft) or \`orchestra run pause --hard\` — never a message asking it to stop. And close the loop before declaring anything done: a child's "done"/"merged" report is a claim, not a state — agents keep committing after they report. Every child ends in one of two EXPLICIT states: LANDED — \`orchestra verify-landed <child-id>\` (checks the child's branch tip against THIS branch), 0 unmerged commits — or INTENTIONALLY UNMERGED (its brief said not to merge: a spike, an experiment; record that disposition when closing it). Never the silent third state: a child believed merged that isn't.
+[orchestra] Standing role reminder — you are an ORCHESTRATOR *and* a working branch. Child agents nest under this workspace, and this branch also carries your own commits, so both halves of the role are real: keep doing the integration/implementation work that belongs to THIS branch, and delegate work that belongs to a child. Route changes in an area a child agent already owns back to THAT child (orchestra-comms skill: \`orchestra bus send --type status --to <id> "<task>"\` — the bus is the only channel; \`orchestra bus message\` is refused, only \`--emergency\` survives) rather than editing their worktree — you cannot edit another workspace's files anyway. Spawn a NEW agent for independent work (orchestra-spawn skill); for a milestone-sized piece that itself needs several agents, spawn it with a brief that tells it to delegate — the first agent it spawns makes it a sub-orchestrator (a role follows position in the tree, nothing to switch on; at most one such level — run \`orchestra workspace whoami\`: if YOU have a parent, you are that level; don't create another). Keep tracking children (\`orchestra workspace peers\`) alongside your own work. To stop or pause a wave or a fleet: \`orchestra run pause\` (soft) or \`orchestra run pause --hard\` — never a message asking it to stop. And close the loop before declaring anything done: a child's "done"/"merged" report is a claim, not a state — agents keep committing after they report. Every child ends in one of two EXPLICIT states: LANDED — \`orchestra workspace verify-landed <child-id>\` (checks the child's branch tip against THIS branch), 0 unmerged commits — or INTENTIONALLY UNMERGED (its brief said not to merge: a spike, an experiment; record that disposition when closing it). Never the silent third state: a child believed merged that isn't.
 EOF
 else
 cat <<'EOF'
-[orchestra] Standing role reminder — you are an ORCHESTRATOR. You coordinate child agents; you do not implement. Do NOT edit code, fix bugs, or take over follow-up work yourself — not even a "quick" fix, and regardless of what earlier (possibly compacted-away) context said: delegate it. Route work in an area a child agent already owns back to THAT child (orchestra-comms skill: \`orchestra send --type status --to <id> "<task>"\` — the bus is the only channel; \`orchestra message\` is refused, only \`--emergency\` survives); spawn a NEW agent for independent work (orchestra-spawn skill); for a milestone-sized piece that itself needs several agents, spawn it with a brief that tells it to delegate — the first agent it spawns makes it a sub-orchestrator (a role follows position in the tree, nothing to switch on; at most one such level — run \`orchestra whoami\`: if YOU have a parent, you are that level; don't create another). Reserve your own turns for planning, delegating, tracking children (\`orchestra peers\`), reviewing their results, and reporting to the user. To stop or pause a wave or a fleet: \`orchestra run pause\` (soft) or \`orchestra run pause --hard\` — never a message asking it to stop. And close the loop before relaying "done" upward: a child's "done"/"merged" report is a claim, not a state — agents keep committing after they report. Every child ends in one of two EXPLICIT states: LANDED — \`orchestra verify-landed <child-id> --into <branch-it-merged-into>\`, 0 unmerged commits — or INTENTIONALLY UNMERGED (its brief said not to merge: a spike, an experiment; record that disposition when closing it). Never the silent third state: a child believed merged that isn't.
+[orchestra] Standing role reminder — you are an ORCHESTRATOR. You coordinate child agents; you do not implement. Do NOT edit code, fix bugs, or take over follow-up work yourself — not even a "quick" fix, and regardless of what earlier (possibly compacted-away) context said: delegate it. Route work in an area a child agent already owns back to THAT child (orchestra-comms skill: \`orchestra bus send --type status --to <id> "<task>"\` — the bus is the only channel; \`orchestra bus message\` is refused, only \`--emergency\` survives); spawn a NEW agent for independent work (orchestra-spawn skill); for a milestone-sized piece that itself needs several agents, spawn it with a brief that tells it to delegate — the first agent it spawns makes it a sub-orchestrator (a role follows position in the tree, nothing to switch on; at most one such level — run \`orchestra workspace whoami\`: if YOU have a parent, you are that level; don't create another). Reserve your own turns for planning, delegating, tracking children (\`orchestra workspace peers\`), reviewing their results, and reporting to the user. To stop or pause a wave or a fleet: \`orchestra run pause\` (soft) or \`orchestra run pause --hard\` — never a message asking it to stop. And close the loop before relaying "done" upward: a child's "done"/"merged" report is a claim, not a state — agents keep committing after they report. Every child ends in one of two EXPLICIT states: LANDED — \`orchestra workspace verify-landed <child-id> --into <branch-it-merged-into>\`, 0 unmerged commits — or INTENTIONALLY UNMERGED (its brief said not to merge: a spike, an experiment; record that disposition when closing it). Never the silent third state: a child believed merged that isn't.
 EOF
 fi
 exit 0
@@ -4187,7 +4188,7 @@ const FIELDGUIDE_INSTRUCTION_SCRIPT = `#!/usr/bin/env bash
 # guide on SessionStart. Safe no-op outside orchestra / no parent / no guide.
 [ -n "\${ORCHESTRA_WS_ID:-}" ] || exit 0
 command -v orchestra >/dev/null 2>&1 || exit 0
-parent="\$(orchestra whoami 2>/dev/null | awk '\$1=="parent"{print \$2}')"
+parent="\$(orchestra workspace whoami 2>/dev/null | awk '\$1=="parent"{print \$2}')"
 case "\$parent" in ""|none) exit 0 ;; esac
 guide="\$(dirname "\${ORCHESTRA_EVENTS_DIR:-\$HOME/.orchestra/events}")/fieldguide/\$parent.md"
 [ -s "\$guide" ] || exit 0
@@ -4251,6 +4252,8 @@ const BUS_SWITCHES_INSTRUCTION_SCRIPT = `#!/usr/bin/env bash
 # were frozen for this run, so the fleet skill can branch on them. The states
 # live in .orchestra/bus-switches, rewritten on every spawn — never edit this
 # script to change them; edit src/main/workspaces.ts.
+# #902 (ADR 0016): the startup notice of EVERY session names the grammar, before and whatever the switch file says.
+echo '${GRAMMAR_NOTICE}'
 f="\${ORCHESTRA_WORKTREE:-.}/.orchestra/bus-switches"
 [ -s "\$f" ] || exit 0
 cat "\$f"
@@ -4299,7 +4302,7 @@ fi
 # Another workspace's files → block and point back at delegation.
 case "\$fp" in
   "\$HOME/.orchestra/worktrees/"*|"\$HOME/.orchestra/scratch/"*|"\$HOME/.orchestra-dev/worktrees/"*|"\$HOME/.orchestra-dev/scratch/"*)
-    echo "[orchestra] BLOCKED: you are an ORCHESTRATOR and '\$fp' belongs to another workspace. Never edit a child's files directly — delegate: send the change to the child agent that owns that worktree (\\\`orchestra send --type status --to <id> \\"<task>\\"\\\` on a bus run, see orchestra-comms skill) or spawn a new agent for it (orchestra-spawn skill)." >&2
+    echo "[orchestra] BLOCKED: you are an ORCHESTRATOR and '\$fp' belongs to another workspace. Never edit a child's files directly — delegate: send the change to the child agent that owns that worktree (\\\`orchestra bus send --type status --to <id> \\"<task>\\"\\\` on a bus run, see orchestra-comms skill) or spawn a new agent for it (orchestra-spawn skill)." >&2
     exit 2
     ;;
 esac
@@ -4846,7 +4849,7 @@ function getLiveSwitchesAllOff() {
 /** #724 — the generic capability skills a worktree gets: all of them, except for a member of a run the loop leads — it never gets one whose text teaches a raw `orchestra send` (the host refuses it); those are evicted. Content-driven, pinned by test. */
 export function genericSkillsFor(loopRun: boolean): { write: Array<[string, string]>; evict: string[] } {
   const all: Array<[string, string]> = [['orchestra-spawn', SPAWN_SKILL], ['orchestra-comms', COMMS_SKILL], ['orchestra-workspace-admin', WORKSPACE_ADMIN_SKILL], ['orchestra-rename', RENAME_SKILL], ['orchestra-status', STATUS_SKILL], [BROWSER_SKILL_NAME, BROWSER_SKILL]];
-  const teachesSend = (body: string): boolean => FANOUT_POINTER.test(body); // #741: a raw `orchestra send`, verified-fanout or a ledger
+  const teachesSend = (body: string): boolean => FANOUT_POINTER.test(body); // #741: a raw `orchestra bus send`, verified-fanout or a ledger
   const coordinatorOnly: Array<[string, string]> = [[FANOUT_RUN_SKILL_NAME, FANOUT_RUN_SKILL]]; // a loop member never launches a vague
   return loopRun ? { write: all.filter(([, b]) => !teachesSend(b)), evict: [...all.filter(([, b]) => teachesSend(b)).map(([n]) => n), ...coordinatorOnly.map(([n]) => n)] } : { write: [...all, ...coordinatorOnly], evict: [] };
 }

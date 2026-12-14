@@ -44,7 +44,7 @@ carried in every brief:
   Issue comments are ordered and durable; the message channel is neither — so
   the message channel carries ONE thing: the ping "new comment on ledger". A
   crossing then costs a pull, not a re-litigation. **The FINAL report's ping is
-  `orchestra send --type worker_done --cap "$(orchestra token)"`, never
+  `orchestra bus send --type worker_done --cap "$(orchestra bus token)"`, never
   `status`**, in the SAME turn as the final act: the host counts a dispatched task
   finished ONLY on its `worker_done` (#160); a status-only close leaves it
   unreleased, so every idle child raises a liveness escalation and the vague is
@@ -105,7 +105,7 @@ Gate rhythm:
   ticket promises (not four true things beside it). A nomination without
   these answers is not a nomination. **Then a fresh-context PRE-REVIEW:** the
   implementer runs ONE in-process reviewer subagent (Agent tool, not an
-  `orchestra spawn`) on its diff + the ticket, told to flag only correctness
+  `orchestra workspace spawn`) on its diff + the ticket, told to flag only correctness
   and ticket-promise gaps; BLOCKING/MAJOR are fixed before nominating, the rest
   listed in the nomination. The §3b reviewer still runs — this moves defects
   ahead of the round (audit 2026-09-30: median 3 rounds × 40–60 min per track).
