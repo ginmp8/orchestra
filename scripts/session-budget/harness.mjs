@@ -166,6 +166,11 @@ export function runSlackQuestionArm(o) {
   return runContained(o, 'slack-question-runner.mjs', o.arm, { arm: o.arm, mutant: o.mutant ?? null }, '{"slackQuestion"');
 }
 
+/** The CLI-answer rig (`cli-answer.mjs`, #897): agent B answers agent A's REAL parked permission / AskUserQuestion through the production answer path; A answering its own is refused. */
+export function runCliAnswerArm(o) {
+  return runContained(o, 'cli-answer-runner.mjs', o.arm, { arm: o.arm, mutant: o.mutant ?? null }, '{"cliAnswer"');
+}
+
 /** The no-client rig (`no-client.mjs`, #458): real parked permission / AskUserQuestion with no desktop client, answered from the phone, Slack, a late desktop and across a host restart. */
 export function runNoClientArm(o) {
   return runContained(o, 'no-client-runner.mjs', o.arm, { arm: o.arm, mutant: o.mutant ?? null }, '{"noClient"');
