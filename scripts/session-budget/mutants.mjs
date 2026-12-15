@@ -27,6 +27,12 @@ export const MUTANTS = {
     find: /      if \(gone\) settled\.set\(/g,
     replace: '      if (false) settled.set(',
   },
+  // #897 (cli-answer rig): the self-approval check removed → the `self` clause of scripts/session-budget/cli-answer.mjs must go RED.
+  'ca-no-self-approval': {
+    file: '/src/main/cli-self-approval.ts',
+    find: /  if \(!callerWs \|\| callerWs !== targetWs\) return null;\n/g,
+    replace: '  return null;\n',
+  },
   // #458 (no-client rig): each must turn the named clause of scripts/session-budget/no-client.mjs RED.
   'nc-no-reraise': {
     file: '/src/main/host-clients.ts',

@@ -4,6 +4,7 @@
 import { TOOLS_REGISTRY_ENTRIES } from './cli-registry-tools.ts'; // #900
 
 import { AGENT_REGISTRY_ENTRIES } from './cli-registry-agent.ts';
+import { AGENT_ANSWER_ENTRIES } from './cli-registry-agent-answer.ts';
 import { WATCH_REGISTRY_ENTRIES } from './cli-registry-agent-wait.ts';
 import { SETTINGS_ACCOUNT_REGISTRY_ENTRIES } from './cli-registry-settings.ts';
 
@@ -118,6 +119,7 @@ export const CLI_REGISTRY: readonly CliRegistryEntry[] = [
   }),
   e('workspace', 'inbox-release-all', 'releaseAllInboxMessages', 'Release every message held in a workspace inbox', { writes: true, target: true }),
   ...AGENT_REGISTRY_ENTRIES, // #896: the `agent` noun
+  ...AGENT_ANSWER_ENTRIES, // #897: answering for the human
   ...WATCH_REGISTRY_ENTRIES, // #898: one `watch <word>` per host push subscription (run by `/watch`, not `/call`)
   ...TOOLS_REGISTRY_ENTRIES, // #900: repo / review / ticket
 ];
@@ -153,8 +155,6 @@ export const PENDING_METHODS: readonly string[] = [
   'backupSandbox',
   'setActiveWorkspace',
   'restartAgent',
-  'agentSdkPermissionReply',
-  'agentSdkAnswerableReply',
   'agentSkills',
   'agentModels',
   'sandboxControlState',
