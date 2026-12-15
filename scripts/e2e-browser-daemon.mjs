@@ -19,7 +19,7 @@ const argv = process.argv.slice(2);
 const flag = (n, d) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : d; };
 const ARMS = ['no-app', 'attached', 'detached'];
 const MUTANTS = {
-  'daemon-serves-locally': { edit: [/panelsHere:(\w+)([,}])/, 'panelsHere:()=>!0$2'], arms: ['attached'], why: 'the daemon serves the /browser call itself (its panel host test is always true) instead of forwarding it to the attached app: no panel, no window' },
+  'daemon-serves-locally': { edit: [/panelsHere:([\w$]+)([,}])/, 'panelsHere:()=>!0$2'], arms: ['attached'], why: 'the daemon serves the /browser call itself (its panel host test is always true) instead of forwarding it to the attached app: no panel, no window' },
 };
 if (argv.includes('--list')) { console.log(`arms: ${ARMS.join(' ')}\nmutants: ${Object.keys(MUTANTS).join(' ')}`); process.exit(0); }
 const APP_DIR = argv[0] && !argv[0].startsWith('--') ? fs.realpathSync(argv[0]) : null;

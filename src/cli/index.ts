@@ -1139,6 +1139,21 @@ function busIdentityOrFail(flags: { run?: string; as?: string }): {
   return id;
 }
 
+/** #901: `run` and `gate` predate the grammar's nouns of the same name (`run pause|resume|release|status|hold|confirm`, `gate open|resolve --resolution|…`). A call shaped like the old verb (no target, a legacy flag, a help request, a verb the grammar lacks) keeps the old code; the grammar's shapes are `run pause <ws> <mode>`, `run resume <ws>`, `run release <ws> <members…> --json`, `run overview`, `gate list`, `gate resolve <id> <ruling…>` (positionals only, `--json` the one flag). */
+function isLegacyRunVerb(noun: string, args: string[]): boolean {
+  if (noun !== 'run' && noun !== 'gate') return false;
+  const [verb, ...rest] = args;
+  if (verb === undefined || verb === '--help' || verb === '-h' || verb === 'help' || rest.includes('--help') || rest.includes('-h')) return true; // the old, richer help text
+  const positionals = rest.filter((a) => !a.startsWith('--'));
+  const otherFlags = rest.some((a) => a.startsWith('--') && a !== '--json');
+  if (noun === 'gate') return !(verb === 'list' || (verb === 'resolve' && !otherFlags && positionals.length >= 2));
+  if (verb === 'overview') return false;
+  if (!['pause', 'resume', 'release'].includes(verb)) return true;
+  if (otherFlags && !rest.every((a) => !a.startsWith('--') || ['--json', '--carrierRunId', '--carrier-run-id'].includes(a))) return true;
+  if (verb === 'release') return !rest.includes('--json');
+  return positionals.length === 0; // legacy pause/resume take no positional: the run is the caller's own
+}
+
 /** The dispatch tables: the registry, no alias rows yet (#902 fills `aliases`), and every top-level command the verb switch owns. */
 const DISPATCH_TABLES: DispatchTables = { registry: CLI_REGISTRY, aliases: {}, legacyCommands: new Set(COMMANDS.map((c) => c.name)) };
 
@@ -1166,8 +1181,9 @@ async function main(argv: string[]): Promise<void> {
   }
   // #904 open point 4: the registry wins over any legacy / alias spelling of the same `<noun> <verb>` (cli-dispatch.ts); an unclaimed verb of a legacy command (`run status`) falls through to the switch.
   // `settings` / `account` (#899) are registry nouns with their OWN front (list/get/set over the key table, secrets from stdin, clear verbs): they skip this routing and run in the switch below.
+  // #901: an OLD-shaped `run` / `gate` call (no target, a legacy flag, `gate open`…) keeps the legacy switch — see isLegacyRunVerb.
   const own899 = command === 'settings' || command === 'account';
-  const routed = own899 ? ({ route: 'none' } as const) : routeInvocation(argv, DISPATCH_TABLES);
+  const routed = own899 ? ({ route: 'none' } as const) : isLegacyRunVerb(command, args) ? ({ route: 'legacy', argv } as const) : routeInvocation(argv, DISPATCH_TABLES);
   if (routed.route === 'noun-help') {
     const page = renderDispatchNounHelp(routed.noun, DISPATCH_TABLES);
     if (page) {

@@ -15,6 +15,10 @@ export const MUTANTS = [
   ['a read is journaled', R, 'if (entry.writes) {', 'if (true) {', 'journal'],
   ['a target-required verb runs without a target', R, "if (typeof target !== 'string' || !target.trim()) return {", "if (false) return {", 'target'],
   ['the host trusts a session key it cannot vouch for', R, "if (verdict !== 'ok') return finish(", "if (false) return finish(", 'journal'],
+  // #901 — the fleet nouns
+  ['`run resume` is a read (its write is not journaled)', 'src/shared/cli-registry-fleet.ts', "writeOn('run', 'resume',", "readOn('run', 'resume',", 'run_pause_resume'],
+  ['the CLI pauses hard whatever mode was asked', 'src/main/pause-ui-host.ts', "{ wsId: String(wsId ?? ''), mode });", "{ wsId: String(wsId ?? ''), mode: 'hard' });", 'run_pause_resume'],
+  ['`gate resolve` drops the ruling text', 'src/main/human-gates.ts', 'resolveHumanGate(Number(gateId), String(resolution ?? \'\'));', "resolveHumanGate(Number(gateId), '');", 'gate_resolve'],
   ['a method outside the registry is called', R, 'if (!entry) return { ok: false,', 'if (false) return { ok: false,', 'target'],
 ];
 
