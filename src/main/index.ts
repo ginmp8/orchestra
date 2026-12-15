@@ -209,7 +209,7 @@ import { hostSocketPath } from './hooks-server';
 import { isClaudeAuthUrl } from '../shared/accounts';
 import { setAppQuitting } from './keeper-client';
 import { syncAllRepos } from './repo-sync';
-import { resolveHumanGate } from './human-gates';
+import { humanGateResolveHandler } from './human-gates';
 import { registerMemoryBannerIpc } from './memory-banner-host';
 import { registerAppUpdateIpc, watchInstalledApp, stopAppUpdate, appUpdateState, relaunchInstalled } from './app-update-host';
 import { registerClaudeCodeUpdateIpc } from './claude-code-update-host';
@@ -684,9 +684,7 @@ function registerHostChannelsInner(): void {
   // its own channel like bus:setSwitches. resolveHumanGate() records
   // resolved_by=human and re-wakes the asker via the shared #158 path, then
   // broadcasts the updated open set so surface A and surface B both flip live.
-  handle('bus:resolveHumanGate', async (_e, gateId: number, resolution: string) =>
-    resolveHumanGate(Number(gateId), String(resolution ?? '')),
-  );
+  handle('bus:resolveHumanGate', humanGateResolveHandler);
 }
 
 if (ROLE === 'hostd') registerHostChannels();

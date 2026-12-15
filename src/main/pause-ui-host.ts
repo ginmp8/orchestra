@@ -105,7 +105,7 @@ export function registerPauseUiIpc(): void {
   ipcMain.handle('pause:release', (_e, wsId: string, targets: string[] | 'all', carrierRunId?: string | null): PauseUiReleaseResult => {
     const res = uiRelease(getBus(), realPauseUiDeps(), {
       wsId: String(wsId ?? ''),
-      targets: targets === 'all' ? 'all' : (Array.isArray(targets) ? targets.map(String) : []),
+      targets: targets === 'all' ? 'all' : (Array.isArray(targets) ? (targets.length === 1 && targets[0] === 'all' ? 'all' : targets.map(String)) : []), // ['all'] = the CLI's spelling (#901)
       carrierRunId: carrierRunId ?? null,
     });
     log.info(`pause-ui: release ${res.carrierRunId ?? res.runId ?? '?'} as ${res.actor ?? '?'} → released ${res.result?.released.length ?? 0}`);

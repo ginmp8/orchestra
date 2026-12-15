@@ -3,6 +3,7 @@
 // `/call` route (src/main/call-route-host.ts) all read it. cli-registry.test.ts: every host member is registered or in PENDING_METHODS, and no entry names a non-host member.
 import { TOOLS_REGISTRY_ENTRIES } from './cli-registry-tools.ts'; // #900
 
+import { FLEET_REGISTRY_ENTRIES } from './cli-registry-fleet.ts';
 import { AGENT_REGISTRY_ENTRIES } from './cli-registry-agent.ts';
 import { AGENT_ANSWER_ENTRIES } from './cli-registry-agent-answer.ts';
 import { WATCH_REGISTRY_ENTRIES } from './cli-registry-agent-wait.ts';
@@ -57,6 +58,7 @@ export const NOUN_HELP: Readonly<Record<string, string>> = {
   resources: 'CPU, memory, disk, watchers',
   insights: 'Self-tune runs, reports and lessons',
   hostd: 'The daemon host',
+  app: 'The app: update state, relaunch, Claude Code update, environment, usage',
   log: 'The host log and the call journal',
 };
 
@@ -80,6 +82,7 @@ const e = (
 });
 
 export const CLI_REGISTRY: readonly CliRegistryEntry[] = [
+  ...FLEET_REGISTRY_ENTRIES, // #901 — run, gate, bus, resources, insights, sandbox, app, log
   ...SETTINGS_ACCOUNT_REGISTRY_ENTRIES, // #899: nouns `settings` + `account`
   e('workspace', 'list', 'listWorkspaces', 'List every workspace (id, name, branch, status)', { writes: false }),
   e('workspace', 'create-scratch', 'createScratchWorkspace', 'Create a scratch workspace (no repo, no branch)', { writes: true }),
@@ -126,49 +129,16 @@ export const CLI_REGISTRY: readonly CliRegistryEntry[] = [
 
 /** Host methods / push subscriptions with no entry yet. A later ticket registers its methods and removes exactly them from here; #903 deletes the list. */
 export const PENDING_METHODS: readonly string[] = [
-  'getEnvStatus',
-  'getBusDivergence',
-  'getUsage',
-  'busSnapshot',
-  'busListRuns',
-  'busCapSummary',
-  'busHumanGates',
-  'resolveHumanGate',
-  'pauseOverview',
-  'memoryBanner',
-  'appUpdateState',
-  'relaunchInstalled',
-  'claudeCodeUpdateState',
-  'runClaudeCodeUpdate',
-  'ackClaudeCodeUpdate',
-  'watchersStatus',
-  'pausePause',
-  'pauseResume',
-  'pauseRelease',
-  'logPath',
   'log',
   'createWorkspace',
   'deleteWorkspace',
   'deleteWorkspaces',
-  'importToSandbox',
-  'ejectFromSandbox',
-  'backupSandbox',
   'setActiveWorkspace',
   'restartAgent',
   'agentSkills',
   'agentModels',
-  'sandboxControlState',
-  'takeSandboxControl',
-  'sampleResources',
   'vagueMarks',
   'relanceVague',
-  'listSelfTuneRuns',
-  'startSelfTune',
-  'getSelfTuneOutput',
-  'listSelfTuneReports',
-  'readSelfTuneLessons',
-  'busSwitches', // #901's bus entry (899's settings keys read it through that entry)
-  'logLevel', // #901's log entry (same)
 ];
 
 const byMethod = new Map(CLI_REGISTRY.map((x) => [x.method, x]));

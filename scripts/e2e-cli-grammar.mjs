@@ -3,7 +3,7 @@
 // a fake Anthropic API is the only network peer and the `zero_tokens` clause asserts it saw nothing. Later tickets (#896, #899–#902…) add their clauses here with the same `clause()`.
 // Run (after `pnpm run build:cli`): node --experimental-strip-types --no-warnings --import ./scripts/.r2-register.mjs scripts/e2e-cli-grammar.mjs [tree]  → one JSON, RC 0 = every clause ok
 //   CLI_GRAMMAR_TREE=<tree>  runs the SAME script over another source tree (cli-grammar-mutants.mjs: a copy with ONE rule broken); the CLI bundle is always <repo>/dist-electron/cli.js.
-// Clauses: help · json · create · archive · rename · reorder · reparent · seen_unread · inbox · target · journal · journal_filters · zero_tokens
+// Clauses: help · json · create · archive · rename · reorder · reparent · seen_unread · inbox · target · journal · journal_filters · run_pause_resume · gate_resolve · fleet_reads · zero_tokens
 import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -240,6 +240,76 @@ clause('journal_filters',
   Array.isArray(all) && all.length === journal().length && byA.length > 0 && byA.length < all.length && byA.every((l) => l.caller === A.id || l.target === A.id) && byA.length === byAFull.length &&
   since1h.length === all.length && sinceFuture.length === 0 && humanText.code === 0 && /archiveWorkspace/.test(humanText.stdout) && badSince.code !== 0,
   { all: all?.length, byA: byA?.length, since1h: since1h?.length, future: sinceFuture?.length });
+
+// ── #901 fleet nouns: run pause/resume + gate resolve through the BUILT CLI → the REAL /call route → the REGISTRAR handlers the window uses (recordHostChannels, host-method-table.ts)
+const { ipcMain } = await import('electron');
+const { recordHostChannels } = await import(`${TREE}/src/main/host-method-table.ts`);
+const busMod = await import(`${TREE}/src/main/bus.ts`);
+const busRuns = await import(`${TREE}/src/main/bus-runs.ts`);
+const { registerBusPaneIpc } = await import(`${TREE}/src/main/bus-pane.ts`);
+const { registerPauseUiIpc } = await import(`${TREE}/src/main/pause-ui-host.ts`);
+const { humanGateResolveHandler } = await import(`${TREE}/src/main/human-gates.ts`);
+const { DEFAULT_BUS_SWITCHES } = await import(`${TREE}/src/shared/bus-switches.ts`);
+busMod.initBus();
+const db = busMod.getBus();
+if (!db || !String(busMod.busPath()).startsWith(home)) { console.log(JSON.stringify({ ok: false, error: `SAFETY: bus resolved outside scratch: ${busMod.busPath?.()}` })); process.exit(2); }
+const windowChannels = new Map();   // the channels the app (window) invokes: the SAME ones `/call` resolves
+{ const orig = ipcMain.handle; ipcMain.handle = (ch, fn) => { windowChannels.set(ch, fn); }; try { recordHostChannels(ipcMain, () => { registerBusPaneIpc(); registerPauseUiIpc(); ipcMain.handle('bus:resolveHumanGate', humanGateResolveHandler); }); } finally { ipcMain.handle = orig; } }
+const windowCall = (channel, ...args) => windowChannels.get(channel)(undefined, ...args);   // what the window's button invokes (preload ipcRenderer.invoke)
+
+const PAUSE_ON = { ...DEFAULT_BUS_SWITCHES, pause: true };
+const scratchRun = async (label) => {
+  const r = json(await cli(['workspace', 'create-orchestrator', '--json']));
+  if (!busRuns.getRun(db, r.id)) busRuns.startRun(db, { id: r.id, kind: 'mission', coordinator: r.id, title: label }, PAUSE_ON);
+  return r.id;
+};
+// The pause state as the bus holds it, ids and clocks erased: the run's pause columns + the roster rows.
+const pauseState = (runId) => {
+  const row = db.prepare('SELECT paused_at, paused_by, pause_mode, pause_trap_at, pause_deadline_at, resume_started_at, held_at FROM runs WHERE id = ?').get(runId) ?? {};
+  const members = db.prepare('SELECT role, pause_confirmed_at, released_at, released_by FROM pause_members WHERE run_id = ? ORDER BY ws_id').all(runId);
+  const t = (v) => (v === null || v === undefined ? null : true);
+  return { paused: t(row.paused_at), by: row.paused_by, mode: row.pause_mode, trap: t(row.pause_trap_at), deadline: t(row.pause_deadline_at), resume: t(row.resume_started_at), held: t(row.held_at), members: members.map((m) => ({ role: m.role, confirmed: t(m.pause_confirmed_at), released: t(m.released_at), by: m.released_by })) };
+};
+
+const RUN_CLI = await scratchRun('cli-run');
+const RUN_WIN = await scratchRun('window-run');
+const cliPause = await run(['run', 'pause', RUN_CLI, 'soft', '--json'], { method: 'pausePause' });
+const winPause = await windowCall('pause:pause', RUN_WIN, 'soft');
+const cliAfterPause = pauseState(RUN_CLI);
+const winAfterPause = pauseState(RUN_WIN);
+const cliResume = await run(['run', 'resume', RUN_CLI, '--json'], { method: 'pauseResume' });
+const winResume = await windowCall('pause:resume', RUN_WIN);
+const cliAfterResume = pauseState(RUN_CLI);
+const winAfterResume = pauseState(RUN_WIN);
+const cliOverview = await run(['run', 'overview', '--json'], { read: true });
+const cliPauseJson = json(cliPause);
+clause('run_pause_resume',
+  cliPause.code === 0 && cliPause.delta === 1 && cliPause.line?.target === RUN_CLI && cliResume.delta === 1 && cliResume.line?.method === 'pauseResume' && cliPauseJson?.outcome === winPause.outcome && cliPauseJson?.actor === winPause.actor && cliPauseJson?.runId === RUN_CLI &&
+  cliAfterPause.paused === true && cliAfterPause.mode === 'soft' && JSON.stringify(cliAfterPause) === JSON.stringify(winAfterPause) &&
+  cliResume.code === 0 && json(cliResume)?.outcome === winResume.outcome && JSON.stringify(cliAfterResume) === JSON.stringify(winAfterResume) && JSON.stringify(cliAfterResume) !== JSON.stringify(cliAfterPause) &&
+  cliOverview.code === 0 && json(cliOverview) !== undefined,
+  { pause: cliPauseJson?.outcome, win: winPause.outcome, afterPause: cliAfterPause, afterResume: cliAfterResume, winAfterPause, winAfterResume });
+
+// gate resolve: a human gate the window's Asks shows (`busHumanGates`), closed by `orchestra gate resolve`
+const GATE_RUN = await scratchRun('gate-run');
+const gateId = busMod.openGate(db, GATE_RUN, GATE_RUN, 'ship it?', 'human');
+const asksBefore = (await windowCall('bus:humanGates')).gates.map((g) => g.id ?? g.gateId);
+const cliGates = json(await run(['gate', 'list', '--json'], { read: true }));
+const gateRes = await run(['gate', 'resolve', String(gateId), 'yes, ship', '--json'], { method: 'resolveHumanGate' });
+const asksAfter = (await windowCall('bus:humanGates')).gates.map((g) => g.id ?? g.gateId);
+const gateRow = db.prepare('SELECT resolution, resolved_by FROM decision_gates WHERE id = ?').get(gateId);
+const again = await run(['gate', 'resolve', String(gateId), 'no, stop'], { method: 'resolveHumanGate', outcome: 'refused' });
+clause('gate_resolve',
+  asksBefore.includes(gateId) && Array.isArray(cliGates?.gates) && cliGates.gates.some((g) => (g.id ?? g.gateId) === gateId) &&
+  gateRes.code === 0 && gateRes.delta === 1 && again.line?.outcome === 'refused' && json(gateRes)?.ok === true && !asksAfter.includes(gateId) && gateRow?.resolved_by === 'human' && gateRow?.resolution === 'yes, ship' &&
+  again.code !== 0 && /not-open/.test(again.stderr) && db.prepare('SELECT resolution FROM decision_gates WHERE id = ?').get(gateId)?.resolution === 'yes, ship',
+  { asksBefore: asksBefore.length, asksAfter: asksAfter.length, gateRow, again: again.stderr.trim().slice(0, 100) });
+
+// the read verbs answer (and leave no journal line): one per noun
+const readVerbs = [['bus', 'runs'], ['bus', 'switches'], ['bus', 'cap'], ['bus', 'snapshot'], ['log', 'path'], ['log', 'level'], ['insights', 'runs']];
+const readOk = [];
+for (const v of readVerbs) { const r = await run([...v, '--json'], { read: true }); readOk.push({ v: v.join(' '), ok: r.code === 0 && json(r) !== undefined, err: r.stderr.slice(0, 80) }); }
+clause('fleet_reads', readOk.every((r) => r.ok), { readOk: readOk.filter((r) => !r.ok) });
 
 // ── zero tokens
 clause('zero_tokens', apiHits === 0, { apiHits });
