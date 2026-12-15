@@ -168,6 +168,7 @@
   "test:role-guard-matrix-vf2-2": "not an anchor mutant rig: a matrix test of the role-guard hook (the `matrix` name only)",
   "test:role-guard-matrix-vf2-3": "not an anchor mutant rig: a matrix test of the role-guard hook (the `matrix` name only)",
   "test:role-guard-matrix-vf2-4": "not an anchor mutant rig: a matrix test of the role-guard hook (the `matrix` name only)",
+  "test:cli-answer-mutants": "session-budget rig: its `ca-*` mutant (scripts/session-budget/mutants.mjs) asserts its anchor matches exactly once at load (PATTERN-GONE), like test:no-client-mutants's",
   "test:no-client-mutants": "session-budget rig: its `nc-*` mutants (scripts/session-budget/mutants.mjs) assert their anchor matches exactly once at load (PATTERN-GONE), like test:slack-question's"
  }
 }

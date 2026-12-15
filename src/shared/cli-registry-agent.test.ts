@@ -1,6 +1,7 @@
 // #896 — the `agent` noun is complete and honest: every entry names a real host method, once; no agentSdk* host method is left out (c-agent-pending); reads are exactly the non-mutating verbs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { AGENT_ANSWER_ENTRIES } from './cli-registry-agent-answer.ts';
 import { AGENT_REGISTRY_ENTRIES } from './cli-registry-agent.ts';
 import { HOST_API_METHODS } from './host-api-split.ts';
 
@@ -14,9 +15,9 @@ test('every agent entry names a host method, once, with a unique verb', () => {
 });
 
 test('every agentSdk* host method is registered (c-agent-pending), except the answerable/permission pair is registered too', () => {
-  const registered = new Set(AGENT_REGISTRY_ENTRIES.map((e) => e.method));
+  const registered = new Set([...AGENT_REGISTRY_ENTRIES, ...AGENT_ANSWER_ENTRIES].map((e) => e.method));
   // agentSdkPermissionReply / agentSdkAnswerableReply are #897's (answerForHuman)
-  const missing = HOST_API_METHODS.filter((m) => m.startsWith('agentSdk') && !registered.has(m) && !['agentSdkPermissionReply', 'agentSdkAnswerableReply'].includes(m));
+  const missing = HOST_API_METHODS.filter((m) => m.startsWith('agentSdk') && !registered.has(m));
   assert.deepEqual(missing, []);
 });
 
