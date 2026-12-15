@@ -73,7 +73,7 @@ import { appStoreFile } from './store-file.ts';
 import { ensureHostd } from './ensure-hostd.ts';
 import { runHostdCmd } from './hostd-cmd.ts';
 import { runGrammarCommand } from './grammar-cmd.ts';
-import { registryNounSet, renderDispatchNounHelp, routeInvocation, type DispatchTables } from '../shared/cli-dispatch.ts';
+import { renderDispatchNounHelp, routeInvocation, type DispatchTables, type Route } from '../shared/cli-dispatch.ts';
 import { CLI_REGISTRY } from '../shared/cli-registry.ts';
 import { journalHome } from '../shared/call-journal-file.ts';
 import { formatDownLines, type DownItem } from '../shared/host-down.ts';
@@ -1141,6 +1141,14 @@ function busIdentityOrFail(flags: { run?: string; as?: string }): {
   return id;
 }
 
+/** #902: tell the host an OLD verb name is about to run (it counts it per name). Best effort, bounded: the count never blocks or fails the verb it counts. */
+async function announceOldName(old: string): Promise<void> {
+  try {
+    await requestOnce('/aliasCall', { name: old }, { timeoutMs: 2000 });
+  } catch {
+    /* host unreachable: the verb runs, this call goes uncounted */
+  }
+}
 /** #901: `run` and `gate` predate the grammar's nouns of the same name (`run pause|resume|release|status|hold|confirm`, `gate open|resolve --resolution|…`). A call shaped like the old verb (no target, a legacy flag, a help request, a verb the grammar lacks) keeps the old code; the grammar's shapes are `run pause <ws> <mode>`, `run resume <ws>`, `run release <ws> <members…> --json`, `run overview`, `gate list`, `gate resolve <id> <ruling…>` (positionals only, `--json` the one flag). */
 function isLegacyRunVerb(noun: string, args: string[]): boolean {
   if (noun !== 'run' && noun !== 'gate') return false;
@@ -1155,14 +1163,7 @@ function isLegacyRunVerb(noun: string, args: string[]): boolean {
   if (verb === 'release') return !rest.includes('--json');
   return positionals.length === 0; // legacy pause/resume take no positional: the run is the caller's own
 }
-/** #902: tell the host an OLD verb name is about to run (it counts it per name). Best effort, bounded: the count never blocks or fails the verb it counts. */
-async function announceOldName(old: string): Promise<void> {
-  try {
-    await requestOnce('/aliasCall', { name: old }, { timeoutMs: 2000 });
-  } catch {
-    /* host unreachable: the verb runs, this call goes uncounted */
-  }
-}
+
 
 /** The dispatch tables: the registry, #902's old-verb aliases, and every top-level command the verb switch owns. */
 const DISPATCH_TABLES: DispatchTables = { registry: CLI_REGISTRY, aliases: CLI_ALIASES, legacyCommands: new Set(COMMANDS.map((c) => c.name)) };
@@ -1170,9 +1171,10 @@ const DISPATCH_TABLES: DispatchTables = { registry: CLI_REGISTRY, aliases: CLI_A
 async function main(rawArgv: string[]): Promise<void> {
   // #902 / ADR 0016: `orchestra <noun> <verb>` and the old verb name reach the same code; an old name prints the hint and is counted.
   // `settings` / `account` (#899) are registry nouns with their OWN front (list/get/set over the key table, secrets from stdin, clear verbs): they skip the generic routing and run in the switch below — unless an old-verb alias claims the spelling (`account migrate` → `migrate-account`).
-  const routed0 = routeInvocation(rawArgv, DISPATCH_TABLES);
+  // #901: an OLD-shaped `run` / `gate` call (no target, a legacy flag, `gate open`…) keeps the legacy switch — see isLegacyRunVerb.
+  const routed0: Route = isLegacyRunVerb(rawArgv[0] ?? '', rawArgv.slice(1)) ? { route: 'legacy', argv: rawArgv } : routeInvocation(rawArgv, DISPATCH_TABLES);
   const ownFront = (rawArgv[0] === 'settings' || rawArgv[0] === 'account') && routed0.route !== 'legacy';
-  const routed = ownFront ? ({ route: 'none' } as const) : routed0;
+  const routed: Route = ownFront ? { route: 'none' } : routed0;
   const argv = routed.route === 'legacy' ? routed.argv : rawArgv;
   const oldName = routed.route === 'legacy' || routed.route === 'registry' ? routed.oldName : undefined;
   const [command, ...args] = argv;
@@ -1204,17 +1206,17 @@ async function main(rawArgv: string[]): Promise<void> {
       return;
     }
   }
-  if (routed.route === 'unknown' && !registryNounSet(CLI_REGISTRY).has(routed.noun)) {
-    // a noun only the old-verb aliases serve (`bus`): the dispatch error lists its verbs; the generated parser knows registry nouns only
+  if (routed.route === 'unknown') {
+    // the dispatch error lists the registry verbs AND the verbs the noun still serves the older way (the generated parser knows the registry's only)
     process.stderr.write(`${routed.error}\n`);
     throw new CliExit(2);
   }
-  if ((routed.route === 'registry' || routed.route === 'unknown') && command !== 'settings' && command !== 'account' && !isLegacyRunVerb(command, args)) {
+  if (routed.route === 'registry') {
     if (oldName) {
       process.stderr.write(`${aliasHint(oldName, rawArgv.slice(1))}\n`);
       await announceOldName(oldName);
     }
-    const r = await runGrammarCommand(routed.noun, routed.route === 'registry' ? routed.rest : args, { post: (route, body) => request(route, body), env: process.env, now: () => Date.now(), home: journalHome() });
+    const r = await runGrammarCommand(routed.noun, routed.rest, { post: (route, body) => request(route, body), env: process.env, now: () => Date.now(), home: journalHome() });
     if (r.stdout) process.stdout.write(r.stdout);
     if (r.stderr) process.stderr.write(r.stderr);
     if (r.exit !== 0) throw new CliExit(r.exit);
