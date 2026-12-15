@@ -306,7 +306,7 @@ clause('gate_resolve',
   { asksBefore: asksBefore.length, asksAfter: asksAfter.length, gateRow, again: again.stderr.trim().slice(0, 100) });
 
 // the read verbs answer (and leave no journal line): one per noun
-const readVerbs = [['bus', 'runs'], ['bus', 'cap'], ['bus', 'snapshot'], ['log', 'path'], ['insights', 'runs']];
+const readVerbs = [['bus', 'runs'], ['bus', 'switches'], ['bus', 'cap'], ['bus', 'snapshot'], ['log', 'path'], ['log', 'level'], ['insights', 'runs']];
 const readOk = [];
 for (const v of readVerbs) { const r = await run([...v, '--json'], { read: true }); readOk.push({ v: v.join(' '), ok: r.code === 0 && json(r) !== undefined, err: r.stderr.slice(0, 80) }); }
 clause('fleet_reads', readOk.every((r) => r.ok), { readOk: readOk.filter((r) => !r.ok) });

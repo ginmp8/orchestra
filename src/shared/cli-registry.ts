@@ -124,7 +124,6 @@ export const PENDING_METHODS: readonly string[] = [
   'checkLinearKey',
   'saveLinearKey',
   'clearLinearKey',
-  'busSwitches', // #899's settings key `bus-switches` registers it
   'setBusSwitches',
   'listAccounts',
   'setAccounts',
@@ -142,7 +141,6 @@ export const PENDING_METHODS: readonly string[] = [
   'getWorkspaceAccounts',
   'refreshAccounts',
   'listGlobalInheritables',
-  'logLevel', // #899's settings key `log-level` registers it
   'log',
   'createWorkspace',
   'deleteWorkspace',

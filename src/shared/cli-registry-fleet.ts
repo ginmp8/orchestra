@@ -1,5 +1,5 @@
 // #901 (spec #890, ADR 0016) — the fleet and system nouns of the generated CLI grammar: run, gate, bus, resources, insights, sandbox, app, log.
-// One entry per host method (busSwitches / logLevel are #899's settings keys `bus-switches` / `log-level` — one entry per method, they stay in PENDING_METHODS until #899 lands); cli-registry.ts spreads this list and its PENDING_METHODS no longer names these methods. A write (`writes: true`) is journaled by the /call route.
+// One entry per host method; cli-registry.ts spreads this list and its PENDING_METHODS no longer names these methods. A write (`writes: true`) is journaled by the /call route.
 import type { CliArg, CliRegistryEntry } from './cli-registry.ts';
 
 const pos = (name: string, type: CliArg['type'] = 'string', required = true): CliArg => ({ name, type, required, positional: true });
@@ -26,6 +26,7 @@ export const FLEET_REGISTRY_ENTRIES: CliRegistryEntry[] = [
   // bus — the fleet bus
   read('bus', 'snapshot', 'busSnapshot', 'The bus pane projection for one run (the whole bus when no run is given)', [pos('runId', 'string', false)]),
   read('bus', 'runs', 'busListRuns', 'The mission -> wave tree, each run with its frozen switches'),
+  read('bus', 'switches', 'busSwitches', 'The live bus switch values'),
   read('bus', 'cap', 'busCapSummary', 'The memory-cap activation: live default, open runs that froze it ON, host support'),
   read('bus', 'divergence', 'getBusDivergence', 'Where the bus and the store disagree'),
   // resources
@@ -54,4 +55,5 @@ export const FLEET_REGISTRY_ENTRIES: CliRegistryEntry[] = [
   read('app', 'usage', 'getUsage', "The signed-in account's rolling 5h / 7d usage windows"),
   // log
   read('log', 'path', 'logPath', 'Absolute path of the diagnostic log file'),
+  read('log', 'level', 'logLevel', 'The active minimum log level'),
 ];

@@ -8,12 +8,12 @@ import { HOST_API_METHODS } from './host-api-split.ts';
 const CLAIMED = [
   'pausePause', 'pauseResume', 'pauseRelease', 'pauseOverview',
   'busHumanGates', 'resolveHumanGate',
-  'busSnapshot', 'busListRuns', 'busCapSummary', 'getBusDivergence',
+  'busSnapshot', 'busListRuns', 'busSwitches', 'busCapSummary', 'getBusDivergence',
   'sampleResources', 'memoryBanner', 'watchersStatus',
   'listSelfTuneRuns', 'startSelfTune', 'getSelfTuneOutput', 'listSelfTuneReports', 'readSelfTuneLessons',
   'importToSandbox', 'ejectFromSandbox', 'backupSandbox', 'sandboxControlState', 'takeSandboxControl',
   'appUpdateState', 'relaunchInstalled', 'claudeCodeUpdateState', 'runClaudeCodeUpdate', 'ackClaudeCodeUpdate', 'getEnvStatus', 'getUsage',
-  'logPath',
+  'logPath', 'logLevel',
 ];
 const WRITES = [
   'pausePause', 'pauseResume', 'pauseRelease', 'resolveHumanGate', 'startSelfTune',
