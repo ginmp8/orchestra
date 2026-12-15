@@ -10,6 +10,7 @@ import {
   HOSTD_PROTOCOL,
   createLineReader,
   encodeLine,
+  decodeLine,
   type HostLinkState,
   type HostMsg,
 } from '../shared/hostd-protocol.ts';
@@ -162,7 +163,7 @@ export async function attachHostdClient(opts: AttachOpts = {}): Promise<HostdCli
           }
           let m: HostMsg;
           try {
-            m = JSON.parse(line) as HostMsg;
+            m = decodeLine<HostMsg>(line);
           } catch {
             return;
           }

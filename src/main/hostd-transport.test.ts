@@ -218,6 +218,21 @@ test('#457 C2 must-FAIL arm — with NO bus the same call reads « not open » /
   assert.equal(bare.has('pauseOverview'), false);
 });
 
+test('a cleared field reaches the attached app as an explicit undefined (markSeen clears the « not opened yet » bell; JSON alone dropped the key and the renderer merge kept it)', async () => {
+  await live.m.store.upsertWorkspace({ id: 'w-seen', name: 'seen', repoPath: '/r', branch: 'wseen', worktreePath: path.join(tmp, 'wtseen'), status: 'idle', autoUnread: true } as never);
+  const c = await attach(live);
+  const got: Array<Record<string, unknown>> = [];
+  c.onPush((ch, args) => {
+    if (ch === 'workspace:update' && (args[0] as { id: string }).id === 'w-seen') got.push(args[0] as Record<string, unknown>);
+  });
+  await c.call('markSeen', ['w-seen']);
+  await until(() => got.length > 0, 3000, 'markSeen push');
+  const w = got[got.length - 1];
+  assert.ok(Object.hasOwn(w, 'autoUnread'), 'the key survives the wire');
+  assert.equal(w.autoUnread, undefined);
+  assert.equal({ ...{ autoUnread: true }, ...w }.autoUnread, undefined, "the renderer's merge clears the bell");
+});
+
 // ── criterion 3 ────────────────────────────────────────────────────────────────────────────────────────
 test('#457 C3 — the sidebar and the live status of a member during a réveil reach the attached app (list + `workspace:update` pushes from the real status path)', async () => {
   await live.m.store.upsertWorkspace({ id: 'w-1', name: 'member', repoPath: '/r', branch: 'w1', worktreePath: path.join(tmp, 'wt1'), status: 'idle' } as never);
