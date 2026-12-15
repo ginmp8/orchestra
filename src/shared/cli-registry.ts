@@ -1,6 +1,7 @@
 // #904 (CLI 1/10, spec #890, ADR 0016) — the ONE registry the `orchestra <noun> <verb> [target] [--flags]` grammar is generated from.
 // One entry per host method / push subscription (`HOST_API_METHODS` / `HOST_PUSH_SUBSCRIPTIONS`, host-api-split.ts); help, parsing and the host's
 // `/call` route (src/main/call-route-host.ts) all read it. cli-registry.test.ts: every host member is registered or in PENDING_METHODS, and no entry names a non-host member.
+import { TOOLS_REGISTRY_ENTRIES } from './cli-registry-tools.ts'; // #900
 
 import { AGENT_REGISTRY_ENTRIES } from './cli-registry-agent.ts';
 import { WATCH_REGISTRY_ENTRIES } from './cli-registry-agent-wait.ts';
@@ -113,20 +114,14 @@ export const CLI_REGISTRY: readonly CliRegistryEntry[] = [
     target: true,
     args: [{ name: 'text', type: 'string', required: true, positional: true }],
   }),
-  e('workspace', 'inbox-release-all', 'releaseAllInboxMessages', 'Release every message held in a workspace inbox', { writes: true, target: true }),  ...AGENT_REGISTRY_ENTRIES, // #896: the `agent` noun
+  e('workspace', 'inbox-release-all', 'releaseAllInboxMessages', 'Release every message held in a workspace inbox', { writes: true, target: true }),
+  ...AGENT_REGISTRY_ENTRIES, // #896: the `agent` noun
   ...WATCH_REGISTRY_ENTRIES, // #898: one `watch <word>` per host push subscription (run by `/watch`, not `/call`)
+  ...TOOLS_REGISTRY_ENTRIES, // #900: repo / review / ticket
 ];
 
 /** Host methods / push subscriptions with no entry yet. A later ticket registers its methods and removes exactly them from here; #903 deletes the list. */
 export const PENDING_METHODS: readonly string[] = [
-  'addRepo',
-  'removeRepo',
-  'listRepos',
-  'listRepoSyncStates',
-  'syncRepoBase',
-  'reorderRepos',
-  'listRepoBranches',
-  'setRepoDefaultBranch',
   'getEnvStatus',
   'getBusDivergence',
   'getLinearKeySource',
@@ -185,16 +180,7 @@ export const PENDING_METHODS: readonly string[] = [
   'agentModels',
   'sandboxControlState',
   'takeSandboxControl',
-  'getDiffStats',
-  'getWorktreeSizes',
   'sampleResources',
-  'findChecks',
-  'fixChecks',
-  'getReviewDiff',
-  'getStagedDiff',
-  'applyReviewPatch',
-  'sendReviewToAgent',
-  'listTickets',
   'modelDefaults',
   'setModelDefaults',
   'effortDefaults',
@@ -215,15 +201,6 @@ export const PENDING_METHODS: readonly string[] = [
   'slackBot',
   'setSlackBot',
   'setSlackBotToken',
-  'refreshTickets',
-  'removeTicket',
-  'spawnFromTicket',
-  'listBranches',
-  'switchBranch',
-  'getRepoScripts',
-  'setRepoScripts',
-  'retrySetup',
-  'readSetupLog',
   'listSelfTuneRuns',
   'startSelfTune',
   'getSelfTuneOutput',
