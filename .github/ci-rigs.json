@@ -101,6 +101,7 @@
    "src/shared/claude-code-update.ts",
    "src/shared/claude-md-imports.ts",
    "src/shared/cli-answer-adapt.ts",
+   "src/shared/cli-dispatch.ts",
    "src/shared/cli-grammar.ts",
    "src/shared/cli-registry-agent-answer.ts",
    "src/shared/cli-registry-agent.ts",
@@ -390,6 +391,7 @@
    "src/shared/call-journal-format.ts",
    "src/shared/child-env.ts",
    "src/shared/claude-code-update.ts",
+   "src/shared/cli-dispatch.ts",
    "src/shared/cli-grammar.ts",
    "src/shared/cli-registry-agent-answer.ts",
    "src/shared/cli-registry-agent.ts",
@@ -612,6 +614,7 @@
    "src/shared/claude-code-update.ts",
    "src/shared/claude-md-imports.ts",
    "src/shared/cli-answer-adapt.ts",
+   "src/shared/cli-dispatch.ts",
    "src/shared/cli-grammar.ts",
    "src/shared/cli-registry-agent-answer.ts",
    "src/shared/cli-registry-agent.ts",
@@ -16719,6 +16722,7 @@
    "command": "pnpm run test:cli-agent",
    "class": "RUNS_IN_CI",
    "wallSec": 40,
+   "group": 2,
    "paths": [
     "@bundle:cli",
     "scripts/.r2-register.mjs",
@@ -16730,8 +16734,7 @@
     "src/main/session-identity-host.ts",
     "src/main/store.ts",
     "src/shared/host-api-split.ts"
-   ],
-   "group": 2
+   ]
   }
  ],
  "lateGroups": 0,
