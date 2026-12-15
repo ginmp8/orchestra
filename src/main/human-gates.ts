@@ -190,6 +190,9 @@ export function resolveHumanGate(gateId: number, resolution: string): HumanGateR
   return { ok: true, gateId };
 }
 
+/** The `bus:resolveHumanGate` handler (index.ts registers it as the window's channel; `/call` resolves the SAME function through host-method-table.ts). */
+export const humanGateResolveHandler = async (_e: unknown, gateId: number, resolution: string): Promise<HumanGateResolveResult> => resolveHumanGate(Number(gateId), String(resolution ?? ''));
+
 // ── Watching the bus for new/resolved gates ──────────────────────────────────
 //
 // Mirrors bus-wake.ts's #149 accelerator: watch the DB DIRECTORY, filter the

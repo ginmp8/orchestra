@@ -1,19 +1,24 @@
 // #901 (spec #890, ADR 0016) — the fleet and system nouns of the generated CLI grammar: run, gate, bus, resources, insights, sandbox, app, log.
-// One entry per host method; #904's CLI_REGISTRY spreads this list and its PENDING_METHODS no longer names these methods. A write (`writes: true`) is journaled by the /call route.
-import type { CliRegistryEntry } from './cli-registry.ts';
+// One entry per host method; cli-registry.ts spreads this list and its PENDING_METHODS no longer names these methods. A write (`writes: true`) is journaled by the /call route.
+import type { CliArg, CliRegistryEntry } from './cli-registry.ts';
 
-type Arg = CliRegistryEntry['args'][number];
-const pos = (name: string, type: Arg['type'] = 'string', required = true): Arg => ({ name, type, required, positional: true });
-const flag = (name: string, type: Arg['type'] = 'string', required = false): Arg => ({ name, type, required, positional: false });
+const pos = (name: string, type: CliArg['type'] = 'string', required = true): CliArg => ({ name, type, required, positional: true });
+const flag = (name: string, type: CliArg['type'] = 'string', def?: CliArg['default']): CliArg => ({ name, type, required: false, positional: false, ...(def !== undefined ? { default: def } : {}) });
+const TARGET: CliArg = { name: 'target', type: 'workspace', required: true, positional: true };
 
-const read = (noun: string, verb: string, method: string, help: string, args: Arg[] = []): CliRegistryEntry => ({ noun, verb, method, args, writes: false, secret: false, targetRequired: false, help });
-const write = (noun: string, verb: string, method: string, help: string, args: Arg[] = []): CliRegistryEntry => ({ noun, verb, method, args, writes: true, secret: false, targetRequired: false, help });
+const mk = (writes: boolean, target: boolean) => (noun: string, verb: string, method: string, help: string, args: CliArg[] = []): CliRegistryEntry => ({
+  noun, verb, method, args: target ? [TARGET, ...args] : args, writes, secret: false, targetRequired: target, help,
+});
+const read = mk(false, false);
+const write = mk(true, false);
+const writeOn = mk(true, true);
+const readOn = mk(false, true);
 
 export const FLEET_REGISTRY_ENTRIES: CliRegistryEntry[] = [
   // run — the fleet Pause (the window's Pause / Reprise buttons, run as the human)
-  write('run', 'pause', 'pausePause', 'Pause the run of an orchestrator workspace: soft (douce) or hard (dure)', [pos('wsId'), pos('mode')]),
-  write('run', 'resume', 'pauseResume', 'Start the structured Reprise of a paused run', [pos('wsId')]),
-  write('run', 'release', 'pauseRelease', 'Release members during a Reprise: workspace ids, or `all` (the run of <wsId>)', [pos('wsId'), pos('targets', 'string[]'), flag('carrierRunId')]),
+  writeOn('run', 'pause', 'pausePause', 'Pause the run of an orchestrator workspace: soft (douce) or hard (dure)', [pos('mode')]),
+  writeOn('run', 'resume', 'pauseResume', 'Start the structured Reprise of a paused run'),
+  writeOn('run', 'release', 'pauseRelease', 'Release members during a Reprise: workspace ids, or `all` (the run of <target>)', [pos('members', 'string[]'), flag('carrierRunId', 'string', null)]),
   read('run', 'overview', 'pauseOverview', 'The pause state of the whole fleet: carriers, rosters, Bilan, per-workspace badges'),
   // gate — the human decision gates (the window's Asks)
   read('gate', 'list', 'busHumanGates', 'Every open human-directed gate, oldest first'),
@@ -22,7 +27,6 @@ export const FLEET_REGISTRY_ENTRIES: CliRegistryEntry[] = [
   read('bus', 'snapshot', 'busSnapshot', 'The bus pane projection for one run (the whole bus when no run is given)', [pos('runId', 'string', false)]),
   read('bus', 'runs', 'busListRuns', 'The mission -> wave tree, each run with its frozen switches'),
   read('bus', 'switches', 'busSwitches', 'The live bus switch values'),
-  write('bus', 'set-switches', 'setBusSwitches', 'Flip live bus switches (JSON object of switch -> boolean); runs already in flight keep theirs', [pos('switches', 'json')]),
   read('bus', 'cap', 'busCapSummary', 'The memory-cap activation: live default, open runs that froze it ON, host support'),
   read('bus', 'divergence', 'getBusDivergence', 'Where the bus and the store disagree'),
   // resources
@@ -36,11 +40,11 @@ export const FLEET_REGISTRY_ENTRIES: CliRegistryEntry[] = [
   read('insights', 'reports', 'listSelfTuneReports', 'The self-tune reports'),
   read('insights', 'lessons', 'readSelfTuneLessons', 'The lessons file the self-tune pipeline maintains'),
   // sandbox
-  write('sandbox', 'import', 'importToSandbox', 'Import a workspace into a sandbox endpoint', [pos('id'), pos('endpoint')]),
-  write('sandbox', 'eject', 'ejectFromSandbox', 'Eject a workspace from its sandbox', [pos('id')]),
-  write('sandbox', 'backup', 'backupSandbox', 'Back up a sandbox workspace; prints the backup path', [pos('id')]),
-  read('sandbox', 'control', 'sandboxControlState', 'Which machine holds control of a sandbox workspace', [pos('id')]),
-  write('sandbox', 'take-control', 'takeSandboxControl', 'Take control of a sandbox workspace for this machine', [pos('id')]),
+  writeOn('sandbox', 'import', 'importToSandbox', 'Import a workspace into a sandbox endpoint', [pos('endpoint')]),
+  writeOn('sandbox', 'eject', 'ejectFromSandbox', 'Eject a workspace from its sandbox'),
+  writeOn('sandbox', 'backup', 'backupSandbox', 'Back up a sandbox workspace; prints the backup path'),
+  readOn('sandbox', 'control', 'sandboxControlState', 'Which machine holds control of a sandbox workspace'),
+  writeOn('sandbox', 'take-control', 'takeSandboxControl', 'Take control of a sandbox workspace for this machine'),
   // app
   read('app', 'update', 'appUpdateState', 'The « new version installed » state'),
   write('app', 'relaunch', 'relaunchInstalled', 'Relaunch into the installed version'),

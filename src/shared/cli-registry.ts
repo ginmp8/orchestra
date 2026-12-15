@@ -2,6 +2,8 @@
 // One entry per host method / push subscription (`HOST_API_METHODS` / `HOST_PUSH_SUBSCRIPTIONS`, host-api-split.ts); help, parsing and the host's
 // `/call` route (src/main/call-route-host.ts) all read it. cli-registry.test.ts: every host member is registered or in PENDING_METHODS, and no entry names a non-host member.
 
+import { FLEET_REGISTRY_ENTRIES } from './cli-registry-fleet.ts';
+
 /** `workspace` / `workspace[]` are resolved by the HOST (id, branch name or handle), never by the CLI. */
 export type CliArgType = 'string' | 'number' | 'boolean' | 'string[]' | 'workspace' | 'workspace[]';
 
@@ -50,6 +52,7 @@ export const NOUN_HELP: Readonly<Record<string, string>> = {
   resources: 'CPU, memory, disk, watchers',
   insights: 'Self-tune runs, reports and lessons',
   hostd: 'The daemon host',
+  app: 'The app: update state, relaunch, Claude Code update, environment, usage',
   log: 'The host log and the call journal',
 };
 
@@ -73,6 +76,7 @@ const e = (
 });
 
 export const CLI_REGISTRY: readonly CliRegistryEntry[] = [
+  ...FLEET_REGISTRY_ENTRIES, // #901 — run, gate, bus, resources, insights, sandbox, app, log
   e('workspace', 'list', 'listWorkspaces', 'List every workspace (id, name, branch, status)', { writes: false }),
   e('workspace', 'create-scratch', 'createScratchWorkspace', 'Create a scratch workspace (no repo, no branch)', { writes: true }),
   e('workspace', 'create-orchestrator', 'createOrchestratorWorkspace', 'Create an orchestrator workspace (its own run)', { writes: true }),
@@ -122,31 +126,11 @@ export const PENDING_METHODS: readonly string[] = [
   'reorderRepos',
   'listRepoBranches',
   'setRepoDefaultBranch',
-  'getEnvStatus',
-  'getBusDivergence',
   'getLinearKeySource',
   'checkLinearKey',
   'saveLinearKey',
   'clearLinearKey',
-  'getUsage',
-  'busSnapshot',
-  'busListRuns',
-  'busSwitches',
-  'busCapSummary',
   'setBusSwitches',
-  'busHumanGates',
-  'resolveHumanGate',
-  'pauseOverview',
-  'memoryBanner',
-  'appUpdateState',
-  'relaunchInstalled',
-  'claudeCodeUpdateState',
-  'runClaudeCodeUpdate',
-  'ackClaudeCodeUpdate',
-  'watchersStatus',
-  'pausePause',
-  'pauseResume',
-  'pauseRelease',
   'listAccounts',
   'setAccounts',
   'isSecretStorageEncrypted',
@@ -163,15 +147,10 @@ export const PENDING_METHODS: readonly string[] = [
   'getWorkspaceAccounts',
   'refreshAccounts',
   'listGlobalInheritables',
-  'logPath',
-  'logLevel',
   'log',
   'createWorkspace',
   'deleteWorkspace',
   'deleteWorkspaces',
-  'importToSandbox',
-  'ejectFromSandbox',
-  'backupSandbox',
   'setActiveWorkspace',
   'queuePrompt',
   'removeQueuedPrompt',
@@ -207,11 +186,8 @@ export const PENDING_METHODS: readonly string[] = [
   'agentSdkBackgroundTasks',
   'agentSkills',
   'agentModels',
-  'sandboxControlState',
-  'takeSandboxControl',
   'getDiffStats',
   'getWorktreeSizes',
-  'sampleResources',
   'findChecks',
   'fixChecks',
   'getReviewDiff',
@@ -248,11 +224,6 @@ export const PENDING_METHODS: readonly string[] = [
   'setRepoScripts',
   'retrySetup',
   'readSetupLog',
-  'listSelfTuneRuns',
-  'startSelfTune',
-  'getSelfTuneOutput',
-  'listSelfTuneReports',
-  'readSelfTuneLessons',
   'onHumanGatesUpdate',
   'onMemoryBanner',
   'onAppUpdate',
