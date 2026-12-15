@@ -138,7 +138,7 @@ test('end-to-end: a formatted delivery becomes a collapsible row, a human turn d
 test('#441 the reply footer of an incoming message names ONE reply command — the bus; no `orchestra message`, no legacy / delivery wording', () => {
   const out = formatPeerMessage('fix-login-race', 'ws-abc', 'STATUS: gates green');
   const footer = out.slice(out.indexOf('Reply with:'));
-  assert.equal(footer, 'Reply with: orchestra send --type status --to ws-abc "<reply>"');
+  assert.equal(footer, 'Reply with: orchestra bus send --type status --to ws-abc "<reply>"');
   assert.equal((out.match(/Reply with:/g) ?? []).length, 1, 'one footer');
   assert.ok(!/orchestra message|legacy|delivery|— or /i.test(out), `no second alternative: ${out}`);
 });

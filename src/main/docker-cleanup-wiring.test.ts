@@ -43,7 +43,7 @@ test('the CLI sends --volumes and prints the report', () => {
   const cli = code(read('src', 'cli', 'index.ts'));
   assert.match(cli, /request\('\/deleteWorkspace', \{ id, \.\.\.\(volumes \? \{ removeVolumes: true \} : \{\}\) \}\)/);
   assert.match(cli, /for \(const line of formatCleanupReport\(docker\)\) process\.stdout\.write/);
-  assert.match(read('src', 'cli', 'help.ts'), /orchestra delete <id> \[--yes\] \[--volumes\]/);
+  assert.match(read('src', 'cli', 'help.ts'), /orchestra workspace delete <id> \[--yes\] \[--volumes\]/);
 });
 
 test('the sweep starts after the store loads and stops at quit; it is only ever handed the store + bus predicates and the real store-ready gate', () => {

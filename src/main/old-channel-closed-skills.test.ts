@@ -24,7 +24,7 @@ const FORBIDDEN: Array<[RegExp, string]> = [
   [/delivery[- ](ON|OFF)/i, 'delivery-ON/OFF wording'],
   [/`delivery`|\\`delivery\\`|delivery switch/i, 'a `delivery` switch'],
   [/legacy (channel|delivery|\/ bloc2|run)/i, 'legacy channel / run wording'],
-  [/bus run\)? — or|— or orchestra message/i, 'a two-alternative "bus run — or …" instruction'],
+  [/bus run\)? — or|— or orchestra bus message/i, 'a two-alternative "bus run — or …" instruction'],
   [/plain standalone workspace with no run|no run \(a plain|a run with no row/i, 'the "no run → fall back to message" case'],
   [/refused (on|toward) a delivery/i, 'a refusal scoped to a delivery-ON run'],
 ];
@@ -38,10 +38,10 @@ for (const name of ['COMMS_SKILL', 'SPAWN_SKILL', 'WORKSPACE_ADMIN_SKILL', 'RENA
 
 test('#441 orchestra-comms teaches ONE channel: `send` for every peer, `message` refused, only `--emergency` survives (leading token)', () => {
   const t = skill('COMMS_SKILL');
-  assert.match(t, /orchestra send --type status --to <peer-id> <your message\.\.\.>/);
+  assert.match(t, /orchestra bus send --type status --to <peer-id> <your message\.\.\.>/);
   assert.match(t, /the bus is the ONLY channel between agents/i);
-  assert.match(t, /orchestra message <peer-id> <text\.\.\.>\\` is REFUSED for every peer/);
-  assert.match(t, /orchestra message --emergency <peer-id> <text\.\.\.>/);
+  assert.match(t, /orchestra bus message <peer-id> <text\.\.\.>\\` is REFUSED for every peer/);
+  assert.match(t, /orchestra bus message --emergency <peer-id> <text\.\.\.>/);
   assert.match(t, /--emergency\\` MUST be the leading token/);
   // the only two-case "still works" list of the old text is gone
   assert.doesNotMatch(t, /It still works in two cases/);
@@ -49,7 +49,7 @@ test('#441 orchestra-comms teaches ONE channel: `send` for every peer, `message`
 
 test('#441 the orchestrator brief + the standing role reminders name `send` and the --emergency-only survivor, never "delivery-ON"', () => {
   const brief = SRC.slice(SRC.indexOf('export function orchestratorBrief('), SRC.indexOf('export function orchestratorBrief(') + 6000);
-  assert.match(brief, /the bus is the only channel between agents: `orchestra message` is refused and points at `orchestra send`/);
+  assert.match(brief, /the bus is the only channel between agents: `orchestra bus message` is refused and points at `orchestra bus send`/);
   for (const [re, what] of FORBIDDEN) assert.doesNotMatch(brief, re, `the orchestrator brief still carries ${what}`);
   // the two standing-role reminders (coordinator pure / dual) are inline strings: scan the whole file for the old wording
   for (const [re, what] of FORBIDDEN) assert.doesNotMatch(SRC.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, ''), re, `workspaces.ts (outside comments) still carries ${what}`);

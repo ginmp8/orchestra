@@ -85,7 +85,7 @@ export function formatPeerMessage(fromBranch: string, fromId: string, text: stri
   // (a footer offering `orchestra message` too would hand the recipient a refused verb; PEER_REPLY_FOOTER still strips the old forms).
   return (
     `[message from agent '${fromBranch}' (${fromId})]\n${summarizeReply(text)}\n\n` + // #420: a bloc reaches the peer as its title
-    `Reply with: orchestra send --type status --to ${fromId} "<reply>"`
+    `Reply with: orchestra bus send --type status --to ${fromId} "<reply>"`
   );
 }
 
@@ -105,7 +105,7 @@ const PEER_HEADER = /^\[message from agent '(.+?)' \(([^)]+)\)\]\n/;
  *  above a legitimate footer (the footer always starts on its own `\n\nReply with:`
  *  line). */
 const PEER_REPLY_FOOTER =
-  /\n\nReply with: orchestra (?:send [\s\S]*?|message \S+ "<reply>")\s*$/;
+  /\n\nReply with: orchestra (?:(?:bus )?send [\s\S]*?|message \S+ "<reply>")\s*$/;
 
 /** Recognize a message body Orchestra's OWN peer formatter produced, recovering
  *  its structural origin plus the body with the envelope removed.

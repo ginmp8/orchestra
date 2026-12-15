@@ -38,6 +38,7 @@ import {
   unknownRunReadRefusalMessage,
   type BusVerbCtx,
 } from './bus-verbs.ts';
+import { ALIAS_NOUNS, CLI_ALIASES, aliasHint, formatAliasLine, type AliasCallView } from '../shared/cli-aliases.ts';
 import { keyOf, parseAccountsArgs, printRefusal, printReply } from './accounts-cmd.ts';
 import { runDeliver } from './fanout-deliver.ts';
 import { runGate } from './fanout-gate.ts';
@@ -72,7 +73,7 @@ import { appStoreFile } from './store-file.ts';
 import { ensureHostd } from './ensure-hostd.ts';
 import { runHostdCmd } from './hostd-cmd.ts';
 import { runGrammarCommand } from './grammar-cmd.ts';
-import { renderDispatchNounHelp, routeInvocation, type DispatchTables } from '../shared/cli-dispatch.ts';
+import { registryNounSet, renderDispatchNounHelp, routeInvocation, type DispatchTables } from '../shared/cli-dispatch.ts';
 import { CLI_REGISTRY } from '../shared/cli-registry.ts';
 import { journalHome } from '../shared/call-journal-file.ts';
 import { formatDownLines, type DownItem } from '../shared/host-down.ts';
@@ -84,6 +85,7 @@ import {
   COMMANDS,
   commandHelp,
   isHelpFlag,
+  nounHelp,
   overview,
   roleFollowsPositionMessage,
   unknownCommandMessage,
@@ -1149,10 +1151,23 @@ function isLegacyRunVerb(noun: string, args: string[]): boolean {
   if (verb === 'release') return !rest.includes('--json');
   return !rest.some((a) => !a.startsWith('--')); // legacy pause/resume take no positional: the run is the caller's own
 }
-/** The dispatch tables: the registry, no alias rows yet (#902 fills `aliases`), and every top-level command the verb switch owns. */
-const DISPATCH_TABLES: DispatchTables = { registry: CLI_REGISTRY, aliases: {}, legacyCommands: new Set(COMMANDS.map((c) => c.name)) };
+/** #902: tell the host an OLD verb name is about to run (it counts it per name). Best effort, bounded: the count never blocks or fails the verb it counts. */
+async function announceOldName(old: string): Promise<void> {
+  try {
+    await requestOnce('/aliasCall', { name: old }, { timeoutMs: 2000 });
+  } catch {
+    /* host unreachable: the verb runs, this call goes uncounted */
+  }
+}
 
-async function main(argv: string[]): Promise<void> {
+/** The dispatch tables: the registry, #902's old-verb aliases, and every top-level command the verb switch owns. */
+const DISPATCH_TABLES: DispatchTables = { registry: CLI_REGISTRY, aliases: CLI_ALIASES, legacyCommands: new Set(COMMANDS.map((c) => c.name)) };
+
+async function main(rawArgv: string[]): Promise<void> {
+  // #902 / ADR 0016: `orchestra <noun> <verb>` and the old verb name reach the same code; an old name prints the hint and is counted.
+  const routed = routeInvocation(rawArgv, DISPATCH_TABLES);
+  const argv = routed.route === 'legacy' ? routed.argv : rawArgv;
+  const oldName = routed.route === 'legacy' || routed.route === 'registry' ? routed.oldName : undefined;
   const [command, ...args] = argv;
 
   if (!command || isHelpFlag(command)) {
@@ -1175,9 +1190,6 @@ async function main(argv: string[]): Promise<void> {
     return;
   }
   // #904 open point 4: the registry wins over any legacy / alias spelling of the same `<noun> <verb>` (cli-dispatch.ts); an unclaimed verb of a legacy command (`run status`) falls through to the switch.
-  // `settings` / `account` (#899) are registry nouns with their OWN front (list/get/set over the key table, secrets from stdin, clear verbs): they skip this routing and run in the switch below.
-  const own899 = command === 'settings' || command === 'account';
-  const routed = own899 ? ({ route: 'none' } as const) : routeInvocation(argv, DISPATCH_TABLES);
   if (routed.route === 'noun-help') {
     const page = renderDispatchNounHelp(routed.noun, DISPATCH_TABLES);
     if (page) {
@@ -1185,25 +1197,54 @@ async function main(argv: string[]): Promise<void> {
       return;
     }
   }
+  if (routed.route === 'unknown' && !registryNounSet(CLI_REGISTRY).has(routed.noun)) {
+    // a noun only the old-verb aliases serve (`bus`): the dispatch error lists its verbs; the generated parser knows registry nouns only
+    process.stderr.write(`${routed.error}\n`);
+    throw new CliExit(2);
+  }
   if ((routed.route === 'registry' || routed.route === 'unknown') && command !== 'settings' && command !== 'account' && !isLegacyRunVerb(command, args)) {
+    if (oldName) {
+      process.stderr.write(`${aliasHint(oldName, rawArgv.slice(1))}\n`);
+      await announceOldName(oldName);
+    }
     const r = await runGrammarCommand(routed.noun, routed.route === 'registry' ? routed.rest : args, { post: (route, body) => request(route, body), env: process.env, now: () => Date.now(), home: journalHome() });
     if (r.stdout) process.stdout.write(r.stdout);
     if (r.stderr) process.stderr.write(r.stderr);
     if (r.exit !== 0) throw new CliExit(r.exit);
     return;
   }
+  // `orchestra bus --help` lists the noun's verbs; `orchestra bus bogus` names them in the refusal.
+  if (ALIAS_NOUNS.includes(command)) {
+    if (args.length === 0 || isHelpFlag(args[0])) {
+      process.stdout.write(nounHelp(command));
+      return;
+    }
+    fail(`unknown verb: ${command} ${args[0]}\n${nounHelp(command)}`);
+  }
   // `help <cmd>` and `<cmd> --help` print that command's help and NEVER run it
   // (before this, `status --help` set the status note to "--help").
   if (command === 'help' || wantsCommandHelp(args, command)) {
-    const target = command === 'help' ? args[0] : command;
+    // `help workspace spawn` = `help spawn`; `help workspace` = the noun page.
+    const helped = command === 'help' ? routeInvocation(args, DISPATCH_TABLES) : undefined;
+    const target = helped ? (helped.route === 'legacy' ? helped.argv[0] : args[0]) : command;
     if (!target) {
       process.stdout.write(USAGE);
+      return;
+    }
+    if (ALIAS_NOUNS.includes(target)) {
+      process.stdout.write(nounHelp(target));
       return;
     }
     const text = commandHelp(target);
     if (!text) fail(unknownCommandMessage(target));
     process.stdout.write(text);
     return;
+  }
+
+  // #902: an OLD name runs unchanged, with the hint on stderr and one count on the host (help above never reaches here).
+  if (oldName) {
+    process.stderr.write(`${aliasHint(oldName, args)}\n`);
+    await announceOldName(oldName);
   }
 
   // #379 / ADR 0008: the bus verbs' run + generation come from the HOST (per call), not from the env baked at session start.
@@ -2506,6 +2547,8 @@ async function main(argv: string[]): Promise<void> {
       if (Array.isArray(res.asleepVagues)) {
         for (const l of formatAsleepVaguesLines(res.asleepVagues as AsleepVagueView[], Date.now(), shownRunId)) process.stdout.write(`${l}\n`);
       }
+      // #902: how many calls each OLD verb name got (the removal gate: zero for 14 days). Always printed; absent from an older host → no line.
+      if (Array.isArray(res.aliasCalls)) process.stdout.write(`${formatAliasLine(res.aliasCalls as AliasCallView[])}\n`);
       // #134 — frozen (run row) vs live (store) flags, one row per mechanism.
       // No run row → the frozen column prints "—" (#206), never OFF. WIRE names
       // (`ask_gate`), never the camel key, to match the notice and the verbs.

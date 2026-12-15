@@ -168,7 +168,15 @@ if (!m) {
   console.log('  FAIL could not extract BUS_SWITCHES_INSTRUCTION_SCRIPT from workspaces.ts');
   process.exit(1);
 }
-const scriptBody = m[1].replace(/\\`/g, '`').replace(/\\\$/g, '$').replace(/\\\\/g, '\\');
+// #902: the script echoes the one-line grammar notice (GRAMMAR_NOTICE, src/shared/cli-aliases.ts) before the switch block; read it from its source of truth.
+const grammarSrc = fs.readFileSync(path.join(repoRoot, 'src/shared/cli-aliases.ts'), 'utf8');
+const gm = /export const GRAMMAR_NOTICE =\s*'((?:[^'\\]|\\.)*)'/.exec(grammarSrc);
+if (!gm) {
+  console.log('  FAIL could not read GRAMMAR_NOTICE from cli-aliases.ts');
+  process.exit(1);
+}
+const GRAMMAR_NOTICE = gm[1];
+const scriptBody = m[1].replace(/\\`/g, '`').replace(/\\\$/g, '$').replace(/\\\\/g, '\\').replace('${GRAMMAR_NOTICE}', GRAMMAR_NOTICE);
 
 const worktree = path.join(tmp, 'worktree');
 fs.mkdirSync(path.join(worktree, '.orchestra'), { recursive: true });
@@ -311,7 +319,7 @@ check('the same greps DO match the real notice', allOff.includes('bus switch fen
 console.log('\nT118.3 arm D — no state file → silent, not a false "all off":');
 fs.rmSync(path.join(worktree, '.orchestra', 'bus-switches'), { force: true });
 const absent = runNotice();
-check('prints nothing', absent.trim() === '', `printed ${JSON.stringify(absent.slice(0, 120))}`);
+check('prints nothing but the grammar line (#902)', absent.trim() === GRAMMAR_NOTICE, `printed ${JSON.stringify(absent.slice(0, 160))}`);
 check('does NOT claim any switch state', !/bus switch \w+=(ON|OFF)/.test(absent));
 
 // ── THE FREEZE — F2, ledger #123 (this gate is INVERTED from the pre-F2 rig) ──

@@ -41,7 +41,7 @@ test('#441 decideMessageChannel — WITHOUT --emergency: REFUSE for any target, 
     const d = decideMessageChannel({ emergency: false, to, text: 'hello there' });
     assert.equal(d.allow, false, `${to} must be refused`);
     if (d.allow === false) {
-      assert.ok(d.error.includes(`orchestra send --type status --to ${to} 'hello there'`), d.error);
+      assert.ok(d.error.includes(`orchestra bus send --type status --to ${to} 'hello there'`), d.error);
       assert.match(d.error, /--emergency/, 'the one escape is named');
       assert.ok(!/delivery|legacy/i.test(d.error), 'no switch / legacy wording in the refusal');
     }
@@ -58,10 +58,10 @@ test('#441 the equivalent command is paste-safe: single quotes escaped, the full
   assert.equal(shellQuote("it's"), "'it'\\''s'");
   const text = "don't $(rm -rf /) `x` \"q\" ; & | done";
   const cmd = equivalentSendCommand('ws-1', text);
-  assert.equal(cmd, `orchestra send --type status --to ws-1 ${shellQuote(text)}`);
+  assert.equal(cmd, `orchestra bus send --type status --to ws-1 ${shellQuote(text)}`);
   assert.equal(cmd.includes('\n'), false);
   assert.equal(messageChannelRefusal('ws-1', text).split('\n')[0].includes(cmd), true, 'the command is on the first line of the refusal');
-  assert.equal(equivalentSendCommand('my agent', 'hi'), "orchestra send --type status --to 'my agent' 'hi'", 'an id with a space is quoted too');
+  assert.equal(equivalentSendCommand('my agent', 'hi'), "orchestra bus send --type status --to 'my agent' 'hi'", 'an id with a space is quoted too');
   // round trip through a real shell: the quoted text comes back byte-exact
   assert.equal(execFileSync('sh', ['-c', `printf %s ${shellQuote(text)}`], { encoding: 'utf8' }), text);
 });
@@ -238,7 +238,7 @@ for (const [label, pair] of Object.entries(PAIRS)) {
     assert.equal(refused.result.ok, false, 'the old channel is closed for this pair');
     assert.equal(refused.delivered, false, 'a refused send must NOT reach the old channel');
     assert.ok(
-      (refused.result.error ?? '').includes(`orchestra send --type status --to ws-target '${TEXT}'`),
+      (refused.result.error ?? '').includes(`orchestra bus send --type status --to ws-target '${TEXT}'`),
       `the refusal prints the equivalent command: ${refused.result.error}`,
     );
     assert.deepEqual(messageRows(db), [], 'a refused send is not mirrored onto the bus');
@@ -265,7 +265,7 @@ test('#441-fu the refusal echo never truncates: a 9000-char text is printed whol
   const long = `${'x'.repeat(4500)} ${'y'.repeat(4499)}`;
   const r = await runWrapper({ db, nodes: PAIRS['to a SIBLING'].nodes, from: 'ws-sender', emergency: false, gated: true, text: `  ${long}  ` });
   assert.equal(r.result.ok, false);
-  assert.ok((r.result.error ?? '').includes(`orchestra send --type status --to ws-target '${long}'`), 'the full text, trimmed, inside the command');
+  assert.ok((r.result.error ?? '').includes(`orchestra bus send --type status --to ws-target '${long}'`), 'the full text, trimmed, inside the command');
   assert.ok(long.length > 8000);
 });
 
@@ -344,7 +344,7 @@ test('#441 broadcast ARM(a) — --to WITHOUT --emergency: REFUSED per target, ea
   assert.equal(results.length, 3, 'every target attempted');
   assert.ok(results.every((r) => !r.ok), 'every target refused');
   for (const r of results) {
-    assert.ok((r.error ?? '').includes(`orchestra send --type status --to ${r.id} 'coordination text'`), `${r.id}: ${r.error}`);
+    assert.ok((r.error ?? '').includes(`orchestra bus send --type status --to ${r.id} 'coordination text'`), `${r.id}: ${r.error}`);
   }
 });
 

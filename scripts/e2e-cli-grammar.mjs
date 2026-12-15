@@ -61,6 +61,7 @@ if (role === 'hostd') {
   }
 }
 const { dispatchCallRequest } = await import(`${TREE}/src/main/call-route-host.ts`);
+const { dispatchAliasCall, aliasCallsView } = await import(`${TREE}/src/main/cli-alias-host.ts`);
 const { registerSessionKey } = await import(`${TREE}/src/main/session-identity-host.ts`);
 const { CLI_REGISTRY } = await import(`${TREE}/src/shared/cli-registry.ts`);
 const { renderNounHelp, renderVerbHelp, renderGrammarOverview } = await import(`${TREE}/src/shared/cli-grammar.ts`);
@@ -73,7 +74,7 @@ const server = http.createServer((req, res) => {
   req.on('data', (c) => { data += c; });
   req.on('end', async () => {
     let out = {};
-    try { out = req.url === '/call' ? await dispatchCallRequest(JSON.parse(data || '{}')) : {}; } catch (e) { out = { ok: false, error: String(e?.message ?? e) }; }
+    try { out = req.url === '/call' ? await dispatchCallRequest(JSON.parse(data || '{}')) : req.url === '/aliasCall' ? dispatchAliasCall(JSON.parse(data || '{}')) : {}; } catch (e) { out = { ok: false, error: String(e?.message ?? e) }; }
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify(out));
   });
@@ -113,7 +114,7 @@ async function run(args, { env, method, outcome = 'ok', read = false } = {}) {
   const verbHelp = await cli(['workspace', 'rename', '--help']);
   clause('help',
     top.code === 0 && top.stdout.includes(renderGrammarOverview()) && /^\s+workspace\s/m.test(top.stdout) && /^\s+log\s/m.test(top.stdout) &&
-    noun.code === 0 && noun.stdout === renderNounHelp('workspace') && verbs.every((e) => noun.stdout.includes(e.verb) && noun.stdout.includes(e.help)) &&
+    noun.code === 0 && noun.stdout.startsWith(renderNounHelp('workspace')) && verbs.every((e) => noun.stdout.includes(e.verb) && noun.stdout.includes(e.help)) &&
     verbHelp.code === 0 && verbHelp.stdout === renderVerbHelp('workspace', 'rename') && /<target>\s+workspace \(required\)/.test(verbHelp.stdout) && /<name>\s+string \(required\)/.test(verbHelp.stdout),
     { verbs: verbs.length });
 }
@@ -358,6 +359,22 @@ clause('fleet_reads', readOk.every((r) => r.ok), { readOk: readOk.filter((r) => 
     viaStdin.code === 0 && !(viaStdin.stdout + viaStdin.stderr).includes(STORED) && lines2.length === 1 && lines2[0].method === 'saveLinearKey' && lines2[0].outcome === 'ok' && !JSON.stringify(lines2).includes(STORED) &&
     !fs.readFileSync(journalFile, 'utf8').includes(STORED),
     { code: viaStdin.code, stderr: viaStdin.stderr.slice(0, 160), lines: lines2.length });
+}
+
+// ── alias_counter (#902, c-alias-counter): an OLD verb name prints the renamed hint on stderr and moves the host's per-old-name counter (what `bus-status` prints) by exactly one per call; the new spelling counts nothing
+{
+  const count = (n) => aliasCallsView().find((v) => v.name === n)?.count ?? 0;
+  const c0 = count('repos');
+  const old1 = await cli(['repos', 'list', '--json']);
+  const c1 = count('repos');
+  const old2 = await cli(['repos', 'list', '--json']);
+  const c2 = count('repos');
+  const fresh = await cli(['repo', 'list', '--json']);
+  const c3 = count('repos');
+  clause('alias_counter',
+    /renamed: use orchestra repo/.test(old1.stderr) && c1 === c0 + 1 && /renamed: use orchestra repo/.test(old2.stderr) && c2 === c0 + 2 &&
+    fresh.code === 0 && !/renamed:/.test(fresh.stderr) && c3 === c2, // the OLD code path itself (its own routes) is #902's rig: this rig serves /call + /aliasCall only
+    { c0, c1, c2, c3, hint: old1.stderr.slice(0, 120), oldCode: old1.code, freshCode: fresh.code });
 }
 
 // ── zero tokens

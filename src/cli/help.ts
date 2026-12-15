@@ -9,6 +9,7 @@ import { ACCEPTANCE_USAGE } from './fanout-acceptance.ts';
 import { CLOSEOUT_USAGE } from './fanout-closeout.ts';
 import { CHECK_USAGE } from './fanout-check.ts';
 import { HOSTD_USAGE } from './hostd-cmd.ts';
+import { ALIAS_NOUNS, CLI_ALIASES, isOldVerb } from '../shared/cli-aliases.ts';
 import { renderGrammarOverview } from '../shared/cli-grammar.ts';
 
 export interface CommandHelp {
@@ -42,8 +43,8 @@ export function roleFollowsPositionMessage(verb: string): string {
   return (
     `orchestra ${verb} is gone: an agent's role follows its position in the tree, so there is nothing to ${verb}. ` +
     'No parent = LEAD; a parent and it owns a run (its first spawn made it one) = OPS; a parent and no run = worker. ' +
-    "Run `orchestra whoami` to see your role and run; `orchestra spawn` to give an agent children of its own (spawning is what makes it an OPS), " +
-    '`orchestra attach` / `detach` to move one in the tree.'
+    "Run `orchestra workspace whoami` to see your role and run; `orchestra workspace spawn` to give an agent children of its own (spawning is what makes it an OPS), " +
+    '`orchestra workspace attach` / `detach` to move one in the tree.'
   );
 }
 
@@ -53,9 +54,9 @@ export const COMMANDS: CommandHelp[] = [
     name: 'peers',
     group: 'Workspaces',
     summary: 'List the other agent workspaces',
-    detail: `usage: orchestra peers [--stats]
+    detail: `usage: orchestra workspace peers [--stats]
 
-List the other agent workspaces (never includes yourself — see 'whoami').
+List the other agent workspaces (never includes yourself — see 'workspace whoami').
 A renamed workspace shows its previous name as 'ex-<previous>' (an 'ex' column
 beside the branch; absent while no peer was renamed) — an old ledger or message
 reference still finds it.
@@ -126,7 +127,7 @@ fact is a new reply.`,
     name: 'whoami',
     group: 'Workspaces',
     summary: "Print THIS workspace's own record",
-    detail: `usage: orchestra whoami
+    detail: `usage: orchestra workspace whoami
 
 Print THIS workspace's own record: id, branch, kind, role by position (LEAD =
 no parent; OPS = a parent and it owns a run; worker = a parent, no run), the
@@ -136,8 +137,8 @@ run it is in (and the run it is a member of), parent, repo, base.`,
     name: 'status',
     group: 'Workspaces',
     summary: "Set/clear THIS workspace's one-line status note",
-    detail: `usage: orchestra status <text...> | --body-file <path>
-       orchestra status --clear
+    detail: `usage: orchestra workspace status <text...> | --body-file <path>
+       orchestra workspace status --clear
 
 Set THIS workspace's one-line status note — shown in its sidebar row's tooltip and
 in 'peers'. --clear removes it.
@@ -148,8 +149,8 @@ with "--" after a "--" separator; --body-file <path> (- = stdin) reads a long bo
     name: 'spawn',
     group: 'Workspaces',
     summary: 'Spawn a new worktree + agent',
-    detail: `usage: orchestra spawn --name <name> --task <text> [--repo <path>] [--base <branch>] [--model <model>] [--effort <level>] [--profile <id|name>] [--account <id|label|default>] [--detached]
-       orchestra spawn --no-agent --name ops-<object> --run-command "<cmd>" [--repo <path>] [--base <branch>] [--detached]
+    detail: `usage: orchestra workspace spawn --name <name> --task <text> [--repo <path>] [--base <branch>] [--model <model>] [--effort <level>] [--profile <id|name>] [--account <id|label|default>] [--detached]
+       orchestra workspace spawn --no-agent --name ops-<object> --run-command "<cmd>" [--repo <path>] [--base <branch>] [--detached]
 
 Spawn a new worktree + agent, nested under the caller by default.
   --name <name>     the child's name (required): ${NAME_CONVENTION}.
@@ -171,14 +172,14 @@ Spawn a new worktree + agent, nested under the caller by default.
                     is refused: the child is still created, in navigation éphémère, and a
                     warning says so. Omitted = navigation éphémère.
   --account <id|label|default>
-                    the child's Claude account ('orchestra accounts' lists them); omitted = YOUR
+                    the child's Claude account ('orchestra account' lists them); omitted = YOUR
                     account (not the default login), else the repo's. 'default' = the default login.
   --detached        top-level, not nested under the caller
   --no-agent        (#612) NO agent session, ever: the host starts --run-command DETACHED (it survives the
                     app's quit; the host vouches for it again at the next start) and the command owns a
                     fan-out run as its coordinator — 'orchestra fanout …' verbs it runs are vouched by
                     '/identity'. No --task/--model/--effort/--profile/--account (nothing reads them).
-                    Mail to it is read by the command ('orchestra check'), never wakes an agent.
+                    Mail to it is read by the command ('orchestra bus check'), never wakes an agent.
                     Refused ([noagent-no-display]) when the host has no display: Orchestra cannot run
                     without one — use a virtual display (xvfb-run, headless sway).
   --run-command <cmd>  the shell command of a --no-agent workspace (required with it). Run as /bin/sh -c with the
@@ -189,13 +190,13 @@ Spawn a new worktree + agent, nested under the caller by default.
     name: 'rename',
     group: 'Workspaces',
     summary: "Rename a workspace's branch",
-    detail: `usage: orchestra rename <id> <branch>
+    detail: `usage: orchestra workspace rename <id> <branch>
 
 Rename a workspace's git branch (do not also run 'git branch -m').
 
 Who may rename (human > parent > child): the name of a spawned agent is given by
 its parent, so the agent cannot rename ITSELF (refused: "named by your parent
-(<name>) — ask them to run \`orchestra rename\`"; if that parent no longer exists the
+(<name>) — ask them to run \`orchestra workspace rename\`"; if that parent no longer exists the
 refusal says to rename it from the sidebar) — the parent can, any time, and the name sticks. A name the human typed in the sidebar over a parent-named agent
 is final for everyone ("named by the human"). A workspace nobody named (a
 human-created one) still renames itself. Your identity is sent as ORCHESTRA_WS_ID.`,
@@ -204,7 +205,7 @@ human-created one) still renames itself. Your identity is sent as ORCHESTRA_WS_I
     name: 'set-base',
     group: 'Workspaces',
     summary: 'Retarget the base branch (Diff/merge target)',
-    detail: `usage: orchestra set-base <id> <branch>
+    detail: `usage: orchestra workspace set-base <id> <branch>
 
 Retarget a workspace's base branch — the Diff/merge target.`,
   },
@@ -212,7 +213,7 @@ Retarget a workspace's base branch — the Diff/merge target.`,
     name: 'restart',
     group: 'Workspaces',
     summary: "Relaunch a workspace's claude process (re-reads CLAUDE.md/settings)",
-    detail: `usage: orchestra restart [<id>] [--fresh]
+    detail: `usage: orchestra agent restart [<id>] [--fresh]
 
 Relaunch a workspace's claude process so it re-reads CLAUDE.md/settings,
 WITHOUT touching worktree/branch/commits. Default: THIS workspace.
@@ -225,7 +226,7 @@ A no-agent workspace (#612, #640) has no session: restart starts ITS command thr
     name: 'handoff',
     group: 'Workspaces',
     summary: 'End THIS context and continue in a fresh one that opens with your written summary',
-    detail: `usage: orchestra handoff --summary-file <path> | --summary <text>
+    detail: `usage: orchestra agent handoff --summary-file <path> | --summary <text>
 
 Bounded agent lifetime (#466): a long context re-reads itself every turn. Write a summary with the
 sections STATE, NEXT STEPS, REFS (ledger / state file / branch), NOT VERIFIED — each non-empty — and
@@ -245,7 +246,7 @@ state-file path + ledger refs, the open decisions, NEXT.
     name: 'reload-skills',
     group: 'Workspaces',
     summary: 'Make out-of-band skill/plugin installs visible to running sessions',
-    detail: `usage: orchestra reload-skills [<id>|--all] [--plugins]
+    detail: `usage: orchestra workspace reload-skills [<id>|--all] [--plugins]
 
 Make out-of-band skill/plugin installs visible to ALREADY-RUNNING sessions,
 without restarting them. Default: THIS workspace.
@@ -256,7 +257,7 @@ without restarting them. Default: THIS workspace.
     name: 'delete',
     group: 'Workspaces',
     summary: 'Delete a workspace (worktree, branch, Docker containers)',
-    detail: `usage: orchestra delete <id> [--yes] [--volumes]
+    detail: `usage: orchestra workspace delete <id> [--yes] [--volumes]
 
 Delete a workspace: its worktree and branch, and the Docker containers its
 agent created (labelled orchestra.ws=<id>) with their anonymous volumes — what
@@ -270,7 +271,7 @@ removes them (never one another container still uses). Destructive, so --yes
     name: 'send',
     group: 'Fleet bus',
     summary: 'Append a message to the fleet bus',
-    detail: `usage: orchestra send --type <kind> [--to <handle>] [--thread <id>] [--cap <token>] (<body...> | --body-file <path>)
+    detail: `usage: orchestra bus send --type <kind> [--to <handle>] [--thread <id>] [--cap <token>] (<body...> | --body-file <path>)
 
 Append a message to the FLEET BUS. Writes SQLite directly, so it lands even
 while the app is down. Prints the message's sequence.
@@ -285,7 +286,7 @@ while the app is down. Prints the message's sequence.
                      stale one is rejected
   --request-id <id>  idempotency key for receipts
 --type dispatch also mints a capability token (printed on a 2nd line) — hand
-it to the worker (who can re-fetch it with 'orchestra token').
+it to the worker (who can re-fetch it with 'orchestra bus token').
 Body: an unknown --option is REFUSED (nothing is written); put text that starts
 with "--" after a "--" separator; --body-file <path> (- = stdin) reads a long body.
 ${BUS_IDENTITY}`,
@@ -294,7 +295,7 @@ ${BUS_IDENTITY}`,
     name: 'check',
     group: 'Fleet bus',
     summary: 'Print YOUR pending lot (never acks)',
-    detail: `usage: orchestra check [--ack-previous] [--markdown] [--limit N]
+    detail: `usage: orchestra bus check [--ack-previous] [--markdown] [--limit N]
 
 Relève: print YOUR pending lot as JSON. NEVER acks — the same lot replays
 until you 'ack' it, so a crash between check and ack loses nothing.
@@ -306,10 +307,10 @@ ${BUS_IDENTITY}`,
   {
     name: 'ack',
     group: 'Fleet bus',
-    summary: "Close the lot 'check' handed you",
-    detail: `usage: orchestra ack <lot-id>
+    summary: "Close the lot 'bus check' handed you",
+    detail: `usage: orchestra bus ack <lot-id>
 
-Accusé: close the lot 'check' handed you and advance your cursor past it.
+Accusé: close the lot 'bus check' handed you and advance your cursor past it.
 Use the same --run/--as identity you checked with.
 ${BUS_IDENTITY}`,
   },
@@ -317,7 +318,7 @@ ${BUS_IDENTITY}`,
     name: 'ask',
     group: 'Fleet bus',
     summary: 'Park a question for a handle and exit (never waits)',
-    detail: `usage: orchestra ask --to <handle> (<question...> | --body-file <path>)
+    detail: `usage: orchestra bus ask --to <handle> (<question...> | --body-file <path>)
 
 Park a question on the bus for <handle>, print its id and EXIT — never waits
 (the answer comes back as an ordinary bus message).
@@ -329,7 +330,7 @@ ${BUS_IDENTITY}`,
     name: 'token',
     group: 'Fleet bus',
     summary: 'Print YOUR current dispatch capability token',
-    detail: `usage: orchestra token
+    detail: `usage: orchestra bus token
 
 Print YOUR current active dispatch capability token — carry it as --cap on
 your worker_done (#167). Retrieve it AFTER any re-dispatch: a re-dispatch
@@ -345,9 +346,9 @@ ${BUS_IDENTITY}`,
        orchestra gate list
 
   open      open a decision gate awaiting a Ruling; --to addresses (and wakes)
-            that reader until resolved, and surfaces it in their 'check'
+            that reader until resolved, and surfaces it in their 'bus check'
   resolve   record the Ruling (refuses to overwrite one)
-  list      open gates addressed to you (also shown by 'check')
+  list      open gates addressed to you (also shown by 'bus check')
   --generation <n>   coordinator generation fence (#128)
 Body: an unknown --option is REFUSED (nothing is written); put text that starts
 with "--" after a "--" separator; --body-file <path> (- = stdin) reads a long body. (open only)
@@ -357,7 +358,7 @@ ${BUS_IDENTITY}`,
     name: 'bus-status',
     group: 'Fleet bus',
     summary: "Print the bus's divergence counters for the current run (read-only)",
-    detail: `usage: orchestra bus-status [--run <id>]
+    detail: `usage: orchestra bus status [--run <id>]
 
 Print the shadow mirror's divergence counters for the current run (missed /
 duplicate / lost-wake per mechanism), and whether the bus is reachable at
@@ -391,7 +392,7 @@ effect. Read-only.`,
             Only the run's coordinator or a coordinator of an ANCESTOR run may
             hold/resume it (caller = --as, else $ORCHESTRA_WS_ID); anyone else
             is refused. Fenced like send/ack (--generation). The holder is
-            recorded and 'orchestra bus-status' shows a held run.
+            recorded and 'orchestra bus status' shows a held run.
   pause     PAUSE of the run and every descendant run. Without --hard it is a PAUSE DOUCE:
             the host refuses every réveil, new turn and spawn into it at once
             ("run en pause — orchestra run resume --run <id>") and silences liveness;
@@ -400,7 +401,7 @@ effect. Read-only.`,
             work, then 'orchestra run confirm pause'. A member with no turn running is
             confirmed by the host. When everyone confirmed — or 3 min after the pause —
             the host takes over (Pause dure, below) for every member, the stragglers
-            included. Watch it: 'orchestra bus-status' / 'run status' print "N/M en pause —
+            included. Watch it: 'orchestra bus status' / 'run status' print "N/M en pause —
             manquent : <who>". --hard skips the wait: PAUSE DURE at once (also cuts a
             douce short). Pause dure = the host TRAPS every member: snapshots its worktree
             (uncommitted + untracked NON-IGNORED work) to refs/orchestra/pause/<run>/<ws>/<ts> without
@@ -432,7 +433,7 @@ effect. Read-only.`,
             run — a worker of a run BELOW yours is left to its own OPS, or released by you with
             its explicit id, so the LEAD's --all never dispatches every OPS's workers).
   confirm   'confirm reprise' = your reprise accusé, once you are back on your feet after
-            your Consigne. Tracking only: nothing is gated by it. 'orchestra bus-status'
+            your Consigne. Tracking only: nothing is gated by it. 'orchestra bus status'
             shows "N/M repris — manquent : …".
   status    Is the run paused (by whom, since when, which run carries the pause),
             has the host trap finished, and the BILAN DE PAUSE of every member:
@@ -446,14 +447,14 @@ Default run: $ORCHESTRA_RUN_ID (none otherwise: pass --run). hold/pause/resume/r
   {
     name: 'message',
     group: 'Emergency messaging',
-    summary: "Push text into a workspace's session — refused; only --emergency works ('send' is the channel)",
-    detail: `usage: orchestra message [--emergency] <id> <text...>
-       orchestra message [--emergency] --children <text...>
-       orchestra message [--emergency] --to <id,id,...> <text...>
+    summary: "Push text into a workspace's session — refused; only --emergency works ('bus send' is the channel)",
+    detail: `usage: orchestra bus message [--emergency] <id> <text...>
+       orchestra bus message [--emergency] --children <text...>
+       orchestra bus message [--emergency] --to <id,id,...> <text...>
 
 Push a prompt straight into a workspace's session. The bus is the only channel
 between agents: without --emergency this is REFUSED for every target and prints
-the equivalent 'orchestra send --type status --to <id> <text>'. --emergency (the
+the equivalent 'orchestra bus send --type status --to <id> <text>'. --emergency (the
 leading token) is for a reader that no longer reads its mail.
   --children   broadcast to your DIRECT children (not the whole subtree)
   --to <ids>   broadcast to an explicit list
@@ -465,7 +466,7 @@ target failed.`,
   {
     name: 'promote',
     group: 'Structure',
-    summary: 'Removed — a role follows position in the tree (see whoami)',
+    summary: 'Removed — a role follows position in the tree (see workspace whoami)',
     detail: `usage: orchestra promote   (removed)
 
 ${roleFollowsPositionMessage('promote')}`,
@@ -473,7 +474,7 @@ ${roleFollowsPositionMessage('promote')}`,
   {
     name: 'demote',
     group: 'Structure',
-    summary: 'Removed — a role follows position in the tree (see whoami)',
+    summary: 'Removed — a role follows position in the tree (see workspace whoami)',
     detail: `usage: orchestra demote   (removed)
 
 ${roleFollowsPositionMessage('demote')}`,
@@ -482,7 +483,7 @@ ${roleFollowsPositionMessage('demote')}`,
     name: 'attach',
     group: 'Structure',
     summary: 'Nest an existing workspace under any other agent',
-    detail: `usage: orchestra attach <id> <parentId> [--no-restart]
+    detail: `usage: orchestra workspace attach <id> <parentId> [--no-restart]
 
 Nest an existing workspace under any other agent (it need not have spawned anything).
 The moved agent and its subtree re-derive their run and its unread mail
@@ -495,7 +496,7 @@ its next CLI call; any other is restarted (conversation kept) to re-derive it.
     name: 'detach',
     group: 'Structure',
     summary: 'Pop a workspace back out to its own section',
-    detail: `usage: orchestra detach <id> [--no-restart]
+    detail: `usage: orchestra workspace detach <id> [--no-restart]
 
 Pop a workspace back out to its own sidebar section. --no-restart: as for
 'attach'.`,
@@ -504,7 +505,7 @@ Pop a workspace back out to its own sidebar section. --no-restart: as for
     name: 'set-repo',
     group: 'Structure',
     summary: "Group an orchestrator under a repo's sidebar section (display only)",
-    detail: `usage: orchestra set-repo <id> [<path>]
+    detail: `usage: orchestra workspace set-repo <id> [<path>]
 
 Group an ORCHESTRATOR (with its children) under a repo's sidebar section;
 omit the path to clear. Display only — grants no repo/branch/diff and is never
@@ -514,7 +515,7 @@ inherited by spawn. To give it a real checkout, see 'adopt-repo'.`,
     name: 'adopt-repo',
     group: 'Structure',
     summary: 'Give a repo-less orchestrator a real checkout of a repo',
-    detail: `usage: orchestra adopt-repo <id> <repoPath> [--base <branch>] [--no-restart]
+    detail: `usage: orchestra workspace adopt-repo <id> <repoPath> [--base <branch>] [--no-restart]
 
 Give a repo-LESS orchestrator a real worktree of <repoPath>, so its agent can
 read the repo's docs/scripts and git-tracked project skills. Unlike 'set-repo'
@@ -526,7 +527,7 @@ this creates a worktree. The previous scratch dir is left in place.
     name: 'add-repo',
     group: 'Structure',
     summary: 'Register a repo by path',
-    detail: `usage: orchestra add-repo <path>
+    detail: `usage: orchestra repo add <path>
 
 Register a git repo with Orchestra.`,
   },
@@ -534,7 +535,7 @@ Register a git repo with Orchestra.`,
     name: 'verify-landed',
     group: 'Structure',
     summary: "Check a workspace's branch tip landed on a target",
-    detail: `usage: orchestra verify-landed <id> [--into <branch>]
+    detail: `usage: orchestra workspace verify-landed <id> [--into <branch>]
 
 Check every commit on a workspace's branch tip landed on the target
 (default: YOUR branch).
@@ -547,10 +548,10 @@ Exit codes: 0 = landed, 2 = unmerged commits remain,
     name: 'linear',
     group: 'Tickets',
     summary: 'Pin / list / unpin Linear tickets in the sidebar',
-    detail: `usage: orchestra linear add <url|TEAM-123> [--repo <path>] [--spawn] [--model <m>]
-       orchestra linear list [--mine]
-       orchestra linear rm <url|TEAM-123>
-       orchestra linear pin <url|TEAM-123> [--workspace <id>]
+    detail: `usage: orchestra ticket add <url|TEAM-123> [--repo <path>] [--spawn] [--model <m>]
+       orchestra ticket list [--mine]
+       orchestra ticket rm <url|TEAM-123>
+       orchestra ticket pin <url|TEAM-123> [--workspace <id>]
 
   add    pin a ticket into the sidebar; --spawn also creates a worktree + agent
          for it, nested under you (like 'spawn')
@@ -600,42 +601,42 @@ Every command takes --json. An API key / base URL is read from stdin only (argv 
     name: 'accounts',
     group: 'Accounts',
     summary: 'Manage Claude accounts: list, add, set, remove, env, env-file, login, check',
-    detail: `usage: orchestra accounts [list]
-       orchestra accounts add --label <l> --config-dir <dir> [--inherit-from <account>] [--scratch-default]
-       orchestra accounts set <id|label> [--label <l>] [--config-dir <d>] [--scratch-default|--no-scratch-default] [--inherit-from <account>|--inherit-none]
-       orchestra accounts remove <id|label>              (refused while a workspace or a repo uses it)
-       orchestra accounts env set <id|label> <NAME> --from-env <VAR>   (stores \${VAR} only)
-       orchestra accounts env unset <id|label> <NAME>
-       orchestra accounts env show <id|label>            (names + whether each resolves, never a value)
-       orchestra accounts env-file <id|label> <path>     (NAME=value lines the host reads when it starts an agent; refused unless owner-only 0600)
-       orchestra accounts env-file <id|label> --clear
-       orchestra accounts login <id|label>               (opens the login terminal in the app window)
-       orchestra accounts check <id|label>               (which credential a NEW session would use; no model call)
+    detail: `usage: orchestra account [list]
+       orchestra account add --label <l> --config-dir <dir> [--inherit-from <account>] [--scratch-default]
+       orchestra account set <id|label> [--label <l>] [--config-dir <d>] [--scratch-default|--no-scratch-default] [--inherit-from <account>|--inherit-none]
+       orchestra account remove <id|label>              (refused while a workspace or a repo uses it)
+       orchestra account env set <id|label> <NAME> --from-env <VAR>   (stores \${VAR} only)
+       orchestra account env unset <id|label> <NAME>
+       orchestra account env show <id|label>            (names + whether each resolves, never a value)
+       orchestra account env-file <id|label> <path>     (NAME=value lines the host reads when it starts an agent; refused unless owner-only 0600)
+       orchestra account env-file <id|label> --clear
+       orchestra account login <id|label>               (opens the login terminal in the app window)
+       orchestra account check <id|label>               (which credential a NEW session would use; no model call)
 
 Every command acts on the running app (no hand restart) and takes --output json (one JSON document, success or refusal).
 A secret is never an argument: --value/--api-key/--token… and secret-shaped tokens are refused (exit 2). Put it in a 0600 file and
 use env-file, then map a name to it with env set --from-env.
 Exit codes: 0 ok · 2 usage / secret in argv / bad name · 3 env file (mode, missing, bad line) · 4 unknown or ambiguous account ·
 5 conflict (in use, duplicate label/dir) · 6 check: no usable credential or an unresolved template · 1 other.
-A change reaches the NEXT session start of the account; a live session keeps its env (orchestra restart <id>).`,
+A change reaches the NEXT session start of the account; a live session keeps its env (orchestra agent restart <id>).`,
   },
   {
     name: 'repos',
     group: 'Accounts',
     summary: "List repos with their account; set a repo's default account",
-    detail: `usage: orchestra repos [list]
-       orchestra repos set-account <repo> <id|label>
-       orchestra repos set-account <repo> --default
+    detail: `usage: orchestra repo [list]
+       orchestra repo set-account <repo> <id|label>
+       orchestra repo set-account <repo> --default
 
 <repo> is its absolute path or its (unique) name. Only NEW workspaces of the repo take the account; existing ones keep their pin
-('orchestra migrate-account' moves one). --output json for scripts.`,
+('orchestra account migrate' moves one). --output json for scripts.`,
   },
   {
     name: 'migrate-account',
     group: 'Accounts',
     summary: 'Move a workspace to another Claude account',
-    detail: `usage: orchestra migrate-account <id> <accountId>
-       orchestra migrate-account <id> --default
+    detail: `usage: orchestra account migrate <id> <accountId>
+       orchestra account migrate <id> --default
 
 Migrate a workspace to another account, or back to the default login.`,
   },
@@ -689,23 +690,43 @@ export function commandHelp(name: string): string | undefined {
   return c && `${c.detail}\n`;
 }
 
+/** The name `orchestra --help` and `usage:` print: the grammar form of an old verb name (#902), the name itself for a verb that is already a noun. */
+export function displayName(name: string): string {
+  if (!isOldVerb(name)) return name;
+  const a = CLI_ALIASES[name];
+  return a.verb === '*' ? `${a.noun} <verb>` : `${a.noun} ${a.verb}`;
+}
+
+/** `orchestra <noun> --help`: the verbs of a noun, one line each. */
+export function nounHelp(noun: string): string {
+  const rows = COMMANDS.filter((c) => isOldVerb(c.name) && CLI_ALIASES[c.name].noun === noun);
+  const width = Math.max(...rows.map((c) => displayName(c.name).length)) + 2;
+  return `usage: orchestra ${noun} <verb> [target] [--flags]\n\n${rows.map((c) => `  ${displayName(c.name).padEnd(width)}${c.summary}`).join('\n')}\n\nRun 'orchestra ${noun} <verb> --help' for a verb.\n`;
+}
+
+/** Verbs that only answer « removed » (#440) or are plumbing: they keep their entry (and their refusal) but are not advertised. */
+const UNLISTED = new Set(['login-url']);
+
 export function overview(): string {
-  const width = Math.max(...COMMANDS.map((c) => c.name.length)) + 2;
+  const listed = COMMANDS.filter((c) => !UNLISTED.has(c.name));
+  const width = Math.max(...listed.map((c) => displayName(c.name).length)) + 2;
   const sections = GROUPS.map((g) => {
-    const rows = COMMANDS.filter((c) => c.group === g).map(
-      (c) => `  ${c.name.padEnd(width)}${c.summary}`,
+    const rows = listed.filter((c) => c.group === g).map(
+      (c) => `  ${displayName(c.name).padEnd(width)}${c.summary}`,
     );
     return `${g}:\n${rows.join('\n')}`;
   });
   return `Orchestra CLI — talk to a running Orchestra app over its Unix socket.
 
-usage: orchestra <command> [args...]
+usage: orchestra <noun> <verb> [target] [--flags]
+nouns: ${[...ALIAS_NOUNS, 'run', 'gate', 'browser', 'slack', 'fanout', 'hostd'].join(', ')}
+(a verb that is its own noun — run, gate, browser, slack, fanout, hostd — has no noun in front.)
 
 ${sections.join('\n\n')}
 
 ${renderGrammarOverview()}
 
-Run 'orchestra help <command>' or 'orchestra <command> --help' for details.
+Run 'orchestra <noun> --help' for a noun's verbs, 'orchestra <noun> <verb> --help' for a verb.
 
 Socket discovery (in order):
   1. the ORCHESTRA_SOCK environment variable, if set;
@@ -733,7 +754,7 @@ export function suggest(name: string): string[] {
     .filter(({ n, d }) => d <= 2 || (name.length >= 3 && n.startsWith(name)))
     .sort((x, y) => x.d - y.d)
     .slice(0, 3)
-    .map(({ n }) => n);
+    .map(({ n }) => displayName(n));
 }
 
 export function unknownCommandMessage(name: string): string {

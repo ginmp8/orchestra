@@ -133,8 +133,8 @@ export function isAckInvocation(m: BusToolCandidate): boolean {
 // `(?:^|\s|/)` lets `/opt/orchestra check` match while `foo-orchestra check`
 // (a different binary) does not — the char before `orchestra` must be a
 // boundary. The verb must be followed by end/whitespace so `checkpoint` fails.
-const CHECK_RE = /(?:^|\s|\/)orchestra\s+check(?:\s|$)/;
-const ACK_RE = /(?:^|\s|\/)orchestra\s+ack(?:\s|$)/;
+const CHECK_RE = /(?:^|\s|\/)orchestra\s+(?:bus\s+)?check(?:\s|$)/;
+const ACK_RE = /(?:^|\s|\/)orchestra\s+(?:bus\s+)?ack(?:\s|$)/;
 
 /** The flags `orchestra ack` accepts, each consuming the NEXT token as its value
  *  (`--flag <value>`). Mirrors the CLI's `ack` case (src/cli/index.ts:1472),
@@ -155,7 +155,7 @@ const ACK_VALUE_FLAGS = new Set(['--generation', '--request-id', '--run', '--as'
 export function ackLotId(m: BusToolCandidate): number | null {
   if (!isAckInvocation(m)) return null;
   const cmd = toolCommand(m);
-  const after = cmd.replace(/^.*?(?:^|\s|\/)orchestra\s+ack\s+/, '');
+  const after = cmd.replace(/^.*?(?:^|\s|\/)orchestra\s+(?:bus\s+)?ack\s+/, '');
   const toks = after.split(/\s+/).filter((t) => t.length > 0);
   for (let i = 0; i < toks.length; i++) {
     const tok = toks[i];

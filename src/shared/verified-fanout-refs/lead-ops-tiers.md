@@ -20,9 +20,9 @@
 An OPS is therefore both a worker (of its mission) and a coordinator (of its
 vague); a mission can run several vagues in sequence, each dying with its OPS.
 **Which tier coordinates (the rules live HERE; `delegate-or-do` only points
-at this section).** Run `orchestra whoami` first — it names your role and run:
+at this section).** Run `orchestra workspace whoami` first — it names your role and run:
 - **LEAD** (no parent, talks to the human): a multi-ticket vague goes through
-  an OPS — `orchestra spawn` one with the vague as its task; it becomes the OPS
+  an OPS — `orchestra workspace spawn` one with the vague as its task; it becomes the OPS
   by spawning its first agent and coordinates the vague per this skill.
   **A vague is never coordinated by a LEAD directly (operator ruling, Lucas
   2026-09-21, narrowed by ADR 0012): through an OPS, or inline/plain-spawn.**
@@ -30,7 +30,7 @@ at this section).** Run `orchestra whoami` first — it names your role and run:
   coordinates it.
 - **OPS** (has a parent): fan out directly under yourself; do not add a third
   level. Tree depth and the OPS rule are conduct, the host enforces neither.
-- Either tier, ONE self-contained task → plain `orchestra spawn`, no fan-out
+- Either tier, ONE self-contained task → plain `orchestra workspace spawn`, no fan-out
   machinery.
 The bus records the nesting on the run row (`parent_run_id`), so a vague's run
 row points at its mission's. Everything below is written for the OPS coordinating
@@ -98,7 +98,7 @@ Known failure modes, each with its counter:
   the state file matches git + gh, 2 = divergences reported, never auto-corrected: settle
   each with the implementer or the ledger; `--accept-merged <reason>` on `state set` is the one override). The
   detector is the host's liveness escalation (§0c) or ~30 min with no ops ledger write;
-  the lead PULLS — `orchestra peers` (status + notes) and the app log for the ops id
+  the lead PULLS — `orchestra workspace peers` (status + notes) and the app log for the ops id
   (`grep <ops-id> orchestra.log | tail`): 'live delivery timeout — parked in inbox' on
   repeat = dead-or-zombie, every message to it lands in an inbox nobody reads and is
   gone until a restart — re-issue its content in the RECOVERY BRIEF.
@@ -142,7 +142,7 @@ closed only when the LEAD has (1) gated and deleted the OPS workspace itself
 the ops is a child like any other and "I'll delete it after verifying" is an
 intention, not an artifact: one ops survived a full day because that
 intention lived only in the lead's head), and (2) run the positive
-terminator: `orchestra peers` greps ZERO for every wave-role workspace
+terminator: `orchestra workspace peers` greps ZERO for every wave-role workspace
 (ops-*, ship-*, the wave's implementers) **plus one grep for a workspace
 that must still exist**, proving the instrument discriminates. Do this in
 the same sitting as the ledger close, never "later".

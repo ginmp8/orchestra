@@ -30,7 +30,7 @@ const GHR = `${GH}[[:space:]]+((-R|--repo)[[:space:]]+[^[:space:]]+[[:space:]]+)
 const G = '((-C|-c)[[:space:]]+[^[:space:]]+[[:space:]]+)*';
 const PUSH = `${B}${GIT}[[:space:]]+${G}push([[:space:]]|$)`;
 const GH_MERGE = `${B}${GHR}pr[[:space:]]+merge([[:space:]]|$)|${B}${GH}[[:space:]]+api[[:space:]][^;&|]*pulls/[0-9]+/merge`;
-const ORCH_DELETE = `${B}orchestra[[:space:]]+(delete|archive)([[:space:]]|$)`;
+const ORCH_DELETE = `${B}orchestra[[:space:]]+(workspace[[:space:]]+)?(delete|archive)([[:space:]]|$)`;
 // #473: `fanout deliver` merges a PR through gh internally (invisible to GH_MERGE); `fanout state init|set` writes the coordinator's state file.
 const FANOUT_DELIVER = `${B}orchestra[[:space:]]+fanout[[:space:]]+deliver([[:space:];&|)"'\\]|$)`;
 // #479: `fanout open` opens the PR at nomination (the flag form `deliver --open-only` is already FANOUT_DELIVER's).
@@ -79,7 +79,7 @@ const BRANCH_D = `${B}${GIT}[[:space:]]+${G}branch[[:space:]]+([^;&|]*[[:space:]
 const WT_REMOVE = `${B}${GIT}[[:space:]]+${G}worktree[[:space:]]+remove([[:space:]]|$)`;
 const DESTRUCTIVE = [GH_MERGE, ORCH_DELETE, FORCE_PUSH, BRANCH_D, WT_REMOVE].join('|');
 const CHECK = [
-  `${B}orchestra[[:space:]]+verify-landed`,
+  `${B}orchestra[[:space:]]+(workspace[[:space:]]+)?verify-landed`,
   `${B}${GHR}pr[[:space:]]+(checks|view|status)([[:space:]]|$)`,
   `${B}${GHR}run[[:space:]]+(view|watch|list)([[:space:]]|$)`,
   `${B}${GIT}[[:space:]]+${G}(ls-remote|rev-list|cherry)([[:space:]]|$)`,

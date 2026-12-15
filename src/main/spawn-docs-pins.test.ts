@@ -60,7 +60,7 @@ test('orchestra-spawn skill: the « --name is REQUIRED » paragraph — required
 
 test('orchestra-spawn skill: every `orchestra spawn` example is valid shell with ONE --name value and a --task, and carries --name', () => {
   const s = template('SPAWN_SKILL');
-  const lines = s.split('\n').filter((l) => l.startsWith('orchestra spawn'));
+  const lines = s.split('\n').filter((l) => l.startsWith('orchestra workspace spawn'));
   assert.equal(lines.length, 3, `expected the 3 documented spawn examples, got: ${lines.join(' | ')}`);
   for (const line of lines) {
     // `orchestra` stubbed to print its argv one per line: an unquoted `<…>` / spaces breaks the shell (syntax error) or splits the value.
@@ -87,7 +87,7 @@ test('orchestra-rename skill: NOT for an agent spawned by another agent — in i
 test('CLI help: the spawn usage line and the --name entry carry the flag and the convention', () => {
   const spawn = COMMANDS.find((c) => c.name === 'spawn')!;
   const first = spawn.detail.split('\n')[0];
-  assert.match(first, /^usage: orchestra spawn --name <name> --task <text>/);
+  assert.match(first, /^usage: orchestra workspace spawn --name <name> --task <text>/);
   assert.ok(spawn.detail.includes(`--name <name>     the child's name (required): ${NAME_CONVENTION}.`));
 });
 

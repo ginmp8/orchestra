@@ -14,7 +14,7 @@ this most: nothing downstream fails when they are missing.
 **Deleting a workspace is gated on BOTH checks, not on `verify-landed` alone.**
 "LANDED" covers only commits; measured 2 of 7 LANDED workspaces carrying a
 unique uncommitted deliverable that deletion would have silently destroyed.
-Three traps: (0) **after a REBASE, `verify-landed` reads a FALSE not-landed** — the child's pre-rebase shas are dead by construction (wave B, 2026-09-14: every rebased candidate read NOT LANDED while its tip was master's HEAD); land by ANCESTRY of the current tip (`git merge-base --is-ancestor <tip> origin/master`) or by content, and a REVIEWER worktree parked on a superseded candidate sha is review-only (it authored nothing: porcelain 0, HEAD = a sha the ledger nominated) — delete it on that evidence, not on verify-landed. (1) `orchestra verify-landed` **now** exits `0` landed / `2` not-landed
+Three traps: (0) **after a REBASE, `verify-landed` reads a FALSE not-landed** — the child's pre-rebase shas are dead by construction (wave B, 2026-09-14: every rebased candidate read NOT LANDED while its tip was master's HEAD); land by ANCESTRY of the current tip (`git merge-base --is-ancestor <tip> origin/master`) or by content, and a REVIEWER worktree parked on a superseded candidate sha is review-only (it authored nothing: porcelain 0, HEAD = a sha the ledger nominated) — delete it on that evidence, not on verify-landed. (1) `orchestra workspace verify-landed` **now** exits `0` landed / `2` not-landed
 / `1` could-not-check (orchestra#59, fixed 2026-08-25) — so gate on `$? == 0`,
 and **never treat a bare non-zero as "not landed"**: `2` is a verdict, `1` means
 the check never ran (unknown id, no branch, different repos). Older *installed*

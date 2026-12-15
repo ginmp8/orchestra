@@ -1,3 +1,4 @@
+import { grammarArgs } from './grammar-args.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -92,7 +93,7 @@ function driveCli(
       '--',
       '--ARGS--',
       CLI,
-      JSON.stringify(args),
+      JSON.stringify(grammarArgs(args)),
       replySrc,
       opts.wsId ?? 'caller-1',
       opts.runIdEnv ?? '',

@@ -37,7 +37,7 @@ async function peers(t: { after: (fn: () => void) => void }, list: Peer[], args:
   });
   const env: Record<string, string> = { ...process.env, ORCHESTRA_HOME: dir, HOME: dir, ORCHESTRA_SOCK: sock, ORCHESTRA_WS_ID: 'caller-ws' };
   return await new Promise((resolve) => {
-    execFile(process.execPath, [CLI, 'peers', ...args], { env, encoding: 'utf8', timeout: 30_000 }, (err, stdout) => {
+    execFile(process.execPath, [CLI, 'workspace', 'peers', ...args], { env, encoding: 'utf8', timeout: 30_000 }, (err, stdout) => {
       resolve({ code: err ? ((err as { code?: number }).code ?? -1) : 0, stdout, seen });
     });
   });

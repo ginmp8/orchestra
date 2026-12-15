@@ -1,3 +1,4 @@
+import { grammarArgs } from './grammar-args.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -37,7 +38,7 @@ async function drive(args: string[], reply: (route: string, body: Record<string,
   await new Promise<void>((r) => server.listen(sock, r));
   try {
     return await new Promise<Outcome>((resolve) => {
-      execFile(process.execPath, [CLI, ...args], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: dir, ORCHESTRA_SOCK: sock, ORCHESTRA_WS_ID: 'caller-1' }, timeout: 20000 }, (err, stdout, stderr) => {
+      execFile(process.execPath, [CLI, ...grammarArgs(args)], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: dir, ORCHESTRA_SOCK: sock, ORCHESTRA_WS_ID: 'caller-1' }, timeout: 20000 }, (err, stdout, stderr) => {
         resolve({ code: err ? ((err as NodeJS.ErrnoException & { code?: number }).code as number ?? -1) : 0, stdout, stderr, seen });
       });
     });
@@ -54,8 +55,8 @@ for (const verb of ['promote', 'demote']) {
       const r = await drive(argv);
       assert.notEqual(r.code, 0, `${argv.join(' ')}: rc`);
       assert.match(r.stderr, /follows its position in the tree/, 'says roles follow position');
-      assert.match(r.stderr, /orchestra whoami/, 'names whoami');
-      assert.match(r.stderr, /orchestra spawn/, 'names spawn');
+      assert.match(r.stderr, /orchestra workspace whoami/, 'names whoami');
+      assert.match(r.stderr, /orchestra workspace spawn/, 'names spawn');
       assert.doesNotMatch(r.stdout + r.stderr, /Promoted|Demoted/, 'no success line');
       assert.deepEqual(r.seen, [], `${argv.join(' ')}: the refusal is answered before any socket call`);
     }

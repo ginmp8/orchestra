@@ -101,7 +101,7 @@ function identityBody(text: string): string {
   // legacy `orchestra message` one; both must strip to the SAME identity or a
   // re-delivered prompt would dedup as a different body (the #57-class trap).
   body = body
-    .replace(/\n\nReply with: orchestra (?:send [\s\S]*?|message \S+ "<reply>")\s*$/, '')
+    .replace(/\n\nReply with: orchestra (?:(?:bus )?send [\s\S]*?|message \S+ "<reply>")\s*$/, '')
     .replace(/\n\nReply via the orchestra socket:[\s\S]*$/, '');
   return body.trim().replace(/\s+/g, ' ');
 }

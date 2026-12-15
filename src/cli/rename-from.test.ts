@@ -1,3 +1,4 @@
+import { grammarArgs } from './grammar-args.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -70,12 +71,14 @@ execFile(process.execPath, [cliPath, ...args], { encoding: 'utf8', env, timeout:
 function driveCli(args: string[], replySrc: string, env: Record<string, string> = {}): StubOutcome {
   const out = execFileSync(
     process.execPath,
-    ['--input-type=module', '-e', RUNNER, '--', '--ARGS--', CLI, JSON.stringify(args), replySrc, JSON.stringify(env)],
+    ['--input-type=module', '-e', RUNNER, '--', '--ARGS--', CLI, JSON.stringify(grammarArgs(args)), replySrc, JSON.stringify(env)],
     { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30_000 },
   );
   const marker = out.indexOf('__ENVELOPE__');
   assert.notEqual(marker, -1, `stub runner produced no envelope:\n${out}`);
-  return JSON.parse(out.slice(marker + '__ENVELOPE__'.length)) as StubOutcome;
+  const o = JSON.parse(out.slice(marker + '__ENVELOPE__'.length)) as StubOutcome;
+  o.seen = o.seen.filter((x) => x.__url !== '/aliasCall'); // #902: the old name announces itself to the host (cli-aliases.test.ts owns that)
+  return o;
 }
 
 const OK = "return { ok: true, branch: body.branch };";
