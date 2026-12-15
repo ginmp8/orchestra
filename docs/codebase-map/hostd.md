@@ -28,7 +28,7 @@ A frozen table of the 55 `start*` / `init*` / `register*` / `install*` calls of 
 Socket handover and the unlink-after-probe (#456), attach/forward/reconnect (#457), no-client contract (#458), migration + keeper version (#459), the systemd unit (#460). The wiring tests that used to pin `index.ts` text now read `index.ts + host-services.ts`.
 
 ## The daemon (#456, parent #448)
-`ORCHESTRA_ROLE=hostd` runs the host with no window: one process of the packaged binary, the CLI finds it at the fixed hooks socket. **One host at a time**; the Settings value `fleetHost` (`'app'` default | `'daemon'`) says which. The attach client (#457) and the systemd unit (#460) are later tickets: an app that meets a live daemon steps aside.
+`ORCHESTRA_ROLE=hostd` runs the host with no window: one process of the packaged binary, the CLI finds it at the fixed hooks socket. **One host at a time**; the Settings value `fleetHost` (`'app'` default | `'daemon'`) says which. The app attaches to a live daemon as its client (#457) and the daemon runs as the systemd user unit (#460).
 
 | File | Role |
 |---|---|
@@ -261,7 +261,7 @@ The four composed rigs take the host role from the env and print ONE result line
 | `test:relance` | `scripts/session-budget/relance.mjs` → `-runner.mjs` | the runner is the daemon (its start list starts the Relance; control arm = `ORCHESTRA_RELANCE=0`) | judge clause `daemon` | `--only relance-daemon-stopped`: stop at +25 s |
 | `canary:pause` | `scripts/pause-canary/run.mjs` → `drive.mjs` / `lib.mjs launchApp` | the packaged binary as a child daemon first; `HOST_CLIENT=attached`: the window = its client (#457), prompts via `agentSdkSend`; `HOST_CLIENT=none`: no window, prompts + account B (seeded `secrets.json`) go in through Accès mobile `/api/send` (`lib.mjs mobileHuman`, store `accesMobile` seeded) | `daemon_still_the_host_mid_work` / `_at_cycle_end` checks | `--inject daemon-stop` (cycle 1, SIGKILL) |
 
-- **Where each rig runs** (`.github/ci-rigs.json`): `test:composed-night` RUNS_IN_CI (per PR, ~1 min); `test:relance` RUNS_IN_CI nightly; `test:vague` LOCAL_ONLY (over the per-PR budget); `canary:pause` LOCAL_ONLY (26 min, 10 real workers, heavy-rig token); `test:host-role` RUNS_IN_CI (the plumbing, 5 s); `test:host-role-rigs` LOCAL_ONLY (the criteria drive of the real rigs, by hand before the switch #461).
+- **Where each rig runs** (`.github/ci-rigs.json`): `test:composed-night` RUNS_IN_CI (per PR, ~1 min); `test:relance` RUNS_IN_CI nightly; `test:vague` LOCAL_ONLY (over the per-PR budget); `canary:pause` LOCAL_ONLY (26 min, 10 real workers, heavy-rig token); `test:host-role` RUNS_IN_CI (the plumbing, 5 s); `test:host-role-rigs` LOCAL_ONLY (the criteria drive of the real rigs; runs in `.github/workflows/host-role-rigs.yml` since #882).
 - **Stand-in entry (tests only):** `HOST_ROLE_ENTRY=scripts/host-role/standin-hostd.ts` replaces `src/main/hostd.ts` (hooks socket only, exits 0 on SIGTERM); its lines are recorded as `rig=<id>+standin` and never count toward `missingRoleRuns`.
 - **Tests:** `pnpm run test:host-role` (`scripts/host-role/host-role.test.mjs`), `pnpm run test:host-role-rigs` (`scripts/host-role/criteria.test.mjs`).
 

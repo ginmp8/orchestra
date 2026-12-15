@@ -122,6 +122,8 @@ disappears (archive/delete/`onWorkspace(s)Removed`), the fallback selection uses
 `pickFallbackActive` (`active-fallback.ts`, pure + node-tested) to reopen the
 *previous* workspace instead of snapping to the first sidebar row. `load()` `:115`
 hydrates in parallel and seeds context badges from persisted `contextTokens`.
+**Diff-stats poll asks only what can move (2026-12-15):** `refreshAllStats` (8 s) asks a workspace through `pickStatsIds` (`src/shared/stats-poll.ts`, test `stats-poll.test.ts`): every poll when not idle or its status changed, else every 2 min. Each ask costs the host ~4 `git` spawns (`getDiffStats` + the merge-state / branch-name piggyback); asking all 128 rows every 8 s measured ~60 git/s and 20 points of the daemon's main-thread CPU in `spawn`.
+
 Refreshers (`refreshAllStats`/`Sizes`/`AllChecks`/`Tickets`) are driven
 by **visibility-aware polls** and commit once. Live event subscriptions `:381+`
 patch state (note `onWorkspaceUpdate` merges to avoid clobbering a local create).
