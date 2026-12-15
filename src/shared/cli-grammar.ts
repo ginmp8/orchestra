@@ -56,6 +56,11 @@ export function renderVerbHelp(noun: string, verb: string, registry: readonly Cl
   return `usage: ${usageOf(noun, verb, v.args)}\n\n${v.help}\n${lines.length ? `\nargs:\n${lines.join('\n')}\n` : ''}`;
 }
 
+/** #935: the `nouns:` line of `orchestra --help` — every registry noun once, then the `extra` ones the registry does not own (alias nouns, verbs that are their own noun). Never hand-written. */
+export function renderNounsLine(registry: readonly CliRegistryEntry[] = CLI_REGISTRY, extra: readonly string[] = []): string {
+  return `nouns: ${[...new Set([...nounsOf(registry), ...extra])].join(', ')}`;
+}
+
 /** The generated block of `orchestra --help`: the grammar and its nouns. */
 export function renderGrammarOverview(registry: readonly CliRegistryEntry[] = CLI_REGISTRY): string {
   const nouns = nounsOf(registry);
@@ -122,7 +127,7 @@ export function parseNounInvocation(noun: string, argv: readonly string[], regis
     flags.set(name, c.value);
   }
 
-  if (noun === 'log') {
+  if (noun === 'log' && verb === 'calls') { // the journal reader; `log path|level|write` are registry verbs (host methods), not this branch
     if (positionals.length) return { kind: 'error', error: `${where}: unexpected argument "${positionals[0]}"` };
     return { kind: 'log-calls', ...(typeof flags.get('ws') === 'string' ? { ws: flags.get('ws') as string } : {}), ...(typeof flags.get('since') === 'string' ? { since: flags.get('since') as string } : {}), json };
   }
