@@ -43,6 +43,8 @@ Sidecars (Slack, phone, update strip) are in `startHostServices`, so the daemon 
 
 **The first attach waits for a restarting daemon (#461 live, 2026-12-15).** An app update restarts the unit (`[app-update] restarting the daemon unit`); the old daemon took 68 s to stop, the relaunched window's single 8 s attach timed out and it quit (« did not answer the attach in time »). `attachHostdClient` now retries the FIRST attach while the daemon is down for `firstAttachWindowMs` (120 s, backoff `retryMinMs`→`retryMaxMs`, each try logged « waiting for the daemon » via `onFirstAttachRetry`); a `refused` never retries. Test `hostd-transport.test.ts` « #461 — the FIRST attach waits… » (must-FAIL: window 0 rejects at once).
 
+**The app starts the daemon (#461).** At the app's start, BEFORE `acquireHostRole('app')`: `startDaemonBeforeHosting` (`src/main/hostd-autostart.ts`) runs the pure `decideAppDaemonStart` (`src/shared/app-daemon-start.ts`, test `app-daemon-start.test.ts`) — `fleetHost: daemon`, the lock free (`peekHostRole`, `host-lock.ts`), Linux + AppImage + a user systemd manager, our unit or none, not `ORCHESTRA_NO_AUTOSTART`, not a non-default `ORCHESTRA_HOME` (a rig never drives the user's unit) → install the unit (absent) or start it, then wait ≤ 45 s for the daemon to hold the lock; the app then reads « client » and attaches (first attach waits ≤ 120 s, #908). Any other case, a failure or a timeout → the app hosts, as before. Live switch / rollback scripts: `scripts/hostd-switch-live.sh`, `scripts/hostd-rollback-drill.sh`; the judge `scripts/host-switch-evidence.mjs`, evidence `docs/evidence/461-host-switch.jsonl`.
+
 **The CLI needs no display (#461 live switch, 2026-12-14).** The `orchestra` CLI is the Electron binary in `cli` mode: Chromium picks its ozone platform from the LAUNCH env, so a session or no-agent command the daemon started (no `DISPLAY` / `WAYLAND_DISPLAY`, the login env's `ELECTRON_OZONE_PLATFORM_HINT=wayland`) died at its first `orchestra …` call (exit 139). Both POSIX shims export `ELECTRON_OZONE_PLATFORM_HINT=headless` before `exec` (`src/shared/cli-shim-body.ts`, test `cli-shim-body.test.ts`; `resolveHostdCommand` still reads the `exec "<bin>" cli` line). The rigs missed it: their daemon children ran in a sway session.
 
 **Rig** `pnpm run test:hostd` (`scripts/hostd-rig/run.mjs`, mutants `mutants.mjs`): packaged app in a contained headless sway, scratch home, REAL keepers + `claude` against the fake API (zero tokens). Arms: `wake` (member woken by the daemon, no app; latency), `keeper` (same pid+start across daemon stop → next daemon; the rig sets `ORCHESTRA_NO_AUTOSTART=1` so the CLI's #460 autostart does not host the row sent while no host runs; every daemon stop is bounded, a hang prints `<arm>.stopHung` + log tail, #857), `secondhost` (second daemon exits; an app beside the daemon is its client since #457, never a second host; socket inode, pointer, lock unchanged), `liveprobe` (live squatter never unlinked, stale file is), `fleethost` (default `app`: exit 78, nobody woken). Must-FAIL arms: `mf-keeper-respawn`, `mf-secondhost-unguarded`, `mf-liveprobe-unguarded` (build-level mutants, PATTERN-GONE = void), `mf-fleethost-ignored`. Unit: `socket-probe.test.ts` (4), `fleet-host.test.ts` (5), `hostd-rig.test.ts` (6, 7).
@@ -64,6 +66,7 @@ Tests: `src/main/bus-single-migrator.test.ts` (built CLI against a newer / older
 - `KEEPER_PROTOCOL` (= 1), `KEEPER_SERVED_PROTOCOLS` (`[0, 1]`) and the pure `decideHelloProtocol(field)` (`src/shared/keeper-protocol.ts:28`). `hello` is a CLIENT → keeper frame: the client puts `protocol` in it (`keeper-client.ts`, both senders); the keeper judges it (`src/keeper/index.ts:719`).
 - no field (an older client) → served as protocol 0, logged ONCE per keeper process (`loggedLegacyHello`) — kept for one release so keepers/clients running across the upgrade are not cut; a served integer → served; anything else → `err` frame naming BOTH versions (the client's and the ones this keeper serves) + the socket closed, no `helloAck`.
 - Test: `src/main/keeper-hello-protocol.test.ts` — the real keeper daemon over its socket, plus the real `keeper-client.killKeeper` proving the client sends the field.
+
 
 
 ## No-client contract (#458)
@@ -141,6 +144,38 @@ All in `scripts/e2e-fanout-hostd.mjs` (`pnpm run test:fanout-hostd`, 56 checks, 
 5. `scripts/e2e-fanout-hostd.mjs::c5_cold_restart` — SIGKILL + cold start: the same command is reused and vouched, the loop's next call and a member's vouched verb succeed; session keys lost ⇒ refused.
 6. `scripts/e2e-fanout-hostd.mjs::c6_existing_rigs` — PARTIAL: `test:fanout-run` (in-memory dummy fleet, host-independent) and the no-agent / resume-turn suites stay green; the real loop on a host is c1. NOT covered: the packaged-app no-agent rig with the daemon binary (needs #456 + #847).
 Plus `src/main/fanout-hostd-wiring.test.ts` W1–W4 (no window in the loop's host side; reaper idempotent).
+
+
+## No-client contract (#458)
+> **#458**: what the host does when no client is attached. #456 (daemon role / lock) and #457 (client transport) add their own sections.
+
+## Who is a « client »
+`src/main/host-clients.ts` — `connectedClientKinds()` → `Array<'desktop'|'phone'|'slack'>` (frozen, c4).
+- `desktop` = the platform can push to a window (`platform.canBroadcast()` in the app; on the daemon `bindDaemonLink` (`host-clients.ts`, called by `startHostdAttachServer`) reads the #457 attach link: `server.clientCount() > 0`).
+- `phone` = an Accès mobile stream is open (`mobileFeedState().listeners > 0`, wired in `index.ts`).
+- `slack` = the Slack process reports `connected` AND an owner is paired (`slackBotView()`).
+`parkedRequests()` is the ONE reader of « parked »: empty while ANY client (desktop, phone, Slack) is connected — a request in a workspace Slack alone cannot reach (no fil lié) is listed apart by `slackUnreachable()` (`bus-status`: « Slack cannot reach: … »), never hidden — else the live parked answerables (`sdkParkedByWorkspace`) + the requests that outlived the host. `orchestra bus-status` prints it as the `clients:` line (`shared/host-clients-status.ts`, `hooks-server.ts` `/busStatus`).
+
+## Answerable with no desktop
+- **Permission request** (`canUseTool`, `agent-sdk.ts` `makeCanUseTool`): parks in the session, never auto-denied. Phone: `POST /api/permission` → `/mobile/permission` → `sdkAnswerPermission` (buttons « Autoriser / Refuser », `acces-mobile/conversation.ts` `renderPermission`). Slack (fil lié only): the bridge posts it, the owner's `oui` / `non` answers (`slack-question.ts`, `parseSlackPermission`). Desktop: the dialog's `sdkPermissionReply`. First answer wins (all three end in `sdkPermissionReply`).
+- **AskUserQuestion**: phone `/mobile/answer`, Slack thread (unchanged), desktop card.
+
+## Parked across a daemon restart
+The in-memory `pending` map dies with the host; the keeper + CLI live on. MEASURED (docs/spikes/keeper-findings.md S4 + rig arm `restart`): attaching to the keeper redelivers the CLI's parked `can_use_tool` through the SAME `canUseTool`.
+- `noteParked` / `noteSettled` (called from `makeCanUseTool`) keep `<ORCHESTRA_HOME>/parked-requests.json` (`{wsId: [requestId]}`).
+- `noteClientsChanged()` is called at every client's connect edge (window `did-finish-load`, phone stream open, Slack health change, and — on the daemon — #457's attach / detach edge through `bindDaemonLink`'s `onAttach` / `onDetach`); a kind going absent → attached runs `reraiseParkedRequests` → `sdkAttachIfDetached(ws)` for each record with no live session. A record whose keeper is gone is dropped (nothing waits on it).
+
+## Host code never touches the daemon's display
+`openOnClient(req)` is the ONE funnel for `openExternal` / `openPath` / `showItemInFolder` / `openAccountLoginUrl`: local in the single-process app; on the daemon (`processKindFromEnv` = `hostd`) pushed as `host:open` (`toWireOpen` → #457's `HostOpenRequest` `url|path|reveal|login`) to the attached desktop or refused with `NO_CLIENT_MESSAGE` (« … open Orchestra, then run this again »). Callers: `agent-sdk.ts` MCP OAuth URL, `login-url.ts`, `self-tune.ts`, `logger.ts` `revealLogs`, `api-handlers.ts` (`openUrlExternally`, task transcript). `requireDesktopClient()` gates `accounts login` (`accounts-admin.ts`) and the agent browser (`browser-cdp-host.ts` → `code: 'no-client'`).
+Gate: `scripts/check-host-ui-calls.mjs` classifies every `platform.*` UI member and `dialog.*` / `shell.*` / `clipboard.*` of `src/main` (broadcast / notify / open / frontend); `--self-test` is its positive + negative control; run by `host-clients.test.ts`.
+
+## The spool
+`hasAttachedUi` is deleted (`platform/index.ts`, `electron.ts`). `events-spool.ts` `drain` has no UI gate: a member's spool drains and `.cursor` is persisted with no window (rig `scripts/no-client-spool-probe.mjs`; `--old-gate` = the #139 must-FAIL arm).
+
+## Rigs
+- `pnpm run test:no-client` (`scripts/session-budget/no-client.mjs`): real keeper + real `claude` against the fake API; arms `no-client` (phone / Slack / late desktop answer, « parked » only with none) and `restart` (host SIGKILLed with a request parked, a client attaches, the answer reaches the turn). `test:no-client-mutants` = `--proof` (mutants `nc-*` in `session-budget/mutants.mjs`, each reds exactly its clause).
+- `src/main/host-clients.test.ts`: the criteria tests of the suite (one per criterion).
+- The attached app executes a pushed `host:open` in `index.ts` (`runHostOpen`, deps bound to `openLocal` of `host-clients.ts`; `reveal` added to `HostOpenDeps`). Criteria test `criterion 3 (daemon link)` drives a real attach server + client.
 
 ## The app attached to the daemon (#457, B2a)
 
@@ -243,6 +278,20 @@ The keyring is locked until the first login: Slack (« jetons Slack manquants »
 
 ## Rigs
 `pnpm run test:hostd-unit` — `scripts/hostd-unit/hostd-unit.rig.test.ts`: REAL `systemctl --user`, unique unit names + a stale-unit sweep. Criteria 1 (KillMode, with the `control-group` must-FAIL arm), 2, 3, 4, 6, 7. The host the unit runs is `scripts/hostd-unit/host-standin.mjs` (the real `applyLoginEnv` + the real session-key registry, kept honest by its header) for the unit-text arms; the `REAL Electron daemon` arms run the built bundle (`vite build` + `node_modules/electron`, `HOSTD_TEST_NO_ELECTRON=1` skips them explicitly) under the product's unit and under `hostd run`: unit active after 10 s with `MainPID` = the `host.lock` holder, restart replaces the host pid, stop ends it, 0 pages over CDP, `hostd run` blocks (must-FAIL: drop the hint → red). `/proc/<pid>/environ` of an Electron process is overwritten by Chromium — read the env from `systemctl show`. `ORCHESTRA_HOSTD_BIN` points the rig at the packaged app. #846 point: `runHostd` calls `wireHostdUnitRestartFrom(appUpdateHost)` once the socket is bound — `restartHostdUnit` becomes the daemon-role relaunch (a no-op `false` on a build without #846's `setHostdUnitRestart`). LOCAL_ONLY in `.github/ci-rigs.json` (no user manager on a hosted runner). Criterion 5: `src/cli/host-down.test.ts`; criterion 8: `src/cli/no-bus-run-stale.test.ts`; unit text + decisions: `src/main/hostd-unit.test.ts`.
+
+## The switch (#461) — which host runs: `fleetHost`
+- `src/shared/fleet-host.ts` — `FleetHost = 'app' | 'daemon'`, `normalizeFleetHost` (absent / malformed ⇒ the default).
+- `src/shared/fleet-host-default.ts` — `DEFAULT_FLEET_HOST`, **one code line in its own file**: the flip is one commit touching only this file (criterion 4, pinned by `host-switch-evidence.test.ts`). Revert that commit = back to the app as default.
+- Readers: `store.getFleetHost()` / `readFleetHostSync()` (#456) → `normalizeFleetHost` → `DEFAULT_FLEET_HOST`; an explicit value in `store.json` always wins over the default. `orchestra hostd status` reads it through the same `readFleetHostFromFile` (test 4b).
+- **Evidence on record** (`docs/evidence/461-host-switch.jsonl`, recorded by the implementer on tree `637fdfb0`+): `test:composed-night`, `test:vague`, `test:relance` × `app|hostd` = 6 green `HOST-ROLE` lines. STILL missing, by hand: `canary:pause` × 2 (`HOST_ROLE=app|hostd`, packaged app + headless sway, heavy-rig token — not run from a memory-capped seat; record each with `host-switch-evidence.mjs rig canary:pause <role> ok "<HOST-ROLE line>"`), the real wave (`host-switch-evidence.mjs wave …`), the rollback (`scripts/hostd-rollback-drill.sh`, stops the live unit) → judge PENDING until `node scripts/host-switch-evidence.mjs judge` exits 0; only then re-apply the one-line flip in its own commit.
+- **The flip is NOT on this head** (default `'app'`; the flip commit is reverted until the evidence exists). Test 4 FAILS if `DEFAULT_FLEET_HOST` is `'daemon'` while `host-switch-evidence.mjs judge` on `docs/evidence/461-host-switch.jsonl` is not GO: after the human records the evidence, re-apply the one line (`git revert` of the revert) in its own commit.
+
+## The go / no-go (evidence before the flip)
+- `src/shared/host-switch-evidence.ts` — pure `judgeHostSwitch(records)`: GO needs (1) the 4 composed rigs (`canary:pause`, `test:relance`, `test:vague`, `test:composed-night`) green under BOTH `HOST_ROLE=app` and `hostd` (#847), (2) one real wave ON the daemon (`host: daemon`) with run id, who chose it, wall time, réveil count, `orchestra bus-status` before + after, (3) one rollback started FROM the daemon (`hostBefore`) after which the app is host and every keeper keeps (workspace, pid, start time). Missing = PENDING, red / mismatch = NO-GO. `readKeeperIdentities` reads keepers from `/proc` (`parseKeeperArgv` + `parseProcIdentity`).
+- `scripts/host-switch-evidence.mjs` — `keepers | rig | wave | rollback | judge` over `docs/evidence/461-host-switch.jsonl` (`EVIDENCE=` overrides). `judge` exits 0 GO · 1 NO-GO · 2 PENDING.
+- `scripts/hostd-rollback-drill.sh` — the rollback, run once by the human (stops the live unit). Never run by an agent.
+- Order: rigs → real small wave (chosen by Lucas; the LEAD never changes host mid-wave, the swap is between waves) → rollback tried once → `judge` GO → flip commit stays; otherwise drop it.
+- Tests: `src/shared/host-switch-evidence.test.ts` (one per criterion, through the CLI; criterion 3 on real keeper-shaped `/proc` processes).
 
 ## Composed rigs under `HOST_ROLE=app|hostd` (#847)
 
