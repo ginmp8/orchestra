@@ -5,9 +5,10 @@ import { TOOLS_REGISTRY_ENTRIES } from './cli-registry-tools.ts'; // #900
 
 import { AGENT_REGISTRY_ENTRIES } from './cli-registry-agent.ts';
 import { WATCH_REGISTRY_ENTRIES } from './cli-registry-agent-wait.ts';
+import { SETTINGS_ACCOUNT_REGISTRY_ENTRIES } from './cli-registry-settings.ts';
 
-/** `workspace` / `workspace[]` are resolved by the HOST (id, branch name or handle), never by the CLI. */
-export type CliArgType = 'string' | 'number' | 'boolean' | 'string[]' | 'workspace' | 'workspace[]';
+/** `json` (#899) = any JSON value the handler takes as-is (a settings patch, an account list); the CLI parses it, the route does not check its shape. `workspace` / `workspace[]` are resolved by the HOST (id, branch name or handle), never by the CLI. */
+export type CliArgType = 'string' | 'number' | 'boolean' | 'string[]' | 'json' | 'workspace' | 'workspace[]';
 
 export interface CliArg {
   /** Flag name (`--name`) for a non-positional arg; the placeholder in help for a positional one. */
@@ -78,6 +79,7 @@ const e = (
 });
 
 export const CLI_REGISTRY: readonly CliRegistryEntry[] = [
+  ...SETTINGS_ACCOUNT_REGISTRY_ENTRIES, // #899: nouns `settings` + `account`
   e('workspace', 'list', 'listWorkspaces', 'List every workspace (id, name, branch, status)', { writes: false }),
   e('workspace', 'create-scratch', 'createScratchWorkspace', 'Create a scratch workspace (no repo, no branch)', { writes: true }),
   e('workspace', 'create-orchestrator', 'createOrchestratorWorkspace', 'Create an orchestrator workspace (its own run)', { writes: true }),
@@ -124,16 +126,10 @@ export const CLI_REGISTRY: readonly CliRegistryEntry[] = [
 export const PENDING_METHODS: readonly string[] = [
   'getEnvStatus',
   'getBusDivergence',
-  'getLinearKeySource',
-  'checkLinearKey',
-  'saveLinearKey',
-  'clearLinearKey',
   'getUsage',
   'busSnapshot',
   'busListRuns',
-  'busSwitches',
   'busCapSummary',
-  'setBusSwitches',
   'busHumanGates',
   'resolveHumanGate',
   'pauseOverview',
@@ -147,24 +143,7 @@ export const PENDING_METHODS: readonly string[] = [
   'pausePause',
   'pauseResume',
   'pauseRelease',
-  'listAccounts',
-  'setAccounts',
-  'isSecretStorageEncrypted',
-  'getSecretsState',
-  'listAccountApiKeyIds',
-  'saveAccountApiKey',
-  'listAccountBaseUrlIds',
-  'saveAccountBaseUrl',
-  'clearAccountApiKey',
-  'setRepoAccount',
-  'migrateWorkspaceAccount',
-  'getAccountUsage',
-  'getAllAccountUsage',
-  'getWorkspaceAccounts',
-  'refreshAccounts',
-  'listGlobalInheritables',
   'logPath',
-  'logLevel',
   'log',
   'createWorkspace',
   'deleteWorkspace',
@@ -181,31 +160,15 @@ export const PENDING_METHODS: readonly string[] = [
   'sandboxControlState',
   'takeSandboxControl',
   'sampleResources',
-  'modelDefaults',
-  'setModelDefaults',
-  'effortDefaults',
-  'setEffortDefaults',
-  'blocHtmlEnabled',
-  'setBlocHtmlEnabled',
-  'fleetHost',
-  'setFleetHost',
-  'vagueDelays',
-  'setVagueDelays',
   'vagueMarks',
   'relanceVague',
-  'memoryGuard',
-  'setMemoryGuard',
-  'accesMobile',
-  'setAccesMobile',
-  'regenerateAccesMobileToken',
-  'slackBot',
-  'setSlackBot',
-  'setSlackBotToken',
   'listSelfTuneRuns',
   'startSelfTune',
   'getSelfTuneOutput',
   'listSelfTuneReports',
   'readSelfTuneLessons',
+  'busSwitches', // #901's bus entry (899's settings keys read it through that entry)
+  'logLevel', // #901's log entry (same)
 ];
 
 const byMethod = new Map(CLI_REGISTRY.map((x) => [x.method, x]));
