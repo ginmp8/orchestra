@@ -1141,15 +1141,19 @@ function busIdentityOrFail(flags: { run?: string; as?: string }): {
   return id;
 }
 
-/** #901: `orchestra run pause|resume|release|status|hold|confirm…` predates the grammar's `run` noun (pause/resume/release/overview). A call shaped like the old verb (no target, `--run`/`--hard`/`--soft`/`--as`/`--all`, a release without `--json`) keeps running the old code; `run pause <ws> <mode>`, `run resume <ws>`, `run release <ws> <members…> --json`, `run overview` are the grammar's. */
+/** #901: `run` and `gate` predate the grammar's nouns of the same name (`run pause|resume|release|status|hold|confirm`, `gate open|resolve --resolution|…`). A call shaped like the old verb (no target, a legacy flag, a help request, a verb the grammar lacks) keeps the old code; the grammar's shapes are `run pause <ws> <mode>`, `run resume <ws>`, `run release <ws> <members…> --json`, `run overview`, `gate list`, `gate resolve <id> <ruling…>` (positionals only, `--json` the one flag). */
 function isLegacyRunVerb(noun: string, args: string[]): boolean {
-  if (noun !== 'run') return false;
+  if (noun !== 'run' && noun !== 'gate') return false;
   const [verb, ...rest] = args;
-  if (verb === undefined || verb === '--help' || verb === '-h') return false; // the grammar's help (it lists the legacy verbs it keeps)
-  if (!['pause', 'resume', 'release'].includes(verb)) return verb !== 'overview';
-  if (rest.some((a) => ['--run', '--hard', '--soft', '--as', '--all', '--generation'].includes(a))) return true;
+  if (verb === undefined || verb === '--help' || verb === '-h' || verb === 'help' || rest.includes('--help') || rest.includes('-h')) return true; // the old, richer help text
+  const positionals = rest.filter((a) => !a.startsWith('--'));
+  const otherFlags = rest.some((a) => a.startsWith('--') && a !== '--json');
+  if (noun === 'gate') return !(verb === 'list' || (verb === 'resolve' && !otherFlags && positionals.length >= 2));
+  if (verb === 'overview') return false;
+  if (!['pause', 'resume', 'release'].includes(verb)) return true;
+  if (otherFlags && !rest.every((a) => !a.startsWith('--') || ['--json', '--carrierRunId', '--carrier-run-id'].includes(a))) return true;
   if (verb === 'release') return !rest.includes('--json');
-  return !rest.some((a) => !a.startsWith('--')); // legacy pause/resume take no positional: the run is the caller's own
+  return positionals.length === 0; // legacy pause/resume take no positional: the run is the caller's own
 }
 /** #902: tell the host an OLD verb name is about to run (it counts it per name). Best effort, bounded: the count never blocks or fails the verb it counts. */
 async function announceOldName(old: string): Promise<void> {
