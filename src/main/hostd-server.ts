@@ -9,6 +9,7 @@ import {
   HOSTD_PROTOCOL,
   createLineReader,
   encodeLine,
+  decodeLine,
   reqIdOfPrefix,
   type ClientMsg,
   type HostMsg,
@@ -211,7 +212,7 @@ export async function createAttachServer(opts: AttachServerOpts): Promise<Attach
         }
         let m: ClientMsg;
         try {
-          m = JSON.parse(line) as ClientMsg;
+          m = decodeLine<ClientMsg>(line);
         } catch {
           return;
         }

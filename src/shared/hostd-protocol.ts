@@ -36,7 +36,35 @@ export type HostLinkState =
   | { state: 'refused'; reason: string; message: string }
   | { state: 'closed' };
 
-export const encodeLine = (m: ClientMsg | HostMsg): string => `${JSON.stringify(m)}\n`;
+/** Paths of the object keys whose value is `undefined` — JSON drops them, but a broadcast like `{...ws, autoUnread: undefined}` means CLEAR to the renderer's merge. */
+function undefinedPaths(v: unknown, path: (string | number)[] = [], out: (string | number)[][] = [], depth = 0): (string | number)[][] {
+  if (v === null || typeof v !== 'object' || depth > 32) return out;
+  if (Array.isArray(v)) v.forEach((x, i) => undefinedPaths(x, [...path, i], out, depth + 1));
+  else for (const [k, x] of Object.entries(v)) (x === undefined ? out.push([...path, k]) : undefinedPaths(x, [...path, k], out, depth + 1));
+  return out;
+}
+
+/** One frame as a line. Explicit-`undefined` keys ride in `u` (a peer that ignores `u` reads the plain JSON, as before). */
+export const encodeLine = (m: ClientMsg | HostMsg): string => {
+  const u = undefinedPaths(m);
+  return `${JSON.stringify(u.length ? { ...m, u } : m)}\n`;
+};
+
+/** Parse a frame line and put back the `undefined` keys `encodeLine` listed in `u`. Throws on bad JSON, like JSON.parse. */
+export function decodeLine<T>(line: string): T {
+  const m = JSON.parse(line) as Record<string, unknown>;
+  const u = m.u;
+  if (!Array.isArray(u)) return m as T;
+  delete m.u;
+  for (const path of u) {
+    if (!Array.isArray(path) || path.length === 0 || path.includes('__proto__')) continue;
+    let o: unknown = m;
+    for (const k of path.slice(0, -1)) o = o !== null && typeof o === 'object' ? (o as Record<string | number, unknown>)[k as string] : undefined;
+    const last = path[path.length - 1];
+    if (o !== null && typeof o === 'object' && !Array.isArray(o) && typeof last === 'string') (o as Record<string, unknown>)[last] = undefined;
+  }
+  return m as T;
+}
 
 /** The id of an over-cap request line, read from its first bytes (`{"t":"req","id":N,…`) — null when it is not a request. */
 export function reqIdOfPrefix(prefix: string): number | null {
