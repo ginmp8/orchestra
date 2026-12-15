@@ -1134,6 +1134,17 @@ function busIdentityOrFail(flags: { run?: string; as?: string }): {
   return id;
 }
 
+/** #901: `orchestra run pause|resume|release|status|hold|confirm…` predates the grammar's `run` noun (pause/resume/release/overview). A call shaped like the old verb (no target, `--run`/`--hard`/`--soft`/`--as`/`--all`, a release without `--json`) keeps running the old code; `run pause <ws> <mode>`, `run resume <ws>`, `run release <ws> <members…> --json`, `run overview` are the grammar's. */
+function isLegacyRunVerb(noun: string, args: string[]): boolean {
+  if (noun !== 'run') return false;
+  const [verb, ...rest] = args;
+  if (verb === undefined || verb === '--help' || verb === '-h') return false; // the grammar's help (it lists the legacy verbs it keeps)
+  if (!['pause', 'resume', 'release'].includes(verb)) return verb !== 'overview';
+  if (rest.some((a) => ['--run', '--hard', '--soft', '--as', '--all', '--generation'].includes(a))) return true;
+  if (verb === 'release') return !rest.includes('--json');
+  return !rest.some((a) => !a.startsWith('--')); // legacy pause/resume take no positional: the run is the caller's own
+}
+
 async function main(argv: string[]): Promise<void> {
   const [command, ...args] = argv;
 
@@ -1142,7 +1153,7 @@ async function main(argv: string[]): Promise<void> {
     return;
   }
   // #904 / ADR 0016: `orchestra <noun> <verb> [target] [--flags]` — generated from the registry, ONE host route (`/call`); help included.
-  if (isGrammarNoun(command)) {
+  if (isGrammarNoun(command) && !isLegacyRunVerb(command, args)) {
     const r = await runGrammarCommand(command, args, { post: (route, body) => request(route, body), env: process.env, now: () => Date.now(), home: journalHome() });
     if (r.stdout) process.stdout.write(r.stdout);
     if (r.stderr) process.stderr.write(r.stderr);
