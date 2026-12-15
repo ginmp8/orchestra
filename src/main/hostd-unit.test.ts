@@ -1,8 +1,10 @@
 // #460 — the unit text and the start decision, pure. The real `systemctl --user` proof is scripts/hostd-unit/hostd-unit.rig.test.ts.
-import { readFileSync } from 'node:fs';
+import fs, { readFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { hostdForegroundEnv, renderHostdUnit, resolveHostdCommand, HOSTD_UNSET_ENV, restartHostdUnit, wireHostdUnitRestart, wireHostdUnitRestartFrom } from './hostd-unit.ts';
+import { hostdForegroundEnv, renderHostdUnit, resolveHostdCommand, HOSTD_UNSET_ENV, restartHostdUnit, wireHostdUnitRestart, wireHostdUnitRestartFrom, hostdUnitPath, HOSTD_UNIT_MARKER } from './hostd-unit.ts';
 import { decideHostdStart, ensureHostd } from '../cli/ensure-hostd.ts';
 
 test('the unit: KillMode=process, headless ozone, no display, restart policy, journal, linger-friendly target', () => {
@@ -130,4 +132,16 @@ test('the daemon boot wires restartHostdUnit into the module\'s setHostdUnitRest
   assert.equal(typeof got, 'function');
   assert.equal(wireHostdUnitRestartFrom({}), false);
   assert.match(readFileSync(new URL('./hostd.ts', import.meta.url), 'utf8'), /wireHostdUnitRestartFrom\(appUpdateHost\)/, 'runHostd calls it after the socket is bound');
+});
+
+test('restartHostdUnit never blocks: the daemon restarts ITS OWN unit, so a blocking `systemctl restart` froze it until the stop timeout + SIGABRT', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hostd-noblock-'));
+  const env = { ORCHESTRA_HOSTD_UNIT_NAME: 'orchestra-hostd-test-0000beef.service', XDG_CONFIG_HOME: dir };
+  fs.mkdirSync(path.dirname(hostdUnitPath(env)), { recursive: true });
+  fs.writeFileSync(hostdUnitPath(env), `${HOSTD_UNIT_MARKER}\n`);
+  const calls: string[][] = [];
+  const r = await restartHostdUnit({ envRead: env, sc: (a) => (calls.push(a), { status: 0, stdout: '', stderr: '' }) });
+  assert.deepEqual(r, { ok: true });
+  assert.deepEqual(calls, [['restart', '--no-block', 'orchestra-hostd-test-0000beef.service']]);
+  fs.rmSync(dir, { recursive: true, force: true });
 });

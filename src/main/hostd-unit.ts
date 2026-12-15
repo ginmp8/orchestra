@@ -188,7 +188,8 @@ export function stopHostdUnit(o: { sc?: Systemctl; envRead?: HostdEnv } = {}): H
 export async function restartHostdUnit(o: { sc?: Systemctl; envRead?: HostdEnv } = {}): Promise<{ ok: boolean; error?: string }> {
   const e = o.envRead ?? process.env;
   if (hostdUnitInstalled(e) !== 'ours') return { ok: false, error: 'the orchestra-hostd unit is not installed (`orchestra hostd install`)' };
-  const r = (o.sc ?? realSystemctl)(['restart', hostdUnitName(e)]);
+  // --no-block: the daemon calls this on ITS OWN unit; a blocking restart froze its loop until systemd's stop timeout + SIGABRT
+  const r =(o.sc ?? realSystemctl)(['restart', '--no-block', hostdUnitName(e)]);
   return r.status === 0 ? { ok: true } : { ok: false, error: (r.stderr || r.stdout).trim() || 'systemctl --user restart failed' };
 }
 

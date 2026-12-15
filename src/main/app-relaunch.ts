@@ -71,3 +71,14 @@ export function createRelauncher(d: RelaunchDeps): (o: RelaunchOpts) => Relaunch
     return { ok: true };
   };
 }
+
+/** An ATTACHED app's « Relancer »: the daemon restarts its unit first (it refuses `no-update` when already current), then the app re-execs and waits for it. */
+export async function relaunchAppAndDaemon(d: {
+  updateKind: () => AppUpdateState['kind'];
+  callDaemon: () => Promise<unknown>;
+  relaunchLocal: () => RelaunchResult;
+  log: (m: string) => void;
+}): Promise<RelaunchResult> {
+  if (d.updateKind() !== 'none') await d.callDaemon().catch((e) => d.log(`daemon relaunch: ${e instanceof Error ? e.message : String(e)}`));
+  return d.relaunchLocal();
+}
