@@ -1,5 +1,5 @@
 // #903 (CLI 9/10, spec #890) — the surface is CLOSED: no PENDING list anywhere, and completeness is strict both ways against the host (HOST_API_METHODS / HOST_PUSH_SUBSCRIPTIONS).
-// Criterion 1. The registry half reads `CLI_REGISTRY` of #904 through its owners' spreads (#896–#902); it fails — never skips — when the registry is absent.
+// Criterion 1. Reads `CLI_REGISTRY` (cli-registry.ts, #904) with its owners' spreads (#896–#902); red — never skipped — while any host member is unregistered.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -23,24 +23,13 @@ test('criterion 1 — no PENDING list exists in the code (the list #904 carried 
   assert.deepEqual(hits, [], `a PENDING list is still in the code: ${hits.join(', ')}`);
 });
 
-/** What an entry names on the host: a request/response method, or a push subscription. */
-const methodOf = (e: any): string | undefined => e.method;
-const subscriptionOf = (e: any): string | undefined => e.subscription ?? e.channel;
-
 test('criterion 1 — completeness is strict both ways: every host method / push subscription has a registry entry, and every entry names one', async () => {
-  const mod: any = await import('./cli-registry.ts');
-  const registry: any[] = mod.CLI_REGISTRY;
-  assert.ok(Array.isArray(registry) && registry.length > 0, 'CLI_REGISTRY is missing or empty');
-  const methods = new Set(registry.map(methodOf).filter(Boolean) as string[]);
-  const subs = new Set(registry.map(subscriptionOf).filter(Boolean) as string[]);
-  const uncoveredMethods = HOST_API_METHODS.filter((m) => !methods.has(m));
-  const uncoveredSubs = HOST_PUSH_SUBSCRIPTIONS.filter((s) => !subs.has(s));
-  assert.deepEqual(uncoveredMethods, [], `host methods with no CLI entry: ${uncoveredMethods.join(', ')}`);
-  assert.deepEqual(uncoveredSubs, [], `host push subscriptions with no CLI entry: ${uncoveredSubs.join(', ')}`);
-  const hostM = new Set(HOST_API_METHODS);
-  const hostS = new Set(HOST_PUSH_SUBSCRIPTIONS);
-  const nameless = registry.filter((e) => !methodOf(e) && !subscriptionOf(e));
-  assert.deepEqual(nameless.map((e) => `${e.noun} ${e.verb}`), [], 'registry entries naming neither a host method nor a push subscription');
-  const ghosts = registry.filter((e) => (methodOf(e) && !hostM.has(methodOf(e)!)) || (subscriptionOf(e) && !hostS.has(subscriptionOf(e)!)));
+  const { CLI_REGISTRY } = await import('./cli-registry.ts');
+  // an entry's `method` is a HOST_API_METHODS member or an `on*` member of HOST_PUSH_SUBSCRIPTIONS (cli-registry.ts)
+  const named = new Set(CLI_REGISTRY.map((e) => e.method));
+  const uncovered = [...HOST_API_METHODS, ...HOST_PUSH_SUBSCRIPTIONS].filter((m) => !named.has(m));
+  assert.deepEqual(uncovered, [], `host methods / push subscriptions with no CLI entry: ${uncovered.join(', ')}`);
+  const host = new Set([...HOST_API_METHODS, ...HOST_PUSH_SUBSCRIPTIONS]);
+  const ghosts = CLI_REGISTRY.filter((e) => !e.method || !host.has(e.method));
   assert.deepEqual(ghosts.map((e) => `${e.noun} ${e.verb}`), [], 'registry entries naming no host method / subscription');
 });

@@ -3,6 +3,7 @@
 // a fake Anthropic API is the only network peer and the `zero_tokens` clause asserts it saw nothing. Later tickets (#896, #899–#902…) add their clauses here with the same `clause()`.
 // Run (after `pnpm run build:cli`): node --experimental-strip-types --no-warnings --import ./scripts/.r2-register.mjs scripts/e2e-cli-grammar.mjs [tree]  → one JSON, RC 0 = every clause ok
 //   CLI_GRAMMAR_TREE=<tree>  runs the SAME script over another source tree (cli-grammar-mutants.mjs: a copy with ONE rule broken); the CLI bundle is always <repo>/dist-electron/cli.js.
+// #903: HOST_ROLE=app|hostd — under `hostd` this process BECOMES the daemon of the scratch home (host-role.mjs enterHostdInProcess) and the CLI talks to the DAEMON's own hooks socket (its pointer file), not the rig's stand-in server; a tree with no daemon reads VOID (exit 3). Result line: `HOST-ROLE rig=cli-grammar …`.
 // Clauses: help · json · create · archive · rename · reorder · reparent · seen_unread · inbox · target · journal · journal_filters · zero_tokens
 import path from 'node:path';
 import fs from 'node:fs';
@@ -11,6 +12,10 @@ import http from 'node:http';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { checkScratch } from './.scratch-guard.mjs';
+import { roleFromEnv, emitRoleLine, voidExit, seedFleetHost, enterHostdInProcess, pointerSocket, witness, HostdAbsent } from './lib/host-role.mjs';
+
+const RIG = 'cli-grammar';
+const { role, client } = roleFromEnv();
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..');
@@ -43,7 +48,18 @@ initPlatform({
   isEncryptionAvailable: () => false, encryptString: (s) => s, decryptString: (s) => s,
 });
 const { store } = await import(`${TREE}/src/main/store.ts`);
+if (role === 'hostd') seedFleetHost(path.join(home, 'orchestra', 'store.json'), 'daemon');
 await store.load?.();
+let daemon = null;
+if (role === 'hostd') {
+  try {
+    if (client === 'attached') throw new HostdAbsent('HOST_CLIENT=attached is not a mode of this rig (the CLI talks to the daemon alone)');
+    daemon = await enterHostdInProcess({ repo: TREE, home: path.join(home, '.orchestra') });
+  } catch (e) {
+    if (e instanceof HostdAbsent) { api.close(); voidExit(RIG, role, client, e.message); }
+    throw e;
+  }
+}
 const { dispatchCallRequest } = await import(`${TREE}/src/main/call-route-host.ts`);
 const { registerSessionKey } = await import(`${TREE}/src/main/session-identity-host.ts`);
 const { CLI_REGISTRY } = await import(`${TREE}/src/shared/cli-registry.ts`);
@@ -51,7 +67,7 @@ const { renderNounHelp, renderVerbHelp, renderGrammarOverview } = await import(`
 const { inboxFilePath } = await import(`${TREE}/src/main/inbox-tray.ts`);
 
 // The socket: the route the app's hooks server adds, nothing else.
-const sock = path.join(home, 'orch.sock');
+const sock = role === 'hostd' ? pointerSocket(path.join(home, '.orchestra')) : path.join(home, 'orch.sock');
 const server = http.createServer((req, res) => {
   let data = '';
   req.on('data', (c) => { data += c; });
@@ -62,7 +78,7 @@ const server = http.createServer((req, res) => {
     res.end(JSON.stringify(out));
   });
 });
-await new Promise((r) => server.listen(sock, r));
+if (role === 'app') await new Promise((r) => server.listen(sock, r));
 
 const cli = (args, env = {}) => new Promise((resolve) => {
   execFile(process.execPath, [CLI, ...args], { env: { PATH: process.env.PATH, HOME: home, ORCHESTRA_HOME: process.env.ORCHESTRA_HOME, ORCHESTRA_SOCK: sock, ANTHROPIC_BASE_URL: apiUrl, NO_COLOR: '1', ...env }, cwd: home, encoding: 'utf8' },
@@ -244,8 +260,12 @@ clause('journal_filters',
 // ── zero tokens
 clause('zero_tokens', apiHits === 0, { apiHits });
 
-server.close();
+// under the daemon: it is the SAME process (pid + start ticks) and still answers on its socket — a rig that fell back to its own server would read red here
+if (role === 'hostd') { const w = await witness(daemon); clause('daemon_host', w.ok, { why: w.why }); }
+if (role === 'app') server.close();
 api.close();
 const ok = clauses.every((c) => c.ok);
-console.log(JSON.stringify({ ok, tree: TREE === REPO ? 'repo' : TREE, clauses }));
+console.log(JSON.stringify({ ok, role, tree: TREE === REPO ? 'repo' : TREE, clauses }));
+for (const c of clauses) console.log(`CLAUSE ${c.clause} ${c.ok ? 'PASS' : 'FAIL'}`);
+emitRoleLine({ rig: RIG, role, client, verdict: ok ? 'PASS' : 'FAIL', why: ok ? 'every clause ok' : `red: ${clauses.filter((c) => !c.ok).map((c) => c.clause).join(',')}` });
 process.exit(ok ? 0 : 1);
