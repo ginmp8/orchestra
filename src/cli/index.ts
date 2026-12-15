@@ -70,7 +70,9 @@ import { getSocketPath } from './host-socket.ts';
 import { appStoreFile } from './store-file.ts';
 import { ensureHostd } from './ensure-hostd.ts';
 import { runHostdCmd } from './hostd-cmd.ts';
-import { isGrammarNoun, runGrammarCommand } from './grammar-cmd.ts';
+import { runGrammarCommand } from './grammar-cmd.ts';
+import { renderDispatchNounHelp, routeInvocation, type DispatchTables } from '../shared/cli-dispatch.ts';
+import { CLI_REGISTRY } from '../shared/cli-registry.ts';
 import { journalHome } from '../shared/call-journal-file.ts';
 import { formatDownLines, type DownItem } from '../shared/host-down.ts';
 import { formatHeldStartsLine, formatRestartHeldReply, type HeldStartView } from '../shared/admission.ts';
@@ -78,6 +80,7 @@ import { formatDockerHoldsLine, type DockerHoldView } from '../shared/docker-hol
 import type { BusDb } from '../main/bus.ts';
 import type { RunPauseInfo } from '../main/bus-pause.ts';
 import {
+  COMMANDS,
   commandHelp,
   isHelpFlag,
   overview,
@@ -1149,6 +1152,9 @@ function isLegacyRunVerb(noun: string, args: string[]): boolean {
   return positionals.length === 0; // legacy pause/resume take no positional: the run is the caller's own
 }
 
+/** The dispatch tables: the registry, no alias rows yet (#902 fills `aliases`), and every top-level command the verb switch owns. */
+const DISPATCH_TABLES: DispatchTables = { registry: CLI_REGISTRY, aliases: {}, legacyCommands: new Set(COMMANDS.map((c) => c.name)) };
+
 async function main(argv: string[]): Promise<void> {
   const [command, ...args] = argv;
 
@@ -1157,8 +1163,18 @@ async function main(argv: string[]): Promise<void> {
     return;
   }
   // #904 / ADR 0016: `orchestra <noun> <verb> [target] [--flags]` — generated from the registry, ONE host route (`/call`); help included.
-  if (isGrammarNoun(command) && !isLegacyRunVerb(command, args)) {
-    const r = await runGrammarCommand(command, args, { post: (route, body) => request(route, body), env: process.env, now: () => Date.now(), home: journalHome() });
+  // #904 open point 4: the registry wins over any legacy / alias spelling of the same `<noun> <verb>` (cli-dispatch.ts); an unclaimed verb of a legacy command (`run status`) falls through to the switch.
+  // #901: an OLD-shaped `run` / `gate` call (no target, a legacy flag, `gate open`…) keeps the legacy switch — see isLegacyRunVerb.
+  const routed = isLegacyRunVerb(command, args) ? ({ route: 'legacy', argv } as const) : routeInvocation(argv, DISPATCH_TABLES);
+  if (routed.route === 'noun-help') {
+    const page = renderDispatchNounHelp(routed.noun, DISPATCH_TABLES);
+    if (page) {
+      process.stdout.write(page);
+      return;
+    }
+  }
+  if (routed.route === 'registry' || routed.route === 'unknown') {
+    const r = await runGrammarCommand(routed.noun, routed.route === 'registry' ? routed.rest : args, { post: (route, body) => request(route, body), env: process.env, now: () => Date.now(), home: journalHome() });
     if (r.stdout) process.stdout.write(r.stdout);
     if (r.stderr) process.stderr.write(r.stderr);
     if (r.exit !== 0) throw new CliExit(r.exit);
