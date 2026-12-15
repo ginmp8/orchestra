@@ -55,6 +55,7 @@ import {
   switchStateWord,
 } from '../shared/bus-switches.ts';
 import { resolveHandle, type HandleCandidate } from './resolve-handle.ts';
+import { runAgentWait, runWatch } from './watch-cmd.ts';
 import { memberRunOf, runIdOf, type RunNode as WaveNode } from '../shared/run-position.ts';
 import { renderPauseStatusLine, type PauseStatusView } from '../shared/pause-douce.ts';
 import { formatMemoryGuardLine, type MemoryGuardSnapshot, type MemoryPausedRunView } from '../shared/memory-guard.ts';
@@ -1155,6 +1156,20 @@ async function main(argv: string[]): Promise<void> {
   }
   // #904 / ADR 0016: `orchestra <noun> <verb> [target] [--flags]` — generated from the registry, ONE host route (`/call`); help included.
   // `settings` / `account` (#899) are registry nouns with their own front (list/get/set over the key table, secrets from stdin): they run below.
+  // #898: `watch` streams the host's pushes over POST /watch (watch-cmd.ts) — served before the grammar's `watch` noun (its registry entries document the words, `/call` never runs them).
+  if (command === 'watch' && !wantsCommandHelp(args, 'watch')) {
+    const ac = new AbortController();
+    process.once('SIGINT', () => ac.abort());
+    const code = await runWatch(args, { out: (t) => void process.stdout.write(t), err: (t) => void process.stderr.write(t) }, ac.signal);
+    if (code !== 0) throw new CliExit(code);
+    return;
+  }
+  // #898: `agent wait` streams over POST /watch (not a /call host method) — served before the grammar's `agent` noun.
+  if (command === 'agent' && args[0] === 'wait' && !wantsCommandHelp(args.slice(1), 'agent wait')) {
+    const code = await runAgentWait(args.slice(1), { out: (t) => void process.stdout.write(t), err: (t) => void process.stderr.write(t) });
+    if (code !== 0) throw new CliExit(code);
+    return;
+  }
   if (isGrammarNoun(command) && command !== 'settings' && command !== 'account' && !isLegacyRunVerb(command, args)) {
     const r = await runGrammarCommand(command, args, { post: (route, body) => request(route, body), env: process.env, now: () => Date.now(), home: journalHome() });
     if (r.stdout) process.stdout.write(r.stdout);

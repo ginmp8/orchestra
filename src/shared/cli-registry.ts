@@ -6,6 +6,7 @@ import { TOOLS_REGISTRY_ENTRIES } from './cli-registry-tools.ts'; // #900
 import { AGENT_REGISTRY_ENTRIES } from './cli-registry-agent.ts';
 import { FLEET_REGISTRY_ENTRIES } from './cli-registry-fleet.ts';
 import { SETTINGS_ACCOUNT_REGISTRY_ENTRIES } from './cli-registry-settings.ts';
+import { WATCH_REGISTRY_ENTRIES } from './cli-registry-agent-wait.ts';
 
 /** `json` (#899) = any JSON value the handler takes as-is (a settings patch, an account list); the CLI parses it, the route does not check its shape. `workspace` / `workspace[]` are resolved by the HOST (id, branch name or handle), never by the CLI. */
 export type CliArgType = 'string' | 'number' | 'boolean' | 'string[]' | 'json' | 'workspace' | 'workspace[]';
@@ -41,6 +42,7 @@ export const NOUN_HELP: Readonly<Record<string, string>> = {
   workspace: 'Create, archive, rename, re-parent, reorder workspaces; manage their inbox',
   agent: 'Drive an agent session: send, interrupt, rewind, history, queue, model',
   bus: 'The fleet bus: snapshot, runs, switches',
+  watch: 'Stream host pushes as NDJSON: orchestra watch <word…> [--ws X]; agent wait is `agent wait`',
   run: 'A run: pause, resume, release',
   gate: 'Human decision gates',
   repo: 'Repos: add, remove, sync, branches, setup scripts',
@@ -119,6 +121,7 @@ export const CLI_REGISTRY: readonly CliRegistryEntry[] = [
   }),
   e('workspace', 'inbox-release-all', 'releaseAllInboxMessages', 'Release every message held in a workspace inbox', { writes: true, target: true }),
   ...AGENT_REGISTRY_ENTRIES, // #896: the `agent` noun
+  ...WATCH_REGISTRY_ENTRIES, // #898: one `watch <word>` per host push subscription (run by `/watch`, not `/call`)
   ...TOOLS_REGISTRY_ENTRIES, // #900: repo / review / ticket
 ];
 
@@ -136,34 +139,6 @@ export const PENDING_METHODS: readonly string[] = [
   'agentModels',
   'vagueMarks',
   'relanceVague',
-  'onHumanGatesUpdate',
-  'onMemoryBanner',
-  'onAppUpdate',
-  'onClaudeCodeUpdate',
-  'onWatchersUpdate',
-  'onPauseOverviewUpdate',
-  'onAccountLoginRequest',
-  'onSandboxControl',
-  'onVagueMarks',
-  'onSelfTuneUpdate',
-  'onSelfTuneOutput',
-  'onTicketsUpdate',
-  'onInboxUpdate',
-  'onWorkspaceUpdate',
-  'onWorkspaceRemoved',
-  'onWorkspacesRemoved',
-  'onWorkspacesDeleteProgress',
-  'onWorkspaceFocus',
-  'onAgentFinished',
-  'onAgentNeedsInput',
-  'onAgentTool',
-  'onAgentContext',
-  'onAgentEvent',
-  'onRepoSyncState',
-  'onUsageUpdate',
-  'onAccountUsageUpdate',
-  'onWorkspaceAccountsUpdate',
-  'onReposUpdate',
 ];
 
 const byMethod = new Map(CLI_REGISTRY.map((x) => [x.method, x]));
