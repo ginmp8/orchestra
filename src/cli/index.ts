@@ -70,6 +70,8 @@ import { getSocketPath } from './host-socket.ts';
 import { appStoreFile } from './store-file.ts';
 import { ensureHostd } from './ensure-hostd.ts';
 import { runHostdCmd } from './hostd-cmd.ts';
+import { isGrammarNoun, runGrammarCommand } from './grammar-cmd.ts';
+import { journalHome } from '../shared/call-journal-file.ts';
 import { formatDownLines, type DownItem } from '../shared/host-down.ts';
 import { formatHeldStartsLine, formatRestartHeldReply, type HeldStartView } from '../shared/admission.ts';
 import { formatDockerHoldsLine, type DockerHoldView } from '../shared/docker-hold.ts';
@@ -1137,6 +1139,14 @@ async function main(argv: string[]): Promise<void> {
 
   if (!command || isHelpFlag(command)) {
     process.stdout.write(USAGE);
+    return;
+  }
+  // #904 / ADR 0016: `orchestra <noun> <verb> [target] [--flags]` — generated from the registry, ONE host route (`/call`); help included.
+  if (isGrammarNoun(command)) {
+    const r = await runGrammarCommand(command, args, { post: (route, body) => request(route, body), env: process.env, now: () => Date.now(), home: journalHome() });
+    if (r.stdout) process.stdout.write(r.stdout);
+    if (r.stderr) process.stderr.write(r.stderr);
+    if (r.exit !== 0) throw new CliExit(r.exit);
     return;
   }
   // `help <cmd>` and `<cmd> --help` print that command's help and NEVER run it

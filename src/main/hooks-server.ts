@@ -67,6 +67,7 @@ import { dispatchSlackEditRequest } from './slack-edit-host.ts';
 import { dispatchNoAgentStart } from './noagent.ts';
 import { dispatchHandoffRequest } from './handoff-host.ts';
 import { dispatchBrowserRequest, panelsAreLocal } from './browser-cdp-host.ts';
+import { dispatchCallRequest } from './call-route-host.ts';
 import { followBrowserTabSource } from './browser-tab-source-remote.ts';
 import { log } from './logger';
 import { orchestraHome } from './platform';
@@ -638,6 +639,9 @@ export async function startHooksServer(): Promise<void> {
             // #395 / ADR 0009: `orchestra browser` asks for ITS workspace's agent-browser endpoint — `{id, key}` is verified against
             // the session-key registry (no key / stale key / another workspace's id = refused); the reply carries a proxy URL, never a key.
             send(200, await dispatchBrowserRequest(msg));
+          } else if (route === '/call') {
+            // #904 / ADR 0016: the generated grammar's ONE route — `{id, key, method, args, target?}`; the method must be a CLI_REGISTRY entry, caller + target resolved here, every write journaled (call-route-host.ts).
+            send(200, await dispatchCallRequest(msg));
           } else if (route === '/slackRead') {
             // #815: `orchestra slack read` — more of THIS workspace's fil lié thread; `{id, key}` verified, the thread never an argument (slack-read-host.ts).
             send(200, await dispatchSlackReadRequest(msg));
