@@ -67,6 +67,7 @@ export const HOST_API_METHODS: readonly string[] = [
   'ejectFromSandbox',
   'backupSandbox',
   'markSeen',
+  'noAgentPane', // the host's noagent records + run journal: in the app (client) it answered null
   'setActiveWorkspace',
   'setUnread',
   'setWorkspaceParent',
@@ -199,7 +200,6 @@ export const FRONTEND_ONLY_API_METHODS: readonly string[] = [
   'runScriptStop',
   'runScriptScrollback',
   'runScriptStatus',
-  'noAgentPane',
   'openSelfTuneReport',
   'voiceAvailable',
   'voiceStart',

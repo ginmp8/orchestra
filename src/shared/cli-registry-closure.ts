@@ -12,6 +12,7 @@ export const CLOSURE_REGISTRY_ENTRIES: readonly CliRegistryEntry[] = [
   e('workspace', 'create', 'createWorkspace', 'Create a workspace from a CreateWorkspaceInput JSON ({repoPath, baseBranch?, task?, model?, …}) — the New Workspace dialog', { writes: true, args: [pos('input', 'json')] }),
   e('workspace', 'delete', 'deleteWorkspace', 'Delete a workspace: stops its session, closes its browser panel, removes the worktree', { writes: true, target: true }),
   e('workspace', 'delete-many', 'deleteWorkspaces', 'Delete several workspaces (the multi-select Delete), progress pushed as on the window', { writes: true, args: [pos('workspaces', 'workspace[]')] }),
+  e('workspace', 'output', 'noAgentPane', "A no-agent workspace's output: log tail + its fan-out run's ticket board", { writes: false, target: true }),
   e('workspace', 'set-active', 'setActiveWorkspace', 'Tell the host which workspace the window has open (what « seen » reads)', { writes: true, target: true }),
   e('agent', 'restart', 'restartAgent', 'Restart the agent session keeping its conversation (the toolbar Restart)', { writes: true, target: true }),
   e('agent', 'skills', 'agentSkills', 'The skills the session can invoke', { writes: false, target: true }),

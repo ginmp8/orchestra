@@ -85,3 +85,9 @@ test('an empty or unreadable journal / an unsafe id leaves the plain view', asyn
   assert.equal((await createNoAgentPaneReader(f.home).read('../etc', rec, true)).board, null);
   assert.ok(JOURNAL_MAX >= 8 * 1024 * 1024);
 });
+
+test('noAgentPane is a HOST method: under the daemon the attached app has no noagent record, and answered null (« Reading the output… » forever)', async () => {
+  const { HOST_API_METHODS, FRONTEND_ONLY_API_METHODS } = await import('../shared/host-api-split.ts');
+  assert.ok(HOST_API_METHODS.includes('noAgentPane'));
+  assert.ok(!FRONTEND_ONLY_API_METHODS.includes('noAgentPane'));
+});
