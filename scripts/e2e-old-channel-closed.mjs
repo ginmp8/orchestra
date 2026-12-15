@@ -2,7 +2,7 @@
 // No app, no Electron. Agents are stubbed at the SDK delivery seam only (it RECORDS every turn pushed into a session, like composed-night); everything the CLI and the host DO is the shipped code.
 //
 //   c0_control            `message --emergency` to a (wedged) reader still pushes the text into its session (rc 0, "Delivered"), the footer names ONE reply command
-//   c1_matrix             `message <id> <text>` WITHOUT --emergency is REFUSED (rc != 0, the equivalent `orchestra send --type status --to <id> '<text>'` printed) for a parent, a child, a sibling,
+//   c1_matrix             `message <id> <text>` WITHOUT --emergency is REFUSED (rc != 0, the equivalent `orchestra bus send --type status --to <id> '<text>'` printed) for a parent, a child, a sibling,
 //                         an unrelated agent, a plain parent's child, a dangling-parent agent; nothing reaches a session, nothing is filed on the bus, no inbox file
 //   c2_broadcast          `message --to a,b` / `--children` WITHOUT --emergency refused per target (each its own command); `message --emergency --to a,b` delivers to both
 //   c3_leading_token      `--emergency` anywhere but the LEADING token is part of the body: the send is refused
@@ -150,7 +150,7 @@ const cli = (asWs, args) => new Promise((resolve) => {
 });
 const busRowCount = () => db.prepare('SELECT COUNT(*) AS n FROM messages').get().n;
 const inboxExists = (id) => fs.existsSync(tray.inboxFilePath(id));
-const sendCmd = (to, text) => `orchestra send --type status --to ${to} '${text}'`;
+const sendCmd = (to, text) => `orchestra bus send --type status --to ${to} '${text}'`;
 const TEXT = 'please run the wave now';
 
 await arm('c0_control', async () => {
@@ -162,7 +162,7 @@ await arm('c0_control', async () => {
   check('emergency_says_delivered', /Delivered \(/.test(r.out), true);
   const t = turns.slice(before).find((x) => x.wsId === 'W1');
   check('the_wedged_reader_got_the_text_in_its_session', !!t && t.text.includes('EMG-ONE wake up reader'), true);
-  check('footer_names_ONE_reply_command', !!t && t.text.includes('Reply with: orchestra send --type status --to LEAD "<reply>"') && !/orchestra message|legacy|delivery|— or /i.test(t.text.slice(t.text.indexOf('Reply with:'))), true);
+  check('footer_names_ONE_reply_command', !!t && t.text.includes('Reply with: orchestra bus send --type status --to LEAD "<reply>"') && !/orchestra message|legacy|delivery|— or /i.test(t.text.slice(t.text.indexOf('Reply with:'))), true);
   check('exactly_one_reply_footer', !!t && (t.text.match(/Reply with:/g) ?? []).length, 1);
 });
 
@@ -192,7 +192,7 @@ await arm('c1_matrix', async () => {
   const rl = await cli('W1', ['message', 'W2', long]);
   check('long_text_refused_and_echoed_whole', [rl.code !== 0, rl.out.includes(sendCmd('W2', long))], [true, true]);
   const rq = await cli('W1', ['message', 'my agent', 'hi']);
-  check('an_id_with_a_space_is_quoted_in_the_printed_command', rq.out.includes("orchestra send --type status --to 'my agent' 'hi'"), true);
+  check('an_id_with_a_space_is_quoted_in_the_printed_command', rq.out.includes("orchestra bus send --type status --to 'my agent' 'hi'"), true);
   // the printed command is the REAL verb: run it as the sender and the bus carries it (the equivalent actually works)
   const r2 = await cli('W1', ['send', '--type', 'status', '--to', 'OPS', TEXT]);
   check('the_equivalent_send_works_rc0', r2.code, 0);
