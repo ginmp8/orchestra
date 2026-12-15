@@ -9,6 +9,7 @@ import { stripProcessLocalEnv } from '../shared/child-env';
 import { shouldMuteAudio } from '../shared/audio-mute';
 import { processKindFromEnv, type ProcessKind } from '../shared/host-role';
 import { setHostSidecarsRole } from './host-sidecars';
+import { startDaemonBeforeHosting } from './hostd-autostart';
 
 // ---------------------------------------------------------------- CLI mode ---
 // The same binary doubles as the `orchestra` CLI: `Orchestra.AppImage cli …`
@@ -825,6 +826,12 @@ if (!ORCHESTRA_CLI_MODE) {
       // not `app.quit()` — so the lifecycle wiring below never runs and we never reach `ready`, touch the shared store, or wipe the events dir.
       exitBeforeReady('another Orchestra instance is already running — focusing it and exiting');
     } else {
+      try {
+        // #461: fleetHost 'daemon' and no live host → start the daemon first (it takes the lock), so the line below reads « client »
+        startDaemonBeforeHosting({ fleetHost: store.readFleetHostSync(), appImage: APPIMAGE_PATH, lockDeps, log: (l) => log.info(l) });
+      } catch (e) {
+        log.warn('daemon autostart threw — the app hosts', e);
+      }
       try {
         const r = acquireHostRole('app', lockDeps);
         decideRoleAtStart(undefined, r.role); // #456: fleetHost + the lock verdict, logged (the app steps aside for a live daemon, hosts itself otherwise)
