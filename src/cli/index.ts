@@ -134,6 +134,7 @@ import { runChoice } from './fanout-choice.ts';
 import { runMemberVerb, runSubagentModelRefusedVerb, type MemberPing } from './fanout-member.ts';
 import { fanoutCoordinatorOf, inboxAdmits, isLoopRun, journalMemberRefusal, memberSendRefusal, type FanoutNode } from '../shared/fanout-member.ts';
 import { runOpenPoint } from './fanout-open-point.ts';
+import { runNounCommand } from './settings-cmd.ts';
 
 // Standalone Node.js CLI client for the Orchestra Electron app. It speaks plain
 // HTTP POST over the app's Unix socket using Node's `http.request` with the
@@ -1164,8 +1165,10 @@ async function main(argv: string[]): Promise<void> {
   }
   // #904 / ADR 0016: `orchestra <noun> <verb> [target] [--flags]` — generated from the registry, ONE host route (`/call`); help included.
   // #904 open point 4: the registry wins over any legacy / alias spelling of the same `<noun> <verb>` (cli-dispatch.ts); an unclaimed verb of a legacy command (`run status`) falls through to the switch.
+  // `settings` / `account` (#899) are registry nouns with their OWN front (list/get/set over the key table, secrets from stdin, clear verbs): they skip this routing and run in the switch below.
   // #901: an OLD-shaped `run` / `gate` call (no target, a legacy flag, `gate open`…) keeps the legacy switch — see isLegacyRunVerb.
-  const routed = isLegacyRunVerb(command, args) ? ({ route: 'legacy', argv } as const) : routeInvocation(argv, DISPATCH_TABLES);
+  const own899 = command === 'settings' || command === 'account';
+  const routed = own899 ? ({ route: 'none' } as const) : isLegacyRunVerb(command, args) ? ({ route: 'legacy', argv } as const) : routeInvocation(argv, DISPATCH_TABLES);
   if (routed.route === 'noun-help') {
     const page = renderDispatchNounHelp(routed.noun, DISPATCH_TABLES);
     if (page) {
@@ -2873,6 +2876,31 @@ async function main(argv: string[]): Promise<void> {
       if (printed.stdout) process.stdout.write(`${printed.stdout}\n`);
       if (printed.stderr) process.stderr.write(`${printed.stderr}\n`);
       if (printed.exit !== 0) throw new CliExit(printed.exit);
+      return;
+    }
+
+    case 'settings':
+    case 'account': {
+      // #899: settings / account = registry entries called through the host's /call route (#904), with the human's authority; a secret comes from stdin only.
+      const done = await runNounCommand(command, args, {
+        readStdin: () => fs.readFileSync(0, 'utf8'),
+        call: async (method, callArgs, target) => {
+          // Same caller rule as the generated grammar: {id, key} vouched by the host per call; neither = a human's shell.
+          const id = process.env.ORCHESTRA_WS_ID?.trim();
+          const key = process.env[SESSION_KEY_ENV]?.trim();
+          const r = await request('/call', {
+            ...(id ? { id } : {}),
+            ...(key ? { key } : {}),
+            method,
+            args: callArgs,
+            ...(target ? { target } : {}),
+          });
+          return { ok: r.ok === true, result: r.result, error: typeof r.error === 'string' ? r.error : undefined };
+        },
+      });
+      if (done.stdout) process.stdout.write(`${done.stdout}\n`);
+      if (done.stderr) process.stderr.write(`${done.stderr}\n`);
+      if (done.exit !== 0) throw new CliExit(done.exit);
       return;
     }
 

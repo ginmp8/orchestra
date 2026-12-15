@@ -566,6 +566,35 @@ Exit codes: 0 = landed, 2 = unmerged commits remain,
     detail: `${FANOUT_USAGE}\n\n${ACCEPTANCE_USAGE}\n\n${CLOSEOUT_USAGE}\n\n${CHECK_USAGE}\n\n${OPEN_HELP}\n\n${GATE_HELP}\n\n${DELIVER_HELP}`,
   },
 
+  {
+    name: 'settings',
+    group: 'Accounts',
+    summary: 'Every setting the Settings dialog edits: list, get <key>, set <key> <value> (a secret via --stdin)',
+    detail: `usage: orchestra settings list [--json]
+       orchestra settings get <key> [--json]
+       orchestra settings set <key> <value>
+       orchestra settings set <secret-key> --stdin       (linear.key, slack.bot-token, slack.app-token: printf %s "$VALUE" | …)
+       orchestra settings clear <secret-key>             (forget a stored secret)
+
+\`list\` shows each key with its type and current value; a wrong type is refused naming the type (exit 2). It writes what the window's Settings
+dialog reads, at once. A secret is read from stdin only: in argv it is refused naming --stdin, it is never printed, and \`get\` only says stored / not set.
+Per-method verbs (settings model-defaults, settings set-bus-switches '<json>', settings regenerate-acces-mobile-token …) are in the registry too.`,
+  },
+  {
+    name: 'account',
+    group: 'Accounts',
+    summary: 'Accounts through the host methods: list, replace, set-api-key, set-base-url, set-repo, migrate, usage, refresh, inheritables',
+    detail: `usage: orchestra account list | encrypted | secrets-state | api-key-ids | base-url-ids | usage-all | workspace-accounts | refresh | inheritables
+       orchestra account replace '<accounts JSON array>'
+       orchestra account set-api-key <account> --stdin   |   orchestra account clear-api-key <account>
+       orchestra account set-base-url <account> --stdin   |   orchestra account clear-base-url <account>
+       orchestra account set-repo <repo> <account|->      (\`-\` clears: the default login)
+       orchestra account migrate <workspace> <account|->
+       orchestra account usage <account>
+
+Every command takes --json. An API key / base URL is read from stdin only (argv is refused naming --stdin) and is never printed nor journaled.`,
+  },
+
   // ── Accounts ──────────────────────────────────────────────────────────
   {
     name: 'accounts',

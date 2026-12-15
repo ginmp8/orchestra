@@ -4,9 +4,10 @@
 import { TOOLS_REGISTRY_ENTRIES } from './cli-registry-tools.ts'; // #900
 
 import { FLEET_REGISTRY_ENTRIES } from './cli-registry-fleet.ts';
+import { SETTINGS_ACCOUNT_REGISTRY_ENTRIES } from './cli-registry-settings.ts';
 
-/** `workspace` / `workspace[]` are resolved by the HOST (id, branch name or handle), never by the CLI. */
-export type CliArgType = 'string' | 'number' | 'boolean' | 'string[]' | 'workspace' | 'workspace[]';
+/** `json` (#899) = any JSON value the handler takes as-is (a settings patch, an account list); the CLI parses it, the route does not check its shape. `workspace` / `workspace[]` are resolved by the HOST (id, branch name or handle), never by the CLI. */
+export type CliArgType = 'string' | 'number' | 'boolean' | 'string[]' | 'json' | 'workspace' | 'workspace[]';
 
 export interface CliArg {
   /** Flag name (`--name`) for a non-positional arg; the placeholder in help for a positional one. */
@@ -78,6 +79,7 @@ const e = (
 
 export const CLI_REGISTRY: readonly CliRegistryEntry[] = [
   ...FLEET_REGISTRY_ENTRIES, // #901 — run, gate, bus, resources, insights, sandbox, app, log
+  ...SETTINGS_ACCOUNT_REGISTRY_ENTRIES, // #899: nouns `settings` + `account`
   e('workspace', 'list', 'listWorkspaces', 'List every workspace (id, name, branch, status)', { writes: false }),
   e('workspace', 'create-scratch', 'createScratchWorkspace', 'Create a scratch workspace (no repo, no branch)', { writes: true }),
   e('workspace', 'create-orchestrator', 'createOrchestratorWorkspace', 'Create an orchestrator workspace (its own run)', { writes: true }),
@@ -120,27 +122,6 @@ export const CLI_REGISTRY: readonly CliRegistryEntry[] = [
 
 /** Host methods / push subscriptions with no entry yet. A later ticket registers its methods and removes exactly them from here; #903 deletes the list. */
 export const PENDING_METHODS: readonly string[] = [
-  'getLinearKeySource',
-  'checkLinearKey',
-  'saveLinearKey',
-  'clearLinearKey',
-  'setBusSwitches',
-  'listAccounts',
-  'setAccounts',
-  'isSecretStorageEncrypted',
-  'getSecretsState',
-  'listAccountApiKeyIds',
-  'saveAccountApiKey',
-  'listAccountBaseUrlIds',
-  'saveAccountBaseUrl',
-  'clearAccountApiKey',
-  'setRepoAccount',
-  'migrateWorkspaceAccount',
-  'getAccountUsage',
-  'getAllAccountUsage',
-  'getWorkspaceAccounts',
-  'refreshAccounts',
-  'listGlobalInheritables',
   'log',
   'createWorkspace',
   'deleteWorkspace',
@@ -180,26 +161,8 @@ export const PENDING_METHODS: readonly string[] = [
   'agentSdkBackgroundTasks',
   'agentSkills',
   'agentModels',
-  'modelDefaults',
-  'setModelDefaults',
-  'effortDefaults',
-  'setEffortDefaults',
-  'blocHtmlEnabled',
-  'setBlocHtmlEnabled',
-  'fleetHost',
-  'setFleetHost',
-  'vagueDelays',
-  'setVagueDelays',
   'vagueMarks',
   'relanceVague',
-  'memoryGuard',
-  'setMemoryGuard',
-  'accesMobile',
-  'setAccesMobile',
-  'regenerateAccesMobileToken',
-  'slackBot',
-  'setSlackBot',
-  'setSlackBotToken',
   'onHumanGatesUpdate',
   'onMemoryBanner',
   'onAppUpdate',
