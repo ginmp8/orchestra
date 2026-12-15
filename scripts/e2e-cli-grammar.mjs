@@ -26,7 +26,7 @@ const g = checkScratch(home, BASE);
 if (!g.ok) { console.log(JSON.stringify({ ok: false, error: `SAFETY: ${g.clause} ${g.detail}` })); process.exit(3); }
 fs.rmSync(home, { recursive: true, force: true });
 fs.mkdirSync(path.join(home, '.orchestra'), { recursive: true });
-const CLI = path.join(REPO, 'dist-electron', 'cli.js');
+const CLI = process.env.CLI_GRAMMAR_CLI ? path.resolve(process.env.CLI_GRAMMAR_CLI) : path.join(REPO, 'dist-electron', 'cli.js'); // CLI_GRAMMAR_CLI: a CLI bundle built from a mutant tree (cli-surface-roles: a refusal that lives in the CLI front)
 if (!fs.existsSync(CLI)) { console.log(JSON.stringify({ ok: false, error: `${CLI} missing — pnpm run build:cli` })); process.exit(3); }
 for (const k of Object.keys(process.env)) if (/^(ORCHESTRA_|CLAUDE_CONFIG_DIR|CLAUDECODE|CLAUDE_CODE_|ANTHROPIC_)/.test(k)) delete process.env[k];
 process.env.ORCHESTRA_AGENT_TMP_BASE = 'off';
@@ -80,9 +80,10 @@ const server = http.createServer((req, res) => {
 });
 if (role === 'app') await new Promise((r) => server.listen(sock, r));
 
-const cli = (args, env = {}) => new Promise((resolve) => {
-  execFile(process.execPath, [CLI, ...args], { env: { PATH: process.env.PATH, HOME: home, ORCHESTRA_HOME: process.env.ORCHESTRA_HOME, ORCHESTRA_SOCK: sock, ANTHROPIC_BASE_URL: apiUrl, NO_COLOR: '1', ...env }, cwd: home, encoding: 'utf8' },
+const cli = (args, env = {}, stdin = '') => new Promise((resolve) => {
+  const child = execFile(process.execPath, [CLI, ...args], { env: { PATH: process.env.PATH, HOME: home, ORCHESTRA_HOME: process.env.ORCHESTRA_HOME, ORCHESTRA_SOCK: sock, ANTHROPIC_BASE_URL: apiUrl, NO_COLOR: '1', ...env }, cwd: home, encoding: 'utf8' },
     (err, stdout, stderr) => resolve({ code: err ? (typeof err.code === 'number' ? err.code : 1) : 0, stdout, stderr }));
+  child.stdin.end(stdin);
 });
 const json = (r) => { try { return JSON.parse(r.stdout); } catch { return undefined; } };
 const journalFile = path.join(process.env.ORCHESTRA_HOME, 'call-journal.jsonl');
@@ -337,6 +338,26 @@ clause('fleet_reads', readOk.every((r) => r.ok), { readOk: readOk.filter((r) => 
     selfAns.code !== 0 && /self-approval/.test(selfAns.stderr) && /self-approval/.test(selfAns.line?.reason ?? '') &&
     peer.code !== 0 && !/self-approval/.test(peer.stderr) && !/self-approval/.test(peer.line?.reason ?? '') && peer.line?.target === B.id,
     { self: self.stderr.slice(0, 160), peer: peer.stderr.slice(0, 160), selfAnsCode: selfAns.code });
+}
+
+// ── argv_secret / stdin_secret (#899, c-secret-stdin): a secret in argv is refused naming --stdin, never echoed, the host never reached (no journal line); via stdin it is stored, never printed, never journaled.
+// The decoy on stdin means a build that ignored the argv refusal would STORE it and exit 0 instead of refusing.
+{
+  const SECRET = 'lin_api_SECRETVALUE0123456789';
+  const jBefore = journal().length;
+  const viaArgv = await cli(['settings', 'set', 'linear.key', SECRET], asA, `${SECRET}\n`);
+  const jAfterArgv = journal().length;
+  clause('argv_secret',
+    viaArgv.code !== 0 && /--stdin/.test(viaArgv.stderr) && !(viaArgv.stdout + viaArgv.stderr).includes(SECRET) && jAfterArgv === jBefore,
+    { code: viaArgv.code, stderr: viaArgv.stderr.slice(0, 160), journalMoved: jAfterArgv - jBefore });
+  const STORED = 'lin_api_STDINVALUE9876543210';
+  const before = journal().length;
+  const viaStdin = await cli(['settings', 'set', 'linear.key', '--stdin'], asA, `${STORED}\n`);
+  const lines2 = journal().slice(before);
+  clause('stdin_secret',
+    viaStdin.code === 0 && !(viaStdin.stdout + viaStdin.stderr).includes(STORED) && lines2.length === 1 && lines2[0].method === 'saveLinearKey' && lines2[0].outcome === 'ok' && !JSON.stringify(lines2).includes(STORED) &&
+    !fs.readFileSync(journalFile, 'utf8').includes(STORED),
+    { code: viaStdin.code, stderr: viaStdin.stderr.slice(0, 160), lines: lines2.length });
 }
 
 // ── zero tokens

@@ -45,6 +45,10 @@ function scratch() {
   fs.mkdirSync(path.join(root, 'scripts'), { recursive: true });
   fs.writeFileSync(path.join(root, 'scripts', 'e2e-cli-grammar.mjs'), RIG);
   fs.writeFileSync(path.join(root, 'scripts', '.r2-register.mjs'), '');
+  // a stand-in `vite` (the CLI-side mutant builds a bundle from its tree): writes dist-electron/cli.js
+  fs.writeFileSync(path.join(root, 'vite.cli.config.ts'), '');
+  fs.mkdirSync(path.join(root, 'node_modules', '.bin'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'node_modules', '.bin', 'vite'), '#!/bin/sh\nmkdir -p dist-electron && echo // > dist-electron/cli.js\n', { mode: 0o755 });
   return root;
 }
 const drive = (root, args) => spawnSync('node', ['--experimental-strip-types', '--no-warnings', DRIVER, ...args], { env: { ...process.env, CLI_SURFACE_ROOT: root }, encoding: 'utf8' });

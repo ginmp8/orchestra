@@ -1160,7 +1160,6 @@ async function main(argv: string[]): Promise<void> {
     return;
   }
   // #904 / ADR 0016: `orchestra <noun> <verb> [target] [--flags]` — generated from the registry, ONE host route (`/call`); help included.
-  // `settings` / `account` (#899) are registry nouns with their own front (list/get/set over the key table, secrets from stdin): they run below.
   // #898: `watch` streams the host's pushes over POST /watch (watch-cmd.ts) — served before the grammar's `watch` noun (its registry entries document the words, `/call` never runs them).
   if (command === 'watch' && !wantsCommandHelp(args, 'watch')) {
     const ac = new AbortController();
@@ -1176,7 +1175,9 @@ async function main(argv: string[]): Promise<void> {
     return;
   }
   // #904 open point 4: the registry wins over any legacy / alias spelling of the same `<noun> <verb>` (cli-dispatch.ts); an unclaimed verb of a legacy command (`run status`) falls through to the switch.
-  const routed = routeInvocation(argv, DISPATCH_TABLES);
+  // `settings` / `account` (#899) are registry nouns with their OWN front (list/get/set over the key table, secrets from stdin, clear verbs): they skip this routing and run in the switch below.
+  const own899 = command === 'settings' || command === 'account';
+  const routed = own899 ? ({ route: 'none' } as const) : routeInvocation(argv, DISPATCH_TABLES);
   if (routed.route === 'noun-help') {
     const page = renderDispatchNounHelp(routed.noun, DISPATCH_TABLES);
     if (page) {

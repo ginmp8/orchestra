@@ -8,16 +8,17 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseRoleLine, parseHostRole } from './lib/host-role.mjs';
-import { MUTANTS, applyMutant, copyTree } from './cli-surface/mutants.mjs';
+import { MUTANTS, applyMutant, copyTree, buildTreeCli } from './cli-surface/mutants.mjs';
 
 export const RIG = 'cli-grammar';
 const REPO = process.env.CLI_SURFACE_ROOT ? path.resolve(process.env.CLI_SURFACE_ROOT) : path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const arg = (n, d) => { const i = process.argv.indexOf(n); return i < 0 ? d : process.argv[i + 1]; };
 
 /** One rig run under `role` over `tree` (default: the repo): { code, role line, red clauses }. */
-export function runRig(role, { root = REPO, tree } = {}) {
+export function runRig(role, { root = REPO, tree, cli } = {}) {
   const env = { ...process.env, HOST_ROLE: role };
   if (tree) env.CLI_GRAMMAR_TREE = tree; else delete env.CLI_GRAMMAR_TREE;
+  if (cli) env.CLI_GRAMMAR_CLI = cli; else delete env.CLI_GRAMMAR_CLI;
   const r = spawnSync(process.execPath, ['--experimental-strip-types', '--no-warnings', '--import', './scripts/.r2-register.mjs', 'scripts/e2e-cli-grammar.mjs'], { cwd: root, env, encoding: 'utf8', timeout: 600_000, maxBuffer: 64 << 20 });
   const lines = `${r.stdout ?? ''}${r.stderr ?? ''}`.split('\n');
   return {
@@ -52,7 +53,8 @@ function main() {
       try {
         const tree = copyTree(REPO, fs.mkdtempSync(path.join(tmp, 'm-')));
         applyMutant(tree, m);
-        v = mutantVerdict(m, runRig(role, { root: REPO, tree }));
+        const cli = m.cli ? buildTreeCli(tree) : undefined;
+        v = mutantVerdict(m, runRig(role, { root: REPO, tree, cli }));
       } catch (e) { console.error(`[mutant ${m.id}] ${e.message}`); v = 'REFUSED'; }
       console.log(`[mutant ${m.id}] role=${role} ${v}`);
       if (v === 'VOID') voided++; else if (v !== 'KILLED') bad++;
