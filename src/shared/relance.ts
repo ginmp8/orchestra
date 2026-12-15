@@ -1,4 +1,4 @@
-// Relance (#427, spec #426; term in CONTEXT.md) — PURE half. A Relance is ONE host-triggered session turn that CARRIES ITS REASON: unlike a Réveil it says
+// Relance (#427, spec #426; term in GLOSSARY.md) — PURE half. A Relance is ONE host-triggered session turn that CARRIES ITS REASON: unlike a Réveil it says
 // why, unlike an Avis de tâche it comes from the host and not the CLI. #427 is its first trigger (a member's Reliquats ended); the next ticket reuses
 // `buildRelance` / `isRelance` for the asleep vague. The effectful half (census, clock, delivery, Admission) is src/main/relance.ts.
 //

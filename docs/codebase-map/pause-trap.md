@@ -1,7 +1,7 @@
 # Fleet Pause — the host trap (#252 D1b) and the Pause douce (#254)
 
 The **host's reaction** when a run becomes HARD-paused (a **Pause douce** reaches this trap only once it escalated — see §Pause douce below). Design: `docs/adr/0003-fleet-pause-host-enforced-on-the-bus.md` +
-`CONTEXT.md` §Pause. The state, the switch, the verbs and every entry-point GATE are D1a's (`src/main/bus-pause.ts`,
+`GLOSSARY.md` §Pause. The state, the switch, the verbs and every entry-point GATE are D1a's (`src/main/bus-pause.ts`,
 `src/main/pause-gate.ts`, schema = `MIGRATIONS[9]` in `src/main/bus.ts`); this doc is what happens to the **members' worktrees
 and processes** once `runs.paused_at` is set. Wave D ledger #261 (D4 = the destructive-act rules below).
 

@@ -76,9 +76,9 @@ const keyName = (raw: string | undefined): string => (raw && /^[a-z][a-z0-9.-]{0
 
 const typed = (type: string, raw: string, name: string): { ok: true; value: unknown } | { ok: false; error: string } => {
   switch (type) {
-    case 'bool': return raw === 'true' || raw === 'on' ? { ok: true, value: true } : raw === 'false' || raw === 'off' ? { ok: true, value: false } : { ok: false, error: `${name} is a bool (true|false): "${raw}" is not one` };
-    case 'int': return /^-?\d+$/.test(raw) ? { ok: true, value: Number(raw) } : { ok: false, error: `${name} is an int: "${raw}" is not one` };
+    case 'boolean': return raw === 'true' || raw === 'on' ? { ok: true, value: true } : raw === 'false' || raw === 'off' ? { ok: true, value: false } : { ok: false, error: `${name} is a boolean (true|false): "${raw}" is not one` };
     case 'number': return Number.isFinite(Number(raw)) && raw.trim() !== '' ? { ok: true, value: Number(raw) } : { ok: false, error: `${name} is a number: "${raw}" is not one` };
+    case 'int': return /^-?\d+$/.test(raw) ? { ok: true, value: Number(raw) } : { ok: false, error: `${name} is an int: "${raw}" is not one` };
     case 'json': try { return { ok: true, value: JSON.parse(raw) }; } catch { return { ok: false, error: `${name} is JSON: "${raw}" does not parse` }; }
     default: return { ok: true, value: raw };
   }
@@ -99,14 +99,20 @@ async function runEntry(entry: CliRegistryEntry, rest: string[], json: boolean, 
   const unknown = rest.find((a) => a.startsWith('--') && a !== '--stdin');
   if (unknown) return refuse(EXIT_USAGE, `${where}: unknown flag ${unknown.split('=')[0]}`);
   const given = rest.filter((a) => !a.startsWith('--'));
+  // A targetRequired entry's args[0] is the target: it rides as `target`, the route resolves it and passes it first to the handler.
   const wanted = entry.args.filter((a) => a.positional && a !== secretArg);
+  const targetArg = entry.targetRequired ? entry.args[0] : undefined;
   if (given.length > wanted.length) return refuse(EXIT_USAGE, `${where}: too many arguments (takes ${wanted.map((a) => `<${a.name}>`).join(' ') || 'none'})`);
   const args: unknown[] = [];
   for (let i = 0; i < wanted.length; i++) {
     const raw = given[i];
+    if (wanted[i] === targetArg) {
+      if (raw === undefined) return refuse(EXIT_USAGE, `${where}: <${wanted[i].name}> (a workspace id, branch name or handle) is required`);
+      continue;
+    }
     if (raw === undefined) {
       if (wanted[i].required) return refuse(EXIT_USAGE, `${where}: <${wanted[i].name}> is required`);
-      args.push(undefined);
+      args.push(wanted[i].default ?? null);
       continue;
     }
     // `-` = « none » for an account argument (a repo / workspace back to the default login).
@@ -115,7 +121,7 @@ async function runEntry(entry: CliRegistryEntry, rest: string[], json: boolean, 
     args.push(v.value);
   }
   if (secretArg) args.push(secret);
-  const res = await deps.call(entry.method, args, entry.targetRequired ? given[0] : undefined);
+  const res = await deps.call(entry.method, args, targetArg ? given[0] : undefined);
   if (!res.ok) return refuse(EXIT_HOST, redactSecret(res.error ?? 'refused', secret));
   const why = hostRefusal(res.result);
   if (why) return refuse(EXIT_HOST, redactSecret(why, secret));

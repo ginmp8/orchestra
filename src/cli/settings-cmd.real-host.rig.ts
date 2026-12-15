@@ -24,6 +24,7 @@ await (store as unknown as { load?: () => Promise<void> }).load?.();
 const { apiHandlers } = await import('../main/api-handlers.ts');
 const { runNounCommand } = await import('./settings-cmd.ts');
 const { SETTINGS_ACCOUNT_REGISTRY_ENTRIES } = await import('../shared/cli-registry-settings.ts');
+const { registryEntryForMethod } = await import('../shared/cli-registry.ts');
 const { SETTINGS_KEYS } = await import('../shared/cli-settings-keys.ts');
 const { HOST_API_METHODS } = await import('../shared/host-api-split.ts');
 
@@ -34,25 +35,24 @@ const handlers: Record<string, (...a: unknown[]) => Promise<unknown>> = {
   busSwitches: async () => getLiveSwitches(),
   setBusSwitches: async (next: unknown) => { await setLiveSwitches(next as Record<string, boolean>); return getLiveSwitches(); },
 };
-const registered = new Map(SETTINGS_ACCOUNT_REGISTRY_ENTRIES.map((e) => [e.method, e]));
-/** What the host journals: one line per WRITE call (method + outcome), never an argument. */
-const journal: Array<{ method: string; outcome: 'ok' | 'refused' }> = [];
+/** What the host journals (the REAL `appendCallJournal` line shape): one line per WRITE, never an argument. */
+const journal: Array<{ method: string; outcome: 'ok' | 'refused'; reason?: string; caller: string | null }> = [];
 const reached: string[] = [];
 let stdin = '';
+const { callRouteReply } = await import('../main/call-route-host.ts');
+const { resolveHostHandler } = await import('../main/host-method-table.ts');
+// The REAL route logic (#904: registry gate, arg validation, target resolution, journal rule) over the real handlers; only the transport (socket) is skipped.
+const routeDeps = {
+  verify: () => 'unregistered' as const, workspaces: () => store.workspaces,
+  handlerFor: (m: string) => handlers[m] ?? resolveHostHandler(m, apiHandlers as unknown as Record<string, unknown>),
+  journal: (l: { method: string; outcome: 'ok' | 'refused'; reason?: string; caller: string | null }) => void journal.push(l), now: () => Date.now(),
+};
 const deps = {
   readStdin: () => stdin,
-  call: async (method: string, args: unknown[]) => {
+  call: async (method: string, args: unknown[], target?: string) => {
     reached.push(method);
-    const entry = registered.get(method);
-    if (!entry) return { ok: false, error: `${method} is no registry entry` };
-    try {
-      const result = await handlers[method](...args);
-      if (entry.writes) journal.push({ method, outcome: 'ok' });
-      return { ok: true, result };
-    } catch (e) {
-      if (entry.writes) journal.push({ method, outcome: 'refused' });
-      return { ok: false, error: e instanceof Error ? e.message : String(e) };
-    }
+    const r = await callRouteReply({ method, args, ...(target ? { target } : {}) }, routeDeps as never);
+    return r.ok ? { ok: true, result: r.result } : { ok: false, error: r.error };
   },
 };
 const run = (noun: 'settings' | 'account', argv: string[], input = '') => { stdin = input; return runNounCommand(noun, argv, deps); };
@@ -163,6 +163,6 @@ test('5. account verbs cover every account host method', async () => {
   // every method behind a settings key is a registered host method too
   for (const k of SETTINGS_KEYS) for (const m of [k.getMethod, k.setMethod]) if (m) {
     assert.ok(HOST_API_METHODS.includes(m), `${m} is a host method`);
-    assert.ok(registered.has(m), `${m} is a registry entry`);
+    assert.ok(registryEntryForMethod(m), `${m} is a registry entry of CLI_REGISTRY`);
   }
 });

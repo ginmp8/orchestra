@@ -1,9 +1,12 @@
 // #899 — the registry entries of the nouns `settings` and `account`: ONE entry per host method (the completeness test of #904 reads them).
 // `settings list | get <key> | set <key> <value>` is the front over the key table (cli-settings-keys.ts); its entries here are the per-method verbs it calls.
-import type { CliRegistryEntry } from './cli-registry.ts';
+import type { CliArgType, CliRegistryEntry } from './cli-registry.ts';
 
 type Arg = CliRegistryEntry['args'][number];
-const pos = (name: string, type: string, required = true): Arg => ({ name, type, required, positional: true });
+const pos = (name: string, type: CliArgType, required = true): Arg => ({ name, type, required, positional: true });
+/** An account argument: `-` (or absent) = « none » = the default login → null. */
+const acct = (): Arg => ({ name: 'account', type: 'string', required: false, positional: true, default: null });
+const target = (): Arg => ({ name: 'target', type: 'workspace', required: true, positional: true });
 const e = (noun: string, verb: string, method: string, args: Arg[], help: string, o: { writes?: boolean; secret?: boolean; target?: boolean } = {}): CliRegistryEntry =>
   ({ noun, verb, method, args, writes: o.writes ?? false, secret: o.secret ?? false, targetRequired: o.target ?? false, help });
 
@@ -18,7 +21,7 @@ export const SETTINGS_ENTRIES: CliRegistryEntry[] = [
   s('effort-defaults', 'effortDefaults', 'the two default reasoning efforts'),
   s('set-effort-defaults', 'setEffortDefaults', 'patch the default efforts', [PATCH('efforts')], { writes: true }),
   s('bloc-html', 'blocHtmlEnabled', 'is Bloc HTML on'),
-  s('set-bloc-html', 'setBlocHtmlEnabled', 'turn Bloc HTML on / off', [pos('enabled', 'bool')], { writes: true }),
+  s('set-bloc-html', 'setBlocHtmlEnabled', 'turn Bloc HTML on / off', [pos('enabled', 'boolean')], { writes: true }),
   s('fleet-host', 'fleetHost', 'which process hosts the fleet'),
   s('set-fleet-host', 'setFleetHost', 'choose the fleet host (app | daemon)', [pos('host', 'string')], { writes: true }),
   s('vague-delays', 'vagueDelays', 'the Vague endormie delays'),
@@ -50,8 +53,8 @@ export const ACCOUNT_ENTRIES: CliRegistryEntry[] = [
   a('clear-api-key', 'clearAccountApiKey', 'remove an account\'s stored API key', [pos('account', 'string')], { writes: true }),
   a('base-url-ids', 'listAccountBaseUrlIds', 'ids of the accounts with a base URL stored'),
   a('set-base-url', 'saveAccountBaseUrl', 'store an account\'s ANTHROPIC_BASE_URL, read from stdin', [pos('account', 'string'), pos('url', 'string')], { writes: true, secret: true }),
-  a('set-repo', 'setRepoAccount', 'the account new workspaces of a repo log in as (`-` clears)', [pos('repo', 'string'), pos('account', 'string')], { writes: true }),
-  a('migrate', 'migrateWorkspaceAccount', 'move a workspace to another account (`-` = default login)', [pos('workspace', 'string'), pos('account', 'string')], { writes: true, target: true }),
+  a('set-repo', 'setRepoAccount', 'the account new workspaces of a repo log in as (`-` clears)', [pos('repo', 'string'), acct()], { writes: true }),
+  a('migrate', 'migrateWorkspaceAccount', 'move a workspace to another account (`-` = default login)', [target(), acct()], { writes: true, target: true }),
   a('usage', 'getAccountUsage', 'usage of one account', [pos('account', 'string')]),
   a('usage-all', 'getAllAccountUsage', 'usage of every account'),
   a('workspace-accounts', 'getWorkspaceAccounts', 'the account each workspace logs in as'),

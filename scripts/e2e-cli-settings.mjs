@@ -1,4 +1,4 @@
-// #899 — `orchestra settings …` / `orchestra account …` END TO END on a SCRATCH home: the BUILT CLI (dist-electron/cli.js) → a unix socket serving a `/call` route (registry gate → the REAL apiHandlers table → a one-line journal per WRITE) → the REAL store + keystore.
+// #899 — `orchestra settings …` / `orchestra account …` END TO END on a SCRATCH home: the BUILT CLI (dist-electron/cli.js) → a unix socket serving `/call` (callRouteReply → the REAL apiHandlers table → the REAL call journal) → the REAL store + keystore.
 // No app, no claude, no network; never the user's settings. The route here is the frozen contract of #904's POST /call, NOT its code (NOT composed with it until the CONNECT): set CLI_SETTINGS_ROUTE=real later.
 // Run (after `pnpm run build:cli`): node --experimental-strip-types --no-warnings --import ./scripts/.r2-register.mjs scripts/e2e-cli-settings.mjs [tree]  → one JSON, RC 0 = all arms ok
 //   list / wrong_type ★ / set_dialog_reads ★ (the window's getters read what the CLI wrote) / secret_argv ★ (refused, exit 2, --stdin named, journal untouched, host never reached) /
@@ -47,24 +47,18 @@ const { SETTINGS_KEYS } = await import(`${TREE}/src/shared/cli-settings-keys.ts`
 
 // The registrar-owned pair (index.ts `bus:setSwitches`) — the same two functions that channel runs.
 const handlers = { ...apiHandlers, busSwitches: async () => getLiveSwitches(), setBusSwitches: async (n) => { await setLiveSwitches(n); return getLiveSwitches(); } };
-const registered = new Map(SETTINGS_ACCOUNT_REGISTRY_ENTRIES.map((e) => [e.method, e]));
-const journalFile = path.join(home, 'call-journal.jsonl');
+const { callRouteReply } = await import(`${TREE}/src/main/call-route-host.ts`);
+const { resolveHostHandler } = await import(`${TREE}/src/main/host-method-table.ts`);
+const { appendCallJournal, readCallJournal } = await import(`${TREE}/src/main/call-journal.ts`);
+const routeDeps = { verify: () => 'unregistered', workspaces: () => store.workspaces, handlerFor: (m) => handlers[m] ?? resolveHostHandler(m, apiHandlers), journal: appendCallJournal, now: () => Date.now() };
 let hostReached = 0;
 const sock = path.join(home, 'orch.sock');
 const server = http.createServer((req, res) => {
   let data = '';
   req.on('data', (c) => { data += c; });
   req.on('end', async () => {
-    const msg = JSON.parse(data || '{}');
     hostReached++;
-    const entry = req.url === '/call' ? registered.get(msg.method) : undefined;
-    let out;
-    if (!entry) out = { ok: false, error: `${msg.method} is no registry entry` };
-    else {
-      const line = (outcome, reason) => entry.writes && fs.appendFileSync(journalFile, JSON.stringify({ at: new Date().toISOString(), caller: msg.id || 'human', method: msg.method, target: msg.target ?? null, outcome, ...(reason ? { reason } : {}) }) + '\n');
-      try { out = { ok: true, result: await handlers[msg.method](...(msg.args ?? [])) }; line('ok'); }
-      catch (e) { out = { ok: false, error: e instanceof Error ? e.message : String(e) }; line('refused', out.error); }
-    }
+    const out = req.url === '/call' ? await callRouteReply(JSON.parse(data || '{}'), routeDeps) : { ok: false, error: 'no such route' };
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify(out));
   });
@@ -76,7 +70,7 @@ const cli = (stdin, ...args) => new Promise((resolve) => {
     (err, stdout, stderr) => resolve({ code: err ? (typeof err.code === 'number' ? err.code : 1) : 0, stdout, stderr }));
   child.stdin.end(stdin ?? '');
 });
-const journal = () => (fs.existsSync(journalFile) ? fs.readFileSync(journalFile, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+const journal = () => readCallJournal();
 const arms = [];
 const arm = (name, star, ok, detail = {}) => arms.push({ arm: name, star, ok: !!ok, ...detail });
 
@@ -147,7 +141,7 @@ arm('leak_scan', true, hits.length === 0, { hits });
 
 server.close();
 const bad = arms.filter((a) => !a.ok).map((a) => a.arm);
-const verdict = { tree: TREE, ok: bad.length === 0, bad, arms: arms.length, route: 'local-contract (not #904 code)', detail: process.env.E2E_VERBOSE ? arms : undefined };
+const verdict = { tree: TREE, ok: bad.length === 0, bad, arms: arms.length, route: '#904 callRouteReply + appendCallJournal', detail: process.env.E2E_VERBOSE ? arms : undefined };
 console.log(JSON.stringify(verdict, null, 1));
 fs.rmSync(home, { recursive: true, force: true });
 process.exit(verdict.ok ? 0 : 1);
