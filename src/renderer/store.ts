@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { pickStatsIds, type StatsPollMark } from '../shared/stats-poll';
 import { scoped } from './log';
 
 /** Store-scoped renderer logger. The store is where backend data becomes UI
@@ -51,6 +52,8 @@ const POLL_CONCURRENCY = 4;
 
 /** Map `items` through `fn` with at most `POLL_CONCURRENCY` in flight, in the
  *  order the pool drains them (order-independent — callers key results by id). */
+const statsPolled = new Map<string, StatsPollMark>();
+
 async function mapBounded<T, R>(items: T[], fn: (item: T) => Promise<R>): Promise<R[]> {
   const out: R[] = [];
   let next = 0;
@@ -678,7 +681,11 @@ export const useStore = create<State>((set, get) => ({
     // The per-id refreshStats does its own set(), so fanning out over it fired N
     // separate notifications per poll (every 8s) — an N× re-render burst for
     // whole-store subscribers. Gather first, set once.
-    const ids = get().workspaces.filter((w) => !w.archived).map((w) => w.id);
+    // An idle worktree is asked when its status changed or every 2 min, not every poll (stats-poll.ts: ~4 host git spawns per ask).
+    const now = Date.now();
+    const rows = get().workspaces;
+    const ids = pickStatsIds(rows, statsPolled, now);
+    for (const w of rows) if (ids.includes(w.id)) statsPolled.set(w.id, { at: now, status: w.status });
     const entries = await mapBounded(ids, async (id) => {
       try {
         return [id, await window.orchestra.getDiffStats(id)] as const;
