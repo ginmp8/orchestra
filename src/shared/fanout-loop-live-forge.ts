@@ -1,8 +1,11 @@
 // #614 (spec #601, ledger #613) — the LIVE ForgePort of the Boucle: the pull-request host through `gh` (argv, never a shell), behind an injected runner.
 // A MERGE never goes around the shipped `deliver`: production wires `deliver` here, so every refusal of that verb (review verdict, CI, upstream order, acceptance, follow-up) is the loop's refusal. The bare `gh pr merge` below is
 // only the fallback of a rig that has no run state; the CLI (src/cli/fanout-run-live.ts) never uses it.
-import type { CiJobLog, ForgeCheck, ForgePort } from './fanout-loop-ports.ts';
-import { scanTestLog } from './fanout-loop-ci-read.ts';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { CiJobLog, CiReport, ForgeCheck, ForgePort } from './fanout-loop-ports.ts';
+import { junitVerdicts, parseJUnit, type JUnitCase } from './junit.ts';
 import type { ExecResult } from './fanout-loop-live-git.ts';
 import { FanoutStateError } from './fanout-state.ts';
 import { classifyMergeFailure, isMergeConflict, isUserStep, normaliseRollupItem, parseActionsJobUrl, type RollupItem } from './fanout-deliver.ts';
@@ -20,6 +23,8 @@ export interface LiveForgeDeps {
   bareMerge?: true;
   /** The branch's current head (the git port's `head`): a MERGED pull request is adopted by `openPr` only when it is THIS head's (a reused branch name with an old merged PR gets a new one). */
   branchHead?: (branch: string) => Promise<string | null>;
+  /** #929 — the text of the JUnit report files (`*.xml`) inside the artifact `name` of Actions run `run`. Default: `gh run download` into a scratch directory, removed after. A refusal throws (the loop waits, never reads « no report »). Rigs inject their own. */
+  fetchReport?: (run: string, name: string) => Promise<string[]>;
   /** Pauses (re-run waits for the run to finish). Default: real timers. */
   sleep?: (ms: number) => Promise<void>;
   /** A re-run needs its Actions run COMPLETED: wait this long for the run's other jobs (default 20 min, polled every 15 s). */
@@ -66,9 +71,40 @@ export function createLiveForge(deps: LiveForgeDeps): ForgePort & { /** the red-
     return p;
   };
   const runsOf = (head: string): Promise<Array<{ databaseId: number }>> => once(`runs:${head}`, () => json<Array<{ databaseId: number }>>(['run', 'list', '--commit', head, '--json', 'databaseId', '--limit', '20', ...repoArgs])); // the Actions runs of a head: one list per pass
-  const jobScans = new Map<string, { results: number; files: Record<string, { verdict: 'PASS' | 'FAIL'; line: string }> }>(); // run/job|files → what the finished job's log said of the asked test files
+  const reports = new Map<string, JUnitCase[] | null>(); // #929: run/artifact id → the testcases of that (immutable) JUnit artifact; null = it holds no JUnit report
+  const JUNIT_NAME = /junit|xunit|test[-_ ]?results?/i; // an artifact is read as a test report only when its name says so
+  const fetchReport = deps.fetchReport ?? (async (run: string, name: string): Promise<string[]> => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fanout-junit-'));
+    try {
+      await gh(['run', 'download', run, '-n', name, '-D', dir, ...repoArgs]);
+      const out: string[] = [];
+      const walk = (d: string): void => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) walk(f); else if (/\.xml$/i.test(e.name)) out.push(fs.readFileSync(f, 'utf8')); } };
+      walk(dir);
+      return out;
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
   const hasRuns = new Map<string, number>(); // head → how many Actions runs it was seen with (> 0 only)
-  const ciLogs = new Map<string, { sig: string; value: { runs: number; jobs: CiJobLog[] } }>(); // head+files → the logs read while every job was finished, with the rollup they were read under
+  const ciLogs = new Map<string, { sig: string; value: { runs: number; jobs: CiJobLog[]; reports: CiReport[] } }>(); // head+files → the logs read while every job was finished, with the rollup they were read under
+  /** #929 — the JUnit reports an Actions run published (an artifact is immutable: read once, kept), with what each says of `files`. A listing or download that fails is an error — the loop waits, it never reads « no report » from a failure. */
+  async function reportsOf(runId: string, files: string[]): Promise<CiReport[]> {
+    const reps: CiReport[] = [];
+    const listed = (await json<{ artifacts?: Array<{ id: number; name: string; expired?: boolean; created_at?: string }> }>(['api', `repos/${deps.repo ?? '{owner}/{repo}'}/actions/runs/${runId}/artifacts?per_page=100`])).artifacts ?? [];
+    for (const art of listed) {
+      if (art.expired || !JUNIT_NAME.test(art.name)) continue;
+      const rk = `${runId}/${art.id}`;
+      let cases = reports.get(rk);
+      if (cases === undefined) {
+        const all: JUnitCase[] = []; let any = false;
+        for (const text of await fetchReport(runId, art.name)) { const c = parseJUnit(text); if (c) { any = true; all.push(...c); } }
+        cases = any ? all : null;
+        if (reports.size >= 60) reports.delete(reports.keys().next().value as string);
+        reports.set(rk, cases);
+      }
+      if (cases) reps.push({ name: art.name, id: String(art.id), run: runId, ...(art.created_at ? { at: art.created_at } : {}), cases: cases.length, files: junitVerdicts(cases, files) });
+    }
+    return reps;
+  }
+
   const wrote = (n: number): void => { snaps.delete(n); memos = new Map(); ciLogs.clear(); };
 
   async function rowsOf(n: number, head: string): Promise<Row[]> {
@@ -235,7 +271,7 @@ export function createLiveForge(deps: LiveForgeDeps): ForgePort & { /** the red-
     /** #794 — the PR body (the implementer's `## Criteria tests` names the test files before any review). */
     async prBody(n) { return (await json<{ body?: string }>(['pr', 'view', String(n), '--json', 'body', ...repoArgs])).body ?? ''; },
 
-    /** #794 — the Actions of EXACTLY this head and, per job, what its log says of each asked test file (`gh run list --commit`, `gh run view --json jobs`, `gh run view --job --log`). A head the PR has moved off is unknown. A job still running is `pending` (its log is not read); a log that cannot be read is an error (the loop waits, never reads « absent »). */
+    /** #794 / #929 — the Actions of EXACTLY this head: its jobs' states and the JUnit reports its runs published as artifacts, with what they say of each asked test file (`gh run list --commit`, `gh run view --json jobs`, `gh api …/artifacts`, `gh run download`). The console log is never read. A head the PR has moved off is unknown; a report that cannot be fetched is an error (the loop waits, never reads « absent »). */
     async ciTestLog(n, head, files) {
       const v = await view(n);
       if (!(v.headRefOid.startsWith(head) || head.startsWith(v.headRefOid))) { return null; }
@@ -248,25 +284,30 @@ export function createLiveForge(deps: LiveForgeDeps): ForgePort & { /** the red-
       if (done && kept && kept.sig === sig) return kept.value;
       const value = await once(`ci:${ckey}`, async () => {
       const runs = await runsOf(v.headRefOid);
-      const out: CiJobLog[] = [];
-      for (const run of runs) for (const j of await jobsOf(String(run.databaseId), true)) {
-        const user = (j.steps ?? []).filter((st) => isUserStep(st.name));
-        const steps = user.filter((st) => (st.conclusion ?? '').toLowerCase() === 'success').length, skippedSteps = user.filter((st) => (st.conclusion ?? '').toLowerCase() === 'skipped').length;
-        const done = (j.status ?? 'completed').toLowerCase() === 'completed', concl = (j.conclusion ?? '').toLowerCase();
-        const status: CiJobLog['status'] = !done ? 'pending' : concl === 'skipped' ? 'skipped' : concl === 'success' || concl === 'neutral' ? 'green' : 'red';
-        let scanned: ReturnType<typeof scanTestLog> = { results: 0, files: {} };
-        if (done && status !== 'skipped' && j.databaseId !== undefined) { // #823: a FINISHED job's log is read once (a re-run makes a new job id): the run's other jobs may still be going, its logs are not read again every pass
-          const jk = `${run.databaseId}/${j.databaseId}|${[...files].sort().join(',')}`;
-          const hit = jobScans.get(jk);
-          if (hit) scanned = hit;
-          else { scanned = scanTestLog(await gh(['run', 'view', String(run.databaseId), '--job', String(j.databaseId), '--log', ...repoArgs]), files); if (jobScans.size >= 400) jobScans.delete(jobScans.keys().next().value as string); jobScans.set(jk, scanned); }
+      const out: CiJobLog[] = [], reps: CiReport[] = [];
+      for (const run of runs) {
+        const runId = String(run.databaseId);
+        for (const j of await jobsOf(runId, true)) {
+          const done = (j.status ?? 'completed').toLowerCase() === 'completed', concl = (j.conclusion ?? '').toLowerCase();
+          const status: CiJobLog['status'] = !done ? 'pending' : concl === 'skipped' ? 'skipped' : concl === 'success' || concl === 'neutral' ? 'green' : 'red';
+          out.push({ name: j.name ?? 'unnamed-job', jobId: String(j.databaseId ?? ''), status, ...(j.completedAt && !j.completedAt.startsWith('0001') ? { doneAt: j.completedAt } : {}) });
         }
-        out.push({ name: j.name ?? 'unnamed-job', jobId: String(j.databaseId ?? ''), status, steps, skippedSteps, results: scanned.results, ...(j.completedAt && !j.completedAt.startsWith('0001') ? { doneAt: j.completedAt } : {}), files: scanned.files });
+        reps.push(...await reportsOf(runId, files)); // #929
       }
-      return { runs: runs.length, jobs: out };
+      return { runs: runs.length, jobs: out, reports: reps };
       });
       if (done) { if (ciLogs.size >= 50) ciLogs.delete(ciLogs.keys().next().value as string); ciLogs.set(ckey, { sig, value }); }
       return value;
+    },
+
+    /** #929 — does the target's CI publish a JUnit report? Read where the CI actually runs: the latest finished runs of the pull requests INTO the target (a `pull_request`-only workflow, like Orchestra's, never runs on the target itself), then the target's own latest runs. `reports` = the usable reports of the first run that holds any (0 = none of the runs seen publishes one). */
+    async targetCiReport(branch) {
+      const finished = async (args: string[]): Promise<number[]> => (await json<Array<{ databaseId: number; status?: string }>>(['run', 'list', ...args, '--json', 'databaseId,status', ...repoArgs])).filter((r) => (r.status ?? 'completed').toLowerCase() === 'completed').map((r) => r.databaseId);
+      let seen = 0;
+      const prs = await json<Array<{ headRefOid: string }>>(['pr', 'list', '--base', branch, '--state', 'all', '--limit', '6', '--json', 'headRefOid', ...repoArgs]);
+      for (const pr of prs) for (const run of await finished(['--commit', pr.headRefOid, '--limit', '3'])) { seen++; const reps = await reportsOf(String(run), []); if (reps.some((r) => r.cases > 0)) return { runs: seen, reports: reps.length }; }
+      for (const run of await finished(['--branch', branch, '--limit', '10'])) { seen++; const reps = await reportsOf(String(run), []); if (reps.some((r) => r.cases > 0)) return { runs: seen, reports: reps.length }; }
+      return { runs: seen, reports: 0 };
     },
 
     /** #775 — dispatch the head's workflows again with NO new sha: close + reopen the PR (the workflow's `pull_request` listens to `reopened`). A reopen that fails is tried once more at once — a PR left closed is the next pass's `reopenClosed`, never the end of the ticket. */
