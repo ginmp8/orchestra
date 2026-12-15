@@ -10,6 +10,7 @@ import { CLOSEOUT_USAGE } from './fanout-closeout.ts';
 import { CHECK_USAGE } from './fanout-check.ts';
 import { HOSTD_USAGE } from './hostd-cmd.ts';
 import { ALIAS_NOUNS, CLI_ALIASES, isOldVerb } from '../shared/cli-aliases.ts';
+import { renderGrammarOverview } from '../shared/cli-grammar.ts';
 
 export interface CommandHelp {
   name: string;
@@ -693,6 +694,8 @@ nouns: ${[...ALIAS_NOUNS, 'run', 'gate', 'browser', 'slack', 'fanout', 'hostd'].
 (a verb that is its own noun — run, gate, browser, slack, fanout, hostd — has no noun in front.)
 
 ${sections.join('\n\n')}
+
+${renderGrammarOverview()}
 
 Run 'orchestra <noun> --help' for a noun's verbs, 'orchestra <noun> <verb> --help' for a verb.
 

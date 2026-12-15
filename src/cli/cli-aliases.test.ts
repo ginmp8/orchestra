@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { CLI_ALIASES, GRAMMAR_NOTICE, aliasHint, newFormOf } from '../shared/cli-aliases.ts';
 import { aliasCallsView, dispatchAliasCall } from '../main/cli-alias-host.ts';
+import { registryEntry } from '../shared/cli-registry.ts';
 
 const run = promisify(execFile);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -96,6 +97,8 @@ test('1. every old verb runs unchanged with the stderr hint; its counter in bus-
     for (const r of [first[old], second[old]]) assert.ok(r.stderr.split('\n').includes(hint), `${old}: stderr carries "${hint}":\n${r.stderr}`);
     const g = viaGrammar[old];
     assert.ok(!g.stderr.includes('renamed:'), `${old}: the grammar spelling prints no hint`);
+    // a pair #904's registry owns (`workspace rename`) is the generated `/call` route: the old name keeps the legacy code, so only the hint + counter are compared
+    if (registryEntry(CLI_ALIASES[old].noun, CLI_ALIASES[old].verb) !== undefined) continue;
     // « unchanged »: the same exit, stdout and stderr (minus the hint) and the same host routes as the grammar spelling
     assert.equal(first[old].code, g.code, `${old}: exit`);
     assert.equal(noCounter(first[old].stdout), noCounter(g.stdout), `${old}: stdout`);
@@ -121,7 +124,7 @@ test('2. old names are absent from `orchestra --help`', needsBuild, async () => 
   // a noun page lists its verbs; a help request on an old name is not a call (nothing counted, nothing run)
   const noun = await cli(['workspace', '--help']);
   assert.equal(noun.code, 0);
-  assert.match(noun.stdout, /workspace spawn /);
+  assert.match(noun.stdout, /more verbs of workspace[^\n]*\bspawn\b/);
   const oldHelp = await cli(['spawn', '--help']);
   assert.equal(oldHelp.code, 0);
   assert.ok(oldHelp.stdout.startsWith('usage: orchestra workspace spawn'), oldHelp.stdout.slice(0, 80));

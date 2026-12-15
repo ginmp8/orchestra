@@ -39,6 +39,7 @@ import {
   type BusVerbCtx,
 } from './bus-verbs.ts';
 import { ALIAS_NOUNS, aliasHint, formatAliasLine, rewriteGrammar, type AliasCallView } from '../shared/cli-aliases.ts';
+import { registryEntry } from '../shared/cli-registry.ts';
 import { keyOf, parseAccountsArgs, printRefusal, printReply } from './accounts-cmd.ts';
 import { runDeliver } from './fanout-deliver.ts';
 import { runGate } from './fanout-gate.ts';
@@ -71,6 +72,8 @@ import { getSocketPath } from './host-socket.ts';
 import { appStoreFile } from './store-file.ts';
 import { ensureHostd } from './ensure-hostd.ts';
 import { runHostdCmd } from './hostd-cmd.ts';
+import { isGrammarNoun, runGrammarCommand } from './grammar-cmd.ts';
+import { journalHome } from '../shared/call-journal-file.ts';
 import { formatDownLines, type DownItem } from '../shared/host-down.ts';
 import { formatHeldStartsLine, formatRestartHeldReply, type HeldStartView } from '../shared/admission.ts';
 import { formatDockerHoldsLine, type DockerHoldView } from '../shared/docker-hold.ts';
@@ -1145,14 +1148,23 @@ async function announceOldName(old: string): Promise<void> {
 
 async function main(rawArgv: string[]): Promise<void> {
   // #902 / ADR 0016: `orchestra <noun> <verb>` and the old verb name reach the same code; the old name prints the hint and is counted.
-  const { argv, oldName } = rewriteGrammar(rawArgv);
+  const { argv, oldName } = rewriteGrammar(rawArgv, (n, v) => registryEntry(n, v) !== undefined);
   const [command, ...args] = argv;
 
   if (!command || isHelpFlag(command)) {
     process.stdout.write(USAGE);
     return;
   }
-  // `orchestra workspace` / `orchestra bus --help` list the noun's verbs; `orchestra bus bogus` names them in the refusal.
+  // #904 / ADR 0016: `orchestra <noun> <verb> [target] [--flags]` — generated from the registry, ONE host route (`/call`); help included.
+  // #902: the noun's old verbs (`workspace spawn`) were rewritten above to their legacy case and never reach this branch.
+  if (isGrammarNoun(command)) {
+    const r = await runGrammarCommand(command, args, { post: (route, body) => request(route, body), env: process.env, now: () => Date.now(), home: journalHome() });
+    if (r.stdout) process.stdout.write(r.stdout);
+    if (r.stderr) process.stderr.write(r.stderr);
+    if (r.exit !== 0) throw new CliExit(r.exit);
+    return;
+  }
+  // `orchestra bus --help` lists the noun's verbs; `orchestra bus bogus` names them in the refusal.
   if (ALIAS_NOUNS.includes(command)) {
     if (args.length === 0 || isHelpFlag(args[0])) {
       process.stdout.write(nounHelp(command));
@@ -1164,7 +1176,7 @@ async function main(rawArgv: string[]): Promise<void> {
   // (before this, `status --help` set the status note to "--help").
   if (command === 'help' || wantsCommandHelp(args, command)) {
     // `help workspace spawn` = `help spawn`; `help workspace` = the noun page.
-    const target = command === 'help' ? rewriteGrammar(args).argv[0] : command;
+    const target = command === 'help' ? rewriteGrammar(args, (n, v) => registryEntry(n, v) !== undefined).argv[0] : command;
     if (!target) {
       process.stdout.write(USAGE);
       return;

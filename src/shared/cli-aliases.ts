@@ -65,11 +65,13 @@ export interface GrammarRewrite {
 }
 
 /** Both spellings reach the same code: `workspace spawn …` → `spawn …` (no hint, no count); `spawn …` → unchanged + `oldName`. */
-export function rewriteGrammar(argv: readonly string[]): GrammarRewrite {
+export function rewriteGrammar(argv: readonly string[], registered: (noun: string, verb: string) => boolean = () => false): GrammarRewrite {
   const [first, second, ...rest] = argv;
   if (first === undefined) return { argv: [...argv] };
   if (isOldVerb(first)) return { argv: [...argv], oldName: first };
   if (!ALIAS_NOUNS.includes(first)) return { argv: [...argv] };
+  // a `<noun> <verb>` #904's registry owns (`workspace rename`) stays on the generated route; only its OLD spelling is the alias.
+  if (second !== undefined && registered(first, second)) return { argv: [...argv] };
   // exact `<noun> <verb>` first (`repo add` → add-repo), then the `*` verb of the noun (`repo list` → repos list).
   for (const [old, a] of Object.entries(CLI_ALIASES)) {
     if (a.noun === first && a.verb !== '*' && a.verb === second) return { argv: [old, ...rest] };
