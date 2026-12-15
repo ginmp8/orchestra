@@ -72,7 +72,7 @@ import './call-tools-overrides.ts'; // #900: registers the /call adapters of rep
 import { configureHostdFocus, setActiveWorkspace as setHostdActiveWorkspace } from './hostd-focus.ts';
 import { sampleResources } from './resources';
 import { getHookSocketPath } from './hooks-server';
-import { dispatchNoAgentStart, noAgentRunner } from './noagent.ts';
+import { dispatchNoAgentStart, noAgentPaneReader, noAgentRunner } from './noagent.ts';
 import {
   readInbox,
   releaseInboxBlock,
@@ -435,6 +435,7 @@ export const METHOD_IPC_CHANNELS: Record<keyof ApiHandlerTable, string> = {
   runScriptStop: 'scripts:runStop',
   runScriptScrollback: 'scripts:runScrollback',
   runScriptStatus: 'scripts:runStatus',
+  noAgentPane: 'noagent:pane',
   listSelfTuneRuns: 'selfTune:list',
   startSelfTune: 'selfTune:run',
   getSelfTuneOutput: 'selfTune:output',
@@ -1346,6 +1347,8 @@ export const apiHandlers: ApiHandlerTable = {
   runScriptScrollback: async (id) => readScrollback(`${id}:run`),
 
   runScriptStatus: async (id) => (store.getWorkspace(id)?.noAgent === true ? noAgentRunner().running(id) : isRunning(`${id}:run`)),
+
+  noAgentPane: async (id) => (store.getWorkspace(id)?.noAgent === true ? noAgentPaneReader().read(id, noAgentRunner().recordOf(id), noAgentRunner().running(id)) : null),
 
   // ---------- Insights & Improvements (monthly self-tune) ----------
 

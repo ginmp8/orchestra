@@ -1,4 +1,5 @@
 // #612 — production wiring of the no-agent runner (logic: noagent-runner.ts, pure helpers: shared/noagent.ts): the real store, the host's session-key registry, the hooks socket.
+import { createNoAgentPaneReader, type NoAgentPaneReader } from './noagent-pane.ts';
 import { createNoAgentRunner, type NoAgentRunner, type StartOutcome } from './noagent-runner.ts';
 import { store } from './store.ts';
 import { orchestraHome } from './platform/index.ts';
@@ -28,6 +29,12 @@ export function noAgentRunner(): NoAgentRunner {
     forgetKey: forgetSessionKey,
     log: nlog,
   }));
+}
+
+let paneReader: NoAgentPaneReader | null = null;
+/** Lazy, one per process: it keeps each journal's read offset between refreshes. */
+export function noAgentPaneReader(): NoAgentPaneReader {
+  return (paneReader ??= createNoAgentPaneReader(orchestraHome()));
 }
 
 /** `POST /noagent/start { id }` — start (or confirm) the detached command of a no-agent workspace. Never throws: `{ ok:false, error }` carries the `[name]` refusal. */

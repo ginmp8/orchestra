@@ -251,6 +251,7 @@ const api: OrchestraAPI = {
   runScriptStop: (id) => ipcRenderer.invoke('scripts:runStop', id),
   runScriptScrollback: (id) => ipcRenderer.invoke('scripts:runScrollback', id),
   runScriptStatus: (id) => ipcRenderer.invoke('scripts:runStatus', id),
+  noAgentPane: (id) => ipcRenderer.invoke('noagent:pane', id),
   onPtyData: (cb) => {
     const listener = (_e: unknown, id: string, data: string) => cb(id, data);
     ipcRenderer.on('pty:data', listener);

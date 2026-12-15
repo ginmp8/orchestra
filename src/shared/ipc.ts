@@ -1,4 +1,5 @@
 import type { BusSnapshot, BusRunSummary } from './bus-view.ts';
+import type { NoAgentPaneData } from './noagent-pane.ts';
 import type { BusSwitches } from './bus-switches.ts';
 import type { ModelDefaults } from './model-defaults.ts';
 import type { MemoryGuardSettings, MemoryGuardSetResult, MemoryGuardView } from './memory-guard.ts';
@@ -766,6 +767,8 @@ export interface OrchestraAPI {
   runScriptStop: (id: string) => Promise<void>;
   runScriptScrollback: (id: string) => Promise<string>;
   runScriptStatus: (id: string) => Promise<boolean>;
+  /** #612 — what the pane of a no-agent workspace shows: its command, the tail of its log (Chromium noise counted, not shown) and, when it owns a fan-out run, the run's tickets read from its journal. Files only; null = not a no-agent workspace. */
+  noAgentPane: (id: string) => Promise<NoAgentPaneData | null>;
 
   // ---- Insights & Improvements (monthly self-tune). Pipeline runs in main
   //      (src/main/self-tune.ts); the renderer sees run records, streamed
