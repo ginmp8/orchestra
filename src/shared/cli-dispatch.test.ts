@@ -3,12 +3,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CLI_REGISTRY, type CliRegistryEntry } from './cli-registry.ts';
+import { CLOSURE_REGISTRY_ENTRIES } from './cli-registry-closure.ts';
 import { registryProblems } from './cli-registry-check.ts';
 import { HOST_API_METHODS, HOST_PUSH_SUBSCRIPTIONS } from './host-api-split.ts';
 import { aliasProblems, renderDispatchNounHelp, routeInvocation, type DispatchTables, type LegacyAlias } from './cli-dispatch.ts';
 
 /** The registry as #904 shipped it (the `workspace` noun): the fixtures below describe #904's state. */
-const R904 = CLI_REGISTRY.filter((e) => e.noun === 'workspace');
+const R904 = CLI_REGISTRY.filter((e) => e.noun === 'workspace' && !CLOSURE_REGISTRY_ENTRIES.includes(e)); // #903's closure entries (`workspace delete`…) came after
 
 // #902's CLI_ALIASES at origin/impl-902 (db32d0e2), verbatim.
 const A = (noun: string, verb: string): LegacyAlias => ({ noun, verb });
