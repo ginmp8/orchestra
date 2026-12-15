@@ -936,7 +936,7 @@ export const apiHandlers: ApiHandlerTable = {
   },
 
   agentSdkRewind: async (wsId, rewindId, prevRewindId) =>
-    sdkRewind(wsId, rewindId, prevRewindId ?? undefined), // #896: null from the CLI
+    sdkRewind(wsId, rewindId, prevRewindId), // #896: an omitted CLI arg is null — rewindCut reads `?? null`
 
   agentSdkRewindPreview: async (wsId, rewindId) => sdkRewindPreview(wsId, rewindId),
   agentSdkFork: async (wsId, upToMessageId, title) => sdkFork(wsId, upToMessageId, title ?? undefined),
@@ -1032,13 +1032,13 @@ export const apiHandlers: ApiHandlerTable = {
   agentSdkBackgroundTasks: async (wsId, toolUseId) =>
     sdkBackgroundForegroundTasks(wsId, toolUseId ?? undefined),
 
-  // #896 — CLI-driven reads/compact. Compact is the composer's literal `/compact` through the human send path (a mid-turn one queues behind the turn).
+  // #896 — CLI-driven reads/compact. Compact is the composer's literal `/compact` (a mid-turn one queues behind the turn; refused in a paused run).
   agentSdkQueueList: async (wsId) => sdkQueueList(wsId),
   agentSdkTaskList: async (wsId) => sdkBackgroundTaskList(wsId),
   agentSdkCompact: async (wsId, instructions) => {
     const focus = (instructions ?? '').trim();
     const busy = store.getWorkspace(wsId)?.status === 'running' || sdkQueueList(wsId).length > 0;
-    await sdkSend(wsId, focus ? `/compact ${focus}` : '/compact', undefined, undefined, undefined, false, false, 'human');
+    await sdkSend(wsId, focus ? `/compact ${focus}` : '/compact'); // default 'auto' origin: a paused run refuses it (#259) — NOT a new 'human' bypass site
     return busy ? 'queued' : 'sent';
   },
 
