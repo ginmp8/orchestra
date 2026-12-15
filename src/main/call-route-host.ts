@@ -74,6 +74,9 @@ function buildArgs(entry: CliRegistryEntry, target: string | undefined, rawArgs:
         if (typeof v !== 'boolean') return { ok: false, error: `${entry.noun} ${entry.verb}: ${describe(a)} must be true or false`, targetId };
         out.push(v);
         break;
+      case 'json':
+        out.push(v);
+        break;
       case 'string[]':
         if (!Array.isArray(v) || v.some((x) => typeof x !== 'string')) return { ok: false, error: `${entry.noun} ${entry.verb}: ${describe(a)} must be a list of strings`, targetId };
         out.push(v);
