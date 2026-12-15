@@ -2,12 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HOST_API_METHODS } from './host-api-split.ts';
 import { SETTINGS_KEYS, buildSetArgs, displaySettingValue, findSettingsKey, parseSettingValue, readSettingValue } from './cli-settings-keys.ts';
-import { SETTINGS_ACCOUNT_REGISTRY_ENTRIES } from './cli-registry-settings.ts';
+import { SETTINGS_ACCOUNT_REGISTRY_ENTRIES, SETTINGS_READS_OWNED_BY_901 } from './cli-registry-settings.ts';
 import { refuseArgvSecret } from './cli-secret-args.ts';
 
 test('every key names real host methods, registered as entries, with unique names', () => {
   assert.equal(new Set(SETTINGS_KEYS.map((k) => k.key)).size, SETTINGS_KEYS.length);
-  const entries = new Set(SETTINGS_ACCOUNT_REGISTRY_ENTRIES.map((e) => e.method));
+  const entries = new Set([...SETTINGS_ACCOUNT_REGISTRY_ENTRIES.map((e) => e.method), ...SETTINGS_READS_OWNED_BY_901]); // the two reads are #901's entries (open point 6)
   for (const k of SETTINGS_KEYS) for (const m of [k.getMethod, k.setMethod]) if (m) { assert.ok(HOST_API_METHODS.includes(m), m); assert.ok(entries.has(m), m); }
 });
 

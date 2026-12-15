@@ -219,6 +219,8 @@ export const PENDING_METHODS: readonly string[] = [
   'onAccountUsageUpdate',
   'onWorkspaceAccountsUpdate',
   'onReposUpdate',
+  'busSwitches', // #901's bus entry (899's settings keys read it through that entry)
+  'logLevel', // #901's log entry (same)
 ];
 
 const byMethod = new Map(CLI_REGISTRY.map((x) => [x.method, x]));
