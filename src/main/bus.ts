@@ -6,7 +6,7 @@
 // Schema and delivery model lifted from stablyai/orca (MIT): `messages.sequence`
 // AUTOINCREMENT as the total order, and a `deliveries` row guarded by a unique
 // partial index giving exactly ONE outstanding lot per reader. Vocabulary is
-// CONTEXT.md's (Lot / Relève / Accusé / Ruling); ruling Q13 on #108 puts English
+// GLOSSARY.md's (Lot / Relève / Accusé / Ruling); ruling Q13 on #108 puts English
 // in code and the CLI, so the exported verbs are send/check/ack/openGate/
 // resolveGate.
 //
@@ -177,7 +177,7 @@ export const MIGRATIONS: Record<number, string> = {
     -- populates would reject every send() the CLI makes today.
     CREATE TABLE IF NOT EXISTS runs (
       id            TEXT PRIMARY KEY,
-      kind          TEXT NOT NULL,          -- 'mission' | 'vague' (CONTEXT.md)
+      kind          TEXT NOT NULL,          -- 'mission' | 'vague' (GLOSSARY.md)
       coordinator   TEXT NOT NULL,          -- handle of the LEAD / OPS
       parent_run_id TEXT,                   -- nested runs: a vague inside a mission
       title         TEXT,

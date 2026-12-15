@@ -71,6 +71,8 @@ import { getSocketPath } from './host-socket.ts';
 import { appStoreFile } from './store-file.ts';
 import { ensureHostd } from './ensure-hostd.ts';
 import { runHostdCmd } from './hostd-cmd.ts';
+import { isGrammarNoun, runGrammarCommand } from './grammar-cmd.ts';
+import { journalHome } from '../shared/call-journal-file.ts';
 import { formatDownLines, type DownItem } from '../shared/host-down.ts';
 import { formatHeldStartsLine, formatRestartHeldReply, type HeldStartView } from '../shared/admission.ts';
 import { formatDockerHoldsLine, type DockerHoldView } from '../shared/docker-hold.ts';
@@ -1140,6 +1142,28 @@ async function main(argv: string[]): Promise<void> {
     process.stdout.write(USAGE);
     return;
   }
+  // #904 / ADR 0016: `orchestra <noun> <verb> [target] [--flags]` — generated from the registry, ONE host route (`/call`); help included.
+  // #898: `watch` streams the host's pushes over POST /watch (watch-cmd.ts) — served before the grammar's `watch` noun (its registry entries document the words, `/call` never runs them).
+  if (command === 'watch' && !wantsCommandHelp(args, 'watch')) {
+    const ac = new AbortController();
+    process.once('SIGINT', () => ac.abort());
+    const code = await runWatch(args, { out: (t) => void process.stdout.write(t), err: (t) => void process.stderr.write(t) }, ac.signal);
+    if (code !== 0) throw new CliExit(code);
+    return;
+  }
+  // #898: `agent wait` streams over POST /watch (not a /call host method) — served before the grammar's `agent` noun.
+  if (command === 'agent' && args[0] === 'wait' && !wantsCommandHelp(args.slice(1), 'agent wait')) {
+    const code = await runAgentWait(args.slice(1), { out: (t) => void process.stdout.write(t), err: (t) => void process.stderr.write(t) });
+    if (code !== 0) throw new CliExit(code);
+    return;
+  }
+  if (isGrammarNoun(command)) {
+    const r = await runGrammarCommand(command, args, { post: (route, body) => request(route, body), env: process.env, now: () => Date.now(), home: journalHome() });
+    if (r.stdout) process.stdout.write(r.stdout);
+    if (r.stderr) process.stderr.write(r.stderr);
+    if (r.exit !== 0) throw new CliExit(r.exit);
+    return;
+  }
   // `help <cmd>` and `<cmd> --help` print that command's help and NEVER run it
   // (before this, `status --help` set the status note to "--help").
   if (command === 'help' || wantsCommandHelp(args, command)) {
@@ -2060,23 +2084,6 @@ async function main(argv: string[]): Promise<void> {
       if (out.stdout) process.stdout.write(out.stdout);
       if (out.stderr) process.stderr.write(out.stderr);
       exitWith(out.code);
-    }
-
-    case 'watch': {
-      // #898: stream the host's pushes as NDJSON until Ctrl-C (watch-cmd.ts; the host side is POST /watch).
-      const ac = new AbortController();
-      process.once('SIGINT', () => ac.abort());
-      const code = await runWatch(args, { out: (t) => void process.stdout.write(t), err: (t) => void process.stderr.write(t) }, ac.signal);
-      if (code !== 0) throw new CliExit(code);
-      return;
-    }
-
-    case 'agent': {
-      // #898: `agent wait` — block until another workspace is idle / needs input / ends its turn; the timeout has its own exit code.
-      if (args[0] !== 'wait') fail(`orchestra agent: unknown verb '${args[0] ?? ''}' — see \`orchestra agent --help\``);
-      const code = await runAgentWait(args.slice(1), { out: (t) => void process.stdout.write(t), err: (t) => void process.stderr.write(t) });
-      if (code !== 0) throw new CliExit(code);
-      return;
     }
 
     case 'whoami': {

@@ -114,6 +114,8 @@
     "test:slack-bot": "pnpm run build:bundles && pnpm run build:bus-abi && bash scripts/e2e-slack-bot.sh \"$PWD\"",
     "test:slack-bot-mutants": "node scripts/slack-bot-mutants.mjs",
     "test:accounts-admin": "pnpm run build:cli && node --experimental-strip-types --no-warnings --import ./scripts/.r2-register.mjs scripts/e2e-accounts-admin.mjs",
+    "test:cli-agent": "pnpm run build:cli && bash scripts/e2e-cli-agent.sh",
+    "test:cli-grammar": "pnpm run build:cli && node --experimental-strip-types --no-warnings --import ./scripts/.r2-register.mjs scripts/e2e-cli-grammar.mjs",
     "test:accounts-admin-mutants": "node scripts/accounts-admin-mutants.mjs",
     "test:slack-context-mutants": "node scripts/slack-context-mutants.mjs",
     "test:browser-forward-mutants": "node scripts/browser-forward-mutants.mjs",

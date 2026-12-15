@@ -6,16 +6,17 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HOST_PUSH_SUBSCRIPTIONS } from './host-api-split.ts';
 import { WATCH_SUBSCRIPTIONS, resolveSubscriptions, pushMatchesWs } from './watch-subscriptions.ts';
-import { AGENT_WAIT_REGISTRY_ENTRIES } from './cli-registry-agent-wait.ts';
+import { CLI_REGISTRY, PENDING_METHODS } from './cli-registry.ts';
 import { WAIT_TIMEOUT_EXIT_CODE } from './cli-exit-codes.ts';
 import { parseDuration } from './agent-wait.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-test('every HOST_PUSH_SUBSCRIPTIONS member has a watch entry and a registry entry — and no entry names a subscription the host lacks', () => {
+test('every HOST_PUSH_SUBSCRIPTIONS member has a watch entry and a CLI_REGISTRY entry (none left PENDING) — and no entry names a subscription the host lacks', () => {
+  assert.deepEqual(PENDING_METHODS.filter((m) => HOST_PUSH_SUBSCRIPTIONS.includes(m)), []);
   const host = [...HOST_PUSH_SUBSCRIPTIONS].sort();
   assert.deepEqual(WATCH_SUBSCRIPTIONS.map((s) => s.subscription).sort(), host);
-  assert.deepEqual(AGENT_WAIT_REGISTRY_ENTRIES.filter((e) => e.noun === 'watch').map((e) => e.subscription).sort(), host);
+  assert.deepEqual(CLI_REGISTRY.filter((e) => e.noun === 'watch').map((e) => e.method).sort(), host);
   assert.equal(new Set(WATCH_SUBSCRIPTIONS.map((s) => s.name)).size, host.length, 'CLI words are unique');
 });
 
@@ -47,4 +48,10 @@ test('durations and the timeout code', () => {
   assert.deepEqual(['500ms', '30s', '5m', '1h', '2'].map(parseDuration), [500, 30_000, 300_000, 3_600_000, 2000]);
   assert.deepEqual(['0', 'abc', '-3s', ''].map(parseDuration), [null, null, null, null]);
   assert.ok(WAIT_TIMEOUT_EXIT_CODE !== 0 && WAIT_TIMEOUT_EXIT_CODE !== 1 && WAIT_TIMEOUT_EXIT_CODE !== 2);
+});
+
+test('`orchestra agent --help` lists wait beside the grammar verbs, and `agent wait --help` prints its usage (grammar help, not a run)', async () => {
+  const { renderNounHelp, renderVerbHelp } = await import('./cli-grammar.ts');
+  assert.match(renderNounHelp('agent'), /wait <ws> --for <string>/);
+  assert.match(renderVerbHelp('agent', 'wait') ?? '', /block until the workspace is idle \| needs-input \| turn-end/);
 });

@@ -1,4 +1,4 @@
-// Vague endormie (#428, spec #426; terms in CONTEXT.md) — PURE half. A vague (a run and its coordinator) is ASLEEP when it still has unfinished dispatched tasks while nothing can wake
+// Vague endormie (#428, spec #426; terms in GLOSSARY.md) — PURE half. A vague (a run and its coordinator) is ASLEEP when it still has unfinished dispatched tasks while nothing can wake
 // anyone in it: nobody active, nobody waiting for an answer, no live process of theirs, no Pause — for VAGUE_QUIET_MS. A live process protects it for at most VAGUE_PROCESS_BOUND_MS
 // without any agent activity. The coordinator then gets ONE Relance (shared/relance.ts `buildRelance`, the #427 primitive) per asleep EPISODE; the episode ends when a MEMBER resumes.
 // The effectful half (roster, census, clock, delivery) is src/main/vague-endormie.ts; the human step (#429: notification, sidebar mark, Settings) is shared/vague-human.ts + that file.

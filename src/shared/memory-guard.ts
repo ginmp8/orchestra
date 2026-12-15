@@ -1,4 +1,4 @@
-// Memory guard — the PURE half (#285, wave G ledger #295, epic #284; CONTEXT.md "Admission" / "Pause automatique", ADR 0004).
+// Memory guard — the PURE half (#285, wave G ledger #295, epic #284; GLOSSARY.md "Admission" / "Pause automatique", ADR 0004).
 // Impure half (sampler, logging, subscription): src/main/memory-guard.ts. This module is #286/#288/#289/#290's contract.
 //
 // Two thresholds on the host's MemAvailable. Below the ADMISSION threshold automatic fleet starts are held and idle members go

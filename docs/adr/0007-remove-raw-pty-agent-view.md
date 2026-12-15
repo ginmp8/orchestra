@@ -14,6 +14,6 @@ date: 2026-09-30
 - Lost with the TUI: in-app re-login of the default `~/.claude` account (use `claude /login`; configured accounts keep the login modal), TUI-only slash commands, the heavy-resume menu guard.
 - Deleted as no-ops without a PTY: the "Open PR" button and the merge handler.
 - Unchanged, known: `orchestra read` reads the PTY log and is already empty for Agent-view workspaces — removed afterwards (#378): the CLI verb, its socket route and the sandbox `read` rpc are gone.
-- Glossary drift: `CONTEXT.md` says "Agent view"; code identifiers keep `StructuredView` / `'structured'`.
+- Glossary drift: `GLOSSARY.md` says "Agent view"; code identifiers keep `StructuredView` / `'structured'`.
 - Legacy workspaces (has input, no SDK session id) restart through the SDK wake path, which adopts the terminal transcript — and so does the composer's first send; no data migration.
 - A `terminal` value left in `localStorage` by the removed "Default agent view" setting (`orchestra:defaultAgentView`) is never read: the workspace opens on the Agent view and nothing cleans the key up.

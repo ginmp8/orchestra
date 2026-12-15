@@ -2744,6 +2744,19 @@ export function sdkQueueEdit(wsId: string, id: string, text: string): boolean {
   return true;
 }
 
+/** #896 — the parked prompts exactly as `emitQueueUpdate` shows them to the window (the CLI's `agent queue-list`). [] with no live session. */
+export function sdkQueueList(wsId: string): Array<{ id: string; text: string; coalesceWithNext: boolean }> {
+  const session = sessions.get(wsId);
+  if (!session) return [];
+  return session.queue.map((m) => ({ id: m.uuid ?? '', text: queueEntryText(m), coalesceWithNext: !!m.uuid && session.coalesce.has(m.uuid) }));
+}
+
+/** #896 — the session's live background tasks (the `bgTasks` the window's tasks panel folds); [] with no live session. */
+export function sdkBackgroundTaskList(wsId: string): BackgroundTask[] {
+  const s = sessions.get(wsId);
+  return s && !s.stopping ? Object.values(s.bgTasks) : [];
+}
+
 /** Move a parked prompt one slot earlier (-1) or later (+1) in delivery order. */
 export function sdkQueueMove(wsId: string, id: string, dir: -1 | 1): boolean {
   const session = sessions.get(wsId);
