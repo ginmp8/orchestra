@@ -38,8 +38,7 @@ import {
   unknownRunReadRefusalMessage,
   type BusVerbCtx,
 } from './bus-verbs.ts';
-import { ALIAS_NOUNS, aliasHint, formatAliasLine, rewriteGrammar, type AliasCallView } from '../shared/cli-aliases.ts';
-import { registryEntry } from '../shared/cli-registry.ts';
+import { ALIAS_NOUNS, CLI_ALIASES, aliasHint, formatAliasLine, type AliasCallView } from '../shared/cli-aliases.ts';
 import { keyOf, parseAccountsArgs, printRefusal, printReply } from './accounts-cmd.ts';
 import { runDeliver } from './fanout-deliver.ts';
 import { runGate } from './fanout-gate.ts';
@@ -72,7 +71,9 @@ import { getSocketPath } from './host-socket.ts';
 import { appStoreFile } from './store-file.ts';
 import { ensureHostd } from './ensure-hostd.ts';
 import { runHostdCmd } from './hostd-cmd.ts';
-import { isGrammarNoun, runGrammarCommand } from './grammar-cmd.ts';
+import { runGrammarCommand } from './grammar-cmd.ts';
+import { registryNounSet, renderDispatchNounHelp, routeInvocation, type DispatchTables } from '../shared/cli-dispatch.ts';
+import { CLI_REGISTRY } from '../shared/cli-registry.ts';
 import { journalHome } from '../shared/call-journal-file.ts';
 import { formatDownLines, type DownItem } from '../shared/host-down.ts';
 import { formatHeldStartsLine, formatRestartHeldReply, type HeldStartView } from '../shared/admission.ts';
@@ -80,6 +81,7 @@ import { formatDockerHoldsLine, type DockerHoldView } from '../shared/docker-hol
 import type { BusDb } from '../main/bus.ts';
 import type { RunPauseInfo } from '../main/bus-pause.ts';
 import {
+  COMMANDS,
   commandHelp,
   isHelpFlag,
   nounHelp,
@@ -1146,9 +1148,14 @@ async function announceOldName(old: string): Promise<void> {
   }
 }
 
+/** The dispatch tables: the registry, #902's old-verb aliases, and every top-level command the verb switch owns. */
+const DISPATCH_TABLES: DispatchTables = { registry: CLI_REGISTRY, aliases: CLI_ALIASES, legacyCommands: new Set(COMMANDS.map((c) => c.name)) };
+
 async function main(rawArgv: string[]): Promise<void> {
-  // #902 / ADR 0016: `orchestra <noun> <verb>` and the old verb name reach the same code; the old name prints the hint and is counted.
-  const { argv, oldName } = rewriteGrammar(rawArgv, (n, v) => registryEntry(n, v) !== undefined);
+  // #902 / ADR 0016: `orchestra <noun> <verb>` and the old verb name reach the same code; an old name prints the hint and is counted.
+  const routed = routeInvocation(rawArgv, DISPATCH_TABLES);
+  const argv = routed.route === 'legacy' ? routed.argv : rawArgv;
+  const oldName = routed.route === 'legacy' || routed.route === 'registry' ? routed.oldName : undefined;
   const [command, ...args] = argv;
 
   if (!command || isHelpFlag(command)) {
@@ -1156,9 +1163,29 @@ async function main(rawArgv: string[]): Promise<void> {
     return;
   }
   // #904 / ADR 0016: `orchestra <noun> <verb> [target] [--flags]` — generated from the registry, ONE host route (`/call`); help included.
-  // #902: the noun's old verbs (`workspace spawn`) were rewritten above to their legacy case and never reach this branch.
-  if (isGrammarNoun(command)) {
-    const r = await runGrammarCommand(command, args, { post: (route, body) => request(route, body), env: process.env, now: () => Date.now(), home: journalHome() });
+  // #904 open point 4: the registry wins over any legacy / alias spelling of the same `<noun> <verb>` (cli-dispatch.ts); an unclaimed verb of a legacy command (`run status`) falls through to the switch.
+  if (routed.route === 'noun-help') {
+    const page = renderDispatchNounHelp(routed.noun, DISPATCH_TABLES);
+    if (page) {
+      process.stdout.write(page);
+      return;
+    }
+  }
+  if (routed.route === 'unknown' && !registryNounSet(CLI_REGISTRY).has(routed.noun)) {
+    // a noun only the old-verb aliases serve (`bus`): the dispatch error lists its verbs; the generated parser knows registry nouns only
+    process.stderr.write(`${routed.error}\n`);
+    throw new CliExit(2);
+  }
+  // `rename --help` / `add-repo --help` ask for the old verb's own help: never a call (the help branch below answers)
+  const oldNameHelp = routed.route === 'registry' && oldName !== undefined && wantsCommandHelp(rawArgv.slice(1), oldName);
+  if ((routed.route === 'registry' && !oldNameHelp) || routed.route === 'unknown') {
+    if (oldName) {
+      process.stderr.write(`${aliasHint(oldName, rawArgv.slice(1))}\n`);
+      await announceOldName(oldName);
+    }
+    // `add-repo <path>` always resolved the path against the caller's cwd: its registry spelling keeps that (the host wants an absolute path).
+    const rest = routed.route === 'registry' ? (oldName === 'add-repo' && routed.rest[1] ? [routed.rest[0], path.resolve(routed.rest[1]), ...routed.rest.slice(2)] : routed.rest) : args;
+    const r = await runGrammarCommand(routed.noun, rest, { post: (route, body) => request(route, body), env: process.env, now: () => Date.now(), home: journalHome() });
     if (r.stdout) process.stdout.write(r.stdout);
     if (r.stderr) process.stderr.write(r.stderr);
     if (r.exit !== 0) throw new CliExit(r.exit);
@@ -1176,7 +1203,8 @@ async function main(rawArgv: string[]): Promise<void> {
   // (before this, `status --help` set the status note to "--help").
   if (command === 'help' || wantsCommandHelp(args, command)) {
     // `help workspace spawn` = `help spawn`; `help workspace` = the noun page.
-    const target = command === 'help' ? rewriteGrammar(args, (n, v) => registryEntry(n, v) !== undefined).argv[0] : command;
+    const helped = command === 'help' ? routeInvocation(args, DISPATCH_TABLES) : undefined;
+    const target = helped ? (helped.route === 'legacy' ? helped.argv[0] : args[0]) : command;
     if (!target) {
       process.stdout.write(USAGE);
       return;

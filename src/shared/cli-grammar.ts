@@ -1,7 +1,6 @@
 // #904 — the grammar GENERATED from the registry (cli-registry.ts): `orchestra <noun> <verb> [target] [--flags]`, its help, its argument parsing and its output.
 // Pure (no socket, no fs): the CLI (src/cli/index.ts) runs `parseNounInvocation` and posts `/call`; the host re-validates everything (call-route-host.ts).
 import { CLI_REGISTRY, NOUN_HELP, type CliArg, type CliRegistryEntry } from './cli-registry.ts';
-import { nounVerbs } from './cli-aliases.ts';
 
 /** `orchestra log calls` reads the journal file, not a host method: it is in the grammar, not in the registry. */
 export const LOG_CALLS_ARGS: readonly CliArg[] = [
@@ -40,11 +39,9 @@ export function renderNounHelp(noun: string, registry: readonly CliRegistryEntry
   const verbs = verbsOf(noun, registry);
   const rows = verbs.map((v) => ({ left: usageOf(noun, v.verb, v.args).replace(/^orchestra \S+ /, '').replace(' [--json]', ''), v }));
   const w = Math.max(...rows.map((r) => r.left.length)) + 2;
-  const moved = nounVerbs(noun).filter((v) => v !== '*' && !verbs.some((x) => x.verb === v)).join(', ');
   return (
     `orchestra ${noun} — ${NOUN_HELP[noun] ?? noun}\n\nusage: orchestra ${noun} <verb> [target] [--flags]\n\nverbs:\n` +
     rows.map((r) => `  ${r.left.padEnd(w)}${r.v.help}${r.v.writes ? '' : ' (read)'}`).join('\n') +
-    `${moved ? `\n\nmore verbs of ${noun} (#902, \`orchestra ${noun} <verb> --help\`): ${moved}` : ''}` +
     `\n\nA <target> is a workspace id, branch name or handle, resolved by the host. Every verb takes --json (one JSON value on stdout); a failure exits non-zero with the reason on stderr.\n`
   );
 }

@@ -9,7 +9,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { COMMANDS } from '../cli/help.ts';
-import { CLI_ALIASES, isOldVerb, newFormOf, rewriteGrammar } from './cli-aliases.ts';
+import { CLI_ALIASES, isOldVerb, newFormOf } from './cli-aliases.ts';
+import { rewriteGrammar } from './cli-grammar-rewrite.ts';
+import { CLI_REGISTRY } from './cli-registry.ts';
+import { routeInvocation } from './cli-dispatch.ts';
 import { VERIFIED_FANOUT_MARKER, VERIFIED_FANOUT_SKILL_NAME, renderVerifiedFanoutSkill } from './verified-fanout-skill.ts';
 /** #559: the defaults changed (acceptance off, minorPolicy legacy) — these checks read the FULL text, every feature on (the strictest reading: word budget, pointers, rule pins). The default render is pinned in cli/fanout-switches.test.ts. */
 const FULL = { acceptance: 'on', minorPolicy: 'spec' } as const;
@@ -49,6 +52,8 @@ export function lintSpan(span: string): string[] {
   if (!verb || verb.startsWith('-') || verb.startsWith('<') || verb === 'help') return []; // `help` is the CLI's own lookup, not a command
   // #902: shipped text speaks the grammar — an OLD verb name is a defect here, and a `<noun> <verb>` is resolved to the help entry that serves it.
   if (isOldVerb(verb)) return [`old verb name "orchestra ${verb}" (use ${newFormOf(verb)}) (in: ${span})`];
+  // a `<noun> <verb>` the registry serves (#904: `workspace rename`, `ticket list`…) is checked by its own tests, not against the legacy help
+  if (routeInvocation(tokens, { registry: CLI_REGISTRY, aliases: CLI_ALIASES }).route === 'registry') return [];
   const served = rewriteGrammar(tokens).argv[0];
   if (!COMMANDS.some((c) => c.name === served)) return [`unknown verb "orchestra ${verb}" (in: ${span})`];
   const alias = CLI_ALIASES[served];

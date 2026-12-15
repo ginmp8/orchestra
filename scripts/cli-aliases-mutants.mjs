@@ -11,16 +11,16 @@ const T = 'src/cli/cli-aliases.test.ts';
 const G = 'src/shared/verified-fanout-skill-guard.test.ts';
 const H = 'src/main/cli-alias-host.ts';
 const I = 'src/cli/index.ts';
-const A = 'src/shared/cli-aliases.ts';
+const D = 'src/shared/cli-dispatch.ts';
 const HELP = 'src/cli/help.ts';
 const W = 'src/main/workspaces.ts';
 const RG = 'src/shared/role-guard.ts';
 // [name, file, find, replace, test file, clause that must go red]
 const MUTANTS = [
   ['the alias counter is not incremented (criterion 4)', H, 't[oldName] = { count: (t[oldName]?.count ?? 0) + 1, lastAt: now };', 't[oldName] = { count: (t[oldName]?.count ?? 0) + 0, lastAt: now };', T, '1.'],
-  ['the CLI never announces an old name to the host', I, '    await announceOldName(oldName);\n', '', T, '1.'],
+  ['the CLI never announces an old name to the host', I, 'aliasHint(oldName, args)}\\n`);\n    await announceOldName(oldName);\n', 'aliasHint(oldName, args)}\\n`);\n', T, '1.'],
   ['the stderr hint is not printed', I, '    process.stderr.write(`${aliasHint(oldName, args)}\\n`);\n', '', T, '1.'],
-  ['the grammar spelling counts as an alias call', A, "return { argv: [old, ...rest] };\n  }\n  for", "return { argv: [old, ...rest], oldName: old };\n  }\n  for", T, '1.'],
+  ['the grammar spelling counts as an alias call', D, "return { route: 'legacy', argv: a.star ? [a.old, second, ...rest] : [a.old, ...rest] };", "return { route: 'legacy', argv: a.star ? [a.old, second, ...rest] : [a.old, ...rest], oldName: a.old };", T, '1.'],
   ['--help lists the old verb names', HELP, '(c) => `  ${displayName(c.name).padEnd(width)}${c.summary}`,\n    );\n    return `${g}', '(c) => `  ${c.name.padEnd(width)}${c.summary}`,\n    );\n    return `${g}', T, '2.'],
   ['a hook script calls an old name', W, 'orchestra bus send --type status --to <peer-id> <your message...>', 'orchestra send --type status --to <peer-id> <your message...>', T, '3.'],
   ['the startup notice no longer names the grammar', W, "echo '${GRAMMAR_NOTICE}'\n", '', T, '3.'],
@@ -49,7 +49,7 @@ try {
     const n = src.split(find).length - 1;
     if (n !== 1) throw new Error(`ABORT: mutant ${i + 1} "${name}": target occurs ${n}× in ${f} (want 1)`);
     fs.writeFileSync(p, src.replace(find, () => repl));
-    if (f.startsWith('src/cli/') || f === A || f === HELP) build();
+    if (f.startsWith('src/cli/') || f === D || f === HELP) build();
     const r = unit(test);
     fs.writeFileSync(p, files.get(p));
     // the clause that owns the claim must be the red one — not a crash of the harness
