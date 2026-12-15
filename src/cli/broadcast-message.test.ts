@@ -156,7 +156,7 @@ function driveCli(args: string[], replySrc: string, wsId: string | null = 'calle
 test('--to: report pairs each target with its OWN delivery kind', needsBuild, () => {
   const kinds: Record<string, string> = { alpha: 'live', beta: 'inbox', gamma: 'started' };
   const r = driveCli(
-    ['message', '--to', 'alpha,beta,gamma', 'halt', 'now'],
+    ['bus', 'message', '--to', 'alpha,beta,gamma', 'halt', 'now'],
     `const kinds = { alpha: 'live', beta: 'inbox', gamma: 'started' };
      return { ok: true, results: body.to.map((id) => ({ id, ok: true, branch: 'br-' + id, delivery: kinds[id] })) };`,
   );
@@ -194,7 +194,7 @@ test('--to: report pairs each target with its OWN delivery kind', needsBuild, ()
 // ---------------------------------------------------------------------------
 test('--to: a partial failure still delivers the rest, RC=1, both visible', needsBuild, () => {
   const r = driveCli(
-    ['message', '--to', 'alpha,ghost', 'halt'],
+    ['bus', 'message', '--to', 'alpha,ghost', 'halt'],
     `return { ok: false, results: body.to.map((id) => id === 'ghost'
        ? { id, ok: false, error: 'unknown target workspace' }
        : { id, ok: true, branch: 'br-' + id, delivery: 'live' }) };`,
@@ -218,7 +218,7 @@ test('--to: a partial failure still delivers the rest, RC=1, both visible', need
 // The whole point of the broadcast is that ONE call reaches N targets.
 test('--to: a single request carries every target (not N sequential calls)', needsBuild, () => {
   const r = driveCli(
-    ['message', '--to', 'a,b,c', 'hello', 'world'],
+    ['bus', 'message', '--to', 'a,b,c', 'hello', 'world'],
     `return { ok: true, results: body.to.map((id) => ({ id, ok: true, delivery: 'live' })) };`,
   );
   assert.equal(r.code, 0, r.stderr);
@@ -233,7 +233,7 @@ test('--to: a single request carries every target (not N sequential calls)', nee
 // the WIRE body the CLI sent, where the gate keys on it.
 test('#169 F3 (c) — leading --emergency threads into the BROADCAST body', needsBuild, () => {
   const r = driveCli(
-    ['message', '--emergency', '--to', 'a,b', 'HALT', 'now'],
+    ['bus', 'message', '--emergency', '--to', 'a,b', 'HALT', 'now'],
     `return { ok: true, results: body.to.map((id) => ({ id, ok: true, delivery: 'live' })) };`,
   );
   assert.equal(r.code, 0, r.stderr);
@@ -244,7 +244,7 @@ test('#169 F3 (c) — leading --emergency threads into the BROADCAST body', need
 
 test('#169 F3 (c) — a plain broadcast carries NO emergency (gated like a single send)', needsBuild, () => {
   const r = driveCli(
-    ['message', '--to', 'a,b', 'ordinary', 'coordination'],
+    ['bus', 'message', '--to', 'a,b', 'ordinary', 'coordination'],
     `return { ok: true, results: body.to.map((id) => ({ id, ok: true, delivery: 'live' })) };`,
   );
   assert.equal(r.code, 0, r.stderr);
@@ -260,7 +260,7 @@ test('#169 F3 (c) — a plain broadcast carries NO emergency (gated like a singl
 // the two layers apart proves neither.
 test('--to: duplicate ids are sent once', needsBuild, () => {
   const r = driveCli(
-    ['message', '--to', 'a,b,a,', 'hi'],
+    ['bus', 'message', '--to', 'a,b,a,', 'hi'],
     `return { ok: true, results: body.to.map((id) => ({ id, ok: true, delivery: 'live' })) };`,
   );
   assert.equal(r.code, 0, r.stderr);
@@ -272,7 +272,7 @@ test('--to: duplicate ids are sent once', needsBuild, () => {
 // expose parentId. So assert the WIRE SHAPE, not just the printed output.
 test('--children sends children:true and no explicit target list', needsBuild, () => {
   const r = driveCli(
-    ['message', '--children', 'stop', 'everything'],
+    ['bus', 'message', '--children', 'stop', 'everything'],
     `return { ok: true, results: [
        { id: 'kid1', ok: true, branch: 'b1', delivery: 'live' },
        { id: 'kid2', ok: true, branch: 'b2', delivery: 'inbox' }] };`,
@@ -293,7 +293,7 @@ test('--children sends children:true and no explicit target list', needsBuild, (
 // exactly what the unfixed CLI does (it reads '--children' as a workspace id).
 test('--children with no children: named error, non-zero exit', needsBuild, () => {
   const r = driveCli(
-    ['message', '--children', 'halt'],
+    ['bus', 'message', '--children', 'halt'],
     `return { ok: false, error: 'no children to message' };`,
     'lonely',
   );
@@ -309,7 +309,7 @@ test('--children with no children: named error, non-zero exit', needsBuild, () =
 // ---------------------------------------------------------------------------
 test('positional form still sends a STRING `to` and prints the legacy line', needsBuild, () => {
   const r = driveCli(
-    ['message', 'some-id', 'hello', 'there'],
+    ['bus', 'message', 'some-id', 'hello', 'there'],
     `return { ok: true, delivery: 'live', branch: 'br' };`,
   );
   assert.equal(r.code, 0, r.stderr);
@@ -331,7 +331,7 @@ test('positional form still sends a STRING `to` and prints the legacy line', nee
 // ---------------------------------------------------------------------------
 test('#169 --emergency (leading) is stripped and threaded as emergency:true', needsBuild, () => {
   const r = driveCli(
-    ['message', '--emergency', 'ws1', 'wake', 'up'],
+    ['bus', 'message', '--emergency', 'ws1', 'wake', 'up'],
     `return { ok: true, delivery: 'live', branch: 'br' };`,
   );
   assert.equal(r.code, 0, r.stderr);
@@ -342,7 +342,7 @@ test('#169 --emergency (leading) is stripped and threaded as emergency:true', ne
 
 test('#169 a plain positional send carries NO emergency flag', needsBuild, () => {
   const r = driveCli(
-    ['message', 'ws1', 'ordinary', 'note'],
+    ['bus', 'message', 'ws1', 'ordinary', 'note'],
     `return { ok: true, delivery: 'live', branch: 'br' };`,
   );
   assert.equal(r.code, 0, r.stderr);
@@ -352,7 +352,7 @@ test('#169 a plain positional send carries NO emergency flag', needsBuild, () =>
 
 test('#169 --emergency NOT leading stays in the body (no silent upgrade)', needsBuild, () => {
   const r = driveCli(
-    ['message', 'ws1', 'please', '--emergency', 'reboot'],
+    ['bus', 'message', 'ws1', 'please', '--emergency', 'reboot'],
     `return { ok: true, delivery: 'live', branch: 'br' };`,
   );
   assert.equal(r.code, 0, r.stderr);
@@ -362,14 +362,14 @@ test('#169 --emergency NOT leading stays in the body (no silent upgrade)', needs
 });
 
 test('--children and --to together are refused before reaching the socket', needsBuild, () => {
-  const r = driveCli(['message', '--children', '--to', 'a,b', 'x'], `return { ok: true, results: [] };`);
+  const r = driveCli(['bus', 'message', '--children', '--to', 'a,b', 'x'], `return { ok: true, results: [] };`);
   assert.equal(r.code, 1);
   assert.match(r.stderr, /mutually exclusive/);
   assert.equal(r.seen.length, 0, 'must refuse BEFORE reaching the socket');
 });
 
 test('a broadcast with no text is a usage error, not an empty broadcast', needsBuild, () => {
-  const r = driveCli(['message', '--to', 'a,b'], `return { ok: true, results: [] };`);
+  const r = driveCli(['bus', 'message', '--to', 'a,b'], `return { ok: true, results: [] };`);
   assert.equal(r.code, 1);
   assert.match(r.stderr, /usage: orchestra message/);
   assert.equal(r.seen.length, 0);
@@ -408,7 +408,7 @@ for (const [label, body] of [
 ] as Array<[string, string[]]>) {
   test(`positional send is NOT re-routed by ${label}`, needsBuild, () => {
     const r = driveCli(
-      ['message', 'ws1', ...body],
+      ['bus', 'message', 'ws1', ...body],
       `return { ok: true, delivery: 'live', branch: 'br' };`,
     );
 
@@ -443,7 +443,7 @@ for (const [label, body] of [
 // the positive control for the guard above.
 test('CONTROL: a LEADING --to is still parsed as a flag, not as a target id', needsBuild, () => {
   const r = driveCli(
-    ['message', '--to', 'a,b', 'hello', '--to', 'world'],
+    ['bus', 'message', '--to', 'a,b', 'hello', '--to', 'world'],
     `return { ok: true, results: body.to.map((id) => ({ id, ok: true, delivery: 'live' })) };`,
   );
   assert.equal(r.code, 0, r.stderr);
@@ -463,7 +463,7 @@ test('CONTROL: a LEADING --to is still parsed as a flag, not as a target id', ne
 // ---------------------------------------------------------------------------
 test('an EMPTY results array is a refusal, never a success', needsBuild, () => {
   const r = driveCli(
-    ['message', '--children', 'EMERGENCY HALT'],
+    ['bus', 'message', '--children', 'EMERGENCY HALT'],
     `return { ok: true, results: [] };`,
   );
   assert.notEqual(r.code, 0, 'reaching zero targets must never exit 0');
@@ -490,7 +490,7 @@ test('an EMPTY results array is a refusal, never a success', needsBuild, () => {
 // ---------------------------------------------------------------------------
 test('F-A: --children with an UNQUOTED --to in the body REFUSES (never misdelivers)', needsBuild, () => {
   const r = driveCli(
-    ['message', '--children', 'use', '--to', 'bob'],
+    ['bus', 'message', '--children', 'use', '--to', 'bob'],
     `return { ok: true, results: [{ id: 'kid1', ok: true, delivery: 'live' }] };`,
     'parent-1',
   );
@@ -505,7 +505,7 @@ test('F-A: the same body QUOTED is delivered with its text intact', needsBuild, 
   // The positive control. Without it, "refuses on --to in the body" would be
   // indistinguishable from a broadcast that cannot carry the word at all.
   const r = driveCli(
-    ['message', '--children', 'use --to bob'],
+    ['bus', 'message', '--children', 'use --to bob'],
     `return { ok: true, results: [{ id: 'kid1', ok: true, branch: 'b1', delivery: 'live' }] };`,
     'parent-1',
   );

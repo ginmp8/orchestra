@@ -96,7 +96,7 @@ async function run(args, { env, method, outcome = 'ok', read = false } = {}) {
   const verbHelp = await cli(['workspace', 'rename', '--help']);
   clause('help',
     top.code === 0 && top.stdout.includes(renderGrammarOverview()) && /^\s+workspace\s/m.test(top.stdout) && /^\s+log\s/m.test(top.stdout) &&
-    noun.code === 0 && noun.stdout === renderNounHelp('workspace') && verbs.every((e) => noun.stdout.includes(e.verb) && noun.stdout.includes(e.help)) &&
+    noun.code === 0 && noun.stdout.startsWith(renderNounHelp('workspace')) && verbs.every((e) => noun.stdout.includes(e.verb) && noun.stdout.includes(e.help)) &&
     verbHelp.code === 0 && verbHelp.stdout === renderVerbHelp('workspace', 'rename') && /<target>\s+workspace \(required\)/.test(verbHelp.stdout) && /<name>\s+string \(required\)/.test(verbHelp.stdout),
     { verbs: verbs.length });
 }

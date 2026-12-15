@@ -1,3 +1,4 @@
+import { grammarArgs } from './grammar-args.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -60,7 +61,7 @@ execFile(process.execPath, [cliPath, ...args], { encoding: 'utf8', env, timeout:
 `;
 
 function driveCli(args: string[], replySrc: string, sessionKey = ''): Outcome {
-  const out = execFileSync(process.execPath, ['--input-type=module', '-e', RUNNER, '--', '--ARGS--', CLI, JSON.stringify(args), replySrc, sessionKey], {
+  const out = execFileSync(process.execPath, ['--input-type=module', '-e', RUNNER, '--', '--ARGS--', CLI, JSON.stringify(grammarArgs(args)), replySrc, sessionKey], {
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
     timeout: 30_000,

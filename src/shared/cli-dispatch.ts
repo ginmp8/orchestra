@@ -14,6 +14,8 @@ export interface LegacyAlias {
   verb: string;
   /** The old verb takes the SAME args as the registry entry of that `<noun> <verb>`: when the registry has it, the old name runs through `/call` (hint + count kept). Default false. */
   sameArgs?: boolean;
+  /** #902: the old verb keeps ITS OWN code on purpose although the registry serves the new spelling (different authority/semantics: `rename` carries `from`, the registry rename is the human's). Not a collision; the old name stays legacy. */
+  keepsLegacy?: boolean;
 }
 
 export interface DispatchTables {
@@ -90,7 +92,7 @@ export function aliasProblems(t: Pick<DispatchTables, 'registry' | 'aliases'>): 
   for (const [old, a] of Object.entries(t.aliases)) {
     if (nouns.has(old)) out.push(`old verb name "${old}" is also a grammar noun — \`orchestra ${old}\` would be ambiguous`);
     if (!NOUN_HELP[a.noun]) out.push(`alias ${old} → noun "${a.noun}" has no NOUN_HELP line (\`orchestra --help\` could not list it)`);
-    if (a.verb !== '*' && hasEntry(t.registry, a.noun, a.verb) && !a.sameArgs) {
+    if (a.verb !== '*' && hasEntry(t.registry, a.noun, a.verb) && !a.sameArgs && !a.keepsLegacy) {
       out.push(`alias ${old} → \`${a.noun} ${a.verb}\` collides with a CLI_REGISTRY entry (the registry wins; the old name's args differ): give the old verb another new spelling, or mark it sameArgs so it runs through /call`);
     }
   }

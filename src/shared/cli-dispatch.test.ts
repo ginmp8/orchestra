@@ -89,3 +89,15 @@ test('an alias covers no host method: PENDING_AT_904 shrinks only by a registry 
   const registered = registryProblems({ ...real, registry: [...R904, entry('repo', 'add', 'addRepo')], pending: PENDING_AT_904.filter((m) => m !== 'addRepo') });
   assert.deepEqual(registered, []);
 });
+
+// #902: the REAL tables (src/shared/cli-aliases.ts × the registry as it is now) agree; `rename` and `add-repo` keep their own code (keepsLegacy), the grammar spelling goes to the registry.
+test('#902 real tables: aliasProblems is empty; rename / add-repo stay legacy, `workspace rename` / `repo add` are the registry\'s', async () => {
+  const { CLI_ALIASES } = await import('./cli-aliases.ts');
+  const real: DispatchTables = { registry: CLI_REGISTRY, aliases: CLI_ALIASES, legacyCommands: new Set(['run', 'fanout', 'browser']) };
+  assert.deepEqual(aliasProblems(real), []);
+  assert.deepEqual(routeInvocation(['rename', 'br', 'new'], real), { route: 'legacy', argv: ['rename', 'br', 'new'], oldName: 'rename' });
+  assert.deepEqual(routeInvocation(['add-repo', '/p'], real), { route: 'legacy', argv: ['add-repo', '/p'], oldName: 'add-repo' });
+  assert.equal(routeInvocation(['workspace', 'rename', 'br', 'new'], real).route, 'registry');
+  assert.equal(routeInvocation(['repo', 'add', '/p'], real).route, 'registry');
+  assert.deepEqual(routeInvocation(['workspace', 'spawn', 'x'], real), { route: 'legacy', argv: ['spawn', 'x'] });
+});

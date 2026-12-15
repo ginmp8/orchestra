@@ -9,6 +9,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { COMMANDS } from '../cli/help.ts';
+import { CLI_ALIASES, isOldVerb, newFormOf } from './cli-aliases.ts';
+import { rewriteGrammar } from './cli-grammar-rewrite.ts';
+import { CLI_REGISTRY } from './cli-registry.ts';
+import { routeInvocation } from './cli-dispatch.ts';
 import { VERIFIED_FANOUT_MARKER, VERIFIED_FANOUT_SKILL_NAME, renderVerifiedFanoutSkill } from './verified-fanout-skill.ts';
 /** #559: the defaults changed (acceptance off, minorPolicy legacy) — these checks read the FULL text, every feature on (the strictest reading: word budget, pointers, rule pins). The default render is pinned in cli/fanout-switches.test.ts. */
 const FULL = { acceptance: 'on', minorPolicy: 'spec' } as const;
@@ -46,16 +50,24 @@ export function lintSpan(span: string): string[] {
   const tokens = span.split(' ').slice(1);
   const verb = tokens[0];
   if (!verb || verb.startsWith('-') || verb.startsWith('<') || verb === 'help') return []; // `help` is the CLI's own lookup, not a command
-  if (!COMMANDS.some((c) => c.name === verb)) return [`unknown verb "orchestra ${verb}" (in: ${span})`];
-  const help = helpOf(verb);
+  // #902: shipped text speaks the grammar — an OLD verb name is a defect here, and a `<noun> <verb>` is resolved to the help entry that serves it.
+  if (isOldVerb(verb)) return [`old verb name "orchestra ${verb}" (use ${newFormOf(verb)}) (in: ${span})`];
+  // a `<noun> <verb>` the registry serves (#904: `workspace rename`, `ticket list`…) is checked by its own tests, not against the legacy help
+  if (routeInvocation(tokens, { registry: CLI_REGISTRY, aliases: CLI_ALIASES }).route === 'registry') return [];
+  const served = rewriteGrammar(tokens).argv[0];
+  if (!COMMANDS.some((c) => c.name === served)) return [`unknown verb "orchestra ${verb}" (in: ${span})`];
+  const alias = CLI_ALIASES[served];
+  const head = alias && alias.noun === verb ? (alias.verb === '*' ? verb : `${alias.noun} ${alias.verb}`) : verb;
+  const consumed = head.split(' ').length;
+  const help = helpOf(served);
   const probs: string[] = [];
-  let cmdPath = verb;
-  for (const t of tokens.slice(1)) {
+  let cmdPath = head;
+  for (const t of tokens.slice(consumed)) {
     if (!/^[a-z][a-z-]*$/.test(t)) break;
     if (!new RegExp(`orchestra ${cmdPath} ${t}\\b`).test(help)) { if (new RegExp(`orchestra ${cmdPath} [a-z]`).test(help)) probs.push(`unknown sub-verb "orchestra ${cmdPath} ${t}" (in: ${span})`); break; }
     cmdPath = `${cmdPath} ${t}`;
   }
-  const allowed = flagsOf(help, cmdPath);
+  const allowed = flagsOf(help, cmdPath, head);
   for (const t of tokens) {
     const flag = /^(--[a-z][a-z-]*)/.exec(t)?.[1];
     if (flag && !allowed.has(flag)) probs.push(`flag ${flag} is not a flag of "orchestra ${cmdPath}" (in: ${span})`);
@@ -65,11 +77,11 @@ export function lintSpan(span: string): string[] {
 
 /** The flags of ONE command path: the whole `--flag` tokens of its usage statement (the `orchestra <path>` line + its wrapped continuation
  *  lines); for a verb without sub-verbs also its `  --flag` option lines. A flag of a sibling sub-verb is NOT allowed (`fanout resume --into`). */
-function flagsOf(help: string, cmdPath: string): Set<string> {
+function flagsOf(help: string, cmdPath: string, head: string = cmdPath): Set<string> {
   const lines = help.split('\n');
   const out = new Set<string>();
   const grab = (l: string) => { for (const m of l.matchAll(/(?<![\w-])(--[a-z][a-z-]*)(?![\w-])/g)) out.add(m[1]); };
-  const hasSubs = cmdPath.includes(' ') || new RegExp(`orchestra ${cmdPath} [a-z]`).test(help);
+  const hasSubs = cmdPath !== head || new RegExp(`orchestra ${cmdPath} [a-z]`).test(help);
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i].replace(/^usage: /, '');
     if (!new RegExp(`^\\s*orchestra ${cmdPath}( |$)`).test(l)) continue;
@@ -87,7 +99,7 @@ test('every `orchestra <verb> [sub] [--flag]` the skill names exists in the CLI 
   assert.ok(spans.length >= 25, `${spans.length} orchestra spans extracted — extractor broken?`);
   assert.deepEqual(lint(VERIFIED_FANOUT_SKILL), []);
   // positive controls: the verbs this v2 exists to point at ARE in the text, and were checked
-  for (const needle of ['orchestra handoff', 'orchestra fanout deliver', 'orchestra fanout state init', 'orchestra fanout state set', 'orchestra fanout state show', 'orchestra fanout resume', 'orchestra send --type worker_done']) {
+  for (const needle of ['orchestra agent handoff', 'orchestra fanout deliver', 'orchestra fanout state init', 'orchestra fanout state set', 'orchestra fanout state show', 'orchestra fanout resume', 'orchestra bus send --type worker_done']) {
     assert.ok(spans.some((s) => s.startsWith(needle)), `the skill names ${needle}`);
   }
   assert.ok(COMMANDS.some((c) => c.name === 'fanout') && COMMANDS.some((c) => c.name === 'handoff'), 'the help has the new verbs');
@@ -111,7 +123,7 @@ test('must-FAIL: the lint reddens on a fake verb, a removed verb, a fake sub-ver
   assert.ok(lint(add('orchestra fanout bogus --run 1')).some((p) => /unknown sub-verb "orchestra fanout bogus"/.test(p)));
   assert.ok(lint(add('orchestra fanout state frob x')).some((p) => /unknown sub-verb "orchestra fanout state frob"/.test(p)));
   assert.ok(lint(add('orchestra fanout deliver --no-such-flag x')).some((p) => /--no-such-flag/.test(p)));
-  assert.ok(lint(add('orchestra handoff --summary-fiel x')).some((p) => /--summary-fiel/.test(p)));
+  assert.ok(lint(add('orchestra agent handoff --summary-fiel x')).some((p) => /--summary-fiel/.test(p)));
   // the text itself, mutated in place: the real deliver flag renamed
   // flags of a SIBLING sub-verb or a near-miss spelling: the whole-help substring match let all of these through
   for (const bad of ['orchestra fanout deliver --depends-on x', 'orchestra fanout resume --review-verdict f', 'orchestra fanout deliver --review-verd f', 'orchestra fanout state set t --into main']) {
@@ -124,7 +136,7 @@ test('must-FAIL: the lint reddens on a fake verb, a removed verb, a fake sub-ver
 
 test('the deleted `orchestra link` is not cited, and the final report is worker_done --cap', () => {
   assert.doesNotMatch(VERIFIED_FANOUT_SKILL, /orchestra link/);
-  assert.match(VERIFIED_FANOUT_SKILL, /worker_done --cap "\$\(orchestra token\)"/);
+  assert.match(VERIFIED_FANOUT_SKILL, /worker_done --cap "\$\(orchestra bus token\)"/);
 });
 
 // ---- the text ---------------------------------------------------------------------------------------------------------------------
@@ -147,7 +159,7 @@ export const RULE_PINS: ReadonlyArray<readonly [id: string, enforcedBy: string, 
   ['commit-class git acts outside a scratch clone', '#468 role guard + #465 bashDeny', /push to the verifier, reviewer, explorer and scribe, and commit, merge,\s+rebase and reset\s+outside a scratch clone/],
   ['gh pr merge / delete / archive: coordinator only', '#468 role guard', /`gh pr merge` and workspace delete\/archive to every role but the coordinator/],
   ['never chain a check and a destructive act', '#468 role guard chain rule', /Check and act are TWO\s+calls, never one: the role guard denies a check/],
-  ['handoff', '#466 orchestra handoff', /`orchestra handoff --summary-file <path>`[\s\S]*`handoff-unvouched`/],
+  ['handoff', '#466 orchestra agent handoff', /`orchestra agent handoff --summary-file <path>`[\s\S]*`handoff-unvouched`/],
   ['state file, unknown field refused', '#469 fanout state', /`orchestra fanout state init --target <branch>` once \(own run\)[\s\S]*unknown field is\s+refused/],
   ['resume a dead ops', '#469 fanout resume', /first act `orchestra fanout resume`/],
   ['dependent track: frozen interface, then gated on the upstream candidate', '#469/#506 fanout state set --depends-on / --built-on', /--depends-on\s+<upstream> --frozen-interface <ref>` lets it go `--status started`\. Once the upstream has a verified candidate[\s\S]*`--built-on <upstream>=<head>`[\s\S]*`fanout gate --ticket <id>`[\s\S]*`deliver` enforces order and content/],
@@ -157,11 +169,11 @@ export const RULE_PINS: ReadonlyArray<readonly [id: string, enforcedBy: string, 
   ['deliver + state init|set: coordinator only (guarded)', '#473 role guard', /`orchestra fanout deliver\|open` and `fanout state init\|set` to every role but the\s+coordinator \(`state show` and `resume` stay open\)/],
   ['verifier skips the full suite when the target has PR CI (derived, head-bound)', '#495 fanout gate', /`orchestra fanout gate --branch <b> --into <target> --head <sha>` derives it \(`fullSuite: ci`[\s\S]*a moved head's CI is never accepted/],
   ['implementer self-gate + every fix round: no full suite', '#497 skill rule', /An implementer's self-gate — and every fix round — is the typecheck, its diff's test files and its own rig arms; never the full suite/],
-  ['a coordinator waits for a verdict with orchestra check on its run id, never ledger comment counts', '#496 review B (bus check/ack)', /A coordinator waits for a verdict with `orchestra check --run <your run id>`, never by counting ledger comments/],
+  ['a coordinator waits for a verdict with orchestra bus check on its run id, never ledger comment counts', '#496 review B (bus check/ack)', /A coordinator waits for a verdict with `orchestra bus check --run <your run id>`, never by counting ledger comments/],
   ['one PR per ticket', '#467 fanout deliver', /one PR per\s+ticket: it opens or reuses/],
   ['combined suite after N merges', '#467 deliver combinedSuite', /`deliver` prints `combinedSuite`/],
   ['final report = worker_done --cap', 'host capability (#160)', /ONLY on its `worker_done` \(#160\)/],
-  ['no common ancestry: status/ask only; message refused', '#436/#441 CLI', /`orchestra message` is refused for every target/],
+  ['no common ancestry: status/ask only; message refused', '#436/#441 CLI', /`orchestra bus message` is refused for every target/],
   ['acceptance: code forces it — register the spec, Orchestra spawns the accept- writer (Opus 5.5 in the role table)', '#515 fanout state set --spec + the accept- role', /Code forces it; you do not spawn the writer\.[\s\S]*`orchestra fanout state set <ticket> --spec <file\|url\|ledger section> --implementer <ws id> --verifier <ws id>`\. Orchestra spawns its `accept-` writer itself \(Opus 5\.5; brief = spec \+ ticket, never an implementer branch\)/],
   ['acceptance: the writer freezes its own ticket to the shared branch; show --brief prints path + command; implementers copy unchanged', '#515 acceptance/<run>', /The writer freezes\*\* \(own ticket only\) to `acceptance\/<run>`; Orchestra tells implementer and verifier the path \+ command \(`orchestra fanout acceptance show <ticket> --brief`\)\. Implementers copy them UNCHANGED/],
   ['acceptance: gate runs them (waits when unfrozen, pending exit 3), deliver re-reads the bytes (acceptance-pending)', '#515 fanout gate --cwd / deliver --acceptance', /`orchestra fanout gate … --ticket <id> --cwd <checkout>` runs them \(unfrozen it WAITS, then `pending` exit 3: no round consumed\); `orchestra fanout deliver … --acceptance <receipt\.json>` re-reads them \(`acceptance-pending` while unfrozen\)\. `frozen-test-changed` \/ `frozen-test-failed` go to the implementer; `acceptance-unproven` \/ `acceptance-stale` \/ `acceptance-stale-checkout` mean the verifier re-gates/],
@@ -185,13 +197,13 @@ export const JUDGEMENT_PINS: ReadonlyArray<readonly [id: string, re: RegExp]> = 
   ['composed features need a composed gate', /\*\*Composed features need a composed gate\.\*\*/],
   ['ledger lifecycle: the `ledger` label + ONE writer per section', /The ledger carries the `ledger` label[\s\S]*ONE writer per section/],
   ['wave close: LEAD deletes the OPS itself, peers greps zero + a positive control, then close the ledger', /A wave is closed only when the LEAD has itself gated and deleted the OPS workspace[\s\S]*plus one grep for a workspace that must still exist\); then close the ledger/],
-  ['verify-landed names --into <integration> (default target is YOUR branch)', /`orchestra verify-landed <ws> --into <integration>` \(the default target is YOUR branch\)/],
+  ['verify-landed names --into <integration> (default target is YOUR branch)', /`orchestra workspace verify-landed <ws> --into <integration>` \(the default target is YOUR branch\)/],
   ['traps.md pointer carries its four rung triggers + line ranges', /L23–117\) when[\s\S]*L118–394\) when[\s\S]*L395–559\) when[\s\S]*L560–723\) when/],
   ['close-out: reported done != landed', /"Agent reported done" and "work \*\*landed\*\*" are two different events/],
   ['delete only a FINISHED agent, re-take the sweep', /\*\*Deleting a workspace requires the agent to be FINISHED, not merely landed\.\*\*/],
   ['scribe only for steps that need turns between them (poll/retry/read-then-act), no judgement', /A scribe only for steps that need turns BETWEEN them \(poll, retry, read-then-act\) with NO judgement/],
   ['a single call or a one-Bash-call batch is run by the coordinator (spawn + worker_done + delete cost more)', /A batch one Bash call can run \(for \/ &&\) or a single call you run yourself:\s+spawn \+ `worker_done` \+ delete cost more turns than they save/],
-  ['scribe lever: scribe-able turns are a ceiling, the static prefix dominates, handoff late', /scribe-able turns are a\s+~6\.4% ceiling, ≥49% is the static prefix: keep this file small, `orchestra handoff` late/],
+  ['scribe lever: scribe-able turns are a ceiling, the static prefix dominates, handoff late', /scribe-able turns are a\s+~6\.4% ceiling, ≥49% is the static prefix: keep this file small, `orchestra agent handoff` late/],
   ['scribe spawn shape: body text or absolute path + run id; the coordinator deletes it', /scribe-<object> --task "<body text or absolute path, run id, fixed commands, ledger #N>"`; it ends with `worker_done --cap`, then\s+you delete it/],
   ['a scribe\'s state set never carries --accept-merged / --json / mergedAccepted', /A scribe's `state set` never carries `--accept-merged`, `--json` or `mergedAccepted` \(guard-denied\)/],
   ['routing rule: an upstream gap is fixed ON the upstream, never by changing the dependent\'s interface', /a gap found in an upstream is fixed by a follow-up ON the upstream, never by changing the dependent's spec interface \(the one it was specified and tested against\); a follow-up that must change the frozen interface goes through a ledger decision first/],
@@ -263,7 +275,7 @@ test('must-FAIL: deleting the line of any one enforced rule reddens exactly that
     assert.ok(droppedRules(cut).includes(id), `${id}: dropping its line is seen`);
   }
   // a verb renamed in place (the line stays, its enforcer is gone) is seen too
-  assert.ok(droppedRules(VERIFIED_FANOUT_SKILL.replace('orchestra handoff --summary-file', 'orchestra hand-off --summary-file')).includes('handoff'));
+  assert.ok(droppedRules(VERIFIED_FANOUT_SKILL.replace('orchestra agent handoff --summary-file', 'orchestra hand-off --summary-file')).includes('handoff'));
 });
 
 test('#474: the SKILL.md-resident rules are listed, read from SKILL.md alone; the moved sentences are read from their reference', () => {
@@ -316,15 +328,15 @@ test('size budget (#472): the rendered text stays within 32,000 B (v1 40,690 B),
 // ---- #510 B: the acceptance-tests section ---------------------------------------------------------------------------------------------
 
 test('#515: the skill has NO manual writer spawn line any more — Orchestra spawns the `accept-` writer, Opus 5.5 pinned in the ROLE TABLE (the superseded D4 line is gone)', () => {
-  assert.equal(orchestraSpans(VERIFIED_FANOUT_SKILL).some((x) => /^orchestra spawn --name impl-tests-/.test(x)), false, 'no `orchestra spawn --name impl-tests-…` line in SKILL.md');
-  assert.equal(orchestraSpans(refText('acceptance-tests.md')).some((x) => /^orchestra spawn /.test(x)), false, 'nor in the reference');
+  assert.equal(orchestraSpans(VERIFIED_FANOUT_SKILL).some((x) => /^orchestra workspace spawn --name impl-tests-/.test(x)), false, 'no `orchestra workspace spawn --name impl-tests-…` line in SKILL.md');
+  assert.equal(orchestraSpans(refText('acceptance-tests.md')).some((x) => /^orchestra workspace spawn /.test(x)), false, 'nor in the reference');
   assert.doesNotMatch(VERIFIED_FANOUT_SKILL, /--model claude-opus-5-5/);
   assert.equal(roleOfName('accept-510'), 'acceptor');
   assert.equal(resolveSpawnRoleDefaults('accept-510', {}).model, 'claude-opus-5-5');
   assert.ok(isValidModelArg(resolveSpawnRoleDefaults('accept-510', {}).model!));
   assert.ok(MODEL_CHOICES.some((c) => c.value === 'claude-opus-5-5'), 'the pin is a wire id the repo knows');
   // must-FAIL: the old line brought back, or the section dropping the "code forces it" statement, is seen
-  const old = VERIFIED_FANOUT_SKILL.replace('Code forces it; you do not spawn the writer.', 'Spawn the writer: `orchestra spawn --name impl-tests-<ticket> --model claude-opus-5-5 --task "<brief>"`.');
+  const old = VERIFIED_FANOUT_SKILL.replace('Code forces it; you do not spawn the writer.', 'Spawn the writer: `orchestra workspace spawn --name impl-tests-<ticket> --model claude-opus-5-5 --task "<brief>"`.');
   assert.notEqual(old, VERIFIED_FANOUT_SKILL);
   assert.ok(droppedRules(old).includes('acceptance: code forces it — register the spec, Orchestra spawns the accept- writer (Opus 5.5 in the role table)'));
 });

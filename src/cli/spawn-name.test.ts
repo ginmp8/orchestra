@@ -1,3 +1,4 @@
+import { grammarArgs } from './grammar-args.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -27,7 +28,7 @@ function cli(home: string, sock: string, args: string[]): { code: number; stdout
   const env: Record<string, string> = { ...process.env, ORCHESTRA_HOME: home, HOME: home, ORCHESTRA_SOCK: sock, ORCHESTRA_WS_ID: 'caller-1' };
   delete env.ORCHESTRA_RUN_ID;
   try {
-    const stdout = execFileSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'], timeout: 30_000 });
+    const stdout = execFileSync(process.execPath, [CLI, ...grammarArgs(args)], { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'], timeout: 30_000 });
     return { code: 0, stdout, stderr: '' };
   } catch (e) {
     const err = e as { status?: number; stdout?: string; stderr?: string };
@@ -72,7 +73,7 @@ execFile(process.execPath, [cliPath, ...JSON.parse(argsJson)], { encoding: 'utf8
 function viaStub(home: string, args: string[], reply: object): { code: number; stdout: string; stderr: string; seen: { url: string; body: Record<string, unknown> }[] } {
   const out = execFileSync(
     process.execPath,
-    ['--input-type=module', '-e', STUB_RUNNER, '--', '--ARGS--', CLI, JSON.stringify(args), JSON.stringify(reply), home],
+    ['--input-type=module', '-e', STUB_RUNNER, '--', '--ARGS--', CLI, JSON.stringify(grammarArgs(args)), JSON.stringify(reply), home],
     { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30_000 },
   );
   const i = out.indexOf('__ENVELOPE__');

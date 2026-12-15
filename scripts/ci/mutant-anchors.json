@@ -57,6 +57,11 @@
     "MUTANTS"
    ]
   },
+  "scripts/cli-aliases-mutants.mjs": {
+   "lists": [
+    "MUTANTS"
+   ]
+  },
   "scripts/fanout-journal-mutants.mjs": {
    "lists": [
     "MUTANTS"

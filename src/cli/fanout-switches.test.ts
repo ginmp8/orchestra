@@ -455,17 +455,17 @@ test('skill render: every combination renders, leaves no directive behind, and t
 
 // sha256 of what v0.5.378 rendered (SKILL.md + verifier-and-review.md re-pinned by #568: the verifier-on CI sentence) for a run on ITS defaults (earlyGate on, acceptance on, minorPolicy spec): SKILL.md + every installed file. Regenerate: node --experimental-strip-types scripts/diff-fanout-skill-vs-375.mjs --tag v0.5.378 --switches acceptance=on,minorPolicy=spec  (must print "no difference").
 const V378_RENDER_SHA256: Record<string, string> = {
-  'SKILL.md': 'f3fd918b3db0af2a0b92f64ca1af84e3a12eb7f5c37340045c0e196ec291078a',
+  'SKILL.md': 'ece9186612b414ff0f95d7e160818231554d33d5d593a8ce373194c0c19024d2',
   'references/meta-rules.md': 'a203d4a735e79e7339c7ed88617e4f403cc80d4fd547d8e943f7cd7956aa5bcd',
   'references/prose.md': '68ce78da7a108a475c211afe24b8cdb661e7d6391b69f5134f34126b6499c3ed',
   'references/traps.md': '2da64c32010533252c26e8ffe069a8a8c86d374e96cf20849963c49ac4187560',
   'references/working-with-agents.md': '8fc47556e2ee1f7f4542660484cbb6fd3b99780b38fed8f4013a3f6d106bf1f7',
   'scripts/ledger-set': 'c6e24d3a56a9d6498f2d191f11979fa6f0a5e5370187d23ba8a1ca89af9ad0f6',
   'references/acceptance-tests.md': 'f8cdec046e92091d0cc3dc5dd7adcfd8640a8bb505eed68946fe024ce82efdd8',
-  'references/budget-and-gates.md': 'f181c77bbc2c5e47b80982ec098cb9e4fb01d5b46cd8b8c66527a261bd97dbe7',
-  'references/closeout-and-gates.md': 'f4d7f7a7b0c3013d36590a0364a84128757b0b5346b9fe64b1c1d5a2dcae45c7',
-  'references/fleet-bus.md': 'bf6aa4ba306934656d9a88f30bc8b8ab149067e3bc612eeb1e2ba9ab60d2606a',
-  'references/lead-ops-tiers.md': '1eb4fb76277223aca5c7f4ff1270fd0d117a15b51ed2b5c73da438250469871c',
+  'references/budget-and-gates.md': 'a6821ec1d4c86eaac49ba75f4c494ce1c9fb1499130316088b5d49bccf3c07fb',
+  'references/closeout-and-gates.md': 'e75d5c8aac742150bf60670f653730c36984dc64d62f177c5466dbab558afba7',
+  'references/fleet-bus.md': 'd0c7ed60e588717dd879289d8ed4cf117a834dceeeb540ba999bbd54942a410e',
+  'references/lead-ops-tiers.md': '08c6f32f241b5785bed3e5f377878fd5e66ca223b91e065002925770d20f691e',
   'references/verifier-and-review.md': '18dd586e12315f5c4922467e21097e2973c05b6dcb128bb6269cc93ffb60a41e',
 };
 

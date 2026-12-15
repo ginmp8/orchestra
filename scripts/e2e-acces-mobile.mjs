@@ -607,7 +607,7 @@ try {
   await sleep(4000);
   const forgedLines = await phone.eval(`[...document.querySelectorAll('#conv .conv-lines [data-kind="user"]')].filter((e) => e.textContent.includes('forged human message')).length`);
   clause('send/hooks-socket-has-no-mobile-route', forged === '{}' && forgedLines === 0 && fakeApi.requests.filter((r) => r.type === 'model').length === modelsBeforeForge, `hooks /mobile/send answered ${forged}; no line, no model request in 4 s`);
-  clause('send/agent-path-refused', viaAgentPath.ok === false && /orchestra send --type status --to ws-am-idle/.test(viaAgentPath.error ?? ''), `hooks /message to the fleet member: ${JSON.stringify(viaAgentPath).slice(0, 160)}`);
+  clause('send/agent-path-refused', viaAgentPath.ok === false && /orchestra bus send --type status --to ws-am-idle/.test(viaAgentPath.error ?? ''), `hooks /message to the fleet member: ${JSON.stringify(viaAgentPath).slice(0, 160)}`);
   // … while the SAME member takes the human's message from the phone composer (trusted typing + click), and the turn runs.
   const beforeSend = fakeApi.requests.filter((r) => r.type === 'model').length;
   await phone.eval(`document.querySelector('.conv-input').focus(); true`);

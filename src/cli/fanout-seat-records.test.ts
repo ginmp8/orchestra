@@ -66,7 +66,7 @@ test('off: state show / state file keys / usage / skill text are byte-identical 
   out = out.replaceAll(d.env.ORCHESTRA_HOME!, '<HOME>');
   assert.equal(sha(out), '09ba5cc6f96e18df0085f331f956fa91d8dab038a2bfad38b2103819eeec6047', `the default render moved:\n${out}`);
   assert.equal(sha(FANOUT_USAGE), '8ebefd4fa73cb2d669c329c8381856437c135478341f56569ba61d5fe3bb8090', 'fanout --help is not the default render of master');
-  assert.equal(sha(renderVerifiedFanoutSkill()), 'a9073a594a19c8018dfcd34ebf4abbfc2e7c3eca5e28b9899bf398186480950a', 'the default skill text is not master\'s');
+  assert.equal(sha(renderVerifiedFanoutSkill()), '555627a6cf5087a129f599e6d16fcf46fdb03f752804035206f8a72ef1fe35f4', 'the default skill text is not master\'s');
   assert.ok(!show(d).includes('seatRecords'), 'a default-off switch is not printed');
   assert.ok(!/plan \(#587\)|ready \(todo/.test(show(d)), 'no seat lines under off');
 });

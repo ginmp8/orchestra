@@ -148,7 +148,7 @@ export async function createLiveFleet(deps: LiveFleetDeps): Promise<LiveFleet> {
       const r = await retried(['check', '--limit', String(deps.lotLimit ?? 200)]); // a plain check NEVER acks (#115)
       if (r.code !== 0) throw verbError('check', r);
       let lot: LotOut;
-      try { lot = JSON.parse(r.stdout) as LotOut; } catch { throw new FanoutStateError(`orchestra check: not JSON: ${r.stdout.slice(0, 120)}`); }
+      try { lot = JSON.parse(r.stdout) as LotOut; } catch { throw new FanoutStateError(`orchestra bus check: not JSON: ${r.stdout.slice(0, 120)}`); }
       held = lot.lot !== null && lot.messages.length ? { lot: lot.lot, last: Math.max(...lot.messages.map((m) => m.sequence)) } : null;
       const fresh = lot.messages.filter((m) => m.sequence > skip);
       if (held && !fresh.length) { await fleet.ack(held.last); return fleet.mail(); } // every message of the lot is already covered by a partial ack: close it and read the next

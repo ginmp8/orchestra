@@ -47,6 +47,7 @@ import {
   __resetBusWakeForTests,
   __armStartedForTests,
 } from './bus-wake.ts';
+import { grammarArgs } from '../cli/grammar-args.ts';
 import { isWakeOrder, wakeOrderRuns } from '../shared/bus-wake.ts';
 import { DEFAULT_BUS_SWITCHES, type BusSwitches } from '../shared/bus-switches.ts';
 
@@ -552,7 +553,7 @@ function cliAsync(w: World, from: string, args: string[], sock?: string): Promis
   };
   if (sock) env.ORCHESTRA_SOCK = sock; // ONLY the rig's fake app — never the live socket
   return new Promise((resolve) => {
-    const p = spawn(process.execPath, [CLI, ...args], { env, cwd: wt });
+    const p = spawn(process.execPath, [CLI, ...grammarArgs(args)], { env, cwd: wt });
     let stdout = '';
     let stderr = '';
     p.stdout.on('data', (d) => (stdout += d));
