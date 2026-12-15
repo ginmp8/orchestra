@@ -154,6 +154,11 @@
    "lists": [
     "MUTANTS"
    ]
+  },
+  "scripts/cli-settings-mutants.mjs": {
+   "lists": [
+    "MUTANTS"
+   ]
   }
  },
  "exempt": {
