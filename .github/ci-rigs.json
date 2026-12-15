@@ -10804,6 +10804,7 @@
     "src/main/secrets.ts",
     "src/main/store.ts",
     "src/shared/cli-registry-settings.ts",
+    "src/shared/cli-registry.ts",
     "src/shared/cli-secret-args.ts",
     "src/shared/cli-settings-keys.ts"
    ],

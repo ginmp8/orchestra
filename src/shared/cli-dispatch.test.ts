@@ -1,11 +1,15 @@
 // #904 open point 4 (raised by #902): when the registry (/call) and an old-verb alias (argv rewrite) claim the same `<noun> <verb>`, the REGISTRY wins; an alias covers no host method.
-// Pure tests over the real CLI_REGISTRY + a copy of #902's alias table (its real file is not on master); the built-CLI half is src/cli/cli-dispatch.test.ts.
+// Pure tests over the registry AS #904 SHIPPED IT (the `workspace` noun: later tickets' nouns collide with the alias fixtures below) + a copy of #902's alias table (its real file is not on master); the built-CLI half is src/cli/cli-dispatch.test.ts.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CLI_REGISTRY, PENDING_METHODS, type CliRegistryEntry } from './cli-registry.ts';
 import { registryProblems } from './cli-registry-check.ts';
 import { HOST_API_METHODS, HOST_PUSH_SUBSCRIPTIONS } from './host-api-split.ts';
 import { aliasProblems, renderDispatchNounHelp, routeInvocation, type DispatchTables, type LegacyAlias } from './cli-dispatch.ts';
+
+/** The registry as #904 shipped it, and its PENDING list then: every method a later ticket registered (#899/#900/…) is pending again, so the fixtures below keep describing #904's state. */
+const R904 = CLI_REGISTRY.filter((e) => e.noun === 'workspace');
+const PENDING_AT_904: readonly string[] = [...PENDING_METHODS, ...CLI_REGISTRY.filter((e) => e.noun !== 'workspace').map((e) => e.method)];
 
 // #902's CLI_ALIASES at origin/impl-902 (db32d0e2), verbatim.
 const A = (noun: string, verb: string): LegacyAlias => ({ noun, verb });
@@ -21,7 +25,7 @@ const ALIASES_902: Record<string, LegacyAlias> = {
 // A later ticket's registry: #900/#901 add `run pause`, `repo add`, `bus set-switches`… — nouns the legacy switch also owns.
 const entry = (noun: string, verb: string, method: string): CliRegistryEntry => ({ noun, verb, method, args: [], writes: true, secret: false, targetRequired: false, help: `${noun} ${verb}` });
 const LATER: CliRegistryEntry[] = [entry('run', 'pause', 'pausePause'), entry('repo', 'add', 'addRepo'), entry('bus', 'set-switches', 'setBusSwitches')];
-const tables = (over: Partial<DispatchTables> = {}): DispatchTables => ({ registry: [...CLI_REGISTRY, ...LATER], aliases: ALIASES_902, legacyCommands: new Set(['run', 'fanout', 'browser']), ...over });
+const tables = (over: Partial<DispatchTables> = {}): DispatchTables => ({ registry: [...R904, ...LATER], aliases: ALIASES_902, legacyCommands: new Set(['run', 'fanout', 'browser']), ...over });
 
 test('a registry <noun> <verb> runs through /call whatever an alias says: workspace rename → registry, never the legacy `rename`', () => {
   const r = routeInvocation(['workspace', 'rename', 'br', 'new'], tables());
@@ -61,27 +65,27 @@ test('`<noun> --help` lists the registry verbs, then the verbs that still run th
   const page = renderDispatchNounHelp('workspace', tables()) ?? '';
   assert.match(page, /archive/);
   assert.match(page, /Also \(run the older way[^)]*\): [^\n]*spawn[^\n]*peers/);
-  assert.equal(renderDispatchNounHelp('ticket', tables({ registry: CLI_REGISTRY })), undefined, 'an alias-only noun page is the CLI\'s own');
+  assert.equal(renderDispatchNounHelp('ticket', tables({ registry: R904 })), undefined, 'an alias-only noun page is the CLI\'s own');
 });
 
 test('aliasProblems: the real tables agree; #902\'s `rename` → `workspace rename` is RED until it picks another spelling or declares sameArgs', () => {
-  assert.deepEqual(aliasProblems({ registry: CLI_REGISTRY, aliases: {} }), []);
-  const p = aliasProblems({ registry: CLI_REGISTRY, aliases: ALIASES_902 });
+  assert.deepEqual(aliasProblems({ registry: R904, aliases: {} }), []);
+  const p = aliasProblems({ registry: R904, aliases: ALIASES_902 });
   assert.equal(p.length, 1, p.join('\n'));
   assert.match(p[0], /alias rename → `workspace rename` collides with a CLI_REGISTRY entry/);
-  assert.deepEqual(aliasProblems({ registry: CLI_REGISTRY, aliases: { ...ALIASES_902, rename: { noun: 'workspace', verb: 'rename', sameArgs: true } } }), []);
-  assert.deepEqual(aliasProblems({ registry: CLI_REGISTRY, aliases: { ...ALIASES_902, rename: A('workspace', 'set-name') } }), []);
+  assert.deepEqual(aliasProblems({ registry: R904, aliases: { ...ALIASES_902, rename: { noun: 'workspace', verb: 'rename', sameArgs: true } } }), []);
+  assert.deepEqual(aliasProblems({ registry: R904, aliases: { ...ALIASES_902, rename: A('workspace', 'set-name') } }), []);
   // an old verb that is also a grammar noun, and an alias into a noun `orchestra --help` cannot list
-  assert.match(aliasProblems({ registry: CLI_REGISTRY, aliases: { workspace: A('agent', 'x') } }).join(), /also a grammar noun/);
-  assert.match(aliasProblems({ registry: CLI_REGISTRY, aliases: { zap: A('nonoun', 'x') } }).join(), /no NOUN_HELP line/);
+  assert.match(aliasProblems({ registry: R904, aliases: { workspace: A('agent', 'x') } }).join(), /also a grammar noun/);
+  assert.match(aliasProblems({ registry: R904, aliases: { zap: A('nonoun', 'x') } }).join(), /no NOUN_HELP line/);
 });
 
-test('an alias covers no host method: PENDING_METHODS shrinks only by a registry entry — dropping a method an old verb serves (addRepo ← add-repo) without registering it is RED', () => {
-  const real = { hostMethods: HOST_API_METHODS, pushSubscriptions: HOST_PUSH_SUBSCRIPTIONS, registry: CLI_REGISTRY, pending: PENDING_METHODS };
+test('an alias covers no host method: PENDING_AT_904 shrinks only by a registry entry — dropping a method an old verb serves (addRepo ← add-repo) without registering it is RED', () => {
+  const real = { hostMethods: HOST_API_METHODS, pushSubscriptions: HOST_PUSH_SUBSCRIPTIONS, registry: R904, pending: PENDING_AT_904 };
   assert.deepEqual(registryProblems(real), []);
-  const dropped = registryProblems({ ...real, pending: PENDING_METHODS.filter((m) => m !== 'addRepo' && m !== 'migrateWorkspaceAccount' && m !== 'restartAgent') });
+  const dropped = registryProblems({ ...real, pending: PENDING_AT_904.filter((m) => m !== 'addRepo' && m !== 'migrateWorkspaceAccount' && m !== 'restartAgent') });
   for (const m of ['addRepo', 'migrateWorkspaceAccount', 'restartAgent']) assert.ok(dropped.some((x) => x.includes(m) && /neither/.test(x)), `${m}: ${dropped.join('\n')}`);
   // the registering ticket removes exactly the method it registers: green
-  const registered = registryProblems({ ...real, registry: [...CLI_REGISTRY, entry('repo', 'add', 'addRepo')], pending: PENDING_METHODS.filter((m) => m !== 'addRepo') });
+  const registered = registryProblems({ ...real, registry: [...R904, entry('repo', 'add', 'addRepo')], pending: PENDING_AT_904.filter((m) => m !== 'addRepo') });
   assert.deepEqual(registered, []);
 });

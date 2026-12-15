@@ -38,8 +38,6 @@ export const SETTINGS_ENTRIES: CliRegistryEntry[] = [
   s('check-linear-key', 'checkLinearKey', 'verify a Linear key against Linear, read from stdin', [pos('key', 'string')], { secret: true }),
   s('save-linear-key', 'saveLinearKey', 'store the Linear key, read from stdin', [pos('key', 'string')], { writes: true, secret: true }),
   s('clear-linear-key', 'clearLinearKey', 'forget the stored Linear key', [], { writes: true }),
-  s('log-level', 'logLevel', 'the active log level'),
-  s('bus-switches', 'busSwitches', 'the live bus switches'),
   s('set-bus-switches', 'setBusSwitches', 'flip bus switches (the NEXT run freezes them)', [PATCH('switches')], { writes: true }),
 ];
 
@@ -68,5 +66,8 @@ export const SETTINGS_FRONT_VERBS: ReadonlyArray<{ verb: string; usage: string; 
   { verb: 'get', usage: 'orchestra settings get <key> [--json]', help: 'one key\'s current value' },
   { verb: 'set', usage: 'orchestra settings set <key> <value> | set <secret-key> --stdin', help: 'change one key (a wrong type is refused naming the type)' },
 ];
+
+/** Read-only methods the key table (`bus.*`, `log.level`) reads but whose registry entries are #901's (`bus switches`, `log level`; open point 6): the front calls them through THOSE entries. */
+export const SETTINGS_READS_OWNED_BY_901: readonly string[] = ['busSwitches', 'logLevel'];
 
 export const SETTINGS_ACCOUNT_REGISTRY_ENTRIES: CliRegistryEntry[] = [...SETTINGS_ENTRIES, ...ACCOUNT_ENTRIES];

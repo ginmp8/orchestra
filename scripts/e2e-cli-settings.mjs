@@ -42,7 +42,10 @@ await store.load?.();
 const { apiHandlers } = await import(`${TREE}/src/main/api-handlers.ts`);
 const { getLiveSwitches, setLiveSwitches } = await import(`${TREE}/src/main/bus-settings.ts`);
 const secrets = await import(`${TREE}/src/main/secrets.ts`);
-const { SETTINGS_ACCOUNT_REGISTRY_ENTRIES } = await import(`${TREE}/src/shared/cli-registry-settings.ts`);
+const { SETTINGS_READS_OWNED_BY_901 } = await import(`${TREE}/src/shared/cli-registry-settings.ts`);
+const { registryEntryForMethod } = await import(`${TREE}/src/shared/cli-registry.ts`);
+// the reads #901 owns (busSwitches, logLevel) are refused by the route until its entries are connected: their rows read `?`
+const notYet901 = SETTINGS_READS_OWNED_BY_901.filter((m) => !registryEntryForMethod(m));
 const { SETTINGS_KEYS } = await import(`${TREE}/src/shared/cli-settings-keys.ts`);
 
 // The registrar-owned pair (index.ts `bus:setSwitches`) — the same two functions that channel runs.
@@ -76,7 +79,7 @@ const arm = (name, star, ok, detail = {}) => arms.push({ arm: name, star, ok: !!
 
 // ---- list: every key, type, current value
 const list = await cli('', 'settings', 'list');
-arm('list', false, list.code === 0 && SETTINGS_KEYS.every((k) => new RegExp(`^${k.key.replace(/\./g, '\\.')}\\s`, 'm').test(list.stdout)) && !/\?\s*\(/.test(list.stdout), { code: list.code });
+arm('list', false, list.code === 0 && SETTINGS_KEYS.every((k) => new RegExp(`^${k.key.replace(/\./g, '\\.')}\\s`, 'm').test(list.stdout)) && list.stdout.split('\n').filter((l) => /\?\s*\(/.test(l)).every((l) => SETTINGS_KEYS.some((k) => notYet901.includes(k.getMethod) && l.startsWith(k.key + ' '))), { code: list.code });
 arm('list_json', false, JSON.parse((await cli('', 'settings', 'list', '--json')).stdout || '[]').length === SETTINGS_KEYS.length);
 
 // ---- a wrong type is refused naming the type, nothing is written
