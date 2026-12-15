@@ -3,7 +3,7 @@
 (Read when you are the LEAD or the OPS of a vague (SKILL.md §0a). Long form of what SKILL.md carries as one-line rules; the § numbers are SKILL.md's.)
 
 **Nested runs — the two shapes.** A coordinated run comes in two nested forms
-(vocabulary settled with the user, Orchestra `GLOSSARY.md`):
+(vocabulary settled with the user, Orchestra `CONTEXT.md`):
 
 - A **mission** is the run of a top-level agent, born with it; the **LEAD**
   coordinates it and answers to the human. Its members are workers, OPS, or both.
