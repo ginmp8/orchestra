@@ -1156,7 +1156,8 @@ async function main(rawArgv: string[]): Promise<void> {
   // #902 / ADR 0016: `orchestra <noun> <verb>` and the old verb name reach the same code; an old name prints the hint and is counted.
   // `settings` / `account` (#899) are registry nouns with their OWN front (list/get/set over the key table, secrets from stdin, clear verbs): they skip the generic routing and run in the switch below — unless an old-verb alias claims the spelling (`account migrate` → `migrate-account`).
   const routed0 = routeInvocation(rawArgv, DISPATCH_TABLES);
-  const routed = (rawArgv[0] === 'settings' || rawArgv[0] === 'account') && routed0.route !== 'legacy' ? ({ route: 'none' } as const) : routed0;
+  const ownFront = (rawArgv[0] === 'settings' || rawArgv[0] === 'account') && routed0.route !== 'legacy';
+  const routed = ownFront ? ({ route: 'none' } as const) : routed0;
   const argv = routed.route === 'legacy' ? routed.argv : rawArgv;
   const oldName = routed.route === 'legacy' || routed.route === 'registry' ? routed.oldName : undefined;
   const [command, ...args] = argv;
@@ -1191,7 +1192,7 @@ async function main(rawArgv: string[]): Promise<void> {
     return;
   }
   // `orchestra bus --help` lists the noun's verbs; `orchestra bus bogus` names them in the refusal.
-  if (ALIAS_NOUNS.includes(command)) {
+  if (!ownFront && ALIAS_NOUNS.includes(command)) {
     if (args.length === 0 || isHelpFlag(args[0])) {
       process.stdout.write(nounHelp(command));
       return;
