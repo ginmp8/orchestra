@@ -206,6 +206,9 @@ try {
   saveShot('01-sidebar-with-no-agent-workspace.png', await cdp.shot());
   clause('spawn/sidebar-row-visible', !!row && row.w > 0 && row.h > 0 && row.inside, JSON.stringify(row));
   if (row) { for (const type of ['mousePressed', 'mouseReleased']) await cdp.send('Input.dispatchMouseEvent', { type, x: row.l + row.w / 2, y: row.t + row.h / 2, button: 'left', clickCount: 1 }); await sleep(2500); saveShot('02-no-agent-workspace-selected.png', await cdp.shot()); }
+  // #941: the no-agent pane has NO composer / model / effort / permission controls
+  const naUi = await cdp.eval(`(() => { const v = document.querySelector('.av-view.active'); const q = (x) => (v ? v.querySelectorAll(x).length : -1); const r = (x) => { const e = v && v.querySelector(x); if (!e) return null; const b = e.getBoundingClientRect(); return { top: Math.round(b.top), bottom: Math.round(b.bottom), h: Math.round(b.height) }; }; return { pane: q('[data-testid=noagent-pane]'), composer: q('.av-composer'), cm: q('.av-composer .cm-editor'), bar: q('.av-composer-bar'), paneRect: r('[data-testid=noagent-pane]'), inner: innerHeight, active: v ? v.getAttribute('data-workspace') : null }; })()`);
+  clause('ui941/no-agent-pane-has-no-composer', naUi.pane === 1 && naUi.composer === 0 && naUi.cm === 0 && naUi.bar === 0, JSON.stringify(naUi));
 
   // ── C1: identity ──
   const run1 = await waitFor(() => lastIdent('owner')?.ok ? lastIdent('owner') : null, 15000, 'the command vouched').catch(() => lastIdent('owner') ?? null);
@@ -334,6 +337,8 @@ try {
   const lr = await cdp.eval(`(() => { const e = [...document.querySelectorAll('.ws-name')].find((x) => x.textContent.trim() === 'lead'); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
   if (lr) { for (const type of ['mousePressed', 'mouseReleased']) await cdp.send('Input.dispatchMouseEvent', { type, x: lr.x, y: lr.y, button: 'left', clickCount: 1 }); await sleep(1500); }
   saveShot('03-after-relaunch-lead-selected.png', await cdp.shot());
+  const agUi = await cdp.eval(`(() => { const v = document.querySelector('.av-view.active'); const q = (x) => (v ? v.querySelectorAll(x).length : -1); const r = (x) => { const e = v && v.querySelector(x); if (!e) return null; const b = e.getBoundingClientRect(); return { top: Math.round(b.top), bottom: Math.round(b.bottom), h: Math.round(b.height) }; }; return { pane: q('[data-testid=noagent-pane]'), composer: q('.av-composer'), cm: q('.av-composer .cm-editor'), bar: q('.av-composer-bar'), paneRect: r('[data-testid=noagent-pane]'), inner: innerHeight, active: v ? v.getAttribute('data-workspace') : null }; })()`);
+  clause('ui941/agent-workspace-composer-unchanged', agUi.pane === 0 && agUi.composer === 1 && agUi.cm >= 1, JSON.stringify(agUi));
 
   if (!SOAK_SEC) {
     // kill -9

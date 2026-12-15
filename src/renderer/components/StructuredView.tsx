@@ -348,26 +348,32 @@ export function StructuredView({ workspaceId, isActive }: Props) {
       <BlocNavigationConfirm active={isActive} />
       {/* Level-triggered usage-limit warning: pinned above the composer, never
           a transcript row (the SDK re-warns per API call — see the component). */}
-      <UsageWarningStrip warning={session?.usageWarning} />
-      {/* The model/mode controls and the ambient cost/context/branch readout are
-          passed INTO the composer: they render as the card's bottom row and the
-          caption strip beneath it, so the whole send surface is one frame. */}
-      <Composer
-        session={session}
-        workspaceId={workspaceId}
-        isActive={isActive}
-        handleRef={composerRef}
-        mcpOpen={mcpOpen}
-        setMcpOpen={setMcpOpen}
-        bar={
-          <SessionControls
+      {/* #941: a no-agent workspace has no composer, no model/effort/permission controls
+          and no agent usage warning — the dashboard takes the full height. */}
+      {!noAgent && (
+        <>
+          <UsageWarningStrip warning={session?.usageWarning} />
+          {/* The model/mode controls and the ambient cost/context/branch readout are
+              passed INTO the composer: they render as the card's bottom row and the
+              caption strip beneath it, so the whole send surface is one frame. */}
+          <Composer
             session={session}
             workspaceId={workspaceId}
-            onOpenMcp={() => setMcpOpen(true)}
+            isActive={isActive}
+            handleRef={composerRef}
+            mcpOpen={mcpOpen}
+            setMcpOpen={setMcpOpen}
+            bar={
+              <SessionControls
+                session={session}
+                workspaceId={workspaceId}
+                onOpenMcp={() => setMcpOpen(true)}
+              />
+            }
+            strip={<ContextStrip session={session} workspaceId={workspaceId} />}
           />
-        }
-        strip={<ContextStrip session={session} workspaceId={workspaceId} />}
-      />
+        </>
+      )}
       {/* The Background tasks slide-over, over the transcript. */}
       {panelOpen && (
         <BackgroundTasksPanel
@@ -1120,7 +1126,6 @@ function Composer({
    *  composer owns its text state, so this is the seam rather than lifting it. */
   handleRef?: React.MutableRefObject<{ prefill: (text: string) => void } | null>;
 }) {
-  const noAgentHere = useStore((s) => s.workspaces.find((w) => w.id === workspaceId)?.noAgent === true); // #612
   const [text, setText] = useState('');
   // Images pasted into the composer, pending send. Each carries the base64 for
   // the wire plus a data URL for the thumbnail preview.
@@ -1727,9 +1732,7 @@ function Composer({
               setAcDismissed(false);
             }}
             placeholder={
-              noAgentHere
-                ? 'No agent session here — this workspace runs a command'
-                : bashMode
+              bashMode
                 ? 'Enter a shell command — runs in the worktree, output shared with the agent'
                 : 'Message the agent — / for skills, ! for bash, paste an image or PDF…'
             }
