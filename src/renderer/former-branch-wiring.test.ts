@@ -71,6 +71,6 @@ test('orchestra-comms skill (generated, shipped to every agent): the `peers` leg
   const a = ws.indexOf('const COMMS_SKILL = `');
   const skill = ws.slice(a, ws.indexOf('const WORKSPACE_ADMIN_SKILL', a)).replace(/\\`/g, '`');
   assert.ok(a !== -1 && skill.length > 3_000, 'COMMS_SKILL located');
-  assert.match(skill, /orchestra peers {12}# id {2}branch {2}\[ex\] {2}repo {2}status/, 'the legend lists the optional ex column between branch and repo');
+  assert.match(skill, /orchestra workspace peers {12}# id {2}branch {2}\[ex\] {2}repo {2}status/, 'the legend lists the optional ex column between branch and repo');
   assert.match(skill, /`ex` column \(`ex-<old name>`\)/, 'the prose says what ex-<old name> is for');
 });

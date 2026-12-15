@@ -164,7 +164,7 @@ test('R3 the wake order carries the ack command, stays a wake order, and coalesc
 test('R3 the briefs and the role files of a member of the loop say to ack a lot, « nothing new » included', () => {
   for (const [what, text] of [['LOOP_BRIEF', LOOP_BRIEF], ['implementer role', renderLoopImplementerRole()], ['reviewer role', renderLoopReviewerRole()]] as const) {
     assert.match(text, /`lot pending`/, what);
-    assert.match(text, /`orchestra ack <lot-id>`/, what);
+    assert.match(text, /`orchestra bus ack <lot-id>`/, what);
     assert.match(text, /also when nothing in the lot was new/, what);
   }
 });

@@ -53,8 +53,8 @@ test('no instruction the app generates or ships recommends `orchestra read`', ()
 });
 
 test('the surviving guidance is intact: the brief tracks children through `peers`, the comms skill is renumbered', () => {
-  assert.match(ws, /Track the agents you spawn with `orchestra peers`/);
-  assert.match(ws, /poll it yourself with `orchestra peers`/);
+  assert.match(ws, /Track the agents you spawn with `orchestra workspace peers`/);
+  assert.match(ws, /poll it yourself with `orchestra workspace peers`/);
   const skill = ws.slice(ws.indexOf('const COMMS_SKILL = `'), ws.indexOf('const WORKSPACE_ADMIN_SKILL')).replace(/\\`/g, '`');
   assert.ok(skill.length > 3_000, 'COMMS_SKILL located');
   assert.deepEqual(
@@ -68,5 +68,5 @@ test('the surviving guidance is intact: the brief tracks children through `peers
       '6. Pause a run (host-enforced)',
     ],
   );
-  assert.match(skill, /`orchestra send` \(§2\)/, 'the intro points at the renumbered send section');
+  assert.match(skill, /`orchestra bus send` \(§2\)/, 'the intro points at the renumbered send section');
 });

@@ -76,7 +76,9 @@ function driveCli(args: string[], replySrc: string, env: Record<string, string> 
   );
   const marker = out.indexOf('__ENVELOPE__');
   assert.notEqual(marker, -1, `stub runner produced no envelope:\n${out}`);
-  return JSON.parse(out.slice(marker + '__ENVELOPE__'.length)) as StubOutcome;
+  const o = JSON.parse(out.slice(marker + '__ENVELOPE__'.length)) as StubOutcome;
+  o.seen = o.seen.filter((x) => x.__url !== '/aliasCall'); // #902: the old name announces itself to the host (cli-aliases.test.ts owns that)
+  return o;
 }
 
 const OK = "return { ok: true, branch: body.branch };";
