@@ -1,4 +1,4 @@
-// Fil lié table (#813, CONTEXT.md « Slack »): Slack team + channel + thread ts (a DM: the channel) → the ONE workspace the thread is
+// Fil lié table (#813, GLOSSARY.md « Slack »): Slack team + channel + thread ts (a DM: the channel) → the ONE workspace the thread is
 // linked to, plus the timestamp of the bot's last reply there. Persisted by main (a small 0600 JSON file, atomic rename); every
 // lookup goes through `resolveFilLie`. Electron-free: `node --test` drives the real file.
 

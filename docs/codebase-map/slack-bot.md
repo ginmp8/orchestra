@@ -1,6 +1,6 @@
 # Bot slack — a mention of the owner's bot in a thread starts a workspace on THIS computer and answers in the thread (#813, spec #812)
 
-Vocabulary: CONTEXT.md § Slack (**Bot slack**, **Demande slack**, **Fil lié**). Receiving hop: **ADR 0015** — Socket Mode from the laptop, no server (a
+Vocabulary: GLOSSARY.md § Slack (**Bot slack**, **Demande slack**, **Fil lié**). Receiving hop: **ADR 0015** — Socket Mode from the laptop, no server (a
 demande sent while the app is closed is lost — #844: with the daemon as host the bot runs with no app, see `hostd.md`). Shape: **ADR 0006** (the Accès mobile sidecar). Orca research: `docs/research/orca-slack-bot-811.md`.
 Tracer #813; the next tickets build on its frozen names (`decideSlackEvent`, `formatSlackReply`, `filLieKey` / `resolveFilLie`, `/slack/start`, `/slack/send`, `slackBotView`).
 
@@ -84,7 +84,7 @@ is ONE thread reply + 👀→❌ and no workspace; main re-checks in `/slack/sta
 
 ## Setup, manifest and visible state (#817)
 
-A mention of the bot slack (or a DM to it) starts a top-level workspace on the owner's own computer and the turn's answer goes back to the thread. Vocabulary: `CONTEXT.md` § Slack. Receiving hop: `docs/adr/0015-…` (Socket Mode from the laptop, no server). Orca research: `docs/research/orca-slack-bot-811.md`. This doc covers what #817 built — the manifest, the wizard, the Settings state — and the seams the other tickets plug into.
+A mention of the bot slack (or a DM to it) starts a top-level workspace on the owner's own computer and the turn's answer goes back to the thread. Vocabulary: `GLOSSARY.md` § Slack. Receiving hop: `docs/adr/0015-…` (Socket Mode from the laptop, no server). Orca research: `docs/research/orca-slack-bot-811.md`. This doc covers what #817 built — the manifest, the wizard, the Settings state — and the seams the other tickets plug into.
 
 ### Files
 | File | Role |
