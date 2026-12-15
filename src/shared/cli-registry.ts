@@ -3,6 +3,7 @@
 // `/call` route (src/main/call-route-host.ts) all read it. cli-registry.test.ts: every host member is registered or in PENDING_METHODS, and no entry names a non-host member.
 import { TOOLS_REGISTRY_ENTRIES } from './cli-registry-tools.ts'; // #900
 
+import { AGENT_REGISTRY_ENTRIES } from './cli-registry-agent.ts';
 import { SETTINGS_ACCOUNT_REGISTRY_ENTRIES } from './cli-registry-settings.ts';
 
 /** `json` (#899) = any JSON value the handler takes as-is (a settings patch, an account list); the CLI parses it, the route does not check its shape. `workspace` / `workspace[]` are resolved by the HOST (id, branch name or handle), never by the CLI. */
@@ -115,6 +116,7 @@ export const CLI_REGISTRY: readonly CliRegistryEntry[] = [
   }),
   e('workspace', 'inbox-release-all', 'releaseAllInboxMessages', 'Release every message held in a workspace inbox', { writes: true, target: true }),
   ...TOOLS_REGISTRY_ENTRIES, // #900: repo / review / ticket
+  ...AGENT_REGISTRY_ENTRIES, // #896: the `agent` noun
 ];
 
 /** Host methods / push subscriptions with no entry yet. A later ticket registers its methods and removes exactly them from here; #903 deletes the list. */
@@ -147,38 +149,9 @@ export const PENDING_METHODS: readonly string[] = [
   'ejectFromSandbox',
   'backupSandbox',
   'setActiveWorkspace',
-  'queuePrompt',
-  'removeQueuedPrompt',
-  'flushQueuedPrompts',
   'restartAgent',
-  'agentSdkSend',
-  'agentSdkRunBash',
-  'agentSdkStatus',
-  'agentSdkInterrupt',
-  'agentSdkQueueRemove',
-  'agentSdkQueueEdit',
-  'agentSdkQueueMove',
-  'agentSdkQueueCoalesce',
-  'agentSdkClear',
-  'agentSdkRewind',
-  'agentSdkRewindPreview',
-  'agentSdkFork',
   'agentSdkPermissionReply',
   'agentSdkAnswerableReply',
-  'agentSdkSetModel',
-  'agentSdkSetEffort',
-  'agentSdkSetPermissionMode',
-  'agentSdkSetRemoteControl',
-  'agentSdkMcpStatus',
-  'agentSdkMcpToggle',
-  'agentSdkMcpReconnect',
-  'agentSdkMcpRefresh',
-  'agentSdkMcpAuth',
-  'agentSdkHistory',
-  'agentSdkDefaultModel',
-  'agentSdkOpenTaskTranscript',
-  'agentSdkStopTask',
-  'agentSdkBackgroundTasks',
   'agentSkills',
   'agentModels',
   'sandboxControlState',
