@@ -2,7 +2,7 @@
 // Pure tests over the real CLI_REGISTRY + a copy of #902's alias table (its real file is not on master); the built-CLI half is src/cli/cli-dispatch.test.ts.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CLI_REGISTRY, PENDING_METHODS, type CliRegistryEntry } from './cli-registry.ts';
+import { CLI_REGISTRY, type CliRegistryEntry } from './cli-registry.ts';
 import { registryProblems } from './cli-registry-check.ts';
 import { HOST_API_METHODS, HOST_PUSH_SUBSCRIPTIONS } from './host-api-split.ts';
 import { CLI_ALIASES } from './cli-aliases.ts';
@@ -72,14 +72,9 @@ test('aliasProblems: the real tables agree (#902: keepsLegacy for rename + add-r
   assert.match(aliasProblems({ registry: CLI_REGISTRY, aliases: { zap: A('nonoun', 'x') } }).join(), /no NOUN_HELP line/);
 });
 
-test('an alias covers no host method: PENDING_METHODS shrinks only by a registry entry — dropping a method an old verb serves (addRepo ← add-repo) without registering it is RED', () => {
-  const real = { hostMethods: HOST_API_METHODS, pushSubscriptions: HOST_PUSH_SUBSCRIPTIONS, registry: CLI_REGISTRY, pending: PENDING_METHODS };
+test('an alias covers no host method: dropping the entry of a method an old verb serves (addRepo ← add-repo) is RED — there is no pending list to hide it in', () => {
+  const real = { hostMethods: HOST_API_METHODS, pushSubscriptions: HOST_PUSH_SUBSCRIPTIONS, registry: CLI_REGISTRY };
   assert.deepEqual(registryProblems(real), []);
-  const pend = PENDING_METHODS.find((m) => HOST_API_METHODS.includes(m));
-  assert.ok(pend, 'at least one host method is still pending');
-  const dropped = registryProblems({ ...real, pending: PENDING_METHODS.filter((m) => m !== pend) });
-  assert.ok(dropped.some((x) => x.includes(pend!) && /neither/.test(x)), dropped.join('\n'));
-  // the registering ticket removes exactly the method it registers: green
-  const registered = registryProblems({ ...real, registry: [...CLI_REGISTRY, entry('zz', 'zz', pend!)], pending: PENDING_METHODS.filter((m) => m !== pend) });
-  assert.deepEqual(registered, []);
+  const dropped = registryProblems({ ...real, registry: CLI_REGISTRY.filter((e) => e.method !== 'addRepo') });
+  assert.ok(dropped.some((x) => x.includes('addRepo') && /no CLI_REGISTRY entry/.test(x)), dropped.join('\n'));
 });

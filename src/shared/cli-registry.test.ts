@@ -1,19 +1,19 @@
 // #904 — the registry is complete BOTH ways against the host's own lists, and the grammar generated from it is exact. Criterion 6 of the ticket.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CLI_REGISTRY, NOUN_HELP, PENDING_METHODS, registryNouns } from './cli-registry.ts';
+import { CLI_REGISTRY, NOUN_HELP, registryNouns } from './cli-registry.ts';
 import { registryProblems } from './cli-registry-check.ts';
 import { HOST_API_METHODS, HOST_PUSH_SUBSCRIPTIONS } from './host-api-split.ts';
 import { parseNounInvocation, renderNounHelp, isGrammarNoun } from './cli-grammar.ts';
 
-const real = { hostMethods: HOST_API_METHODS, pushSubscriptions: HOST_PUSH_SUBSCRIPTIONS, registry: CLI_REGISTRY, pending: PENDING_METHODS };
+const real = { hostMethods: HOST_API_METHODS, pushSubscriptions: HOST_PUSH_SUBSCRIPTIONS, registry: CLI_REGISTRY };
 
-test('6. completeness: every host method / push subscription is registered or pending, every entry names a host method — and a drifted copy is RED', () => {
+test('6. completeness: every host method / push subscription is registered (no pending list), every entry names a host method — and a drifted copy is RED', () => {
   assert.deepEqual(registryProblems(real), [], 'the real lists agree');
 
-  // a host method nobody registered nor listed → red, naming it
+  // a host method nobody registered → red, naming it
   const withNewMethod = registryProblems({ ...real, hostMethods: [...HOST_API_METHODS, 'brandNewCapability'] });
-  assert.ok(withNewMethod.some((p) => p.includes('brandNewCapability') && /neither/.test(p)), withNewMethod.join('\n'));
+  assert.ok(withNewMethod.some((p) => p.includes('brandNewCapability') && /no CLI_REGISTRY entry/.test(p)), withNewMethod.join('\n'));
   // a push subscription likewise
   const withNewSub = registryProblems({ ...real, pushSubscriptions: [...HOST_PUSH_SUBSCRIPTIONS, 'onBrandNewEvent'] });
   assert.ok(withNewSub.some((p) => p.includes('onBrandNewEvent')), withNewSub.join('\n'));
@@ -23,17 +23,11 @@ test('6. completeness: every host method / push subscription is registered or pe
   // an entry invented over a name the host does not have → red
   const invented = registryProblems({ ...real, registry: [...CLI_REGISTRY, { ...CLI_REGISTRY[0], verb: 'ghost', method: 'noSuchHostMethod' }] });
   assert.ok(invented.some((p) => p.includes('noSuchHostMethod')), invented.join('\n'));
-  // a pending method that is also registered → red (a consumer must REMOVE what it claims)
-  const both = registryProblems({ ...real, pending: [...PENDING_METHODS, 'archiveWorkspace'] });
-  assert.ok(both.some((p) => p.includes('archiveWorkspace') && /PENDING/.test(p)), both.join('\n'));
-  // a stale pending name → red
-  const stale = registryProblems({ ...real, pending: [...PENDING_METHODS, 'removedLongAgo'] });
-  assert.ok(stale.some((p) => p.includes('removedLongAgo')));
 });
 
 test('frontend-only members are in neither list (the registry never claims a window-bound method)', async () => {
   const { FRONTEND_ONLY_API_METHODS } = await import('./host-api-split.ts');
-  const claimed = new Set([...CLI_REGISTRY.map((e) => e.method), ...PENDING_METHODS]);
+  const claimed = new Set(CLI_REGISTRY.map((e) => e.method));
   for (const m of FRONTEND_ONLY_API_METHODS) assert.ok(!claimed.has(m), m);
 });
 

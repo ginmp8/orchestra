@@ -214,7 +214,7 @@ const hostLine = journal().at(-1);
 const unknown = await run(['workspace', 'archive', 'no-such-workspace'], { method: 'archiveWorkspace', outcome: 'refused' });
 const notAMethod = await new Promise((resolve) => {
   const req = http.request({ socketPath: sock, path: '/call', method: 'POST' }, (res) => { let d = ''; res.on('data', (c) => (d += c)); res.on('end', () => resolve(JSON.parse(d))); });
-  req.end(JSON.stringify({ method: 'deleteWorkspace', args: ['x'], target: A.id }));
+  req.end(JSON.stringify({ method: 'noSuchHostMethod', args: ['x'], target: A.id }));
 });
 clause('target',
   cliRefused && hostRefused.ok === false && /target/i.test(hostRefused.error) && hostLine?.method === 'archiveWorkspace' && hostLine?.outcome === 'refused' &&

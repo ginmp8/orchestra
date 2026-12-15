@@ -5,7 +5,6 @@ export interface RegistryCheckInput {
   hostMethods: readonly string[];
   pushSubscriptions: readonly string[];
   registry: readonly CliRegistryEntry[];
-  pending: readonly string[];
 }
 
 export function registryProblems(i: RegistryCheckInput): string[] {
@@ -13,15 +12,11 @@ export function registryProblems(i: RegistryCheckInput): string[] {
   const host = new Set([...i.hostMethods, ...i.pushSubscriptions]);
   const registered = new Map<string, number>();
   for (const e of i.registry) registered.set(e.method, (registered.get(e.method) ?? 0) + 1);
-  const pending = new Set(i.pending);
   for (const m of host) {
-    const reg = registered.has(m);
-    if (!reg && !pending.has(m)) out.push(`host member ${m} is neither a CLI_REGISTRY entry nor in PENDING_METHODS (a new UI capability must ship with its CLI command)`);
-    if (reg && pending.has(m)) out.push(`${m} is registered AND still in PENDING_METHODS — remove it from PENDING_METHODS`);
+    if (!registered.has(m)) out.push(`host member ${m} has no CLI_REGISTRY entry (a new UI capability must ship with its CLI command; there is no pending list, #903)`);
   }
   for (const e of i.registry) if (!host.has(e.method)) out.push(`registry entry ${e.noun} ${e.verb} names ${e.method}, which is no host method nor push subscription`);
   for (const [m, n] of registered) if (n > 1) out.push(`${m} has ${n} registry entries (one entry per host method)`);
-  for (const m of pending) if (!host.has(m)) out.push(`PENDING_METHODS lists ${m}, which is no host method nor push subscription`);
   const seen = new Set<string>();
   for (const e of i.registry) {
     const k = `${e.noun} ${e.verb}`;

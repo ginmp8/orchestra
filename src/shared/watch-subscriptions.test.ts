@@ -6,14 +6,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HOST_PUSH_SUBSCRIPTIONS } from './host-api-split.ts';
 import { WATCH_SUBSCRIPTIONS, resolveSubscriptions, pushMatchesWs } from './watch-subscriptions.ts';
-import { CLI_REGISTRY, PENDING_METHODS } from './cli-registry.ts';
+import { CLI_REGISTRY } from './cli-registry.ts';
 import { WAIT_TIMEOUT_EXIT_CODE } from './cli-exit-codes.ts';
 import { parseDuration } from './agent-wait.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 test('every HOST_PUSH_SUBSCRIPTIONS member has a watch entry and a CLI_REGISTRY entry (none left PENDING) — and no entry names a subscription the host lacks', () => {
-  assert.deepEqual(PENDING_METHODS.filter((m) => HOST_PUSH_SUBSCRIPTIONS.includes(m)), []);
   const host = [...HOST_PUSH_SUBSCRIPTIONS].sort();
   assert.deepEqual(WATCH_SUBSCRIPTIONS.map((s) => s.subscription).sort(), host);
   assert.deepEqual(CLI_REGISTRY.filter((e) => e.noun === 'watch').map((e) => e.method).sort(), host);

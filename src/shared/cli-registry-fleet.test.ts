@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CLI_REGISTRY, PENDING_METHODS } from './cli-registry.ts';
+import { CLI_REGISTRY } from './cli-registry.ts';
 import { FLEET_REGISTRY_ENTRIES } from './cli-registry-fleet.ts';
 import { HOST_API_METHODS } from './host-api-split.ts';
 
@@ -21,14 +21,13 @@ const WRITES = [
   'relaunchInstalled', 'runClaudeCodeUpdate', 'ackClaudeCodeUpdate',
 ];
 
-test('criterion 1: every claimed method is a registry entry and none is left in PENDING_METHODS', () => {
+test('criterion 1: every claimed method is a registry entry', () => {
   const methods = FLEET_REGISTRY_ENTRIES.map((e) => e.method);
   assert.deepEqual([...methods].sort(), [...CLAIMED].sort(), 'the entries cover exactly the ticket\'s methods');
   const registered = new Set(CLI_REGISTRY.map((e) => e.method));
   for (const m of CLAIMED) {
     assert.ok(HOST_API_METHODS.includes(m), `${m} is a host method`);
     assert.ok(registered.has(m), `${m} is in CLI_REGISTRY`);
-    assert.ok(!PENDING_METHODS.includes(m), `${m} left PENDING_METHODS`);
   }
   const noun = new Set(FLEET_REGISTRY_ENTRIES.map((e) => e.noun));
   assert.deepEqual([...noun].sort(), ['app', 'bus', 'gate', 'insights', 'log', 'resources', 'run', 'sandbox']);

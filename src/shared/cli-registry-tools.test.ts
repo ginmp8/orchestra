@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { HOST_API_METHODS, HOST_PUSH_SUBSCRIPTIONS } from './host-api-split.ts';
-import { CLI_REGISTRY, PENDING_METHODS } from './cli-registry.ts';
+import { CLI_REGISTRY } from './cli-registry.ts';
 import { TOOLS_REGISTRY_ENTRIES } from './cli-registry-tools.ts';
 
 const root = path.resolve(import.meta.dirname, '../..');
@@ -42,13 +42,12 @@ test('#900 C1 — each repo / review / ticket verb is ONE registry entry on a ho
   for (const m of MINE) {
     assert.ok(HOST_API_METHODS.includes(m), `${m} is a host method (a registry entry must name one)`);
     assert.ok(CLI_REGISTRY.some((e) => e.method === m), `${m} is in CLI_REGISTRY`);
-    assert.ok(!PENDING_METHODS.includes(m), `${m} left PENDING_METHODS (c-pending: registered xor pending)`);
   }
   // nothing else of the repo / ticket families was swept in or left behind by accident: the push subscriptions are not #900's: #898 registers them as `watch` entries
   for (const s of ['onReposUpdate', 'onRepoSyncState', 'onTicketsUpdate']) {
     assert.ok(HOST_PUSH_SUBSCRIPTIONS.includes(s));
     assert.ok(!TOOLS_REGISTRY_ENTRIES.some((e) => e.method === s), `${s} is not claimed by #900`);
-    assert.ok(CLI_REGISTRY.some((e) => e.noun === 'watch' && e.method === s) && !PENDING_METHODS.includes(s), `${s} is a #898 watch entry, not pending`);
+    assert.ok(CLI_REGISTRY.some((e) => e.noun === 'watch' && e.method === s), `${s} is a #898 watch entry`);
   }
   // registered xor pending, over everything the ticket owns; and the registry holds each of its rows exactly once
   for (const m of MINE) assert.equal(CLI_REGISTRY.filter((e) => e.method === m).length, 1, `${m} registered exactly once`);

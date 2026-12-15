@@ -1,5 +1,5 @@
 // #901 (spec #890, ADR 0016) — the fleet and system nouns of the generated CLI grammar: run, gate, bus, resources, insights, sandbox, app, log.
-// One entry per host method; cli-registry.ts spreads this list and its PENDING_METHODS no longer names these methods. A write (`writes: true`) is journaled by the /call route.
+// One entry per host method; cli-registry.ts spreads this list. A write (`writes: true`) is journaled by the /call route.
 import type { CliArg, CliRegistryEntry } from './cli-registry.ts';
 
 const pos = (name: string, type: CliArg['type'] = 'string', required = true): CliArg => ({ name, type, required, positional: true });
