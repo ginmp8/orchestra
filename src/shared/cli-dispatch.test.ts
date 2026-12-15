@@ -18,9 +18,9 @@ const tables = (over: Partial<DispatchTables> = {}): DispatchTables => ({ regist
 test('a registry <noun> <verb> runs through /call whatever an alias says: workspace rename → registry, never the legacy `rename`', () => {
   const r = routeInvocation(['workspace', 'rename', 'br', 'new'], tables());
   assert.deepEqual(r, { route: 'registry', noun: 'workspace', rest: ['rename', 'br', 'new'] });
-  // #902: `add-repo` takes the registry entry's args (sameArgs): the OLD name runs through /call too (hint + count kept); `rename` keeps its own code (keepsLegacy: it carries `from`, the registry rename is the human's)
+  // #902: `rename` (carries `from`; the registry rename is the human's) and `add-repo` (its own stdout sentence) keep their own code (keepsLegacy): « every old verb runs unchanged »
   assert.deepEqual(routeInvocation(['rename', 'br', 'new'], tables()), { route: 'legacy', argv: ['rename', 'br', 'new'], oldName: 'rename' });
-  assert.deepEqual(routeInvocation(['add-repo', '/p'], tables()), { route: 'registry', noun: 'repo', rest: ['add', '/p'], oldName: 'add-repo' });
+  assert.deepEqual(routeInvocation(['add-repo', '/p'], tables()), { route: 'legacy', argv: ['add-repo', '/p'], oldName: 'add-repo' });
   assert.deepEqual(routeInvocation(['repo', 'add', '/p'], tables()), { route: 'registry', noun: 'repo', rest: ['add', '/p'] });
   assert.deepEqual(routeInvocation(['bus', 'set-switches', 'wake=on'], tables()), { route: 'registry', noun: 'bus', rest: ['set-switches', 'wake=on'] });
 });
@@ -37,9 +37,9 @@ test('a <noun> <verb> only an alias claims still rewrites to the legacy verb; bo
 });
 
 test('an old name whose new spelling the registry serves with the SAME args runs through /call (hint + count kept); with other args it stays legacy', () => {
-  const other = tables({ aliases: { ...ALIASES_902, 'add-repo': { noun: 'repo', verb: 'add' } } });
-  assert.deepEqual(routeInvocation(['add-repo', '/p'], tables()), { route: 'registry', noun: 'repo', rest: ['add', '/p'], oldName: 'add-repo' });
-  assert.deepEqual(routeInvocation(['add-repo', '/p'], other), { route: 'legacy', argv: ['add-repo', '/p'], oldName: 'add-repo' });
+  const same = tables({ aliases: { ...ALIASES_902, 'add-repo': { noun: 'repo', verb: 'add', sameArgs: true } } });
+  assert.deepEqual(routeInvocation(['add-repo', '/p'], same), { route: 'registry', noun: 'repo', rest: ['add', '/p'], oldName: 'add-repo' });
+  assert.deepEqual(routeInvocation(['add-repo', '/p'], tables()), { route: 'legacy', argv: ['add-repo', '/p'], oldName: 'add-repo' });
 });
 
 test('a noun the legacy switch owns falls through for a verb nobody claims (`run status`); a noun it does not own is refused naming registry AND alias verbs', () => {
@@ -60,7 +60,7 @@ test('`<noun> --help` lists the registry verbs, then the verbs that still run th
   assert.equal(renderDispatchNounHelp('nonoun', tables({ registry: CLI_REGISTRY })), undefined, 'a noun the registry does not own: the CLI\'s own page');
 });
 
-test('aliasProblems: the real tables agree (#902: sameArgs for add-repo, keepsLegacy for rename); a colliding alias without it is RED', () => {
+test('aliasProblems: the real tables agree (#902: keepsLegacy for rename + add-repo); a colliding alias without it is RED', () => {
   assert.deepEqual(aliasProblems({ registry: CLI_REGISTRY, aliases: {} }), []);
   assert.deepEqual(aliasProblems({ registry: CLI_REGISTRY, aliases: ALIASES_902 }), []);
   const p = aliasProblems({ registry: CLI_REGISTRY, aliases: { ...ALIASES_902, rename: A('workspace', 'rename') } });

@@ -1176,16 +1176,12 @@ async function main(rawArgv: string[]): Promise<void> {
     process.stderr.write(`${routed.error}\n`);
     throw new CliExit(2);
   }
-  // `rename --help` / `add-repo --help` ask for the old verb's own help: never a call (the help branch below answers)
-  const oldNameHelp = routed.route === 'registry' && oldName !== undefined && wantsCommandHelp(rawArgv.slice(1), oldName);
-  if ((routed.route === 'registry' && !oldNameHelp) || routed.route === 'unknown') {
+  if (routed.route === 'registry' || routed.route === 'unknown') {
     if (oldName) {
       process.stderr.write(`${aliasHint(oldName, rawArgv.slice(1))}\n`);
       await announceOldName(oldName);
     }
-    // `add-repo <path>` always resolved the path against the caller's cwd: its registry spelling keeps that (the host wants an absolute path).
-    const rest = routed.route === 'registry' ? (oldName === 'add-repo' && routed.rest[1] ? [routed.rest[0], path.resolve(routed.rest[1]), ...routed.rest.slice(2)] : routed.rest) : args;
-    const r = await runGrammarCommand(routed.noun, rest, { post: (route, body) => request(route, body), env: process.env, now: () => Date.now(), home: journalHome() });
+    const r = await runGrammarCommand(routed.noun, routed.route === 'registry' ? routed.rest : args, { post: (route, body) => request(route, body), env: process.env, now: () => Date.now(), home: journalHome() });
     if (r.stdout) process.stdout.write(r.stdout);
     if (r.stderr) process.stderr.write(r.stderr);
     if (r.exit !== 0) throw new CliExit(r.exit);

@@ -38,6 +38,8 @@ const server = http.createServer((req, res) => {
     routesSeen.push(req.url ?? '');
     let reply: unknown = {};
     if (req.url === '/aliasCall') reply = dispatchAliasCall(msg);
+    else if (req.url === '/addRepo') reply = { ok: true, repo: { path: '/x/y', name: 'y', defaultBranch: 'main' } };
+    else if (req.url === '/rename') reply = { ok: true, branch: 'b' };
     else if (req.url === '/busStatus') reply = { ok: true, counters: [], displayRunId: msg.runId, runExists: true, busAvailable: true, aliasCalls: aliasCallsView() };
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify(reply));
@@ -68,7 +70,9 @@ async function counters(): Promise<Record<string, number>> {
   return Object.fromEntries([...line.matchAll(/([a-z-]+) ×(\d+)/g)].map((m) => [m[1], Number(m[2])]));
 }
 /** Arguments that make each verb a harmless no-op against the stub host. */
-const ARGS: Record<string, string[]> = { 'bus-status': ['--run', 'r1'] };
+const ARGS: Record<string, string[]> = { 'bus-status': ['--run', 'r1'], 'add-repo': ['/x/y'], rename: ['ws-1', 'b'] };
+/** Verbs whose new spelling is served by #904's registry (another code path): the old name must still print ITS OWN output, byte for byte. */
+const LEGACY_STDOUT: Record<string, string> = { 'add-repo': 'Added repo y (main) at /x/y\n', rename: 'Renamed to b\n' };
 const argsOf = (old: string): string[] => ARGS[old] ?? [];
 const OLD = Object.keys(CLI_ALIASES);
 const grammarOf = (old: string): string[] => {
@@ -99,7 +103,12 @@ test('1. every old verb runs unchanged with the stderr hint; its counter in bus-
     const g = viaGrammar[old];
     assert.ok(!g.stderr.includes('renamed:'), `${old}: the grammar spelling prints no hint`);
     // a spelling #904's registry owns (`ticket list`, `repo list`) is the generated `/call` route, unlike the old name's own code: only the hint + counter are compared there
-    if (routeInvocation([...grammarOf(old), ...argsOf(old)], { registry: CLI_REGISTRY, aliases: CLI_ALIASES }).route !== 'legacy') continue;
+    if (routeInvocation([...grammarOf(old), ...argsOf(old)], { registry: CLI_REGISTRY, aliases: CLI_ALIASES }).route !== 'legacy') {
+      // the old name ran its OWN code (never /call), whatever the registry does for the new spelling — and prints what it always printed
+      for (const r of [first[old], second[old]]) assert.ok(!r.routes.includes('/call'), `${old}: ran the legacy code, not /call (${r.routes.join(',')})`);
+      if (LEGACY_STDOUT[old] !== undefined) for (const r of [first[old], second[old]]) assert.equal(r.stdout, LEGACY_STDOUT[old], `${old}: unchanged stdout`);
+      continue;
+    }
     // « unchanged »: the same exit, stdout and stderr (minus the hint) and the same host routes as the grammar spelling
     assert.equal(first[old].code, g.code, `${old}: exit`);
     assert.equal(noCounter(first[old].stdout), noCounter(g.stdout), `${old}: stdout`);

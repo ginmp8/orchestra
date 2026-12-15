@@ -38,7 +38,7 @@ export const CLI_ALIASES: Readonly<Record<string, CliAlias>> = {
   linear: { noun: 'ticket', verb: '*' },
   accounts: { noun: 'account', verb: '*' },
   repos: { noun: 'repo', verb: '*' },
-  'add-repo': { noun: 'repo', verb: 'add', sameArgs: true },
+  'add-repo': { noun: 'repo', verb: 'add', keepsLegacy: true },
   'migrate-account': { noun: 'account', verb: 'migrate' },
 };
 
