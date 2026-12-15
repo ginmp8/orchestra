@@ -1,4 +1,4 @@
-// Admission — the PURE half (#286, wave G ledger #295, epic #284; CONTEXT.md "Admission"; contract = ledger FI-2).
+// Admission — the PURE half (#286, wave G ledger #295, epic #284; GLOSSARY.md "Admission"; contract = ledger FI-2).
 // Impure half (queue, release loop, timers): src/main/admission.ts. The guard that says "held" is src/shared/memory-guard.ts —
 // nothing here decides memory, only WHICH starts wait and in WHAT ORDER they go out.
 //

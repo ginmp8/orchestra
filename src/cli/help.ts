@@ -9,6 +9,7 @@ import { ACCEPTANCE_USAGE } from './fanout-acceptance.ts';
 import { CLOSEOUT_USAGE } from './fanout-closeout.ts';
 import { CHECK_USAGE } from './fanout-check.ts';
 import { HOSTD_USAGE } from './hostd-cmd.ts';
+import { renderGrammarOverview } from '../shared/cli-grammar.ts';
 
 export interface CommandHelp {
   name: string;
@@ -672,6 +673,8 @@ export function overview(): string {
 usage: orchestra <command> [args...]
 
 ${sections.join('\n\n')}
+
+${renderGrammarOverview()}
 
 Run 'orchestra help <command>' or 'orchestra <command> --help' for details.
 

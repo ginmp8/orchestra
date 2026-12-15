@@ -967,7 +967,7 @@ function pullFlag(tokens: string[], flag: string): { value?: string; present: bo
  *     positional ruling, for back-compat with the pre-#119 form)
  * `orchestra gate list`  — open gates addressed to the caller.
  *
- * A Ruling is the HUMAN's decision (CONTEXT.md), recorded by the LEAD after the
+ * A Ruling is the HUMAN's decision (GLOSSARY.md), recorded by the LEAD after the
  * human has ruled — so `resolve` is a recording verb, never a deciding one, and
  * it is idempotent-by-refusal: bus.resolveGate() returns false on an already
  * resolved gate and we report that rather than overwriting the first ruling.

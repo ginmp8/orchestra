@@ -153,7 +153,7 @@ test('#375/#376: the launch is on the PRIVATE channel only, takes the desktop-cl
   const launchCase = /case '\/mobile\/launch':[\s\S]*?return launcher\.launch\(msg\);/.exec(routes)?.[0] ?? '';
   assert.ok(launchCase, 'control: found the launch case');
   assert.match(routes, /case '\/mobile\/repos':[\s\S]*?return \{ ok: true, repos: projectMobileRepos\(store\.repos, store\.accounts\) \};/, 'the repo list is the registered repos');
-  // THE desktop-click path (the pinned-ticket click's, CONTEXT.md « Spawned agent »): human default kind, top-level, no `from`, no model/branch/Compte from the phone
+  // THE desktop-click path (the pinned-ticket click's, GLOSSARY.md « Spawned agent »): human default kind, top-level, no `from`, no model/branch/Compte from the phone
   assert.match(routes, /spawn: \(\{ repoPath, task, images \}\) => dispatchSpawnRequest\(\{ repoPath, task, images, detached: true, defaultKind: 'workspace', origin: 'human' \}\),/);
   assert.match(routes, /repos: \(\) => store\.repos,/, 'the registered repos are the store\'s, read at launch time');
   const spawnCall = /dispatchSpawnRequest\(\{[^}]*\}\)/.exec(routes)?.[0] ?? '';
