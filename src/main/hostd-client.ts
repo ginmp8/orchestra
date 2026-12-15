@@ -43,6 +43,10 @@ export interface AttachOpts {
   lineMax?: number;
   /** how long one attach attempt may take before it counts as down. */
   attachTimeoutMs?: number;
+  /** The FIRST attach retries a down daemon (restarting: an app update restarts the unit, the old one takes ~1 min to stop) for this long before it rejects. A refusal never retries. */
+  firstAttachWindowMs?: number;
+  /** Told of each failed first-attach try (logged by the caller). */
+  onFirstAttachRetry?: (err: Error, elapsedMs: number) => void;
   /** The app's pid as the lock sees it (default process.pid): the same pid reconnecting replaces its stale socket, another pid is refused. Overridable for tests. */
   pid?: number;
   /** The attach token (default: read from `<home>/hostd-attach.token`). */
@@ -80,7 +84,7 @@ export function hostdSocketPresent(socketPath: string): boolean {
 }
 
 /** Attach to the daemon (default socket: `<ORCHESTRA_HOME|~/.orchestra>/hostd-attach.sock`). Resolves once the FIRST attach is acknowledged; rejects with `HostdLinkError('refused')` when another app holds the client lock,
- *  or with the connect error when no daemon answers (the caller then runs as the host itself). After that the client reconnects alone, forever, until `close()`. */
+ *  or with the connect error when no daemon answers within `firstAttachWindowMs` (a restarting daemon is waited for). After that the client reconnects alone, forever, until `close()`. */
 export async function attachHostdClient(opts: AttachOpts = {}): Promise<HostdClient> {
   const socketPath = opts.socketPath ?? defaultAttachSocketPath(process.env.ORCHESTRA_HOME || path.join(process.env.HOME ?? '.', '.orchestra'));
   const tokenOf = (): string | undefined => opts.token ?? readAttachToken(path.dirname(socketPath)) ?? undefined;
@@ -260,7 +264,20 @@ export async function attachHostdClient(opts: AttachOpts = {}): Promise<HostdCli
   };
 
   // first attach: the caller learns synchronously whether there is a daemon to attach to
-  const first = await attachOnce();
+  const firstWindow = opts.firstAttachWindowMs ?? 120_000;
+  const t0 = Date.now();
+  let first: Awaited<ReturnType<typeof attachOnce>>;
+  for (let delay = retryMin; ; delay = Math.min(retryMax, delay * 2)) {
+    try {
+      first = await attachOnce();
+      break;
+    } catch (e) {
+      const err = e instanceof Error ? e : new Error(String(e));
+      if ((err instanceof HostdLinkError && err.reason === 'refused') || Date.now() - t0 + delay > firstWindow) throw err;
+      opts.onFirstAttachRetry?.(err, Date.now() - t0);
+      await new Promise((r) => setTimeout(r, delay));
+    }
+  }
   sock = first.s;
   lastHostPid = first.hostPid;
   setLink({ state: 'attached', restarted: false, hostPid: first.hostPid, hostVersion: first.hostVersion });

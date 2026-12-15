@@ -220,6 +220,7 @@ import { acquireClientLock, acquireHostRole, releaseClientLock, releaseHostLock,
 import { decideRoleAtStart, hostdGate, runHostd } from './hostd';
 import { PARKED_METHOD } from '../shared/hostd-protocol';
 import { attachHostdClient, HostdLinkError, type HostdClient } from './hostd-client';
+import { recordHostChannels } from './host-method-table';
 import { captureIpcHandle, installForwarders, runHostOpen, DAEMON_PUSH_DROPPED, HOST_LINK_CHANNEL, HOST_OPEN_CHANNEL } from './hostd-methods';
 import { startHostdAttachServer, stopHostdAttachServer } from './hostd-host';
 import { bindHostdFocusClient, hostdFocusPlatform } from './hostd-focus';
@@ -627,6 +628,9 @@ async function createClientWindow(link: HostdClient): Promise<void> {
 // stay here until the transport (#457) carries them.
 /** #457: the host's ipcMain channels (the METHOD_IPC_CHANNELS table + every host registrar + the two inline bus writes). The app role registers them for its renderer; the daemon role registers the SAME ones with ipcMain captured, then serves them over the attach socket. */
 function registerHostChannels(): void {
+  recordHostChannels(ipcMain, registerHostChannelsInner); // #904: `/call` reaches the registrars' handlers too (host-method-table.ts)
+}
+function registerHostChannelsInner(): void {
   // ---------- IPC ----------
   //
   // Every request/response handler lives in the shared table
@@ -893,7 +897,7 @@ if (!ORCHESTRA_CLI_MODE) {
       if (ROLE === 'app' && attachAsClient) {
         // #457: attach to the daemon; refused / unreachable → this app can be neither client nor host (the lock is the daemon's): say so and leave.
         try {
-          hostdLink = await attachHostdClient({ appVersion: app.getVersion(), ...clientHandshake(app.getVersion()), onUnknownFrame: reverseClientSeam() }); // #846: hello first, nothing forwarded unless the daemon's reply is ok
+          hostdLink = await attachHostdClient({ appVersion: app.getVersion(), ...clientHandshake(app.getVersion()), onUnknownFrame: reverseClientSeam(), onFirstAttachRetry: (err, ms) => log.info(`waiting for the daemon (${Math.round(ms / 1000)} s): ${err.message}`) }); // #846: hello first, nothing forwarded unless the daemon's reply is ok
         } catch (e) {
           const msg = e instanceof HostdLinkError ? e.message : `the daemon does not answer (${e instanceof Error ? e.message : String(e)})`;
           log.warn(`attach to the daemon failed: ${msg}`);
