@@ -35,6 +35,7 @@ import { WorkspaceAccountBadge } from './AccountBadge';
 import { CmComposer, type CmComposerHandle } from './agent/CmComposer';
 import { QueueTray } from './agent/QueueTray';
 import { BootStallRow } from './BootStall';
+import { NoAgentPane } from './NoAgentPane';
 import { InboxTray } from './agent/InboxTray';
 import { AskRow } from './agent/AskRow';
 import type { HumanGateView } from '../../shared/human-gates';
@@ -340,7 +341,7 @@ export function StructuredView({ workspaceId, isActive }: Props) {
       {session?.oversizedMemory?.length ? (
         <MemorySizeBanner files={session.oversizedMemory} />
       ) : null}
-      <MessageList session={session} canResume={canResume} noAgent={noAgent} />
+      {noAgent ? <NoAgentPane workspaceId={workspaceId} isActive={isActive} /> : <MessageList session={session} canResume={canResume} />}
       {/* A4 extension point: permission dialog(s) for parked canUseTool calls.
           Rendered as an overlay above the list. */}
       <PermissionSlot session={session} workspaceId={workspaceId} />
@@ -401,12 +402,9 @@ function BgTaskIcon() {
 function MessageList({
   session,
   canResume,
-  noAgent,
 }: {
   session: AgentSession | undefined;
   canResume?: boolean;
-  /** #612: a command owns this workspace — no agent session, ever (empty state says so). */
-  noAgent?: boolean;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   // The sized inner wrapper. A ResizeObserver on it drives follow-mode scrolling
@@ -745,24 +743,20 @@ function MessageList({
             </svg>
           </div>
           <div className="av-empty-title">
-            {noAgent
-              ? 'No agent session by design'
-              : session
+            {session
               ? 'Session ready'
               : canResume
                 ? 'Resume your session'
                 : 'Start a structured session'}
           </div>
           <div className="av-empty-desc">
-            {noAgent
-              ? 'This workspace runs a command (the Run button), not an agent: it owns a fan-out run, mail to it is read by the command, and nothing here starts an agent.'
-              : !session && canResume
+            {!session && canResume
               ? 'Previous session found — your next message resumes it. The agent keeps its memory; earlier messages aren’t re-shown here.'
               : 'Send a message to start the agent — replies, tool activity and diffs render natively here.'}
           </div>
-          {!noAgent && <div className="av-empty-hint">
+          <div className="av-empty-hint">
             <kbd>Enter</kbd> to send · <kbd>Shift</kbd>+<kbd>Enter</kbd> for a new line
-          </div>}
+          </div>
         </div>
       ) : (
         <div

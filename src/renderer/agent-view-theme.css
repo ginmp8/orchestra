@@ -3729,3 +3729,68 @@ h6.av-md-h {
 .av-boot-wedged .av-boot-stall-restart {
   color: var(--av-assistant-ink); background: var(--av-error); border-color: var(--av-error);
 }
+
+/* ============================================================================
+ * NO-AGENT PANE (#612) — the dashboard of a workspace that runs a command, not an agent.
+ * Tokens only, so the light palette follows. Component: components/NoAgentPane.tsx.
+ * ==========================================================================*/
+.av-noagent {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column;
+  color: var(--av-text); font-size: var(--av-fs-body);
+}
+.av-noagent > * { flex-shrink: 0; } /* the pane scrolls as a whole: nothing inside is squeezed (a shrunk table clips its rows) */
+.av-noagent-empty { align-items: center; justify-content: center; color: var(--av-text-dim); font-size: var(--av-fs-small); }
+.av-noagent-head {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 12px 16px;
+  border-bottom: 1px solid var(--av-hairline);
+}
+.av-noagent-head h1 { margin: 0; font-size: var(--av-fs-h); font-weight: 650; letter-spacing: -0.011em; }
+.av-noagent-cmd { font-family: var(--av-mono); font-size: var(--av-fs-small); color: var(--av-text-dim); min-width: 0; overflow-wrap: anywhere; }
+.av-noagent-grow { flex: 1; }
+.av-noagent-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: var(--av-fs-small); color: var(--av-text-dim); font-variant-numeric: tabular-nums; }
+.av-noagent-chip {
+  display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 999px; white-space: nowrap;
+  border: 1px solid var(--av-hairline-strong); font-size: var(--av-fs-small); color: var(--av-text-dim);
+}
+.av-noagent-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--av-text-faint); }
+.av-noagent-live { color: var(--av-text); }
+.av-noagent-live .av-noagent-dot { background: var(--av-add); }
+.av-noagent-sum {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1px;
+  background: var(--av-hairline); border-bottom: 1px solid var(--av-hairline);
+}
+.av-noagent-tile { background: var(--av-surface); padding: 12px 16px; display: flex; flex-direction: column; gap: 4px; }
+.av-noagent-k { font-size: var(--av-fs-caption); text-transform: uppercase; letter-spacing: 0.06em; color: var(--av-text-dim); }
+.av-noagent-v { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.av-noagent-v-warn { color: var(--av-warn); }
+.av-noagent-prog { height: 6px; border-radius: 3px; background: var(--av-surface-sunken); overflow: hidden; }
+.av-noagent-prog > i { display: block; height: 100%; background: var(--av-add); }
+.av-noagent-tablewrap { overflow-x: auto; }
+.av-noagent-table { border-collapse: collapse; width: 100%; font-size: var(--av-fs-body); }
+.av-noagent-table th {
+  text-align: left; font-weight: 500; padding: 8px 16px; border-bottom: 1px solid var(--av-hairline);
+  font-size: var(--av-fs-caption); text-transform: uppercase; letter-spacing: 0.06em; color: var(--av-text-dim); white-space: nowrap;
+}
+.av-noagent-table td { padding: 8px 16px; border-bottom: 1px solid var(--av-hairline); vertical-align: top; }
+.av-noagent-num { font-family: var(--av-mono); font-size: var(--av-fs-code); white-space: nowrap; }
+.av-noagent-why { margin-top: 2px; font-size: var(--av-fs-small); color: var(--av-text-dim); }
+.av-noagent-state { display: inline-block; padding: 1px 8px; border-radius: 999px; border: 1px solid currentColor; font-size: var(--av-fs-small); white-space: nowrap; }
+.av-noagent-state-merged { color: var(--av-add); }
+.av-noagent-state-nominated { color: var(--av-assistant); }
+.av-noagent-state-started { color: var(--av-warn); }
+.av-noagent-state-parked { color: var(--av-error); }
+.av-noagent-state-planned { color: var(--av-text-dim); }
+.av-noagent-details { border-top: 1px solid var(--av-hairline); }
+.av-noagent-details > summary { padding: 10px 16px; cursor: pointer; font-size: var(--av-fs-small); color: var(--av-text-dim); }
+.av-noagent-log {
+  font-family: var(--av-mono); font-size: var(--av-fs-code); line-height: 1.55; background: var(--av-surface-sunken);
+  padding: 10px 0; overflow: auto; max-height: min(60vh, 520px); min-height: 120px;
+}
+.av-noagent-ln { display: grid; grid-template-columns: 64px 1fr; gap: 10px; padding: 0 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.av-noagent-t { color: var(--av-text-faint); font-variant-numeric: tabular-nums; }
+.av-noagent-noise { color: var(--av-text-dim); font-style: italic; }
+.av-noagent-tone-ok { color: var(--av-add); }
+.av-noagent-tone-err { color: var(--av-error); }
+.av-noagent-tone-warn { color: var(--av-warn); }
+.av-noagent-tone-dim { color: var(--av-text-dim); }
+.av-noagent[data-kind="script"] .av-noagent-log { max-height: max(200px, calc(100vh - 320px)); } /* a plain script: the log IS the pane */

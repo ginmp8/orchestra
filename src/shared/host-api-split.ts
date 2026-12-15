@@ -199,6 +199,7 @@ export const FRONTEND_ONLY_API_METHODS: readonly string[] = [
   'runScriptStop',
   'runScriptScrollback',
   'runScriptStatus',
+  'noAgentPane',
   'openSelfTuneReport',
   'voiceAvailable',
   'voiceStart',
