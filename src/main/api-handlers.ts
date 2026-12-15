@@ -68,6 +68,7 @@ import {
   isRunning,
 } from './pty';
 import { setActiveWorkspace } from './hibernation.ts';
+import './call-tools-overrides.ts'; // #900: registers the /call adapters of repo set-scripts / review apply-patch / repo add
 import { configureHostdFocus, setActiveWorkspace as setHostdActiveWorkspace } from './hostd-focus.ts';
 import { sampleResources } from './resources';
 import { getHookSocketPath } from './hooks-server';
