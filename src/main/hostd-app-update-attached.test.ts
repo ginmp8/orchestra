@@ -8,7 +8,7 @@ import { installForwarders, DAEMON_PUSH_DROPPED } from './hostd-methods.ts';
 import { bindDaemonBuild, clientHandshake, serverHandshake } from './hostd-handshake-wiring.ts';
 import { createAppStrip } from './app-strip.ts';
 import { createAppUpdateMonitor } from './app-update.ts';
-import { createRelauncher } from './app-relaunch.ts';
+import { createRelauncher, relaunchAppAndDaemon } from './app-relaunch.ts';
 import { appUpdateTitle, type AppUpdateState, type RelaunchRole } from '../shared/app-update.ts';
 import { HOST_API_METHODS } from '../shared/host-api-split.ts';
 
@@ -96,7 +96,7 @@ test('F2 (must-FAIL arm): an app that never binds the sink keeps a strip blind t
 test('index.ts wires it: app-local members override the forwarders, the monitor starts in the client, the daemon\'s own strip push is dropped; both members are HOST methods (so the override is needed)', () => {
   const index = fs.readFileSync(path.join(root, 'src/main/index.ts'), 'utf8');
   assert.match(index, /installForwarders\(ipcMain, link, METHOD_IPC_CHANNELS, \{ \.\.\.terminals, \.\.\.appLocal \}\)/);
-  assert.match(index, /appLocal[^\n]*appUpdateState: \(\) => appUpdateState\(\), relaunchInstalled: \(\) => relaunchInstalled\(\)/);
+  assert.match(index, /appLocal[^\n]*appUpdateState: \(\) => appUpdateState\(\), relaunchInstalled: \(\) => relaunchAppAndDaemon\(\{[^\n]*callDaemon: \(\) => link\.call\('relaunchInstalled', \[\]\), relaunchLocal: relaunchInstalled,/);
   assert.match(index, /watchInstalledApp\(\);\n[^\n]*installForwarders/);
   assert.match(index, /if \(DAEMON_PUSH_DROPPED\.includes\(channel\)\) return;/);
   assert.match(index, /stopAppUpdate\(\);\n\s*hostdLink\.close\(\)/);
@@ -104,4 +104,30 @@ test('index.ts wires it: app-local members override the forwarders, the monitor 
   for (const m of ['appUpdateState', 'relaunchInstalled']) assert.ok(HOST_API_METHODS.includes(m), `${m} is a host member (forwarded unless overridden)`);
   const host = fs.readFileSync(path.join(root, 'src/main/app-update-host.ts'), 'utf8');
   assert.match(host, /bindDaemonBuild\(setDaemonBuild\)/);
+});
+
+test('the REAL table has no channel for relaunchInstalled (registrar-only): the app-local override still takes the click — it rode to the daemon before', async () => {
+  const app = relauncher('app'), daemon = relauncher('hostd');
+  const ipc = fakeIpc();
+  const client = { call: async (m: string) => (m === 'relaunchInstalled' ? daemon.relaunchInstalled() : null) };
+  installForwarders(ipc, client, { listWorkspaces: 'workspaces:list' }, { relaunchInstalled: () => app.relaunchInstalled() });
+  await ipc.handlers.get('appUpdate:relaunch')!({});
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual([app.c.exec, app.c.quits, daemon.c.unit], [1, 1, 0]);
+});
+
+test('relaunchAppAndDaemon: with an update the daemon is asked FIRST, then the app relaunches; with none only the local answer', async () => {
+  const seq: string[] = [];
+  const mk = (kind: AppUpdateState['kind'], fail = false) => relaunchAppAndDaemon({
+    updateKind: () => kind,
+    callDaemon: async () => { seq.push('daemon'); if (fail) throw new Error('gone'); },
+    relaunchLocal: () => { seq.push('app'); return { ok: true }; },
+    log: () => {},
+  });
+  assert.deepEqual(await mk('installed'), { ok: true });
+  assert.deepEqual(seq.splice(0), ['daemon', 'app']);
+  await mk('installed', true);
+  assert.deepEqual(seq.splice(0), ['daemon', 'app'], 'a daemon that does not answer never blocks the app relaunch');
+  await mk('none');
+  assert.deepEqual(seq.splice(0), ['app']);
 });

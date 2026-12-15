@@ -60,7 +60,7 @@ export function installForwarders(ipc: IpcRegister, client: ClientLike, tableCha
   }
   const local: string[] = [];
   for (const [member, run] of Object.entries(terminals)) {
-    const channel = tableChannels[member];
+    const channel = tableChannels[member] ?? HOST_REGISTRAR_CHANNELS[member]; // relaunchInstalled has only a registrar channel: without it the click rode to the daemon
     if (!channel) continue;
     ipc.removeHandler(channel);
     ipc.handle(channel, (_e, ...args) => run(...args));

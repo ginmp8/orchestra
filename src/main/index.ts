@@ -212,6 +212,7 @@ import { syncAllRepos } from './repo-sync';
 import { humanGateResolveHandler } from './human-gates';
 import { registerMemoryBannerIpc } from './memory-banner-host';
 import { registerAppUpdateIpc, watchInstalledApp, stopAppUpdate, appUpdateState, relaunchInstalled } from './app-update-host';
+import { relaunchAppAndDaemon } from './app-relaunch';
 import { registerClaudeCodeUpdateIpc } from './claude-code-update-host';
 import { apiHandlers, METHOD_IPC_CHANNELS, openUrlExternally } from './api-handlers';
 import { probeDependencies } from './deps';
@@ -542,8 +543,8 @@ async function createClientWindow(link: HostdClient): Promise<void> {
     pathDelimiter: path.delimiter,
     envPath: process.env.PATH ?? '',
   });
-  // #846: « Nouvelle version installée » answers about THIS app (vs the daemon's build from the hello) and « Relancer » relaunches THIS app only
-  const appLocal: Record<string, (...args: any[]) => unknown> = { appUpdateState: () => appUpdateState(), relaunchInstalled: () => relaunchInstalled() };
+  // #846: « Nouvelle version installée » answers about THIS app (vs the daemon's build from the hello); « Relancer » restarts the daemon unit, then relaunches THIS app
+  const appLocal: Record<string, (...args: any[]) => unknown> = { appUpdateState: () => appUpdateState(), relaunchInstalled: () => relaunchAppAndDaemon({ updateKind: () => appUpdateState().kind, callDaemon: () => link.call('relaunchInstalled', []), relaunchLocal: relaunchInstalled, log: (m) => log.info(m) }) };
   watchInstalledApp();
   const { forwarded, local } = installForwarders(ipcMain, link, METHOD_IPC_CHANNELS, { ...terminals, ...appLocal });
   log.info(`attached to the daemon: ${forwarded.length} host channel(s) forwarded, ${local.length} terminal channel(s) run in the app`);
