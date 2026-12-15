@@ -39,7 +39,7 @@ export const CLI_ALIASES: Readonly<Record<string, CliAlias>> = {
   accounts: { noun: 'account', verb: '*' },
   repos: { noun: 'repo', verb: '*' },
   'add-repo': { noun: 'repo', verb: 'add', keepsLegacy: true },
-  'migrate-account': { noun: 'account', verb: 'migrate' },
+  'migrate-account': { noun: 'account', verb: 'migrate', keepsLegacy: true },
 };
 
 export const isOldVerb = (name: string): boolean => Object.prototype.hasOwnProperty.call(CLI_ALIASES, name);

@@ -1,6 +1,6 @@
 {
   "name": "orchestra",
-  "version": "0.5.433",
+  "version": "0.5.434",
   "description": "Run parallel Claude Code agents in isolated git worktrees",
   "license": "Apache-2.0",
   "author": "Lucas Mas",
@@ -116,6 +116,8 @@
     "test:accounts-admin": "pnpm run build:cli && node --experimental-strip-types --no-warnings --import ./scripts/.r2-register.mjs scripts/e2e-accounts-admin.mjs",
     "test:cli-grammar": "pnpm run build:cli && node --experimental-strip-types --no-warnings --import ./scripts/.r2-register.mjs scripts/e2e-cli-grammar.mjs",
     "test:accounts-admin-mutants": "node scripts/accounts-admin-mutants.mjs",
+    "test:cli-settings": "pnpm run build:cli && node --experimental-strip-types --no-warnings --import ./scripts/.r2-register.mjs scripts/e2e-cli-settings.mjs",
+    "test:cli-settings-mutants": "node scripts/cli-settings-mutants.mjs",
     "test:slack-context-mutants": "node scripts/slack-context-mutants.mjs",
     "test:browser-forward-mutants": "node scripts/browser-forward-mutants.mjs",
     "test:cli-aliases-mutants": "node scripts/cli-aliases-mutants.mjs",
