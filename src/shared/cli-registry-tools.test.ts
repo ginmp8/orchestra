@@ -48,25 +48,34 @@ test('#900 C1 — each repo / review / ticket verb is ONE registry entry on a ho
   for (const s of ['onReposUpdate', 'onRepoSyncState', 'onTicketsUpdate']) {
     assert.ok(HOST_PUSH_SUBSCRIPTIONS.includes(s));
     assert.ok(!TOOLS_REGISTRY_ENTRIES.some((e) => e.method === s), `${s} is not claimed by #900`);
+    assert.ok(PENDING_METHODS.includes(s), `${s} stays pending (not mine to take)`);
   }
+  // registered xor pending, over everything the ticket owns; and the registry holds each of its rows exactly once
+  for (const m of MINE) assert.equal(CLI_REGISTRY.filter((e) => e.method === m).length, 1, `${m} registered exactly once`);
 });
 
-test("#900 C1 — every row's args + target match the real OrchestraAPI member's parameters (a wrong arity = a call the host handler mis-reads)", () => {
+/** The two OBJECT parameters the registry's arg types cannot carry: their flags are folded back by src/main/call-tools-overrides.ts (own test). */
+const FOLDED: Record<string, string[]> = { setRepoScripts: ['repoPath', 'setup', 'run', 'archive'], applyReviewPatch: ['target', 'mode', 'patch', 'paths'] };
+
+test("#900 C1 — every row's args + target match the real OrchestraAPI member's parameters (a wrong order = a call the host handler mis-reads)", () => {
   const params = apiParams();
   for (const e of TOOLS_REGISTRY_ENTRIES) {
     const p = params.get(e.method);
     assert.ok(p, `${e.method} is an OrchestraAPI member`);
-    if (e.targetRequired) assert.equal(p[0], 'id', `${e.method}: the target is the workspace id, first`);
-    assert.deepEqual(e.args.map((a) => a.name), e.targetRequired ? p.slice(1) : p, `${e.noun} ${e.verb}: arg names + order = the parameters of ${e.method}`);
+    const names = e.args.map((a) => a.name);
+    if (e.targetRequired) {
+      assert.equal(p[0], 'id', `${e.method}: the target is the workspace id, first`);
+      assert.deepEqual(e.args[0], { name: 'target', type: 'workspace', required: true, positional: true }, `${e.verb}: args[0] is the target`);
+    } else assert.ok(!names.includes('target'), `${e.verb}: no target arg on a row that takes none`);
+    const expected = FOLDED[e.method] ?? (e.targetRequired ? ['target', ...p.slice(1)] : p);
+    assert.deepEqual(names, expected, `${e.noun} ${e.verb}: arg names + order = the parameters of ${e.method}`);
     assert.ok(e.help.length > 8 && !e.help.includes('\n'), `${e.noun} ${e.verb} has a one-line help`);
     assert.equal(e.secret, false);
-    // required args never follow an optional one (the grammar is positional-first)
-    const pos = e.args.filter((a) => a.positional);
-    assert.deepEqual(pos, [...pos].sort((a, b) => Number(b.required) - Number(a.required)), `${e.verb}: optional positional after required`);
+    // optional flags carry the default the route fills in (null = "not given")
+    for (const a of e.args.filter((x) => !x.required)) assert.notEqual(a.default, undefined, `${e.verb} --${a.name} has a default`);
   }
-  // the workspace-id parameter is exactly what `targetRequired` stands for
-  for (const [m, wsFirst] of [['getDiffStats', true], ['getReviewDiff', true], ['switchBranch', true], ['retrySetup', true], ['readSetupLog', true], ['addRepo', false], ['spawnFromTicket', false], ['getWorktreeSizes', false]] as const) {
-    assert.equal(TOOLS_REGISTRY_ENTRIES.find((e) => e.method === m)!.targetRequired, wsFirst, `${m} targetRequired`);
+  for (const [m, target] of [['getDiffStats', true], ['getReviewDiff', true], ['switchBranch', true], ['retrySetup', true], ['readSetupLog', true], ['addRepo', false], ['spawnFromTicket', false], ['getWorktreeSizes', false]] as const) {
+    assert.equal(TOOLS_REGISTRY_ENTRIES.find((e) => e.method === m)!.targetRequired, target, `${m} targetRequired`);
   }
 });
 

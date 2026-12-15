@@ -1,4 +1,4 @@
-// The two user-chosen default reasoning efforts (see CONTEXT.md "Default
+// The two user-chosen default reasoning efforts (see GLOSSARY.md "Default
 // effort"), the sibling of model-defaults.ts: one for workspaces a human
 // creates, one for agents spawned by an agent. Pure, so the rules are testable
 // without Electron.

@@ -4,7 +4,7 @@ One SQLite database per `ORCHESTRA_HOME` at `<home>/bus.sqlite` holding every
 fleet message in total order. **The bus is the source of truth; the GitHub
 ledger is a projection** — see `docs/adr/0002-fleet-bus-sqlite-source-of-truth.md`.
 Vocabulary (Mission / Vague / Lot / Relève / Accusé / Réveil / Ruling / Digest)
-is `CONTEXT.md`; ruling Q13 on #108 puts **English in code and CLI**, French in
+is `GLOSSARY.md`; ruling Q13 on #108 puts **English in code and CLI**, French in
 prose/UI, so the verbs are `send / check / ack / openGate / resolveGate`.
 
 Schema and delivery model are lifted from [stablyai/orca](https://github.com/stablyai/orca)
@@ -1678,7 +1678,7 @@ asserts a `SCHEMA_VERSION` floor (>= 7), never an absolute.
 ## Fleet PAUSE — host-enforced, durable on the bus (#252, ADR 0003, wave D ledger #261)
 
 A **Pause dure** of a run (and every descendant run) is a bus state the host enforces; glossary in
-`CONTEXT.md` §Pause, rationale in `docs/adr/0003-fleet-pause-host-enforced-on-the-bus.md`. This section is the
+`GLOSSARY.md` §Pause, rationale in `docs/adr/0003-fleet-pause-host-enforced-on-the-bus.md`. This section is the
 **state + gates** half (D1a); the **host trap** (snapshot ref, Bilan de pause, interrupt, kill — D1b) is a separate
 module that consumes the seams below.
 
@@ -2919,7 +2919,7 @@ must-FAIL mutants, `--selftest` = every judge clause reddens, `--repo <tree>` = 
 
 ## Relance — a member is nudged when its Reliquats end (#427, spec #426)
 
-**What.** A **Relance** is ONE host-triggered session turn that CARRIES ITS REASON (term in `CONTEXT.md`): unlike a Réveil (`orchestra check …`, no content) it says why; unlike an Avis de tâche it comes from the host, not the CLI.
+**What.** A **Relance** is ONE host-triggered session turn that CARRIES ITS REASON (term in `GLOSSARY.md`): unlike a Réveil (`orchestra check …`, no content) it says why; unlike an Avis de tâche it comes from the host, not the CLI.
 #427 is trigger 1 — a fleet member that is **idle with a dispatched, unfinished task** gets a turn when one of its **Reliquats ends** (the 2026-11-10 incident: a detached test chain finished, nothing woke the agent). The primitive
 (`buildRelance` / `isRelance`) is what #428 (the asleep vague, below) reuses; nothing of #429 (human step) is here.
 

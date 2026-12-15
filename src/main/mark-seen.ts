@@ -1,4 +1,4 @@
-// The human looked at a workspace — on the desktop or through the Accès mobile (#337, CONTEXT.md « Non lu »): clears the bell and
+// The human looked at a workspace — on the desktop or through the Accès mobile (#337, GLOSSARY.md « Non lu »): clears the bell and
 // resolves an en attente workspace to idle. ONE definition for both surfaces (was inline in api-handlers.ts).
 
 import { platform } from './platform';

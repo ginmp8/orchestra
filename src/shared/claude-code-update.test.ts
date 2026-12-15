@@ -51,7 +51,7 @@ test('the notice in words: nothing when there is nothing to say; each state name
   assert.match(done.note, /celles en cours gardent 2\.1\.310 jusqu’à leur prochain démarrage/);
   const failed = claudeCodeUpdateCopy({ kind: 'failed', installed: '2.1.310', published: '2.1.322', error: 'Error: boom' })!;
   assert.deepEqual([failed.tone, failed.icon, failed.strip, failed.error, failed.action, failed.actionLabel], ['error', '!', 'Mise à jour impossible', 'Error: boom', 'update', 'Réessayer']);
-  // CONTEXT.md: « nouvelle version » is ambiguous between Orchestra's and Claude Code's — never in this notice
+  // GLOSSARY.md: « nouvelle version » is ambiguous between Orchestra's and Claude Code's — never in this notice
   for (const s of [{ kind: 'available', installed: '1.0.0', published: '1.0.1' }, { kind: 'running', installed: '1.0.0', published: '1.0.1' }, { kind: 'installed', from: '1.0.0', version: '1.0.1' }] as const) assert.doesNotMatch(JSON.stringify(claudeCodeUpdateCopy(s)), /nouvelle version/i);
 });
 

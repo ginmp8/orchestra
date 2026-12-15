@@ -55,7 +55,7 @@ const EFFORT_OPTIONS: { value: EffortDefault; label: string }[] = [
   ...EFFORT_LEVELS.map((l) => ({ value: l, label: EFFORT_LABELS[l] })),
 ];
 
-/** The two default models and efforts (CONTEXT.md "Default model" / "Default
+/** The two default models and efforts (GLOSSARY.md "Default model" / "Default
  *  effort"). A change applies to workspaces created AFTERWARDS only — each
  *  workspace keeps the model and effort it was created with, and its deck bar
  *  still switches them. */
