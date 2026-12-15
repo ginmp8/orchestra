@@ -161,6 +161,12 @@ export interface HostRoleResult {
   holder: HostLockRecord | null;
 }
 
+/** The role `kind` WOULD get now, without taking anything (#461: the app checks whether a daemon holds the lock before it starts one). */
+export function peekHostRole(kind: ProcessKind, deps: HostLockDeps): HostRole {
+  const own = ownRecord(deps);
+  return decideHostRole({ lockRecord: readLock(hostLockPath(deps.home)), probe: probePid(deps), ownIdentity: { ...own, kind } });
+}
+
 /** The ONE role decision of a starting process (c1 of the run): read the host lock, decide, and — only for `host` — hold it. */
 export function acquireHostRole(kind: ProcessKind, deps: HostLockDeps): HostRoleResult {
   const file = hostLockPath(deps.home);
