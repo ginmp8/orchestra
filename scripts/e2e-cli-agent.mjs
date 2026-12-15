@@ -1,7 +1,7 @@
 // #896 (CLI 2/10, parent #890) — the `agent` noun, driven through the REAL host handlers (`apiHandlers`) and the REAL session manager
 // (`agent-sdk.ts`) with a stub CLI standing in for `claude` (zero tokens). One arm per acceptance criterion (ONE arm per process — module state is global).
-// The /call route + built CLI are #904's: `callAgent` below maps argv → registry entry → `apiHandlers[entry.method](target, ...args)` and journals writes exactly
-// as the route's contract says; CONNECT swaps it for the built `orchestra agent …`. NOT VERIFIED here: the generated grammar, the socket route.
+// Every verb goes through the BUILT CLI (dist-electron/cli.js — `pnpm run build:cli` first) → a unix socket serving #904's REAL `/call` route (dispatchCallRequest: session-key
+// registry, registry check, the real apiHandlers, the call journal file). No window, zero tokens: a stub CLI stands in for `claude`.
 //
 //   send_history      1  A `agent send` B → B's session takes the prompt, answers; `agent history` shows prompt + answer
 //   interrupt_rewind  2  `agent interrupt` ends a running turn; `agent rewind-preview` then `agent rewind` cut the conversation as the window's rewind does
@@ -14,6 +14,8 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
+import http from 'node:http';
+import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -44,7 +46,8 @@ initPlatform({
 const { store } = await import(`${REPO}/src/main/store.ts`);
 const sdk = await import(`${REPO}/src/main/agent-sdk.ts`);
 const act = await import(`${REPO}/src/main/activity.ts`);
-const { apiHandlers } = await import(`${REPO}/src/main/api-handlers.ts`);
+const { dispatchCallRequest } = await import(`${REPO}/src/main/call-route-host.ts`);
+const { registerSessionKey } = await import(`${REPO}/src/main/session-identity-host.ts`);
 const { AGENT_REGISTRY_ENTRIES } = await import(`${REPO}/src/shared/cli-registry-agent.ts`);
 const { HOST_API_METHODS } = await import(`${REPO}/src/shared/host-api-split.ts`);
 
@@ -61,26 +64,34 @@ for (const id of [A, B]) {
 }
 const ws = (id) => store.getWorkspace(id);
 
-// ── the route's contract, emulated (#904 owns the real one): argv → entry → handler, one journal line per write ──
-const journal = [];
-const coerce = (arg, raw) => {
-  if (arg.type === 'number') return Number(raw);
-  if (arg.type === 'boolean') return raw === true || raw === 'true' || raw === 'on';
-  if (arg.type === 'json') return typeof raw === 'string' ? JSON.parse(raw) : raw;
-  return raw;
-};
+// ── the built CLI → a socket serving the real /call route ──
+const CLI = path.join(REPO, 'dist-electron', 'cli.js');
+if (!fs.existsSync(CLI)) { console.log(JSON.stringify({ arm: ARM, ok: false, error: `${CLI} missing — pnpm run build:cli` })); process.exit(3); }
+const sock = path.join(tmpHome, 'orch.sock');
+const server = http.createServer((req, res) => {
+  let data = '';
+  req.on('data', (c) => { data += c; });
+  req.on('end', async () => {
+    let out = {};
+    try { out = req.url === '/call' ? await dispatchCallRequest(JSON.parse(data || '{}')) : {}; } catch (e) { out = { ok: false, error: String(e?.message ?? e) }; }
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify(out));
+  });
+});
+await new Promise((r) => server.listen(sock, r));
+registerSessionKey(A, 'key-of-A-0123456789'); // A is a live session the host vouches for (ADR 0008)
+const journalFile = path.join(process.env.ORCHESTRA_HOME, 'call-journal.jsonl');
+const journalLines = () => (fs.existsSync(journalFile) ? fs.readFileSync(journalFile, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+const journal = { get length() { return journalLines().length; }, slice: (n) => journalLines().slice(n), map: (f) => journalLines().map(f), every: (f) => journalLines().every(f) };
+const runCli = (args) => new Promise((resolve) => {
+  execFile(process.execPath, [CLI, ...args], { env: { PATH: process.env.PATH, HOME: tmpHome, ORCHESTRA_HOME: process.env.ORCHESTRA_HOME, ORCHESTRA_SOCK: sock, ORCHESTRA_WS_ID: A, ORCHESTRA_SESSION_KEY: 'key-of-A-0123456789', NO_COLOR: '1' }, cwd: tmpHome, encoding: 'utf8', maxBuffer: 64 << 20 },
+    (err, stdout, stderr) => resolve({ code: err ? (typeof err.code === 'number' ? err.code : 1) : 0, stdout, stderr }));
+});
+/** `orchestra agent <verb> [target] <argv…> --json` as the caller `caller` (always A here): the parsed JSON value, or a throw carrying stderr (non-zero exit). */
 async function callAgent(caller, verb, target, argv = []) {
-  const e = AGENT_REGISTRY_ENTRIES.find((x) => x.verb === verb);
-  if (!e) throw new Error(`no agent verb ${verb}`);
-  if (e.targetRequired && !target) throw new Error(`agent ${verb}: target required`);
-  const args = e.args.map((a, i) => (argv[i] === undefined ? undefined : coerce(a, argv[i])));
-  while (args.length && args[args.length - 1] === undefined) args.pop();
-  let outcome = 'ok', reason;
-  try {
-    const r = await apiHandlers[e.method](...(e.targetRequired ? [target, ...args] : args));
-    return JSON.parse(JSON.stringify(r ?? null)); // `--json`: one JSON value
-  } catch (err) { outcome = 'refused'; reason = err instanceof Error ? err.message : String(err); throw err; }
-  finally { if (e.writes) journal.push({ at: Date.now(), caller, method: e.method, target: e.targetRequired ? target : undefined, outcome, ...(reason ? { reason } : {}) }); }
+  const r = await runCli(['agent', verb, ...(target ? [target] : []), ...argv.map(String), '--json']);
+  if (r.code !== 0) throw new Error(r.stderr.trim() || `exit ${r.code}`);
+  return JSON.parse(r.stdout);
 }
 
 // ── stub CLI: one `result` per consumed prompt; `hold` parks the turn until interrupt; /compact answers with a compact_boundary ──
@@ -171,7 +182,7 @@ if (ARM === 'send_history') {
   const prev = users.find((e) => String(e.text).includes('keep-this'));
   const prev2 = await callAgent(A, 'rewind-preview', B, [target?.rewindId]);
   const histBefore = (await callAgent(A, 'history', B)).length;
-  const res = await callAgent(A, 'rewind', B, [target?.rewindId, prev?.rewindId]);
+  const res = await callAgent(A, 'rewind', B, [target?.rewindId, '--prevRewindId', prev?.rewindId]);
   const rewindEv = evs(B, 'session/rewind').filter((e) => e.rewindId === target?.rewindId);
   const h3 = await callAgent(A, 'history', B);
   const has = (h, t) => h.some((e) => e.type === 'user-message' && String(e.text).includes(t));
@@ -254,7 +265,7 @@ if (ARM === 'send_history') {
     ['queue-edit', ['nope', 'x']], ['queue-move', ['nope', '1']], ['queue-coalesce', ['nope', 'true']], ['tasks-stop', ['nope']], ['tasks-background', []],
     ['status', []], ['remote-control', ['false']],
     ['run-bash', ['true']], ['queue-add', ['held']], ['queue-flush', []], ['queue-drop', ['no-such-held']], ['mcp-refresh', []], ['mcp-reconnect', ['none']], ['mcp-toggle', ['none', 'false']],
-    ['permission-reply', ['no-such-request', '{"behavior":"deny"}']], ['answer', ['no-such-request', '{"kind":"permission","behavior":"deny"}']], ['clear', []], ['send', ['after-clear']],
+    ['clear', []], ['send', ['after-clear']],
   ];
   const results = {}; let allJson = true; const failures = [];
   for (const [verb, argv] of runs) {
@@ -274,6 +285,6 @@ if (ARM === 'send_history') {
     refusedLine.length === 1 && refusedLine[0].outcome === 'refused' && !!refusedLine[0].reason && journal.every((j) => j.caller === A && typeof j.method === 'string' && j.at > 0);
 }
 
-clearInterval(keepalive); clearInterval(tap);
+clearInterval(keepalive); clearInterval(tap); server.close();
 console.log(JSON.stringify({ ...out, ok }));
 process.exit(ok ? 0 : 1);

@@ -1,4 +1,4 @@
-// « Mise à jour disponible » (Lucas 2026-11-10, CONTEXT.md): a Claude Code version is published that is newer than the one installed on
+// « Mise à jour disponible » (Lucas 2026-11-10, GLOSSARY.md): a Claude Code version is published that is newer than the one installed on
 // this machine. PURE: the version compare, the state, the words. Monitor: src/main/claude-code-update.ts; host: claude-code-update-host.ts.
 
 export type ClaudeCodeUpdateState =

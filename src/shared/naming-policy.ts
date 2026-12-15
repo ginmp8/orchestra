@@ -5,7 +5,7 @@
 import { roleOfName } from './fleet-roles.ts';
 import type { Workspace } from './types.ts';
 
-/** Rôle prefixes of a spawned agent's name (CONTEXT.md "Rôle"). */
+/** Rôle prefixes of a spawned agent's name (GLOSSARY.md "Rôle"). */
 export const ROLES = ['ops', 'impl', 'verif', 'review', 'explo', 'scribe', 'accept'] as const;
 export type Role = (typeof ROLES)[number];
 

@@ -1,10 +1,12 @@
 // #896 (CLI 2/10, parent #890, ADR 0016) — the `agent` noun: another agent's session driven the way the window's Agent view drives it.
-// One entry per host method; the target workspace id (resolved by the host) is the handler's FIRST argument, `args` are the rest.
-import type { CliRegistryEntry, CliRegistryArg } from './cli-registry.ts';
+// One entry per host method; a targetRequired entry's args[0] is the target (`workspace`, filled by the /call route), the rest follow in handler order.
+// permission-reply / answer (agentSdkPermissionReply / agentSdkAnswerableReply) are #897's (`answerForHuman`).
+import type { CliArg, CliRegistryEntry } from './cli-registry.ts';
 
-const a = (name: string, type: CliRegistryArg['type'], positional = true, required = true): CliRegistryArg => ({ name, type, required, positional });
-const entry = (verb: string, method: string, help: string, args: CliRegistryArg[] = [], o: { writes?: boolean; targetRequired?: boolean } = {}): CliRegistryEntry => ({
-  noun: 'agent', verb, method, args, writes: o.writes ?? true, secret: false, targetRequired: o.targetRequired ?? true, help,
+const a = (name: string, type: CliArg['type'], positional = true, required = true): CliArg => ({ name, type, required, positional });
+const T = (): CliArg => ({ name: 'target', type: 'workspace', required: true, positional: true });
+const entry = (verb: string, method: string, help: string, args: CliArg[] = [], o: { writes?: boolean; targetRequired?: boolean } = {}): CliRegistryEntry => ({
+  noun: 'agent', verb, method, args: (o.targetRequired ?? true) ? [T(), ...args] : args, writes: o.writes ?? true, secret: false, targetRequired: o.targetRequired ?? true, help,
 });
 const read = { writes: false } as const;
 
@@ -20,8 +22,6 @@ export const AGENT_REGISTRY_ENTRIES: readonly CliRegistryEntry[] = [
   entry('compact', 'agentSdkCompact', 'compact the agent\'s context (the composer\'s /compact [focus]); queued behind a running turn', [a('instructions', 'string', true, false)]),
   entry('run-bash', 'agentSdkRunBash', 'run a composer `!command` in the agent\'s worktree (output is context for its next turn)', [a('command', 'string')]),
   entry('status', 'agentSdkStatus', 'render /status in the agent\'s transcript (account, auth, model, session ids)'),
-  entry('permission-reply', 'agentSdkPermissionReply', 'answer a parked permission request ({behavior:"allow"|"deny",…} as JSON)', [a('requestId', 'string'), a('reply', 'json')]),
-  entry('answer', 'agentSdkAnswerableReply', 'answer a parked question / dialog / elicitation as JSON', [a('requestId', 'string'), a('answer', 'json')]),
   // the prompt queue — the tray of prompts parked behind the running turn
   entry('queue-list', 'agentSdkQueueList', 'the prompts parked behind the running turn, in delivery order (what the queue tray shows)', [], read),
   entry('queue-remove', 'agentSdkQueueRemove', 'cancel a parked prompt (false = it already drained)', [a('id', 'string')]),

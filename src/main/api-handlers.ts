@@ -936,10 +936,10 @@ export const apiHandlers: ApiHandlerTable = {
   },
 
   agentSdkRewind: async (wsId, rewindId, prevRewindId) =>
-    sdkRewind(wsId, rewindId, prevRewindId),
+    sdkRewind(wsId, rewindId, prevRewindId ?? undefined), // #896: null from the CLI
 
   agentSdkRewindPreview: async (wsId, rewindId) => sdkRewindPreview(wsId, rewindId),
-  agentSdkFork: async (wsId, upToMessageId, title) => sdkFork(wsId, upToMessageId, title),
+  agentSdkFork: async (wsId, upToMessageId, title) => sdkFork(wsId, upToMessageId, title ?? undefined),
 
   agentSdkPermissionReply: async (wsId, requestId, reply) => {
     sdkPermissionReply(wsId, requestId, reply);
@@ -950,7 +950,7 @@ export const apiHandlers: ApiHandlerTable = {
   },
 
   agentSdkSetModel: async (wsId, model) => {
-    await sdkSetModel(wsId, model);
+    await sdkSetModel(wsId, model ?? undefined); // #896: an omitted CLI arg arrives as null
   },
 
   agentSdkSetEffort: async (wsId, effort) => {
@@ -1030,7 +1030,7 @@ export const apiHandlers: ApiHandlerTable = {
   // the SDK's boolean (false = nothing matched, a contract outcome not an
   // error). Not a state query — see the ipc.ts note.
   agentSdkBackgroundTasks: async (wsId, toolUseId) =>
-    sdkBackgroundForegroundTasks(wsId, toolUseId),
+    sdkBackgroundForegroundTasks(wsId, toolUseId ?? undefined),
 
   // #896 — CLI-driven reads/compact. Compact is the composer's literal `/compact` through the human send path (a mid-turn one queues behind the turn).
   agentSdkQueueList: async (wsId) => sdkQueueList(wsId),

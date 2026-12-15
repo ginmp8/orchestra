@@ -15,14 +15,16 @@ test('every agent entry names a host method, once, with a unique verb', () => {
 
 test('every agentSdk* host method is registered (c-agent-pending), except the answerable/permission pair is registered too', () => {
   const registered = new Set(AGENT_REGISTRY_ENTRIES.map((e) => e.method));
-  const missing = HOST_API_METHODS.filter((m) => m.startsWith('agentSdk') && !registered.has(m));
+  // agentSdkPermissionReply / agentSdkAnswerableReply are #897's (answerForHuman)
+  const missing = HOST_API_METHODS.filter((m) => m.startsWith('agentSdk') && !registered.has(m) && !['agentSdkPermissionReply', 'agentSdkAnswerableReply'].includes(m));
   assert.deepEqual(missing, []);
 });
 
-test('writes is false for exactly the read verbs; a session-acting entry requires its target', () => {
+test('writes is false for exactly the read verbs; a session-acting entry requires its target (args[0] = the `workspace` target)', () => {
   for (const e of AGENT_REGISTRY_ENTRIES) {
     assert.equal(e.writes, !READS.includes(e.verb), `${e.verb} writes flag`);
     assert.equal(e.secret, false);
+    if (e.targetRequired) assert.deepEqual([e.args[0].type, e.args[0].positional, e.args[0].required], ['workspace', true, true], `${e.verb} args[0]`);
     if (e.verb !== 'tasks-open-transcript') assert.equal(e.targetRequired, true, `${e.verb} must require its target`);
   }
 });

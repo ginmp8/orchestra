@@ -697,11 +697,11 @@ export interface OrchestraAPI {
   sendReviewToAgent: (id: string, prompt: string) => Promise<{ status: 'requested' }>;
   /** Pinned Linear tickets — the sidebar's Tickets section. */
   listTickets: () => Promise<PinnedTicket[]>;
-  /** The two default models new workspaces are pinned to (CONTEXT.md "Default model"). */
+  /** The two default models new workspaces are pinned to (GLOSSARY.md "Default model"). */
   modelDefaults: () => Promise<ModelDefaults>;
   /** Patch the defaults; resolves with the normalized, persisted value. */
   setModelDefaults: (next: Partial<ModelDefaults>) => Promise<ModelDefaults>;
-  /** The two default reasoning efforts (CONTEXT.md "Default effort"). */
+  /** The two default reasoning efforts (GLOSSARY.md "Default effort"). */
   effortDefaults: () => Promise<EffortDefaults>;
   /** Patch the effort defaults; resolves with the normalized, persisted value. */
   setEffortDefaults: (next: Partial<EffortDefaults>) => Promise<EffortDefaults>;
