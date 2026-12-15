@@ -33,7 +33,7 @@ fs.symlinkSync(path.join(root, 'node_modules'), path.join(tree, 'node_modules'))
 const rig = () => spawnSync(process.execPath, ['--experimental-strip-types', '--no-warnings', '--import', './scripts/.r2-register.mjs', 'scripts/e2e-cli-grammar.mjs'], {
   cwd: root, encoding: 'utf8', timeout: 300_000, env: { ...process.env, CLI_GRAMMAR_TREE: tree },
 });
-const verdict = (r) => { try { return JSON.parse(r.stdout.trim().split('\n').pop()); } catch { return null; } };
+const verdict = (r) => { try { return JSON.parse(r.stdout.trim().split('\n').filter((l) => l.startsWith('{')).pop()); } catch { return null; } };
 const out = { baseline: null, mutants: [] };
 try {
   const base = verdict(rig());

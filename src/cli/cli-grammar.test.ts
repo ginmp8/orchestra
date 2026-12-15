@@ -22,7 +22,7 @@ before(() => {
   assert.ok(fs.existsSync(path.join(root, 'dist-electron/cli.js')), 'dist-electron/cli.js missing — run `pnpm run build:cli` (the pretest hook does)');
   const r = spawnSync(process.execPath, ['--experimental-strip-types', '--no-warnings', '--import', './scripts/.r2-register.mjs', 'scripts/e2e-cli-grammar.mjs'], { cwd: root, encoding: 'utf8', timeout: 300_000 });
   rigOutput = `${r.stdout}\n${r.stderr}`;
-  const last = r.stdout.trim().split('\n').pop() ?? '';
+  const last = r.stdout.trim().split('\n').filter((l) => l.startsWith('{')).pop() ?? ''; // the JSON line; CLAUSE / HOST-ROLE lines (#903) follow it
   clauses = (JSON.parse(last) as { clauses: Clause[] }).clauses;
 });
 

@@ -4,7 +4,7 @@
 //   2. Else an alias row for that `<noun> <verb>` rewrites to the legacy verb (`workspace spawn …` → `spawn …`).
 //   3. Else, when the noun is also a top-level legacy command (`run`, `fanout`, `browser`…), the legacy switch gets argv unchanged.
 //   4. Else the verb is unknown: the refusal lists the registry verbs AND the alias verbs of the noun.
-// PENDING_METHODS is only ever shrunk by a registry entry (cli-registry-check.ts): an alias runs legacy code and covers NO host method.
+// An alias runs legacy code and covers NO host method: every host member needs its registry entry (cli-registry-check.ts, no pending list).
 import { NOUN_HELP, type CliRegistryEntry } from './cli-registry.ts';
 import { renderNounHelp } from './cli-grammar.ts';
 

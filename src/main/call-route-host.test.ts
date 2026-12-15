@@ -45,7 +45,7 @@ test('one journal line per write on every path, none per read; the caller comes 
   assert.equal((await callRouteReply({ id: 'bbbb2222-0000', key: 'old', method: 'archiveWorkspace', target: 'feat-a' }, d)).ok, false); // superseded
   assert.equal((await callRouteReply({ method: 'archiveWorkspace' }, d)).ok, false); // no target
   assert.equal((await callRouteReply({ method: 'archiveWorkspace', target: 'nope' }, d)).ok, false); // unknown target
-  assert.equal((await callRouteReply({ method: 'deleteWorkspace', target: 'feat-a' }, d)).ok, false); // not a registry entry: no journal
+  assert.equal((await callRouteReply({ method: 'noSuchHostMethod', target: 'feat-a' }, d)).ok, false); // not a registry entry: no journal
   assert.deepEqual(journal.map((l) => [l.method, l.caller, l.outcome]), [
     ['archiveWorkspace', 'bbbb2222-0000', 'ok'],
     ['markSeen', null, 'refused'],

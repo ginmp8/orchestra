@@ -3,7 +3,8 @@
 // a fake Anthropic API is the only network peer and the `zero_tokens` clause asserts it saw nothing. Later tickets (#896, #899–#902…) add their clauses here with the same `clause()`.
 // Run (after `pnpm run build:cli`): node --experimental-strip-types --no-warnings --import ./scripts/.r2-register.mjs scripts/e2e-cli-grammar.mjs [tree]  → one JSON, RC 0 = every clause ok
 //   CLI_GRAMMAR_TREE=<tree>  runs the SAME script over another source tree (cli-grammar-mutants.mjs: a copy with ONE rule broken); the CLI bundle is always <repo>/dist-electron/cli.js.
-// Clauses: help · json · create · archive · rename · reorder · reparent · seen_unread · inbox · target · journal · journal_filters · run_pause_resume · gate_resolve · fleet_reads · zero_tokens
+// #903: HOST_ROLE=app|hostd — under `hostd` this process BECOMES the daemon of the scratch home (host-role.mjs enterHostdInProcess) and the CLI talks to the DAEMON's own hooks socket (its pointer file), not the rig's stand-in server; a tree with no daemon reads VOID (exit 3). Result line: `HOST-ROLE rig=cli-grammar …`.
+// Clauses: help · json · create · archive · rename · reorder · reparent · seen_unread · inbox · target · journal · journal_filters · self_approval · run_pause_resume · gate_resolve · fleet_reads · zero_tokens · daemon_host (hostd only)
 import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -11,6 +12,10 @@ import http from 'node:http';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { checkScratch } from './.scratch-guard.mjs';
+import { roleFromEnv, emitRoleLine, voidExit, seedFleetHost, enterHostdInProcess, pointerSocket, witness, HostdAbsent } from './lib/host-role.mjs';
+
+const RIG = 'cli-grammar';
+const { role, client } = roleFromEnv();
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..');
@@ -21,7 +26,7 @@ const g = checkScratch(home, BASE);
 if (!g.ok) { console.log(JSON.stringify({ ok: false, error: `SAFETY: ${g.clause} ${g.detail}` })); process.exit(3); }
 fs.rmSync(home, { recursive: true, force: true });
 fs.mkdirSync(path.join(home, '.orchestra'), { recursive: true });
-const CLI = path.join(REPO, 'dist-electron', 'cli.js');
+const CLI = process.env.CLI_GRAMMAR_CLI ? path.resolve(process.env.CLI_GRAMMAR_CLI) : path.join(REPO, 'dist-electron', 'cli.js'); // CLI_GRAMMAR_CLI: a CLI bundle built from a mutant tree (cli-surface-roles: a refusal that lives in the CLI front)
 if (!fs.existsSync(CLI)) { console.log(JSON.stringify({ ok: false, error: `${CLI} missing — pnpm run build:cli` })); process.exit(3); }
 for (const k of Object.keys(process.env)) if (/^(ORCHESTRA_|CLAUDE_CONFIG_DIR|CLAUDECODE|CLAUDE_CODE_|ANTHROPIC_)/.test(k)) delete process.env[k];
 process.env.ORCHESTRA_AGENT_TMP_BASE = 'off';
@@ -43,30 +48,43 @@ initPlatform({
   isEncryptionAvailable: () => false, encryptString: (s) => s, decryptString: (s) => s,
 });
 const { store } = await import(`${TREE}/src/main/store.ts`);
+if (role === 'hostd') seedFleetHost(path.join(home, 'orchestra', 'store.json'), 'daemon');
 await store.load?.();
+let daemon = null;
+if (role === 'hostd') {
+  try {
+    if (client === 'attached') throw new HostdAbsent('HOST_CLIENT=attached is not a mode of this rig (the CLI talks to the daemon alone)');
+    daemon = await enterHostdInProcess({ repo: TREE, home: path.join(home, '.orchestra') });
+  } catch (e) {
+    if (e instanceof HostdAbsent) { api.close(); voidExit(RIG, role, client, e.message); }
+    throw e;
+  }
+}
 const { dispatchCallRequest } = await import(`${TREE}/src/main/call-route-host.ts`);
+const { dispatchAliasCall, aliasCallsView } = await import(`${TREE}/src/main/cli-alias-host.ts`);
 const { registerSessionKey } = await import(`${TREE}/src/main/session-identity-host.ts`);
 const { CLI_REGISTRY } = await import(`${TREE}/src/shared/cli-registry.ts`);
 const { renderNounHelp, renderVerbHelp, renderGrammarOverview } = await import(`${TREE}/src/shared/cli-grammar.ts`);
 const { inboxFilePath } = await import(`${TREE}/src/main/inbox-tray.ts`);
 
 // The socket: the route the app's hooks server adds, nothing else.
-const sock = path.join(home, 'orch.sock');
+const sock = role === 'hostd' ? pointerSocket(path.join(home, '.orchestra')) : path.join(home, 'orch.sock');
 const server = http.createServer((req, res) => {
   let data = '';
   req.on('data', (c) => { data += c; });
   req.on('end', async () => {
     let out = {};
-    try { out = req.url === '/call' ? await dispatchCallRequest(JSON.parse(data || '{}')) : {}; } catch (e) { out = { ok: false, error: String(e?.message ?? e) }; }
+    try { out = req.url === '/call' ? await dispatchCallRequest(JSON.parse(data || '{}')) : req.url === '/aliasCall' ? dispatchAliasCall(JSON.parse(data || '{}')) : {}; } catch (e) { out = { ok: false, error: String(e?.message ?? e) }; }
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify(out));
   });
 });
-await new Promise((r) => server.listen(sock, r));
+if (role === 'app') await new Promise((r) => server.listen(sock, r));
 
-const cli = (args, env = {}) => new Promise((resolve) => {
-  execFile(process.execPath, [CLI, ...args], { env: { PATH: process.env.PATH, HOME: home, ORCHESTRA_HOME: process.env.ORCHESTRA_HOME, ORCHESTRA_SOCK: sock, ANTHROPIC_BASE_URL: apiUrl, NO_COLOR: '1', ...env }, cwd: home, encoding: 'utf8' },
+const cli = (args, env = {}, stdin = '') => new Promise((resolve) => {
+  const child = execFile(process.execPath, [CLI, ...args], { env: { PATH: process.env.PATH, HOME: home, ORCHESTRA_HOME: process.env.ORCHESTRA_HOME, ORCHESTRA_SOCK: sock, ANTHROPIC_BASE_URL: apiUrl, NO_COLOR: '1', ...env }, cwd: home, encoding: 'utf8' },
     (err, stdout, stderr) => resolve({ code: err ? (typeof err.code === 'number' ? err.code : 1) : 0, stdout, stderr }));
+  child.stdin.end(stdin);
 });
 const json = (r) => { try { return JSON.parse(r.stdout); } catch { return undefined; } };
 const journalFile = path.join(process.env.ORCHESTRA_HOME, 'call-journal.jsonl');
@@ -196,7 +214,7 @@ const hostLine = journal().at(-1);
 const unknown = await run(['workspace', 'archive', 'no-such-workspace'], { method: 'archiveWorkspace', outcome: 'refused' });
 const notAMethod = await new Promise((resolve) => {
   const req = http.request({ socketPath: sock, path: '/call', method: 'POST' }, (res) => { let d = ''; res.on('data', (c) => (d += c)); res.on('end', () => resolve(JSON.parse(d))); });
-  req.end(JSON.stringify({ method: 'deleteWorkspace', args: ['x'], target: A.id }));
+  req.end(JSON.stringify({ method: 'noSuchHostMethod', args: ['x'], target: A.id }));
 });
 clause('target',
   cliRefused && hostRefused.ok === false && /target/i.test(hostRefused.error) && hostLine?.method === 'archiveWorkspace' && hostLine?.outcome === 'refused' &&
@@ -311,11 +329,63 @@ const readOk = [];
 for (const v of readVerbs) { const r = await run([...v, '--json'], { read: true }); readOk.push({ v: v.join(' '), ok: r.code === 0 && json(r) !== undefined, err: r.stderr.slice(0, 80) }); }
 clause('fleet_reads', readOk.every((r) => r.ok), { readOk: readOk.filter((r) => !r.ok) });
 
+// ── self_approval (#897, c-self-approval): an agent answering a permission request of its OWN session is refused non-zero naming self-approval and journaled `refused`; another agent's call is not refused for THAT reason
+{
+  const self = await run(['agent', 'permission', A.id, 'req-self', 'allow'], { env: asA, method: 'agentSdkPermissionReply', outcome: 'refused' });
+  const selfAns = await run(['agent', 'answer', A.id, 'req-self', '--json', '[]'], { env: asA, method: 'agentSdkAnswerableReply', outcome: 'refused' });
+  const peer = await run(['agent', 'permission', B.id, 'req-peer', 'allow'], { env: asA, method: 'agentSdkPermissionReply', outcome: 'refused' });
+  clause('self_approval',
+    self.code !== 0 && /self-approval/.test(self.stderr) && /self-approval/.test(self.line?.reason ?? '') && self.line?.caller === A.id && self.line?.target === A.id &&
+    selfAns.code !== 0 && /self-approval/.test(selfAns.stderr) && /self-approval/.test(selfAns.line?.reason ?? '') &&
+    peer.code !== 0 && !/self-approval/.test(peer.stderr) && !/self-approval/.test(peer.line?.reason ?? '') && peer.line?.target === B.id,
+    { self: self.stderr.slice(0, 160), peer: peer.stderr.slice(0, 160), selfAnsCode: selfAns.code });
+}
+
+// ── argv_secret / stdin_secret (#899, c-secret-stdin): a secret in argv is refused naming --stdin, never echoed, the host never reached (no journal line); via stdin it is stored, never printed, never journaled.
+// The decoy on stdin means a build that ignored the argv refusal would STORE it and exit 0 instead of refusing.
+{
+  const SECRET = 'lin_api_SECRETVALUE0123456789';
+  const jBefore = journal().length;
+  const viaArgv = await cli(['settings', 'set', 'linear.key', SECRET], asA, `${SECRET}\n`);
+  const jAfterArgv = journal().length;
+  clause('argv_secret',
+    viaArgv.code !== 0 && /--stdin/.test(viaArgv.stderr) && !(viaArgv.stdout + viaArgv.stderr).includes(SECRET) && jAfterArgv === jBefore,
+    { code: viaArgv.code, stderr: viaArgv.stderr.slice(0, 160), journalMoved: jAfterArgv - jBefore });
+  const STORED = 'lin_api_STDINVALUE9876543210';
+  const before = journal().length;
+  const viaStdin = await cli(['settings', 'set', 'linear.key', '--stdin'], asA, `${STORED}\n`);
+  const lines2 = journal().slice(before);
+  clause('stdin_secret',
+    viaStdin.code === 0 && !(viaStdin.stdout + viaStdin.stderr).includes(STORED) && lines2.length === 1 && lines2[0].method === 'saveLinearKey' && lines2[0].outcome === 'ok' && !JSON.stringify(lines2).includes(STORED) &&
+    !fs.readFileSync(journalFile, 'utf8').includes(STORED),
+    { code: viaStdin.code, stderr: viaStdin.stderr.slice(0, 160), lines: lines2.length });
+}
+
+// ── alias_counter (#902, c-alias-counter): an OLD verb name prints the renamed hint on stderr and moves the host's per-old-name counter (what `bus-status` prints) by exactly one per call; the new spelling counts nothing
+{
+  const count = (n) => aliasCallsView().find((v) => v.name === n)?.count ?? 0;
+  const c0 = count('repos');
+  const old1 = await cli(['repos', 'list', '--json']);
+  const c1 = count('repos');
+  const old2 = await cli(['repos', 'list', '--json']);
+  const c2 = count('repos');
+  const fresh = await cli(['repo', 'list', '--json']);
+  const c3 = count('repos');
+  clause('alias_counter',
+    /renamed: use orchestra repo/.test(old1.stderr) && c1 === c0 + 1 && /renamed: use orchestra repo/.test(old2.stderr) && c2 === c0 + 2 &&
+    fresh.code === 0 && !/renamed:/.test(fresh.stderr) && c3 === c2, // the OLD code path itself (its own routes) is #902's rig: this rig serves /call + /aliasCall only
+    { c0, c1, c2, c3, hint: old1.stderr.slice(0, 120), oldCode: old1.code, freshCode: fresh.code });
+}
+
 // ── zero tokens
 clause('zero_tokens', apiHits === 0, { apiHits });
 
-server.close();
+// under the daemon: it is the SAME process (pid + start ticks) and still answers on its socket — a rig that fell back to its own server would read red here
+if (role === 'hostd') { const w = await witness(daemon); clause('daemon_host', w.ok, { why: w.why }); }
+if (role === 'app') server.close();
 api.close();
 const ok = clauses.every((c) => c.ok);
-console.log(JSON.stringify({ ok, tree: TREE === REPO ? 'repo' : TREE, clauses }));
+console.log(JSON.stringify({ ok, role, tree: TREE === REPO ? 'repo' : TREE, clauses }));
+for (const c of clauses) console.log(`CLAUSE ${c.clause} ${c.ok ? 'PASS' : 'FAIL'}`);
+emitRoleLine({ rig: RIG, role, client, verdict: ok ? 'PASS' : 'FAIL', why: ok ? 'every clause ok' : `red: ${clauses.filter((c) => !c.ok).map((c) => c.clause).join(',')}` });
 process.exit(ok ? 0 : 1);

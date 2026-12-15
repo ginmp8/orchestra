@@ -1,13 +1,14 @@
 // #904 (CLI 1/10, spec #890, ADR 0016) — the ONE registry the `orchestra <noun> <verb> [target] [--flags]` grammar is generated from.
 // One entry per host method / push subscription (`HOST_API_METHODS` / `HOST_PUSH_SUBSCRIPTIONS`, host-api-split.ts); help, parsing and the host's
-// `/call` route (src/main/call-route-host.ts) all read it. cli-registry.test.ts: every host member is registered or in PENDING_METHODS, and no entry names a non-host member.
+// `/call` route (src/main/call-route-host.ts) all read it. cli-registry.test.ts: every host member is registered (no pending list, #903), and no entry names a non-host member.
 import { TOOLS_REGISTRY_ENTRIES } from './cli-registry-tools.ts'; // #900
 
-import { FLEET_REGISTRY_ENTRIES } from './cli-registry-fleet.ts';
 import { AGENT_REGISTRY_ENTRIES } from './cli-registry-agent.ts';
-import { AGENT_ANSWER_ENTRIES } from './cli-registry-agent-answer.ts';
-import { WATCH_REGISTRY_ENTRIES } from './cli-registry-agent-wait.ts';
+import { CLOSURE_REGISTRY_ENTRIES } from './cli-registry-closure.ts';
+import { FLEET_REGISTRY_ENTRIES } from './cli-registry-fleet.ts';
 import { SETTINGS_ACCOUNT_REGISTRY_ENTRIES } from './cli-registry-settings.ts';
+import { WATCH_REGISTRY_ENTRIES } from './cli-registry-agent-wait.ts';
+import { AGENT_ANSWER_ENTRIES } from './cli-registry-agent-answer.ts';
 
 /** `json` (#899) = any JSON value the handler takes as-is (a settings patch, an account list); the CLI parses it, the route does not check its shape. `workspace` / `workspace[]` are resolved by the HOST (id, branch name or handle), never by the CLI. */
 export type CliArgType = 'string' | 'number' | 'boolean' | 'string[]' | 'json' | 'workspace' | 'workspace[]';
@@ -122,23 +123,10 @@ export const CLI_REGISTRY: readonly CliRegistryEntry[] = [
   }),
   e('workspace', 'inbox-release-all', 'releaseAllInboxMessages', 'Release every message held in a workspace inbox', { writes: true, target: true }),
   ...AGENT_REGISTRY_ENTRIES, // #896: the `agent` noun
-  ...AGENT_ANSWER_ENTRIES, // #897: answering for the human
   ...WATCH_REGISTRY_ENTRIES, // #898: one `watch <word>` per host push subscription (run by `/watch`, not `/call`)
+  ...AGENT_ANSWER_ENTRIES, // #897: answering for the human
   ...TOOLS_REGISTRY_ENTRIES, // #900: repo / review / ticket
-];
-
-/** Host methods / push subscriptions with no entry yet. A later ticket registers its methods and removes exactly them from here; #903 deletes the list. */
-export const PENDING_METHODS: readonly string[] = [
-  'log',
-  'createWorkspace',
-  'deleteWorkspace',
-  'deleteWorkspaces',
-  'setActiveWorkspace',
-  'restartAgent',
-  'agentSkills',
-  'agentModels',
-  'vagueMarks',
-  'relanceVague',
+  ...CLOSURE_REGISTRY_ENTRIES, // #903: the last host members no other ticket claimed
 ];
 
 const byMethod = new Map(CLI_REGISTRY.map((x) => [x.method, x]));
