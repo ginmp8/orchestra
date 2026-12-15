@@ -63,7 +63,17 @@ export function judgeRun(i: JudgeInput): Violation[] {
   for (const m of merges) {
     const tk = String(m.ticket);
     const records = i.events.filter((x) => x.ev === 'review-record' && x.ticket === tk && (judgeSameSha(x.head, m.head) || (typeof x.tree === 'string' && x.tree === m.tree)) && idx(x) < idx(m)); // #512: a verdict covers a head by sha OR by git tree
-    const approvals = records.length && records[records.length - 1].verdict === 'approve' ? records.filter((x) => x.verdict === 'approve') : []; // the LAST record on this head decides: a later changes-requested voids an earlier approve
+    // #930: with NO record on the head, an approval can still be CARRIED — git (the port's own answer, journaled as `patch-compare`) said the head's own patch is the one of an approved head; its time is the comparison's
+    const carried = (head: unknown, before: number, depth = 0): Ev[] => {
+      if (depth >= 8) return [];
+      const via = i.events.find((x) => x.ev === 'patch-compare' && x.same === true && judgeSameSha(x.b, head) && idx(x) < before && approvedBy(x.a, idx(x), depth + 1));
+      return via ? [via] : [];
+    };
+    const approvedBy = (head: unknown, before: number, depth: number): boolean => {
+      const rs = i.events.filter((x) => x.ev === 'review-record' && x.ticket === tk && judgeSameSha(x.head, head) && idx(x) < before);
+      return rs.length ? rs[rs.length - 1].verdict === 'approve' : carried(head, before, depth).length > 0;
+    };
+    const approvals = records.length && records[records.length - 1].verdict === 'approve' ? records.filter((x) => x.verdict === 'approve') : records.length ? [] : carried(m.head, idx(m)); // the LAST record on this head decides: a later changes-requested voids an earlier approve
     if (!approvals.length) v('merge-no-approval', `${tk} merged at ${String(m.head).slice(0, 12)} with no recorded approval on that head`, tk);
     if (m.ci !== 'green') v('merge-ci-not-green', `${tk} merged with its CI at "${String(m.ci)}"`, tk);
     for (const up of i.deps[tk] ?? []) { const um = mergeOf(up); if (!um || idx(um) > idx(m)) v('merge-upstream-unmerged', `${tk} merged before its upstream ${up}`, tk); }
