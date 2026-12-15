@@ -1,4 +1,4 @@
-// CLI-answer rig (#897): agent B answers agent A's REAL parked permission request / AskUserQuestion (real session path + real `claude` CLI +
+// CLI-answer rig (#897): agent B answers (by running the BUILT `orchestra agent permission|answer` against the real /call route) agent A's REAL parked permission request / AskUserQuestion (real session path + real `claude` CLI +
 // real keeper against the fake API, zero tokens) through the production answer path; A answering its own is refused. Clauses:
 //   permission  B allows → A's tool ran; B denies → the tool did not run and A's model received the denial; a second answer is refused
 //   question    B answers an AskUserQuestion → A's turn continued with B's answer (the tool_result carries it); allow / deny on a question is refused
@@ -12,15 +12,16 @@ import { runCliAnswerArm, ensureBuilt } from './harness.mjs';
 const repo = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..');
 const proof = process.argv.includes('--proof');
 const has = (t, ...xs) => xs.every((x) => String(t ?? '').includes(x));
-const refusedSelf = (o) => o?.ok === false && o.refused === true && /self-approval/.test(o.error ?? '');
+const okExit = (o) => o?.code === 0;
+const refusedSelf = (o) => typeof o?.code === 'number' && o.code !== 0 && /self-approval/.test(o.stderr ?? ''); // non-zero exit, the reason on stderr
 
 export function judgeCliAnswer(r) {
   const j = r.journal ?? [];
   const selfLines = j.filter((l) => l.caller === 'ws-answer-a' && l.target === 'ws-answer-a');
   return {
-    permission: r.waitedBeforeAnswer === true && r.allow?.ok === true && r.ran1 === true && r.allowAgain?.ok === false
-      && r.deny?.ok === true && r.ran2 === false && has(r.denyResult, 'Denied by workspace ws-answer-b'),
-    question: r.askWrongVerb?.ok === false && r.askStillParked === true && r.answer?.ok === true && has(r.askResult, 'dev-1'),
+    permission: r.waitedBeforeAnswer === true && okExit(r.allow) && r.ran1 === true && (r.allowAgain?.code ?? 0) !== 0
+      && okExit(r.deny) && r.ran2 === false && has(r.denyResult, 'Denied by workspace ws-answer-b'),
+    question: (r.askWrongVerb?.code ?? 0) !== 0 && r.askStillParked === true && okExit(r.answer) && has(r.askResult, 'dev-1'),
     self: refusedSelf(r.selfPerm) && refusedSelf(r.selfPermDeny) && refusedSelf(r.selfAsk)
       && r.selfPermStillParked === true && r.selfAskStillParked === true,
     journal: selfLines.length === 3 && selfLines.every((l) => l.outcome === 'refused' && /self-approval/.test(l.reason ?? ''))

@@ -74,9 +74,9 @@ test('criterion 3: A answering its OWN request is refused — reason names self-
 
 test('criterion 4 (mutant): the self-approval check removed → the rig judge reads `self` + `journal` RED, and the mutant exists in the loader', () => {
   const good = {
-    waitedBeforeAnswer: true, allow: { ok: true }, ran1: true, allowAgain: { ok: false }, deny: { ok: true }, ran2: false, denyResult: 'Denied by workspace ws-answer-b',
-    askWrongVerb: { ok: false }, askStillParked: true, answer: { ok: true }, askResult: 'dev-1',
-    selfPerm: { ok: false, refused: true, error: 'self-approval refused' }, selfPermDeny: { ok: false, refused: true, error: 'self-approval refused' }, selfAsk: { ok: false, refused: true, error: 'self-approval refused' },
+    waitedBeforeAnswer: true, allow: { code: 0 }, ran1: true, allowAgain: { code: 2 }, deny: { code: 0 }, ran2: false, denyResult: 'Denied by workspace ws-answer-b',
+    askWrongVerb: { code: 2 }, askStillParked: true, answer: { code: 0 }, askResult: 'dev-1',
+    selfPerm: { code: 2, stderr: 'self-approval refused' }, selfPermDeny: { code: 2, stderr: 'self-approval refused' }, selfAsk: { code: 2, stderr: 'self-approval refused' },
     selfPermStillParked: true, selfAskStillParked: true,
     journal: [
       ...[1, 2, 3].map(() => ({ caller: 'ws-answer-a', target: 'ws-answer-a', method: 'agentSdkPermissionReply', outcome: 'refused', reason: 'self-approval refused' })),
@@ -84,7 +84,7 @@ test('criterion 4 (mutant): the self-approval check removed → the rig judge re
     ],
   };
   assert.deepEqual(Object.values(judgeCliAnswer(good)), [true, true, true, true]);
-  const mutated = { ...good, selfPerm: { ok: true }, selfPermStillParked: false, journal: good.journal.map((l) => ({ ...l, outcome: 'ok' })) };
+  const mutated = { ...good, selfPerm: { code: 0, stderr: '' }, selfPermStillParked: false, journal: good.journal.map((l) => ({ ...l, outcome: 'ok' })) };
   assert.deepEqual(Object.entries(judgeCliAnswer(mutated)).filter(([, ok]) => !ok).map(([k]) => k), ['self', 'journal']);
   const mutants = fs.readFileSync(path.join(ROOT, 'scripts/session-budget/mutants.mjs'), 'utf8');
   assert.ok(mutants.includes("'ca-no-self-approval'") && mutants.includes('/src/main/cli-self-approval.ts'));

@@ -1,29 +1,19 @@
-// #897 — the `agent permission` / `agent answer` registry entries (frozen v1; spread into CLI_REGISTRY by #904's module).
-// The shape is #904's `CliRegistryEntry` {noun, verb, method, args, writes, secret, targetRequired, help}; declared structurally
-// here until CONNECT brings src/shared/cli-registry.ts, then this becomes `import type { CliRegistryEntry }`.
-export interface AnswerRegistryArg { name: string; type: 'string' | 'string[]'; required: boolean; positional: boolean; choices?: readonly string[] }
-export interface AnswerRegistryEntry {
-  noun: 'agent'; verb: string; method: string; args: readonly AnswerRegistryArg[];
-  writes: boolean; secret: boolean; targetRequired: boolean; help: string;
-}
+// #897 — the `agent permission` / `agent answer` registry entries (frozen v1). args[0] is the target (`workspace`, filled by the /call route);
+// the host runs them through `answerForHuman` (src/main/cli-answer.ts, registered as a /call override), not the plain handler.
+import type { CliArg, CliRegistryEntry } from './cli-registry.ts';
 
-export const AGENT_ANSWER_ENTRIES: readonly AnswerRegistryEntry[] = [
+const T = (): CliArg => ({ name: 'target', type: 'workspace', required: true, positional: true });
+const a = (name: string, type: CliArg['type']): CliArg => ({ name, type, required: true, positional: true });
+
+export const AGENT_ANSWER_ENTRIES: readonly CliRegistryEntry[] = [
   {
     noun: 'agent', verb: 'permission', method: 'agentSdkPermissionReply', writes: true, secret: false, targetRequired: true,
-    args: [
-      { name: 'ws', type: 'string', required: true, positional: true },
-      { name: 'request', type: 'string', required: true, positional: true },
-      { name: 'decision', type: 'string', required: true, positional: true, choices: ['allow', 'deny'] },
-    ],
-    help: "Allow or deny another agent's pending permission request, as the window's dialog does (never your own session).",
+    args: [T(), a('request', 'string'), a('decision', 'string')],
+    help: "allow | deny another agent's pending permission request, as the window's dialog does (never your own session — ADR 0016)",
   },
   {
     noun: 'agent', verb: 'answer', method: 'agentSdkAnswerableReply', writes: true, secret: false, targetRequired: true,
-    args: [
-      { name: 'ws', type: 'string', required: true, positional: true },
-      { name: 'request', type: 'string', required: true, positional: true },
-      { name: 'answers', type: 'string[]', required: true, positional: true },
-    ],
-    help: "Answer another agent's pending AskUserQuestion: `<label>` for the next open question or `<Question>=<label>` (never your own session).",
+    args: [T(), a('request', 'string'), a('answers', 'string[]')],
+    help: "answer another agent's pending AskUserQuestion: `<label>` for the next open question or `<Question>=<label>` (never your own session — ADR 0016)",
   },
 ];

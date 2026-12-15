@@ -39,3 +39,12 @@ export async function answerForHuman(call: { callerWs: string; method: string; a
   }
   return { ok: true, result: null };
 }
+
+/** The /call override for the two answer methods (registered by `dispatchCallRequest`): `args` = [resolved target, request, decision | answers]. Any other method → null (the plain handler). */
+export function answerCallOverride(deps: AnswerDeps) {
+  return async (ctx: { callerWs: string; method: string; args: readonly unknown[] }): Promise<{ ok: true; result: unknown } | { ok: false; error: string } | null> => {
+    if (!isAnswerMethod(ctx.method)) return null;
+    const out = await answerForHuman({ callerWs: ctx.callerWs, method: ctx.method, args: [...ctx.args] }, deps);
+    return out.ok ? { ok: true, result: null } : { ok: false, error: out.error };
+  };
+}

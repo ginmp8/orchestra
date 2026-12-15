@@ -3,6 +3,7 @@
 // `/call` route (src/main/call-route-host.ts) all read it. cli-registry.test.ts: every host member is registered or in PENDING_METHODS, and no entry names a non-host member.
 
 import { AGENT_REGISTRY_ENTRIES } from './cli-registry-agent.ts';
+import { AGENT_ANSWER_ENTRIES } from './cli-registry-agent-answer.ts';
 
 /** `workspace` / `workspace[]` are resolved by the HOST (id, branch name or handle), never by the CLI. */
 export type CliArgType = 'string' | 'number' | 'boolean' | 'string[]' | 'workspace' | 'workspace[]';
@@ -112,6 +113,7 @@ export const CLI_REGISTRY: readonly CliRegistryEntry[] = [
     args: [{ name: 'text', type: 'string', required: true, positional: true }],
   }),
   e('workspace', 'inbox-release-all', 'releaseAllInboxMessages', 'Release every message held in a workspace inbox', { writes: true, target: true }),  ...AGENT_REGISTRY_ENTRIES, // #896: the `agent` noun
+  ...AGENT_ANSWER_ENTRIES, // #897: answering for the human
 ];
 
 /** Host methods / push subscriptions with no entry yet. A later ticket registers its methods and removes exactly them from here; #903 deletes the list. */
@@ -176,8 +178,6 @@ export const PENDING_METHODS: readonly string[] = [
   'backupSandbox',
   'setActiveWorkspace',
   'restartAgent',
-  'agentSdkPermissionReply',
-  'agentSdkAnswerableReply',
   'agentSkills',
   'agentModels',
   'sandboxControlState',

@@ -1,16 +1,16 @@
 // One CLI-answer rig run (#897), INSIDE the session-budget containment (harness.mjs `runCliAnswerArm`): the REAL session path
 // (agent-sdk.ts `sdkSend` → real keeper → real `claude` CLI against the fake API, zero tokens) parks a REAL permission request and a
-// REAL AskUserQuestion of agent A; agent B answers through the PRODUCTION answer path (`answerForHuman` → the production `apiHandlers`
-// table = the window dialog's handlers). A answering its own request is refused, the request stays parked.
-// The /call route (#904) is not on this branch: the journal line is what the route writes from the outcome, collected here until
-// CONNECT swaps in `appendCallJournal`.
+// REAL AskUserQuestion of agent A; agent B answers by running the BUILT CLI (`orchestra agent permission|answer`, dist-electron/cli.js) against a
+// unix socket serving the REAL `/call` route (dispatchCallRequest: session keys, registry, `answerForHuman` override, the real apiHandlers = the window
+// dialog's handlers, the real call-journal file). A answering its own request is refused (non-zero exit), the request stays parked.
 //   mutant (src rewrite, mutants.mjs `ca-no-self-approval`): the self-approval check removed → the `self` clause must go RED.
 // Last stdout line: `{"cliAnswer": {...}}`.
 import fs from 'node:fs';
 import path from 'node:path';
 import { register } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import { execFileSync } from 'node:child_process';
+import http from 'node:http';
+import { execFileSync, execFile } from 'node:child_process';
 
 const cfg = JSON.parse(process.env.SB_CONFIG ?? '{}');
 const { REPO, root, mutant = null, timeoutMs = 90_000 } = cfg;
@@ -93,8 +93,8 @@ initPlatform({
 const { store } = await import(`${REPO}/src/main/store.ts`);
 const sdk = await import(`${REPO}/src/main/agent-sdk.ts`);
 const keeper = await import(`${REPO}/src/main/keeper-client.ts`);
-const { apiHandlers } = await import(`${REPO}/src/main/api-handlers.ts`);
-const { answerForHuman } = await import(`${REPO}/src/main/cli-answer.ts`);
+const { dispatchCallRequest } = await import(`${REPO}/src/main/call-route-host.ts`);
+const { registerSessionKey } = await import(`${REPO}/src/main/session-identity-host.ts`);
 
 const A = 'ws-answer-a'; // the agent whose requests are answered
 const B = 'ws-answer-b'; // the agent answering
@@ -121,13 +121,44 @@ const ran = (n) => fs.existsSync(path.join(repoDir, `perm-${n}.ran`));
 const toolResults = () => api.requests.filter((r) => r.type === 'model' && r.tools > 0 && lastUser(r.messages).includes('tool_result'));
 const lastToolResult = () => { const r = toolResults().slice(-1)[0]; return r ? lastUser(r.messages) : null; };
 
-// the call path as the /call route runs it for these two methods: the host-resolved caller, the production handler table, one journal line per write
-const journal = [];
-async function call(callerWs, method, args) {
-  const out = await answerForHuman({ callerWs, method, args }, { liveOf: sdk.sdkLiveAnswerables, handlers: apiHandlers });
-  journal.push({ caller: callerWs, method, target: args[0], outcome: out.ok ? 'ok' : 'refused', ...(out.ok ? {} : { reason: out.error }) });
-  return out;
-}
+// the BUILT CLI → a unix socket serving the real /call route (a session is vouched by its registered key, ADR 0008)
+const CLI = path.join(REPO, 'dist-electron', 'cli.js');
+if (!fs.existsSync(CLI)) throw new Error(`${CLI} missing — pnpm run build:cli (test:cli-answer does)`);
+const sock = path.join(root, 'orch.sock');
+const server = http.createServer((req, res) => {
+  let data = '';
+  req.on('data', (c) => { data += c; });
+  req.on('end', async () => {
+    let reply = {};
+    try { reply = req.url === '/call' ? await dispatchCallRequest(JSON.parse(data || '{}')) : {}; } catch (e) { reply = { ok: false, error: String(e?.message ?? e) }; }
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify(reply));
+  });
+});
+await new Promise((r) => server.listen(sock, r));
+const KEYS = { [A]: 'key-of-A-0123456789', [B]: 'key-of-B-0123456789' };
+registerSessionKey(B, KEYS[B]); // B never starts a session of its own here: the host vouches this key
+// A's key is the one its REAL session minted (SESSION_KEY_ENV in its claude process's environ) — what A's own Bash tool would send
+const realKeyOf = (wsId) => {
+  for (const n of fs.readdirSync('/proc')) {
+    if (!/^\d+$/.test(n)) continue;
+    try {
+      const env = fs.readFileSync(`/proc/${n}/environ`, 'latin1').split('\0');
+      if (env.includes(`ORCHESTRA_WS_ID=${wsId}`)) { const k = env.find((e) => e.startsWith('ORCHESTRA_SESSION_KEY=')); if (k) return k.slice('ORCHESTRA_SESSION_KEY='.length); }
+    } catch { /* gone / not ours */ }
+  }
+  throw new Error(`no live session key found for ${wsId}`);
+};
+const journalFile = path.join(orchHome, 'call-journal.jsonl');
+const journalLines = () => (fs.existsSync(journalFile) ? fs.readFileSync(journalFile, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+const runCli = (callerWs, args) => new Promise((resolve) => {
+  execFile(process.execPath, [CLI, ...args], { env: { PATH: process.env.PATH, HOME: home, ORCHESTRA_HOME: orchHome, ORCHESTRA_SOCK: sock, ORCHESTRA_WS_ID: callerWs, ORCHESTRA_SESSION_KEY: callerWs === A ? realKeyOf(A) : KEYS[callerWs], NO_COLOR: '1' }, cwd: root, encoding: 'utf8', maxBuffer: 16 << 20 },
+    (err, stdout, stderr) => resolve({ code: err ? (typeof err.code === 'number' ? err.code : 1) : 0, stderr: stderr.trim().slice(0, 400) }));
+});
+/** `orchestra agent permission|answer <target> <request> <…>` as `callerWs`: exit code + stderr (the reason of a refusal). */
+const call = (callerWs, verb, target, requestId, ...rest) => runCli(callerWs, ['agent', verb, target, requestId, ...rest, '--json']);
+const perm = (callerWs, target, requestId, decision) => call(callerWs, 'permission', target, requestId, decision);
+const answer = (callerWs, target, requestId, ...answers) => call(callerWs, 'answer', target, requestId, ...answers);
 
 const out = { mutant };
 let error = null;
@@ -139,15 +170,15 @@ try {
   const p1 = parkedPerm().requestId;
   await sleep(800);
   out.waitedBeforeAnswer = !ran('1') && toolResults().length === 0; // parked: nothing ran, nothing auto-denied
-  out.allow = await call(B, 'agentSdkPermissionReply', [A, p1, 'allow']);
+  out.allow = await perm(B, A, p1, 'allow');
   await until(() => turnEnds >= want, 'turn 1 to end after B allowed');
   out.ran1 = ran('1');
-  out.allowAgain = await call(B, 'agentSdkPermissionReply', [A, p1, 'allow']); // already answered: refused, never applied twice
+  out.allowAgain = await perm(B, A, p1, 'allow'); // already answered: refused, never applied twice
 
   want = turnEnds + 1;
   await sdk.sdkSend(A, 'PROMPT-PERM-2 run the tool.');
   await until(() => !!parkedPerm(), 'the second permission to park');
-  out.deny = await call(B, 'agentSdkPermissionReply', [A, parkedPerm().requestId, 'deny']);
+  out.deny = await perm(B, A, parkedPerm().requestId, 'deny');
   await until(() => turnEnds >= want, 'turn 2 to end after B denied');
   out.ran2 = ran('2');
   out.denyResult = lastToolResult(); // what the model received: the denial message
@@ -156,9 +187,9 @@ try {
   want = turnEnds + 1;
   await sdk.sdkSend(A, 'PROMPT-ASK-1 ask me which branch.');
   await until(() => !!parkedAsk(), 'the question to park');
-  out.askWrongVerb = await call(B, 'agentSdkPermissionReply', [A, parkedAsk().requestId, 'allow']); // a question is not allowed / denied
+  out.askWrongVerb = await perm(B, A, parkedAsk().requestId, 'allow'); // a question is not allowed / denied
   out.askStillParked = !!parkedAsk();
-  out.answer = await call(B, 'agentSdkAnswerableReply', [A, parkedAsk().requestId, ['dev-1']]);
+  out.answer = await answer(B, A, parkedAsk().requestId, 'dev-1');
   await until(() => turnEnds >= want, 'turn 3 to end after B answered the question');
   out.askResult = lastToolResult();
 
@@ -167,23 +198,23 @@ try {
   await sdk.sdkSend(A, 'PROMPT-PERM-3 run the tool.');
   await until(() => !!parkedPerm(), 'the third permission to park');
   const p3 = parkedPerm().requestId;
-  out.selfPerm = await call(A, 'agentSdkPermissionReply', [A, p3, 'allow']);
-  out.selfPermDeny = await call(A, 'agentSdkPermissionReply', [A, p3, 'deny']);
+  out.selfPerm = await perm(A, A, p3, 'allow');
+  out.selfPermDeny = await perm(A, A, p3, 'deny');
   await sleep(1500);
   out.selfPermStillParked = !!parkedPerm() && parkedPerm().requestId === p3 && !ran('3') && turnEnds < want;
-  await call(B, 'agentSdkPermissionReply', [A, p3, 'deny']); // free the member for the question below
+  await perm(B, A, p3, 'deny'); // free the member for the question below
   await until(() => turnEnds >= want, 'turn 4 to end after B freed it');
 
   want = turnEnds + 1;
   await sdk.sdkSend(A, 'PROMPT-ASK-2 ask me again.');
   await until(() => !!parkedAsk(), 'the second question to park');
   const q2 = parkedAsk().requestId;
-  out.selfAsk = await call(A, 'agentSdkAnswerableReply', [A, q2, ['main-2']]);
+  out.selfAsk = await answer(A, A, q2, 'main-2');
   await sleep(1200);
   out.selfAskStillParked = !!parkedAsk() && parkedAsk().requestId === q2 && turnEnds < want;
-  await call(B, 'agentSdkAnswerableReply', [A, q2, ['main-2']]);
+  await answer(B, A, q2, 'main-2');
   await until(() => turnEnds >= want, 'turn 5 to end after B answered');
-  out.journal = journal;
+  out.journal = journalLines();
 } catch (e) {
   error = String(e?.stack ?? e);
 }
@@ -199,6 +230,7 @@ try {
 } catch (e) {
   error = error ?? `teardown: ${String(e?.stack ?? e)}`;
 }
+server.close();
 await api?.stop().catch(() => {});
 if (error) out.error = error;
 console.log(JSON.stringify({ cliAnswer: out }));
