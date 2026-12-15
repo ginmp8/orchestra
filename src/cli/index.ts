@@ -55,6 +55,7 @@ import {
   switchStateWord,
 } from '../shared/bus-switches.ts';
 import { resolveHandle, type HandleCandidate } from './resolve-handle.ts';
+import { runAgentWait, runWatch } from './watch-cmd.ts';
 import { memberRunOf, runIdOf, type RunNode as WaveNode } from '../shared/run-position.ts';
 import { renderPauseStatusLine, type PauseStatusView } from '../shared/pause-douce.ts';
 import { formatMemoryGuardLine, type MemoryGuardSnapshot, type MemoryPausedRunView } from '../shared/memory-guard.ts';
@@ -1164,6 +1165,20 @@ async function main(argv: string[]): Promise<void> {
     return;
   }
   // #904 / ADR 0016: `orchestra <noun> <verb> [target] [--flags]` — generated from the registry, ONE host route (`/call`); help included.
+  // #898: `watch` streams the host's pushes over POST /watch (watch-cmd.ts) — served before the grammar's `watch` noun (its registry entries document the words, `/call` never runs them).
+  if (command === 'watch' && !wantsCommandHelp(args, 'watch')) {
+    const ac = new AbortController();
+    process.once('SIGINT', () => ac.abort());
+    const code = await runWatch(args, { out: (t) => void process.stdout.write(t), err: (t) => void process.stderr.write(t) }, ac.signal);
+    if (code !== 0) throw new CliExit(code);
+    return;
+  }
+  // #898: `agent wait` streams over POST /watch (not a /call host method) — served before the grammar's `agent` noun.
+  if (command === 'agent' && args[0] === 'wait' && !wantsCommandHelp(args.slice(1), 'agent wait')) {
+    const code = await runAgentWait(args.slice(1), { out: (t) => void process.stdout.write(t), err: (t) => void process.stderr.write(t) });
+    if (code !== 0) throw new CliExit(code);
+    return;
+  }
   // #904 open point 4: the registry wins over any legacy / alias spelling of the same `<noun> <verb>` (cli-dispatch.ts); an unclaimed verb of a legacy command (`run status`) falls through to the switch.
   // `settings` / `account` (#899) are registry nouns with their OWN front (list/get/set over the key table, secrets from stdin, clear verbs): they skip this routing and run in the switch below.
   // #901: an OLD-shaped `run` / `gate` call (no target, a legacy flag, `gate open`…) keeps the legacy switch — see isLegacyRunVerb.
