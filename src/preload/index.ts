@@ -217,6 +217,9 @@ const api: OrchestraAPI = {
   agentSdkStopTask: (wsId, taskId) => ipcRenderer.invoke('agent:sdkStopTask', wsId, taskId),
   agentSdkBackgroundTasks: (wsId, toolUseId) =>
     ipcRenderer.invoke('agent:sdkBackgroundTasks', wsId, toolUseId),
+  agentSdkQueueList: (wsId) => ipcRenderer.invoke('agent:sdkQueueList', wsId),
+  agentSdkTaskList: (wsId) => ipcRenderer.invoke('agent:sdkTaskList', wsId),
+  agentSdkCompact: (wsId, instructions) => ipcRenderer.invoke('agent:sdkCompact', wsId, instructions),
   agentSkills: (wsId) => ipcRenderer.invoke('agent:skills', wsId),
   agentModels: (wsId) => ipcRenderer.invoke('agent:models', wsId),
   browserShow: (wsId) => ipcRenderer.invoke('browser:show', wsId),
