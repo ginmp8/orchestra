@@ -1,0 +1,72 @@
+// #899 — the registry entries of the nouns `settings` and `account`: ONE entry per host method (the completeness test of #904 reads them).
+// `settings list | get <key> | set <key> <value>` is the front over the key table (cli-settings-keys.ts); its entries here are the per-method verbs it calls.
+import type { CliArgType, CliRegistryEntry } from './cli-registry.ts';
+
+type Arg = CliRegistryEntry['args'][number];
+const pos = (name: string, type: CliArgType, required = true): Arg => ({ name, type, required, positional: true });
+/** An account argument: `-` (or absent) = « none » = the default login → null. */
+const acct = (): Arg => ({ name: 'account', type: 'string', required: false, positional: true, default: null });
+const target = (): Arg => ({ name: 'target', type: 'workspace', required: true, positional: true });
+const e = (noun: string, verb: string, method: string, args: Arg[], help: string, o: { writes?: boolean; secret?: boolean; target?: boolean } = {}): CliRegistryEntry =>
+  ({ noun, verb, method, args, writes: o.writes ?? false, secret: o.secret ?? false, targetRequired: o.target ?? false, help });
+
+const s = (verb: string, method: string, help: string, args: Arg[] = [], o: Parameters<typeof e>[5] = {}): CliRegistryEntry => e('settings', verb, method, args, help, o);
+const a = (verb: string, method: string, help: string, args: Arg[] = [], o: Parameters<typeof e>[5] = {}): CliRegistryEntry => e('account', verb, method, args, help, o);
+
+const PATCH = (_what: string): Arg => pos('patch', 'json');
+
+export const SETTINGS_ENTRIES: CliRegistryEntry[] = [
+  s('model-defaults', 'modelDefaults', 'the two default models'),
+  s('set-model-defaults', 'setModelDefaults', 'patch the default models', [PATCH('models')], { writes: true }),
+  s('effort-defaults', 'effortDefaults', 'the two default reasoning efforts'),
+  s('set-effort-defaults', 'setEffortDefaults', 'patch the default efforts', [PATCH('efforts')], { writes: true }),
+  s('bloc-html', 'blocHtmlEnabled', 'is Bloc HTML on'),
+  s('set-bloc-html', 'setBlocHtmlEnabled', 'turn Bloc HTML on / off', [pos('enabled', 'boolean')], { writes: true }),
+  s('fleet-host', 'fleetHost', 'which process hosts the fleet'),
+  s('set-fleet-host', 'setFleetHost', 'choose the fleet host (app | daemon)', [pos('host', 'string')], { writes: true }),
+  s('vague-delays', 'vagueDelays', 'the Vague endormie delays'),
+  s('set-vague-delays', 'setVagueDelays', 'set both Vague endormie delays', [pos('delays', 'json')], { writes: true }),
+  s('memory-guard', 'memoryGuard', 'the memory guard: thresholds, state, live MemAvailable'),
+  s('set-memory-guard', 'setMemoryGuard', 'patch the memory guard settings', [PATCH('guard')], { writes: true }),
+  s('acces-mobile', 'accesMobile', 'Accès mobile: settings, health, pairing'),
+  s('set-acces-mobile', 'setAccesMobile', 'patch the Accès mobile settings', [PATCH('mobile')], { writes: true }),
+  s('regenerate-acces-mobile-token', 'regenerateAccesMobileToken', 'new pairing token (the previous one is refused at once)', [], { writes: true }),
+  s('slack-bot', 'slackBot', 'Bot slack: settings, health, which tokens are stored'),
+  s('set-slack-bot', 'setSlackBot', 'patch the Bot slack settings', [PATCH('slack')], { writes: true }),
+  s('set-slack-bot-token', 'setSlackBotToken', 'store a Slack token (bot | app), read from stdin', [pos('kind', 'string'), pos('token', 'string')], { writes: true, secret: true }),
+  s('linear-key-source', 'getLinearKeySource', 'where the Linear key comes from (stored | env | none)'),
+  s('check-linear-key', 'checkLinearKey', 'verify a Linear key against Linear, read from stdin', [pos('key', 'string')], { secret: true }),
+  s('save-linear-key', 'saveLinearKey', 'store the Linear key, read from stdin', [pos('key', 'string')], { writes: true, secret: true }),
+  s('clear-linear-key', 'clearLinearKey', 'forget the stored Linear key', [], { writes: true }),
+  s('log-level', 'logLevel', 'the active log level'),
+  s('bus-switches', 'busSwitches', 'the live bus switches'),
+  s('set-bus-switches', 'setBusSwitches', 'flip bus switches (the NEXT run freezes them)', [PATCH('switches')], { writes: true }),
+];
+
+export const ACCOUNT_ENTRIES: CliRegistryEntry[] = [
+  a('list', 'listAccounts', 'the configured accounts'),
+  a('replace', 'setAccounts', 'replace the whole account list (JSON array)', [pos('accounts', 'json')], { writes: true }),
+  a('encrypted', 'isSecretStorageEncrypted', 'does this machine encrypt stored secrets'),
+  a('secrets-state', 'getSecretsState', 'encrypted / plaintext state of the secrets file'),
+  a('api-key-ids', 'listAccountApiKeyIds', 'ids of the accounts with an API key stored'),
+  a('set-api-key', 'saveAccountApiKey', 'store an account\'s API key, read from stdin', [pos('account', 'string'), pos('key', 'string')], { writes: true, secret: true }),
+  a('clear-api-key', 'clearAccountApiKey', 'remove an account\'s stored API key', [pos('account', 'string')], { writes: true }),
+  a('base-url-ids', 'listAccountBaseUrlIds', 'ids of the accounts with a base URL stored'),
+  a('set-base-url', 'saveAccountBaseUrl', 'store an account\'s ANTHROPIC_BASE_URL, read from stdin', [pos('account', 'string'), pos('url', 'string')], { writes: true, secret: true }),
+  a('set-repo', 'setRepoAccount', 'the account new workspaces of a repo log in as (`-` clears)', [pos('repo', 'string'), acct()], { writes: true }),
+  a('migrate', 'migrateWorkspaceAccount', 'move a workspace to another account (`-` = default login)', [target(), acct()], { writes: true, target: true }),
+  a('usage', 'getAccountUsage', 'usage of one account', [pos('account', 'string')]),
+  a('usage-all', 'getAllAccountUsage', 'usage of every account'),
+  a('workspace-accounts', 'getWorkspaceAccounts', 'the account each workspace logs in as'),
+  a('refresh', 'refreshAccounts', 'recompute workspace → account and refetch usage', [], { writes: true }),
+  a('inheritables', 'listGlobalInheritables', 'what ~/.claude offers to inherit (skills, MCP servers)'),
+];
+
+/** The front verbs of `settings` over the key table — documented, dispatched by src/cli/settings-cmd.ts (each calls the per-method entries above). */
+export const SETTINGS_FRONT_VERBS: ReadonlyArray<{ verb: string; usage: string; help: string }> = [
+  { verb: 'list', usage: 'orchestra settings list [--json]', help: 'every key with its type and current value' },
+  { verb: 'get', usage: 'orchestra settings get <key> [--json]', help: 'one key\'s current value' },
+  { verb: 'set', usage: 'orchestra settings set <key> <value> | set <secret-key> --stdin', help: 'change one key (a wrong type is refused naming the type)' },
+];
+
+export const SETTINGS_ACCOUNT_REGISTRY_ENTRIES: CliRegistryEntry[] = [...SETTINGS_ENTRIES, ...ACCOUNT_ENTRIES];
