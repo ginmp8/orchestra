@@ -116,6 +116,11 @@ export function onBroadcast(tap: BroadcastTap): () => void {
   return () => taps.delete(tap);
 }
 
+/** How many taps are armed right now (a stream that closed must leave none — #898). */
+export function broadcastTapCount(): number {
+  return taps.size;
+}
+
 /** The seam, as a stable importable object — modules call `platform.broadcast`
  *  etc. without caring which implementation the entry point installed. */
 export const platform: OrchestraPlatform = {

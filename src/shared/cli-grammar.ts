@@ -1,6 +1,7 @@
 // #904 — the grammar GENERATED from the registry (cli-registry.ts): `orchestra <noun> <verb> [target] [--flags]`, its help, its argument parsing and its output.
 // Pure (no socket, no fs): the CLI (src/cli/index.ts) runs `parseNounInvocation` and posts `/call`; the host re-validates everything (call-route-host.ts).
 import { CLI_REGISTRY, NOUN_HELP, type CliArg, type CliRegistryEntry } from './cli-registry.ts';
+import { AGENT_WAIT_ENTRY } from './cli-registry-agent-wait.ts';
 
 /** `orchestra log calls` reads the journal file, not a host method: it is in the grammar, not in the registry. */
 export const LOG_CALLS_ARGS: readonly CliArg[] = [
@@ -32,6 +33,8 @@ const usageOf = (noun: string, verb: string, args: readonly CliArg[]): string =>
 interface VerbView { noun: string; verb: string; args: readonly CliArg[]; help: string; writes: boolean }
 const verbsOf = (noun: string, registry: readonly CliRegistryEntry[]): VerbView[] => [
   ...registry.filter((x) => x.noun === noun).map((x) => ({ noun, verb: x.verb, args: x.args, help: x.help, writes: x.writes })),
+  // #898: `agent wait` is a STREAM entry (POST /watch), not a host method: it is listed here, run by watch-cmd.ts
+  ...(noun === 'agent' ? [{ noun, verb: AGENT_WAIT_ENTRY.verb, args: AGENT_WAIT_ENTRY.args, help: AGENT_WAIT_ENTRY.help, writes: false }] : []),
   ...(noun === 'log' ? [{ noun, verb: 'calls', args: LOG_CALLS_ARGS, help: LOG_CALLS_HELP, writes: false }] : []),
 ];
 
