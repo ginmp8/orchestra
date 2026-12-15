@@ -1,14 +1,17 @@
-// #456 — `fleetHost`: WHICH host runs the fleet (the app's main process, or the windowless daemon). A Settings value, default 'app' until
-// the switch ticket; read at start by BOTH roles (ADR 0013 decision 6). It is a host choice, so it is NOT a frozen per-run `run_flags` switch.
+// #456 — `fleetHost`: WHICH host runs the fleet (the app's main process, or the windowless daemon). A Settings value, default in fleet-host-default.ts (#461); read at start by BOTH roles (ADR 0013 decision 6). It is a host choice, so it is NOT a frozen per-run `run_flags` switch.
 import type { HostRole } from './host-role.ts';
+import { DEFAULT_FLEET_HOST as DEFAULT } from './fleet-host-default.ts';
 
 export type FleetHost = 'app' | 'daemon';
 
-export const DEFAULT_FLEET_HOST: FleetHost = 'app';
+/** The ONE line #461 flips lives in fleet-host-default.ts (its own file, its own commit). */
+export const DEFAULT_FLEET_HOST: FleetHost = DEFAULT;
 
-/** Anything but the exact string 'daemon' reads as the default — a hand-edited / absent / future value never selects the daemon by accident. */
+export const FLEET_HOSTS: readonly FleetHost[] = ['app', 'daemon'];
+
+/** An explicit 'app' | 'daemon' always wins (the rollback is writing 'app'); anything else — absent, hand-edited, future — reads the default. */
 export function normalizeFleetHost(raw: unknown): FleetHost {
-  return raw === 'daemon' ? 'daemon' : DEFAULT_FLEET_HOST;
+  return raw === 'daemon' || raw === 'app' ? raw : DEFAULT_FLEET_HOST;
 }
 
 /** What this process does after the start decision. `hostd` = the windowless daemon (runs the host services, no window). */
