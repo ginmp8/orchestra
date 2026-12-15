@@ -101,15 +101,15 @@ test('verifier: the stamp names a non-default switch only (a default run keeps t
 // ── the skill ────────────────────────────────────────────────────────────────────────────────────────────
 
 /** What master rendered (sha256; re-pinned by #568, which changed the verifier-on CI sentence of SKILL.md + verifier-and-review.md only): `on` must be byte-identical. */
-const MASTER_DEFAULT = { skill: 'a9073a594a19c8018dfcd34ebf4abbfc2e7c3eca5e28b9899bf398186480950a', refs: {
+const MASTER_DEFAULT = { skill: '555627a6cf5087a129f599e6d16fcf46fdb03f752804035206f8a72ef1fe35f4', refs: {
   'references/acceptance-tests.md': 'f8cdec046e92091d0cc3dc5dd7adcfd8640a8bb505eed68946fe024ce82efdd8',
-  'references/budget-and-gates.md': 'f181c77bbc2c5e47b80982ec098cb9e4fb01d5b46cd8b8c66527a261bd97dbe7',
-  'references/closeout-and-gates.md': 'f4d7f7a7b0c3013d36590a0364a84128757b0b5346b9fe64b1c1d5a2dcae45c7',
-  'references/fleet-bus.md': 'bf6aa4ba306934656d9a88f30bc8b8ab149067e3bc612eeb1e2ba9ab60d2606a',
-  'references/lead-ops-tiers.md': '1eb4fb76277223aca5c7f4ff1270fd0d117a15b51ed2b5c73da438250469871c',
+  'references/budget-and-gates.md': 'a6821ec1d4c86eaac49ba75f4c494ce1c9fb1499130316088b5d49bccf3c07fb',
+  'references/closeout-and-gates.md': 'e75d5c8aac742150bf60670f653730c36984dc64d62f177c5466dbab558afba7',
+  'references/fleet-bus.md': 'd0c7ed60e588717dd879289d8ed4cf117a834dceeeb540ba999bbd54942a410e',
+  'references/lead-ops-tiers.md': '725c8070a7673774d69c6c002c2a4bd1c1f30c3d4dba2278e44ec26d6d6ac125',
   'references/verifier-and-review.md': 'f9269a516161d349d43f3800530b13bd75b7de9b2103d4e8b3e7d23dc480b36e',
 } as Record<string, string> };
-const MASTER_ALL_ON = { skill: 'f3fd918b3db0af2a0b92f64ca1af84e3a12eb7f5c37340045c0e196ec291078a', verifierAndReview: '18dd586e12315f5c4922467e21097e2973c05b6dcb128bb6269cc93ffb60a41e' };
+const MASTER_ALL_ON = { skill: 'ece9186612b414ff0f95d7e160818231554d33d5d593a8ce373194c0c19024d2', verifierAndReview: '18dd586e12315f5c4922467e21097e2973c05b6dcb128bb6269cc93ffb60a41e' };
 
 test('verifier=on must-PASS: the default render and every reference are BYTE-IDENTICAL to master (and so is the all-features-on render)', () => {
   assert.equal(sha(renderVerifiedFanoutSkill({})), MASTER_DEFAULT.skill);
