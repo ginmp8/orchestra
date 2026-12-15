@@ -189,6 +189,12 @@ composer (`StructuredView.tsx` `submit`), only when the composer is still empty 
 prompt (each follow-up turn gated on the prior `result`), so the subprocess stays warm and
 `canUseTool` fires in-loop.
 
+**The CLI drives the same path (#896, CLI 2/10, ADR 0016).** The `agent` noun is `AGENT_REGISTRY_ENTRIES` (`src/shared/cli-registry-agent.ts`, spread into `CLI_REGISTRY`): one entry per
+`agentSdk*` method, `args[0]` is the target workspace (filled by the route) — `send` is `agentSdkSend` with the composer's `'human'` origin, `compact` is `agentSdkCompact` (the literal `/compact [focus]`
+through the same send, `queued` when a turn runs; absorbs #259), `queue-list` / `tasks-list` are the new reads `agentSdkQueueList` / `agentSdkTaskList` (`sdkQueueList` / `sdkBackgroundTaskList`, `agent-sdk.ts`),
+`queue-add|drop|flush` the usage-limit queue (`queuePrompt` / `removeQueuedPrompt` / `flushQueuedPrompts`). Writes carry `writes: true` (the /call route journals them). `agentSdkPermissionReply` / `agentSdkAnswerableReply` are #897's. Rig `pnpm run test:cli-agent`
+(`scripts/e2e-cli-agent.sh`, arms `send_history` `interrupt_rewind` `queue` `settings` `compact` `journal_json`: the built CLI → the real `/call` route → `apiHandlers` + `agent-sdk.ts` over a stub CLI).
+
 **Turn-gate release (issue #90 root-cause).** `consume()` opens the gate for the
 next turn via the shared `releaseTurnGate(session)` helper — called from the
 `result` branch (normal turn end) AND the `conversation_reset` branch. A

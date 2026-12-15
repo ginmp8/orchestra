@@ -120,6 +120,8 @@ import {
   sdkStatus,
   sdkInterrupt,
   sdkQueueRemove,
+  sdkQueueList,
+  sdkBackgroundTaskList,
   sdkQueueEdit,
   sdkQueueMove,
   sdkQueueSetCoalesce,
@@ -167,7 +169,7 @@ import { accesMobileView, regenerateAccesMobileToken, setAccesMobileSettings } f
 import { setSlackBotSettings, setSlackBotToken, slackBotSettingsView } from './slack-host.ts';
 import { markWorkspaceSeen } from './mark-seen.ts';
 import { wakeHeldForMemory } from './admission-wake';
-import { normalizeEffortDefaults } from '../shared/effort-defaults.ts';
+import { normalizeEffortDefaults, EFFORT_LEVELS } from '../shared/effort-defaults.ts';
 import { sandboxPausedMessage } from '../shared/sandbox-pause.ts';
 import { decideRename } from '../shared/naming-policy.ts';
 import type {
@@ -369,6 +371,9 @@ export const METHOD_IPC_CHANNELS: Record<keyof ApiHandlerTable, string> = {
   agentSdkOpenTaskTranscript: 'agent:sdkOpenTaskTranscript',
   agentSdkStopTask: 'agent:sdkStopTask',
   agentSdkBackgroundTasks: 'agent:sdkBackgroundTasks',
+  agentSdkQueueList: 'agent:sdkQueueList',
+  agentSdkTaskList: 'agent:sdkTaskList',
+  agentSdkCompact: 'agent:sdkCompact',
   agentSkills: 'agent:skills',
   agentModels: 'agent:models',
   browserShow: 'browser:show',
@@ -921,7 +926,10 @@ export const apiHandlers: ApiHandlerTable = {
   // authoritative `queue-update` event has already re-rendered it).
   agentSdkQueueRemove: async (wsId, id) => sdkQueueRemove(wsId, id),
   agentSdkQueueEdit: async (wsId, id, text) => sdkQueueEdit(wsId, id, text),
-  agentSdkQueueMove: async (wsId, id, dir) => sdkQueueMove(wsId, id, dir),
+  agentSdkQueueMove: async (wsId, id, dir) => {
+    if (dir !== -1 && dir !== 1) throw new Error(`queue move: dir must be -1 or 1 (got ${String(dir)})`); // #896: a CLI arg is free-form
+    return sdkQueueMove(wsId, id, dir);
+  },
   agentSdkQueueCoalesce: async (wsId, id, on) => sdkQueueSetCoalesce(wsId, id, on),
 
   agentSdkClear: async (wsId) => {
@@ -929,10 +937,10 @@ export const apiHandlers: ApiHandlerTable = {
   },
 
   agentSdkRewind: async (wsId, rewindId, prevRewindId) =>
-    sdkRewind(wsId, rewindId, prevRewindId),
+    sdkRewind(wsId, rewindId, prevRewindId), // #896: an omitted CLI arg is null — rewindCut reads `?? null`
 
   agentSdkRewindPreview: async (wsId, rewindId) => sdkRewindPreview(wsId, rewindId),
-  agentSdkFork: async (wsId, upToMessageId, title) => sdkFork(wsId, upToMessageId, title),
+  agentSdkFork: async (wsId, upToMessageId, title) => sdkFork(wsId, upToMessageId, title ?? undefined),
 
   agentSdkPermissionReply: async (wsId, requestId, reply) => {
     sdkPermissionReply(wsId, requestId, reply);
@@ -943,14 +951,16 @@ export const apiHandlers: ApiHandlerTable = {
   },
 
   agentSdkSetModel: async (wsId, model) => {
-    await sdkSetModel(wsId, model);
+    await sdkSetModel(wsId, model ?? undefined); // #896: an omitted CLI arg arrives as null
   },
 
   agentSdkSetEffort: async (wsId, effort) => {
+    if (!EFFORT_LEVELS.includes(effort)) throw new Error(`effort must be one of ${EFFORT_LEVELS.join(' | ')} (got ${String(effort)})`); // #896: a CLI arg is free-form
     await sdkSetEffort(wsId, effort);
   },
 
   agentSdkSetPermissionMode: async (wsId, mode) => {
+    if (!['default', 'acceptEdits', 'bypassPermissions', 'plan'].includes(mode)) throw new Error(`permission-mode must be one of default | acceptEdits | bypassPermissions | plan (got ${String(mode)})`); // #896
     await sdkSetPermissionMode(wsId, mode);
   },
 
@@ -1021,7 +1031,17 @@ export const apiHandlers: ApiHandlerTable = {
   // the SDK's boolean (false = nothing matched, a contract outcome not an
   // error). Not a state query — see the ipc.ts note.
   agentSdkBackgroundTasks: async (wsId, toolUseId) =>
-    sdkBackgroundForegroundTasks(wsId, toolUseId),
+    sdkBackgroundForegroundTasks(wsId, toolUseId ?? undefined),
+
+  // #896 — CLI-driven reads/compact. Compact is the composer's literal `/compact` (a mid-turn one queues behind the turn; refused in a paused run).
+  agentSdkQueueList: async (wsId) => sdkQueueList(wsId),
+  agentSdkTaskList: async (wsId) => sdkBackgroundTaskList(wsId),
+  agentSdkCompact: async (wsId, instructions) => {
+    const focus = (instructions ?? '').trim();
+    const busy = store.getWorkspace(wsId)?.status === 'running' || sdkQueueList(wsId).length > 0;
+    await sdkSend(wsId, focus ? `/compact ${focus}` : '/compact'); // default 'auto' origin: a paused run refuses it (#259) — NOT a new 'human' bypass site
+    return busy ? 'queued' : 'sent';
+  },
 
   agentSkills: async (wsId) => sdkListSkills(wsId),
   agentModels: async (wsId) => sdkListModels(wsId),
