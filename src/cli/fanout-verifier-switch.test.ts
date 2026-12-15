@@ -106,7 +106,7 @@ const MASTER_DEFAULT = { skill: 'a9073a594a19c8018dfcd34ebf4abbfc2e7c3eca5e28b98
   'references/budget-and-gates.md': 'f181c77bbc2c5e47b80982ec098cb9e4fb01d5b46cd8b8c66527a261bd97dbe7',
   'references/closeout-and-gates.md': 'f4d7f7a7b0c3013d36590a0364a84128757b0b5346b9fe64b1c1d5a2dcae45c7',
   'references/fleet-bus.md': 'bf6aa4ba306934656d9a88f30bc8b8ab149067e3bc612eeb1e2ba9ab60d2606a',
-  'references/lead-ops-tiers.md': '1eb4fb76277223aca5c7f4ff1270fd0d117a15b51ed2b5c73da438250469871c',
+  'references/lead-ops-tiers.md': '268ff1e15fd4450415e764218ae37cac817f704bb193e2f89b776cce67df766b',
   'references/verifier-and-review.md': 'f9269a516161d349d43f3800530b13bd75b7de9b2103d4e8b3e7d23dc480b36e',
 } as Record<string, string> };
 const MASTER_ALL_ON = { skill: 'f3fd918b3db0af2a0b92f64ca1af84e3a12eb7f5c37340045c0e196ec291078a', verifierAndReview: '18dd586e12315f5c4922467e21097e2973c05b6dcb128bb6269cc93ffb60a41e' };
