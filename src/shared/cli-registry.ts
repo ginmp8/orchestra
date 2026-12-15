@@ -7,6 +7,7 @@ import { AGENT_REGISTRY_ENTRIES } from './cli-registry-agent.ts';
 import { FLEET_REGISTRY_ENTRIES } from './cli-registry-fleet.ts';
 import { SETTINGS_ACCOUNT_REGISTRY_ENTRIES } from './cli-registry-settings.ts';
 import { WATCH_REGISTRY_ENTRIES } from './cli-registry-agent-wait.ts';
+import { AGENT_ANSWER_ENTRIES } from './cli-registry-agent-answer.ts';
 
 /** `json` (#899) = any JSON value the handler takes as-is (a settings patch, an account list); the CLI parses it, the route does not check its shape. `workspace` / `workspace[]` are resolved by the HOST (id, branch name or handle), never by the CLI. */
 export type CliArgType = 'string' | 'number' | 'boolean' | 'string[]' | 'json' | 'workspace' | 'workspace[]';
@@ -122,6 +123,7 @@ export const CLI_REGISTRY: readonly CliRegistryEntry[] = [
   e('workspace', 'inbox-release-all', 'releaseAllInboxMessages', 'Release every message held in a workspace inbox', { writes: true, target: true }),
   ...AGENT_REGISTRY_ENTRIES, // #896: the `agent` noun
   ...WATCH_REGISTRY_ENTRIES, // #898: one `watch <word>` per host push subscription (run by `/watch`, not `/call`)
+  ...AGENT_ANSWER_ENTRIES, // #897: answering for the human
   ...TOOLS_REGISTRY_ENTRIES, // #900: repo / review / ticket
 ];
 
@@ -133,8 +135,6 @@ export const PENDING_METHODS: readonly string[] = [
   'deleteWorkspaces',
   'setActiveWorkspace',
   'restartAgent',
-  'agentSdkPermissionReply',
-  'agentSdkAnswerableReply',
   'agentSkills',
   'agentModels',
   'vagueMarks',

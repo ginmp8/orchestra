@@ -180,8 +180,10 @@ export async function callRouteReply(msg: Record<string, unknown>, deps: CallRou
 /** The `/call` route body → reply, over the real session-key registry, store, handler table and journal. */
 export async function dispatchCallRequest(msg: Record<string, unknown>): Promise<{ ok: boolean; result?: unknown; error?: string }> {
   // Lazy: api-handlers imports hooks-server (which imports this module).
-  const [{ apiHandlers }, { resolveHostHandler }, { sessionKeys }, { store }, { appendCallJournal }, { log }] = await Promise.all([
+  const [{ apiHandlers }, { sdkLiveAnswerables }, { answerCallOverride }, { resolveHostHandler }, { sessionKeys }, { store }, { appendCallJournal }, { log }] = await Promise.all([
     import('./api-handlers.ts'),
+    import('./agent-sdk.ts'),
+    import('./cli-answer.ts'),
     import('./host-method-table.ts'),
     import('./session-identity-host.ts'),
     import('./store.ts'),
@@ -193,7 +195,7 @@ export async function dispatchCallRequest(msg: Record<string, unknown>): Promise
     workspaces: () => store.workspaces,
     handlerFor: (m) => resolveHostHandler(m, apiHandlers as unknown as Record<string, unknown>),
     refusals: registeredRefusals,
-    overrides: registeredOverrides,
+    overrides: [...registeredOverrides, answerCallOverride({ liveOf: sdkLiveAnswerables, handlers: apiHandlers })], // #897: answering for the human
     journal: appendCallJournal,
     now: () => Date.now(),
     warn: (m, e) => log.warn(m, e),

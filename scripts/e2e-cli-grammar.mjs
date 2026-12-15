@@ -4,7 +4,7 @@
 // Run (after `pnpm run build:cli`): node --experimental-strip-types --no-warnings --import ./scripts/.r2-register.mjs scripts/e2e-cli-grammar.mjs [tree]  → one JSON, RC 0 = every clause ok
 //   CLI_GRAMMAR_TREE=<tree>  runs the SAME script over another source tree (cli-grammar-mutants.mjs: a copy with ONE rule broken); the CLI bundle is always <repo>/dist-electron/cli.js.
 // #903: HOST_ROLE=app|hostd — under `hostd` this process BECOMES the daemon of the scratch home (host-role.mjs enterHostdInProcess) and the CLI talks to the DAEMON's own hooks socket (its pointer file), not the rig's stand-in server; a tree with no daemon reads VOID (exit 3). Result line: `HOST-ROLE rig=cli-grammar …`.
-// Clauses: help · json · create · archive · rename · reorder · reparent · seen_unread · inbox · target · journal · journal_filters · run_pause_resume · gate_resolve · fleet_reads · zero_tokens · daemon_host (hostd only)
+// Clauses: help · json · create · archive · rename · reorder · reparent · seen_unread · inbox · target · journal · journal_filters · self_approval · run_pause_resume · gate_resolve · fleet_reads · zero_tokens · daemon_host (hostd only)
 import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -326,6 +326,18 @@ const readVerbs = [['bus', 'runs'], ['bus', 'switches'], ['bus', 'cap'], ['bus',
 const readOk = [];
 for (const v of readVerbs) { const r = await run([...v, '--json'], { read: true }); readOk.push({ v: v.join(' '), ok: r.code === 0 && json(r) !== undefined, err: r.stderr.slice(0, 80) }); }
 clause('fleet_reads', readOk.every((r) => r.ok), { readOk: readOk.filter((r) => !r.ok) });
+
+// ── self_approval (#897, c-self-approval): an agent answering a permission request of its OWN session is refused non-zero naming self-approval and journaled `refused`; another agent's call is not refused for THAT reason
+{
+  const self = await run(['agent', 'permission', A.id, 'req-self', 'allow'], { env: asA, method: 'agentSdkPermissionReply', outcome: 'refused' });
+  const selfAns = await run(['agent', 'answer', A.id, 'req-self', '--json', '[]'], { env: asA, method: 'agentSdkAnswerableReply', outcome: 'refused' });
+  const peer = await run(['agent', 'permission', B.id, 'req-peer', 'allow'], { env: asA, method: 'agentSdkPermissionReply', outcome: 'refused' });
+  clause('self_approval',
+    self.code !== 0 && /self-approval/.test(self.stderr) && /self-approval/.test(self.line?.reason ?? '') && self.line?.caller === A.id && self.line?.target === A.id &&
+    selfAns.code !== 0 && /self-approval/.test(selfAns.stderr) && /self-approval/.test(selfAns.line?.reason ?? '') &&
+    peer.code !== 0 && !/self-approval/.test(peer.stderr) && !/self-approval/.test(peer.line?.reason ?? '') && peer.line?.target === B.id,
+    { self: self.stderr.slice(0, 160), peer: peer.stderr.slice(0, 160), selfAnsCode: selfAns.code });
+}
 
 // ── zero tokens
 clause('zero_tokens', apiHits === 0, { apiHits });
