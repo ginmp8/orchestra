@@ -5,6 +5,8 @@ import { TOOLS_REGISTRY_ENTRIES } from './cli-registry-tools.ts'; // #900
 
 import { AGENT_REGISTRY_ENTRIES } from './cli-registry-agent.ts';
 
+import { FLEET_REGISTRY_ENTRIES } from './cli-registry-fleet.ts';
+
 /** `workspace` / `workspace[]` are resolved by the HOST (id, branch name or handle), never by the CLI. */
 export type CliArgType = 'string' | 'number' | 'boolean' | 'string[]' | 'workspace' | 'workspace[]';
 
@@ -53,6 +55,7 @@ export const NOUN_HELP: Readonly<Record<string, string>> = {
   resources: 'CPU, memory, disk, watchers',
   insights: 'Self-tune runs, reports and lessons',
   hostd: 'The daemon host',
+  app: 'The app: update state, relaunch, Claude Code update, environment, usage',
   log: 'The host log and the call journal',
 };
 
@@ -76,6 +79,7 @@ const e = (
 });
 
 export const CLI_REGISTRY: readonly CliRegistryEntry[] = [
+  ...FLEET_REGISTRY_ENTRIES, // #901 — run, gate, bus, resources, insights, sandbox, app, log
   e('workspace', 'list', 'listWorkspaces', 'List every workspace (id, name, branch, status)', { writes: false }),
   e('workspace', 'create-scratch', 'createScratchWorkspace', 'Create a scratch workspace (no repo, no branch)', { writes: true }),
   e('workspace', 'create-orchestrator', 'createOrchestratorWorkspace', 'Create an orchestrator workspace (its own run)', { writes: true }),
@@ -119,31 +123,11 @@ export const CLI_REGISTRY: readonly CliRegistryEntry[] = [
 
 /** Host methods / push subscriptions with no entry yet. A later ticket registers its methods and removes exactly them from here; #903 deletes the list. */
 export const PENDING_METHODS: readonly string[] = [
-  'getEnvStatus',
-  'getBusDivergence',
   'getLinearKeySource',
   'checkLinearKey',
   'saveLinearKey',
   'clearLinearKey',
-  'getUsage',
-  'busSnapshot',
-  'busListRuns',
-  'busSwitches',
-  'busCapSummary',
   'setBusSwitches',
-  'busHumanGates',
-  'resolveHumanGate',
-  'pauseOverview',
-  'memoryBanner',
-  'appUpdateState',
-  'relaunchInstalled',
-  'claudeCodeUpdateState',
-  'runClaudeCodeUpdate',
-  'ackClaudeCodeUpdate',
-  'watchersStatus',
-  'pausePause',
-  'pauseResume',
-  'pauseRelease',
   'listAccounts',
   'setAccounts',
   'isSecretStorageEncrypted',
@@ -160,24 +144,16 @@ export const PENDING_METHODS: readonly string[] = [
   'getWorkspaceAccounts',
   'refreshAccounts',
   'listGlobalInheritables',
-  'logPath',
-  'logLevel',
   'log',
   'createWorkspace',
   'deleteWorkspace',
   'deleteWorkspaces',
-  'importToSandbox',
-  'ejectFromSandbox',
-  'backupSandbox',
   'setActiveWorkspace',
   'restartAgent',
   'agentSdkPermissionReply',
   'agentSdkAnswerableReply',
   'agentSkills',
   'agentModels',
-  'sandboxControlState',
-  'takeSandboxControl',
-  'sampleResources',
   'modelDefaults',
   'setModelDefaults',
   'effortDefaults',
@@ -198,11 +174,6 @@ export const PENDING_METHODS: readonly string[] = [
   'slackBot',
   'setSlackBot',
   'setSlackBotToken',
-  'listSelfTuneRuns',
-  'startSelfTune',
-  'getSelfTuneOutput',
-  'listSelfTuneReports',
-  'readSelfTuneLessons',
   'onHumanGatesUpdate',
   'onMemoryBanner',
   'onAppUpdate',
