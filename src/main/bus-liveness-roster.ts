@@ -23,7 +23,8 @@ export function buildLivenessRoster(
   isPaused?: (ws: Workspace) => boolean,
 ): () => LivenessMember[] {
   return () =>
-    store.workspaces.map((ws) => {
+    // An archived workspace has no session to check on: escalating it only re-fires after each host restart.
+    store.workspaces.filter((ws) => !ws.archived).map((ws) => {
       // Coordinator = the parent resolved to a LIVE workspace; a dangling/archived
       // parent → null → never escalated (nobody to escalate to).
       const parent = coordinatorOf(ws, (id) => store.getWorkspace(id));
