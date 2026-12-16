@@ -84,15 +84,14 @@ arm('list_json', false, JSON.parse((await cli('', 'settings', 'list', '--json'))
 
 // ---- a wrong type is refused naming the type, nothing is written
 const j0 = journal().length;
-const wrong = [await cli('', 'settings', 'set', 'bloc-html', 'maybe'), await cli('', 'settings', 'set', 'vague.asleep-min', 'soon'), await cli('', 'settings', 'set', 'fleet-host', 'cloud'), await cli('', 'settings', 'set', 'vague.asleep-min', '7.5')];
-arm('wrong_type', true, wrong.every((r) => r.code === 2) && /int/.test(wrong[3].stderr) && /bool/.test(wrong[0].stderr) && /int/.test(wrong[1].stderr) && /enum \(app\|daemon\)/.test(wrong[2].stderr) && journal().length === j0, { codes: wrong.map((r) => r.code) });
+const wrong = [await cli('', 'settings', 'set', 'bloc-html', 'maybe'), await cli('', 'settings', 'set', 'vague.asleep-min', 'soon'), await cli('', 'settings', 'set', 'effort.workspace', 'huge'), await cli('', 'settings', 'set', 'vague.asleep-min', '7.5')];
+arm('wrong_type', true, wrong.every((r) => r.code === 2) && /int/.test(wrong[3].stderr) && /bool/.test(wrong[0].stderr) && /int/.test(wrong[1].stderr) && /enum/.test(wrong[2].stderr) && journal().length === j0, { codes: wrong.map((r) => r.code) });
 
 // ---- set changes what the window's Settings dialog reads (its getters ARE these handlers over IPC)
 const sets = [
   await cli('', 'settings', 'set', 'model.workspace', 'claude-sonnet-4-6'),
   await cli('', 'settings', 'set', 'effort.workspace', 'high'),
   await cli('', 'settings', 'set', 'bloc-html', 'off'),
-  await cli('', 'settings', 'set', 'fleet-host', 'daemon'),
   await cli('', 'settings', 'set', 'vague.asleep-min', '7'),
   await cli('', 'settings', 'set', 'bus.wake', 'true'),
 ];
@@ -101,10 +100,9 @@ arm('set_dialog_reads', true,
   && (await handlers.modelDefaults()).workspace === 'claude-sonnet-4-6'
   && (await handlers.effortDefaults()).workspace === 'high'
   && (await handlers.blocHtmlEnabled()) === false
-  && (await handlers.fleetHost()) === 'daemon'
   && (await handlers.vagueDelays()).asleepMin === 7
   && (await handlers.busSwitches()).wake === true
-  && journal().length === j0 + 6, { codes: sets.map((r) => r.code) });
+  && journal().length === j0 + 5, { codes: sets.map((r) => r.code) });
 arm('get_agrees', false, (await cli('', 'settings', 'get', 'vague.asleep-min')).stdout.trim() === '7');
 
 // ---- a secret in argv: refused, exit 2, --stdin named, the host is never reached, the journal is untouched

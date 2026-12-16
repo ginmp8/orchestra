@@ -134,7 +134,7 @@ test('criterion 4: the host starts the three sidecars with ONE call and stops th
   assert.match(slack, /export function startSlackBotHost\(\): void \{\n\s+registerSlackRead\(\);(?:\n\s+registerSlackReply\(\);)?(?:\n\s+registerSlackEdit\(\);)?\n\s+quitting = false;/);
   assert.match(read('src/main/acces-mobile-host.ts'), /export function startAccesMobileHost\(\): void \{\n\s+quitting = false;/);
   assert.match(read('src/main/claude-code-update-host.ts'), /export function stopClaudeCodeUpdate\(\): void \{[\s\S]*monitor = null;/);
-  // the app host (fleetHost: app) still starts + stops them from its own boot / shutdown; the daemon calls the same pair
+  // the host still starts + stops them from its own boot / shutdown; the daemon calls the same pair
   const hs = read('src/main/host-services.ts'); // the ONE host start list both roles run (#455)
   assert.match(hs, /startHostSidecars\(\);/);
   assert.match(hs, /stopHostSidecars\(\);/);

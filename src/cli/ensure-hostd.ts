@@ -7,7 +7,6 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { getSocketPath } from './host-socket.ts';
-import { readFleetHostFromFile } from '../shared/fleet-host-file.ts';
 import { appStoreFile } from './store-file.ts';
 import {
   hasUserSystemd,
@@ -70,11 +69,6 @@ export function hostProcessAlive(env: NodeJS.ProcessEnv = process.env): boolean 
   }
 }
 
-/** `fleetHost` as both host roles read it (store.json, absent / unreadable / unknown → DEFAULT_FLEET_HOST, shared/fleet-host.ts). */
-export function readFleetHost(env: NodeJS.ProcessEnv = process.env): 'app' | 'daemon' {
-  return readFleetHostFromFile(appStoreFile(env));
-}
-
 function defaultDeps(env: NodeJS.ProcessEnv): EnsureHostdDeps {
   return {
     env,
@@ -101,8 +95,8 @@ function readShim(env: NodeJS.ProcessEnv): string | null {
 
 /** The foreground mode, detached: `<bin> --ozone-platform=headless` with ORCHESTRA_ROLE=hostd and no display, its own session, output to `<home>/hostd.log`.
  *  (`orchestra hostd run` is the same command in the FOREGROUND of a container.) */
-export function startForegroundHost(env: NodeJS.ProcessEnv): { ok: boolean; error?: string } {
-  const cmd = resolveHostdCommand(env, { execPath: process.execPath, electron: !!process.versions.electron, shimBody: readShim(env) });
+export function startForegroundHost(env: NodeJS.ProcessEnv, command?: { exec: string; args: string[] }): { ok: boolean; error?: string } {
+  const cmd = command ?? resolveHostdCommand(env, { execPath: process.execPath, electron: !!process.versions.electron, shimBody: readShim(env) });
   if (!cmd) return { ok: false, error: 'no Orchestra binary to host with (set ORCHESTRA_HOSTD_BIN, or run through the AppImage)' };
   const home = env.ORCHESTRA_HOME?.trim() || path.join(os.homedir(), '.orchestra');
   try {

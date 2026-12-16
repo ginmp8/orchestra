@@ -110,11 +110,10 @@ const keeper = await import(`${REPO}/src/main/keeper-client.ts`);
 const sdkDelivery = await import(`${REPO}/src/main/sdk-delivery.ts`);
 const host = await import(`${REPO}/src/main/relance-host.ts`);
 const { RELANCE_MIN_AGE_MS } = await import(`${REPO}/src/shared/relance.ts`);
-// #847: HOST_ROLE=hostd — this process IS the daemon of the scratch home (`fleetHost: 'daemon'` seeded BEFORE the store loads, then the daemon's own entry runs the start list, relance sweep included);
+// #847: HOST_ROLE=hostd — this process IS the daemon of the scratch home (the daemon's own entry runs the start list, relance sweep included);
 // the control arm (`relance=false`) is the daemon with ORCHESTRA_RELANCE=0, the production off switch
 const hostRole = process.env.HOST_ROLE === 'hostd' ? 'hostd' : 'app';
 const hostLib = await import(`${REPO}/scripts/lib/host-role.mjs`);
-if (hostRole === 'hostd') hostLib.seedFleetHost(path.join(orchHome, 'orchestra', 'store.json'), 'daemon');
 await store.load?.();
 let daemon = null;
 if (hostRole === 'hostd') {

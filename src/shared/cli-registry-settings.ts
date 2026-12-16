@@ -22,8 +22,6 @@ export const SETTINGS_ENTRIES: CliRegistryEntry[] = [
   s('set-effort-defaults', 'setEffortDefaults', 'patch the default efforts', [PATCH('efforts')], { writes: true }),
   s('bloc-html', 'blocHtmlEnabled', 'is Bloc HTML on'),
   s('set-bloc-html', 'setBlocHtmlEnabled', 'turn Bloc HTML on / off', [pos('enabled', 'boolean')], { writes: true }),
-  s('fleet-host', 'fleetHost', 'which process hosts the fleet'),
-  s('set-fleet-host', 'setFleetHost', 'choose the fleet host (app | daemon)', [pos('host', 'string')], { writes: true }),
   s('vague-delays', 'vagueDelays', 'the Vague endormie delays'),
   s('set-vague-delays', 'setVagueDelays', 'set both Vague endormie delays', [pos('delays', 'json')], { writes: true }),
   s('memory-guard', 'memoryGuard', 'the memory guard: thresholds, state, live MemAvailable'),

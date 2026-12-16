@@ -23,7 +23,7 @@ export function slackTokenVerdict(c: SlackTokenCheck): { ok: true } | { ok: fals
 
 /** What `/busStatus` carries: the host's role and one entry per sidecar. */
 export interface HostSidecarsView {
-  /** Which role answers: the app (`fleetHost: app`) or the daemon (`hostd`). */
+  /** Which role answers: the app or the daemon (`hostd`; since #462 only the daemon hosts). */
   host: 'app' | 'daemon';
   slack: SlackBotHealth;
   phone: AccesMobileHealth;

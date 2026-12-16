@@ -35,7 +35,7 @@ Bootstrap order matters; several steps run *before* the window:
 - **Keyring selection** — after the audio switch, before `ready`: `selectLinuxPasswordStore(...)`
   (`src/main/linux-keyring.ts`, #389) appends `--password-store=gnome-libsecret` when an unlocked
   Secret Service answers on an unrecognised desktop; never in CLI mode; the decision is logged in the
-  ready handler, and `reencryptPlaintextSecrets()` runs after `createMainWindow()`. See
+  ready handler, and `reencryptPlaintextSecrets()` runs in the daemon's `hostPostBoot` (#462: the app has no `createMainWindow`). See
   `workspaces.md` § Secrets.
 - **Shell env merge** `:95` — `$SHELL -ilc env` (via `shell-env`) so PATH/MCP
   secrets reach agent sessions, terminals and scripts even when launched from a desktop icon.
@@ -45,14 +45,14 @@ Bootstrap order matters; several steps run *before* the window:
   preload. Starts subsystems: hooks server `:292`, events spool `:294`, usage
   pollers `:296`/`:298`; background: orphan prune `:317`, agent resume `:338`,
   base-branch sync, Linear watchers.
-- **Renderer/GPU crash recovery** (in `createMainWindow`) — handles two
+- **Renderer/GPU crash recovery** (`installRendererRecovery(win)`, called by `createClientWindow`; #462) — handles two
   distinct "the content area went black" failure modes via a shared
   `guardedReload(why)` helper (log, wait 1s, `webContents.reload()`; main-side
   state — store, PTYs, spool — survives so the UI rehydrates in place):
   - `render-process-gone` — the renderer PROCESS died (OOM SIGKILL, segfault);
     Chromium otherwise leaves its white "sad tab" page until manual relaunch.
   - `child-process-gone` with `type === 'GPU'` (registered inside
-    `createMainWindow`, torn down on `mainWindow 'closed'`) — the renderer
+    `installRendererRecovery`, torn down on the window's `'closed'`) — the renderer
     survives but every WebGL context is lost at once and the compositor leaves a
     BLACK content surface (window chrome still painted). This is the reported
     "app turns black, must restart" and logs NOTHING under the old handler (no
@@ -60,7 +60,7 @@ Bootstrap order matters; several steps run *before* the window:
   - `unresponsive`/`responsive` — logged only (a wedged-but-live renderer also
     paints black; no safe auto-reload, but the log dates the occurrence).
   Shared crash-loop guard: >3 reloads in 60s stops auto-reloading. A SECOND,
-  diagnostic-only `app.on('child-process-gone')` outside `createMainWindow`
+  diagnostic-only `app.on('child-process-gone')` outside `installRendererRecovery`
   logs every helper death as a breadcrumb.
   The root stressor — one WebGL context per open workspace — is bounded on the
   renderer side by the mounted-pane LRU cap (see `computeMountedIds` /

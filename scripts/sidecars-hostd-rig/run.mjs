@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // #844 (B8) — the sidecars rig: Slack bot, Accès mobile and the « Mise à jour disponible » monitor with the DAEMON as the only host (no app, no window).
 //   pnpm run test:sidecars-hostd [-- --app <dir>/orchestra] [--arms a,b] [--base <scratch>]
-// REAL path, zero tokens: the PACKAGED app (rebuilt from THIS tree unless --app) started with ORCHESTRA_ROLE=hostd + fleetHost=daemon inside a headless sway (scripts/e2e-contained-rig.sh), scratch
+// REAL path, zero tokens: the PACKAGED app (rebuilt from THIS tree unless --app) started with ORCHESTRA_ROLE=hostd inside a headless sway (scripts/e2e-contained-rig.sh), scratch
 // ORCHESTRA_HOME / HOME, the REAL slack-bot / acces-mobile processes + `claude` CLI against a FAKE Slack (src/slack-bot/fake-slack.ts) and a scripted fake Anthropic API. Every `SC-ARM <name> PASS|FAIL`.
 //   slack        criterion 1  a fake-Slack demande starts a workspace and is answered in the thread — no app, no window
 //   phone        criterion 2  `/api/workspaces` lists and `/api/send` reaches the member as the human — no app
@@ -89,7 +89,7 @@ async function inner() {
   const releases = await new Promise((res) => { const s = (async () => (await import('node:http')).createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/plain' }); r.end('99.0.0\n'); }))(); s.then((srv) => srv.listen(0, '127.0.0.1', () => res(srv))); });
   const releasesUrl = `http://127.0.0.1:${releases.address().port}`;
 
-  /** One world = scratch home + fake API + fake Slack + the daemon's store (fleetHost=daemon, the settings under test) + the Slack tokens file. */
+  /** One world = scratch home + fake API + fake Slack + the daemon's store (the settings under test) + the Slack tokens file. */
   async function newWorld(label, { slack = true, phone = true, tokens = 'plain' } = {}) {
     const spec = fleetSpec(1);
     const humanTexts = [];
@@ -99,7 +99,6 @@ async function inner() {
     const rig = await makeRig({
       label, spec, apiUrl: api.url, appBin: APP, claudeBin: CLAUDE,
       storeExtra: {
-        fleetHost: 'daemon',
         repos: [{ path: repo, name: 'sidecars-rig', defaultBranch: 'master', accountId: ACCT_A }],
         slackBot: { enabled: slack, slackUserId: OWNER, defaultRepo: repo },
         accesMobile: { enabled: phone, allowedLogin: LOGIN, tailnetHost: 'rig-box.tail-net.ts.net', servePort: 8445 },

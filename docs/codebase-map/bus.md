@@ -173,8 +173,8 @@ constructs in the real packaged AppImage.
 
 ## Boot
 
-`src/main/index.ts:341` calls `initBus()` inside `createMainWindow()` — **after
-`new BrowserWindow` (`:308`), not before** — and logs:
+`startHostServices()` (`src/main/host-services.ts`, run by the daemon only since #462) calls `initBus()` — the in-app
+`createMainWindow()` it used to run after (`new BrowserWindow`) is gone — and logs:
 
 ```
 bus: opened /home/<user>/.orchestra/bus.sqlite (schema v1)

@@ -12,25 +12,26 @@ test('#457 — the daemon role captures ipcMain BEFORE it registers the host cha
   const capture = index.indexOf("ROLE === 'hostd' ? captureIpcHandle(ipcMain)");
   const reg = index.indexOf("if (ROLE === 'hostd') registerHostChannels();");
   assert.ok(capture > 0 && reg > capture, 'capture is installed before registerHostChannels() runs');
-  const boot = between('async function bootWindowless()', 'function getMainWindow()');
-  assert.match(boot, /runHostd\(\{[\s\S]{0,200}afterSocketBound: async \(\) => \{\s*if \(hostdIpc\) await startHostdAttachServer\(hostdIpc\.handlers\)/);
+  assert.match(index, /await hostdBoot\.bootHostd\(\{ attachHandlers: hostdIpc\?\.handlers \?\? null,/, 'the daemon boot is handed the captured handlers');
   const hostd = fs.readFileSync(path.join(root, 'src/main/hostd.ts'), 'utf8');
+  assert.match(hostd, /runHostd\(\{[\s\S]{0,200}afterSocketBound: async \(\) => \{\s*if \(o\.attachHandlers\) await startHostdAttachServer\(o\.attachHandlers\)/);
   assert.match(hostd, /hostdSocketBound\(\)\)\) return;\n\s*await opts\.afterSocketBound\?\.\(\);/, 'the attach server starts only once the hooks socket is ours');
-  assert.match(index, /void stopHostdAttachServer\(\)/);
-  // the app role registers the SAME host channels (through registerFrontend), the daemon never registers frontend-only ones
-  assert.match(between('function registerFrontend()', 'if (ROLE === \'app\') registerFrontend()'), /registerHostChannels\(\);/);
+  assert.match(hostd, /void stopHostdAttachServer\(\);\n\s*stopHostServices\(\);/, 'the daemon quit stops the attach server, then every host service');
+  // #462: the app registers NO host channel (it forwards them to the daemon); the daemon never registers frontend-only ones
+  assert.doesNotMatch(between('function registerFrontend()', 'if (ROLE === \'app\') registerFrontend()'), /registerHostChannels\(\)/);
   const host = between('function registerHostChannels()', 'if (ROLE === \'hostd\') registerHostChannels()');
   for (const must of ['METHOD_IPC_CHANNELS', 'registerBusPaneIpc()', 'registerPauseUiIpc()', 'registerWatchersIpc()', "'bus:setSwitches'", "'bus:resolveHumanGate'"]) assert.ok(host.includes(must), `${must} is a host channel`);
   for (const never of ['initVoice', 'initBrowserPanels', 'registerBlocNavigationIpc', 'dialog:pickDir']) assert.ok(!host.includes(never), `${never} stays frontend-only`);
 });
 
-test('#457 — an app whose lock decision is `client` ATTACHES (never exits, never hosts): no host boot, forwarded channels, quit touches nothing host-side', () => {
-  assert.match(index, /if \(r\.role === 'client'\) \{[\s\S]{0,300}attachAsClient = true;/);
-  assert.doesNotMatch(between("if (r.role === 'client')", "} else if (r.role === 'exit')"), /exitBeforeReady/);
-  const ready = between("if (ROLE === 'app' && attachAsClient)", "if (ROLE === 'app') void checkDependencies()");
+test('#457/#462 — the app ATTACHES to the daemon (started when none runs) and never hosts: no host boot, forwarded channels, quit touches nothing host-side', () => {
+  assert.match(index, /const d = ensureDaemonForApp\(\{[\s\S]{0,400}if \(d\.ok\) \{\s*attachAsClient = true;/);
+  assert.doesNotMatch(between('const d = ensureDaemonForApp(', "} else {\n    // The windowless host without its lock"), /exitBeforeReady|acquireHostRole/);
+  const ready = between("if (ROLE === 'app') {\n        // #462", "hostdBoot = await import('./hostd')");
+  assert.match(ready, /if \(!attachAsClient\) \{[\s\S]{0,700}app\.exit\(1\);\s*return;/, 'no daemon (none running, none startable): ONE line, then exit — no hosting fallback');
   assert.match(ready, /hostdLink = await attachHostdClient\(/);
-  assert.match(ready, /createClientWindow\(hostdLink\);[\s\S]{0,120}return;/, 'the client returns before hostPreBoot / createMainWindow / startHostServices');
-  assert.doesNotMatch(ready, /createMainWindow|startHostServices|hostPreBoot/);
+  assert.match(ready, /createClientWindow\(hostdLink\);[\s\S]{0,120}return;/, 'the client returns before the daemon\'s boot');
+  assert.doesNotMatch(ready, /createMainWindow|startHostServices|hostPreBoot|bootHostd/);
   assert.match(index, /if \(!hostdLink\) shutdownSubsystems\(\)/);
   assert.match(index, /if \(hostdLink\) \{\n\s*stopAppUpdate\(\);\n\s*hostdLink\.close\(\);\n\s*shutdownFrontend\(\);\n\s*\} else shutdownSubsystems\(\)/);
   const at = index.indexOf('async function createClientWindow');

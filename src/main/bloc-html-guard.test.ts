@@ -16,7 +16,7 @@ test('onBlocNavigationAttempt reports the full target (truncated at 200) and the
 
 test('index.ts refuses a SUB-frame navigation on the app window and reports it through the guard; the main frame and about:srcdoc are untouched', () => {
   const s = code('src/main/index.ts');
-  const i = s.indexOf("mainWindow.webContents.on('will-frame-navigate'");
+  const i = s.indexOf("win.webContents.on('will-frame-navigate'");
   assert.ok(i > 0, 'the will-frame-navigate listener is registered on the app window');
   const body = s.slice(i, s.indexOf('});', i));
   assert.ok(/if \(event\.isMainFrame \|\| event\.url === 'about:srcdoc'\) return;/.test(body), 'main frame + srcdoc load pass');

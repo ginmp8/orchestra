@@ -7,8 +7,8 @@
 //   keeper            criterion 2  keepers survive a daemon stop and the NEXT daemon serves them: same pid + start time, a row sent while no host ran is delivered
 //   secondhost        criterion 3  a second daemon launched while the daemon runs exits; an app launched then is its client (#457), never a second host; socket path, inode, lock and pointer file unchanged
 //   liveprobe         criterion 4  a live listener on the socket (no lock record) is never unlinked; a stale socket file is
-//   fleethost         criterion 5  fleetHost='app' (the default): a daemon does not run — and no member is woken by it
-//   mf-keeper-respawn, mf-secondhost-unguarded, mf-liveprobe-unguarded, mf-fleethost-ignored   the must-FAIL arms (criterion 7)
+//   appnohost         criterion 5 (#462)  the app role with no daemon and ORCHESTRA_NO_AUTOSTART=1 never hosts: it exits 1 with the prompt, takes no host lock, binds no socket — and no member is woken by it
+//   mf-keeper-respawn, mf-secondhost-unguarded, mf-liveprobe-unguarded, mf-appnohost-ignored   the must-FAIL arms (criterion 7)
 // Exit: 0 every arm as expected · 1 an arm FAILED · 3 VOID (host below the bar, tooling missing: nothing measured).
 import fs from 'node:fs';
 import net from 'node:net';
@@ -26,7 +26,7 @@ const REPO = path.resolve(HERE, '..', '..');
 const REAL_HOME = os.userInfo().homedir;
 const argv = process.argv.slice(2);
 const opt = (k, d) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : d; };
-const ALL_ARMS = ['wake', 'keeper', 'secondhost', 'liveprobe', 'fleethost', 'mf-keeper-respawn', 'mf-secondhost-unguarded', 'mf-liveprobe-unguarded', 'mf-fleethost-ignored'];
+const ALL_ARMS = ['wake', 'keeper', 'secondhost', 'liveprobe', 'appnohost', 'mf-keeper-respawn', 'mf-secondhost-unguarded', 'mf-liveprobe-unguarded', 'mf-appnohost-ignored'];
 const ARMS = opt('arms', ALL_ARMS.join(',')).split(',');
 const SAMPLES = Number(opt('samples', '4'));
 const BASE = path.resolve(opt('base', path.join(REAL_HOME, '.cache', 'hostd-rig')));
@@ -109,10 +109,10 @@ async function inner() {
   const alive = (id) => { const [pid, ticks] = id.split('@').map(Number); try { const st = fs.readFileSync(`/proc/${pid}/stat`, 'utf8'); return Number(st.slice(st.lastIndexOf(')') + 2).split(' ')[19]) === ticks; } catch { return false; } };
   const swayWindowsOf = (pid) => { try { return (execFileSync('swaymsg', ['-t', 'get_tree'], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin', SWAYSOCK: process.env.SWAYSOCK, XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR } }).match(new RegExp(`"pid": ${pid}\\b`, 'g')) ?? []).length; } catch (e) { return `n/a ${e}`; } };
 
-  async function newRig(label, fleetHost, { mode = 'none', appBin = APP } = {}) {
+  async function newRig(label, _unused, { mode = 'none', appBin = APP } = {}) {
     const spec = fleetSpec(1);
     const api = await startApi({ decide });
-    const rig = await makeRig({ label, spec, apiUrl: api.url, appBin, claudeBin: CLAUDE, storeExtra: fleetHost ? { fleetHost } : {} });
+    const rig = await makeRig({ label, spec, apiUrl: api.url, appBin, claudeBin: CLAUDE });
     seedRuns(rig, REPO, mode);
     const baseEnv = {
       PATH: `${rig.H}/bin:/usr/local/bin:/usr/bin:/bin`, HOME: path.join(rig.H, 'home'), XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR, LANG: 'C.UTF-8',
@@ -188,7 +188,7 @@ async function inner() {
     const who = await R.cli(R.spec.lead, ['whoami'], { run: R.spec.lead });
     HD('wake.cliWhoami', { rc: who.code, out: who.out.slice(0, 100), err: who.err.slice(0, 120) });
     const lat = []; for (let i = 0; i < SAMPLES; i++) lat.push(await wakeSample(R, 'wake', i));
-    HD('wake.latency', { coldMs: lat[0], warmMedianMs: median(lat.slice(1)), allMs: lat, roleLine: logLines(R.rig, /hostd: fleetHost/).pop() ?? null });
+    HD('wake.latency', { coldMs: lat[0], warmMedianMs: median(lat.slice(1)), allMs: lat, roleLine: logLines(R.rig, /hostd ready/).pop() ?? null });
     const st = await stopWait(hd, 'wake');
     const left = await done(R);
     return { ok: !!up && noApp.onlyTheDaemon && noApp.swayWindowsOfDaemon === 0 && who.code === 0 && lat.every((x) => x !== null) && left === 0 && !st.hung, up: !!up, survivors: left, stopHung: st.hung };
@@ -241,7 +241,7 @@ async function inner() {
     await sleep(1500);
     const after = snap();
     const live = await probe(sockPathOf(R.rig.H));
-    HD(`${label}.after`, { secondHostExit: exit, appExit, ...after, sockAnswers: live, roles: logLines(R.rig, /hostd: fleetHost|start-role:/).slice(-4) });
+    HD(`${label}.after`, { secondHostExit: exit, appExit, ...after, sockAnswers: live, roles: logLines(R.rig, /hostd:|a host is already running|no daemon/).slice(-4) });
     if (exit === 'STILL-RUNNING') stopProc(sec, 'SIGKILL'); if (appExit === 'STILL-RUNNING') stopProc(app, 'SIGKILL');
     const unchanged = JSON.stringify(before) === JSON.stringify(after);
     // #457: an app beside a live daemon is its CLIENT (attached, still running) — it must never be a second HOST: the lock record, socket inode and pointer are unchanged (`unchanged`). Only the 2nd DAEMON must exit.
@@ -283,22 +283,22 @@ async function inner() {
   await arm('liveprobe', async () => { const r = await liveProbe('liveprobe', {}); return { ok: r.liveRefused && r.staleTakenOver && r.left === 0 && !r.stopHung, ...r }; });
   await arm('mf-liveprobe-unguarded', async () => { const m = mutant('no-probe'); const r = await liveProbe('mflive', { app: m.bin }); const unlinked = r.liveStep.socketInoAfter !== r.liveStep.socketInoBefore; return { ok: !r.liveRefused && unlinked, readsRed: !r.liveRefused, squatterSocketUnlinked: unlinked, ...r }; /* red = the LIVE listener's socket file was replaced, not merely a different exit code */ });
 
-  // ═══ 5. fleethost — fleetHost='app' (default): the daemon does not run; a member is NOT woken by it ═══
-  const fleetHostApp = async (label, { app }) => {
-    const R = await newRig(label, null, { appBin: app ?? APP });   // no fleetHost in store.json → the default
-    const hd = startProc(R, 'hostd', { app: app ?? R.rig.appBin });
-    const exit = await Promise.race([hd.exited, sleep(60000).then(() => 'STILL-RUNNING')]);
+  // ═══ 5. appnohost (#462) — the app role with no daemon and no autostart never hosts: it exits 1, takes no host lock, binds no socket; a member is NOT woken by it ═══
+  const appNoHost = async (label, { app }) => {
+    const R = await newRig(label, null, { appBin: app ?? APP });
+    const ap = startProc(R, 'app', { role: null, app: app ?? R.rig.appBin, extra: { ORCHESTRA_NO_AUTOSTART: '1' } });
+    const exit = await Promise.race([ap.exited, sleep(60000).then(() => 'STILL-RUNNING')]);
     let woke = null;
     if (exit !== 'STILL-RUNNING') woke = await wakeSample(R, label, 0, { waitMs: 20000 });
-    HD(`${label}.result`, { exit, pointerWritten: fs.existsSync(pointerOf(R.rig.H)), lockWritten: fs.existsSync(lockOf(R.rig.H)), wokeMs: woke, line: logLines(R.rig, /hostd: fleetHost/).pop() ?? null });
-    if (exit === 'STILL-RUNNING') { stopProc(hd, 'SIGKILL'); await hd.exited; }
+    HD(`${label}.result`, { exit, pointerWritten: fs.existsSync(pointerOf(R.rig.H)), lockWritten: fs.existsSync(lockOf(R.rig.H)), wokeMs: woke, line: logLines(R.rig, /no daemon/).pop() ?? null });
+    if (exit === 'STILL-RUNNING') { stopProc(ap, 'SIGKILL'); await ap.exited; }
     const left = await done(R);
-    return { exit, woke, pointer: fs.existsSync(pointerOf(R.rig.H)), left };
+    return { exit, woke, pointer: fs.existsSync(pointerOf(R.rig.H)), lock: fs.existsSync(lockOf(R.rig.H)), left };
   };
-  await arm('fleethost', async () => { const r = await fleetHostApp('fleethost', {}); return { ok: r.exit?.code === 78 && r.woke === null && !r.pointer, ...r }; });
-  // must-FAIL: the SAME instrument (is a member woken?) must read `woken` when a daemon DOES run — the fleethost arm's "nobody woke" is only evidence if this reads otherwise
-  await arm('mf-fleethost-ignored', async () => {
-    const R = await newRig('mffh', 'daemon');
+  await arm('appnohost', async () => { const r = await appNoHost('appnohost', {}); return { ok: r.exit?.code === 1 && r.woke === null && !r.pointer && !r.lock, ...r }; });
+  // must-FAIL: the SAME instrument (is a member woken?) must read `woken` when a daemon DOES run — the appnohost arm's "nobody woke" is only evidence if this reads otherwise
+  await arm('mf-appnohost-ignored', async () => {
+    const R = await newRig('mffh');
     const hd = startProc(R, 'hostd'); await hostUp(R);
     const woke = await wakeSample(R, 'mffh', 0);
     const st = await stopWait(hd, 'mffh'); const left = await done(R);

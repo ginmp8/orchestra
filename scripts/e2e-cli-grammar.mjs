@@ -12,7 +12,7 @@ import http from 'node:http';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { checkScratch } from './.scratch-guard.mjs';
-import { roleFromEnv, emitRoleLine, voidExit, seedFleetHost, enterHostdInProcess, pointerSocket, witness, HostdAbsent } from './lib/host-role.mjs';
+import { roleFromEnv, emitRoleLine, voidExit, enterHostdInProcess, pointerSocket, witness, HostdAbsent } from './lib/host-role.mjs';
 
 const RIG = 'cli-grammar';
 const { role, client } = roleFromEnv();
@@ -48,7 +48,6 @@ initPlatform({
   isEncryptionAvailable: () => false, encryptString: (s) => s, decryptString: (s) => s,
 });
 const { store } = await import(`${TREE}/src/main/store.ts`);
-if (role === 'hostd') seedFleetHost(path.join(home, 'orchestra', 'store.json'), 'daemon');
 await store.load?.();
 let daemon = null;
 if (role === 'hostd') {

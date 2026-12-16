@@ -130,10 +130,9 @@ const vagueHost = await import(`${REPO}/src/main/vague-endormie-host.ts`);
 const vagueMod = await import(`${REPO}/src/main/vague-endormie.ts`);
 const { getLastActivity } = await import(`${REPO}/src/main/hibernation-activity.ts`);
 ({ applyAgentEvent: applyEvt } = await import(`${REPO}/src/main/activity.ts`));
-// #847: HOST_ROLE=hostd — this process IS the daemon of the scratch home (`fleetHost: 'daemon'` seeded BEFORE the store loads, then the daemon's own entry); the rig's measured sweep is re-seated below
+// #847: HOST_ROLE=hostd — this process IS the daemon of the scratch home (the daemon's own entry); the rig's measured sweep is re-seated below
 const hostRole = process.env.HOST_ROLE === 'hostd' ? 'hostd' : 'app';
 const hostLib = await import(`${REPO}/scripts/lib/host-role.mjs`);
-if (hostRole === 'hostd') hostLib.seedFleetHost(path.join(orchHome, 'orchestra', 'store.json'), 'daemon');
 await store.load?.();
 bus.initBus(); // the REAL bus file under the scratch ORCHESTRA_HOME: the roster's released / waiting / held reads are the shipped queries
 let daemon = null;

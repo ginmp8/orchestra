@@ -59,7 +59,7 @@ const MUTANTS = [
   ['U25', SE, "async function clearLinearApiKeyNow(): Promise<void> {\n  const data = { ...(await readFileSafe()) };", "async function clearLinearApiKeyNow(): Promise<void> {\n  const data = await readFileSafe();", T_SE, 'a failed Linear write must not mutate the cached copy'],
   ['U26', SE, "    cached = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as SecretsFile) : {};", "    cached = parsed as SecretsFile;", T_SE, 'a non-object secrets.json reads as empty (no infinite read loop)'],
   ['U27', 'src/main/api-handlers.ts', "    if (state.encrypted && state.plaintextEntries > 0) reencryptInBackground('settings');\n", '', T_WI, 'Settings re-attempts the re-encryption with a working keyring'],
-  ['U28', IX, "hostPostBoot(keyringDecision?.store === 'gnome-libsecret');", "hostPostBoot(true);", T_WI, 'startup re-encryption only after our own unlocked-probe selection (never touches a locked/recognised keyring)'],
+  ['U28', IX, "sealSecrets: keyringDecision?.store === 'gnome-libsecret'", "sealSecrets: true", T_WI, 'startup re-encryption only after our own unlocked-probe selection (never touches a locked/recognised keyring)'],
   ['U29', 'src/renderer/components/LinearSettings.tsx', "secrets?.encrypted === true && secrets.plaintextEntries === 0 && ", "secrets?.encrypted === true && ", T_WI, 'no "stored encrypted" claim while plaintext is on disk'],
   ['U30', PS, "  if (isIsolatedInstance(input.env)) return { store: 'basic', reason: 'isolated-instance' };\n", '', T_PS, 'a scratch/dev instance (ORCHESTRA_HOME) never binds to the human\'s real keyring (review F1)'],
   ['U31', PS, "env.ORCHESTRA_KEYRING?.trim() !== 'probe'", "true", T_PS, 'ORCHESTRA_KEYRING=probe opts a rig in'],

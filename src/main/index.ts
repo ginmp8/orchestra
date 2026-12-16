@@ -9,7 +9,7 @@ import { stripProcessLocalEnv } from '../shared/child-env';
 import { shouldMuteAudio } from '../shared/audio-mute';
 import { processKindFromEnv, type ProcessKind } from '../shared/host-role';
 import { setHostSidecarsRole } from './host-sidecars';
-import { startDaemonBeforeHosting } from './hostd-autostart';
+import { ensureDaemonForApp } from './hostd-autostart';
 import { applyCliChromiumQuiet } from '../shared/cli-chromium';
 
 // ---------------------------------------------------------------- CLI mode ---
@@ -33,7 +33,9 @@ setHostSidecarsRole(ROLE === 'hostd' ? 'daemon' : 'app'); // #844: `bus-status` 
 // #457 (B2a): the daemon role captures ipcMain so every host channel is served over the attach socket (hostd-host.ts); an app that meets a live daemon is its CLIENT (`hostdLink`, set in whenReady).
 const hostdIpc = !ORCHESTRA_CLI_MODE && ROLE === 'hostd' ? captureIpcHandle(ipcMain) : null;
 let attachAsClient = false;
+let noDaemonReason: string | null = null; // #462: set when the app found no daemon and could not start one — it hosts nothing, whenReady says so and exits
 let hostdLink: HostdClient | null = null;
+let hostdBoot: typeof import('./hostd') | null = null; // the daemon role's module, loaded only for ORCHESTRA_ROLE=hostd (#462)
 
 if (ORCHESTRA_CLI_MODE) {
   applyCliChromiumQuiet(app, process.env); // #932: no GPU init, no Chromium noise on the CLI's stderr — before `ready`
@@ -210,23 +212,18 @@ import { installLoginBrowserShim } from './cli-shim';
 import { hostSocketPath } from './hooks-server';
 import { isClaudeAuthUrl } from '../shared/accounts';
 import { setAppQuitting } from './keeper-client';
-import { syncAllRepos } from './repo-sync';
 import { humanGateResolveHandler } from './human-gates';
 import { registerMemoryBannerIpc } from './memory-banner-host';
 import { registerAppUpdateIpc, watchInstalledApp, stopAppUpdate, appUpdateState, relaunchInstalled } from './app-update-host';
 import { relaunchAppAndDaemon } from './app-relaunch';
 import { registerClaudeCodeUpdateIpc } from './claude-code-update-host';
 import { apiHandlers, METHOD_IPC_CHANNELS, openUrlExternally } from './api-handlers';
-import { probeDependencies } from './deps';
 import { noteClientsChanged, openLocal } from './host-clients';
-import { hostBootSweeps, hostPostBoot, hostPreBoot, loadHostState, startHostServices, startRepoSync, stopHostServices } from './host-services';
 import { acquireClientLock, acquireHostRole, releaseClientLock, releaseHostLock, setClientFocusHandler, setHostLockHome } from './host-lock';
-import { decideRoleAtStart, hostdGate, runHostd } from './hostd';
 import { PARKED_METHOD } from '../shared/hostd-protocol';
 import { attachHostdClient, HostdLinkError, type HostdClient } from './hostd-client';
 import { recordHostChannels } from './host-method-table';
 import { captureIpcHandle, installForwarders, runHostOpen, DAEMON_PUSH_DROPPED, HOST_LINK_CHANNEL, HOST_OPEN_CHANNEL } from './hostd-methods';
-import { startHostdAttachServer, stopHostdAttachServer } from './hostd-host';
 import { bindHostdFocusClient, hostdFocusPlatform } from './hostd-focus';
 import { initLogger, log, isLevelEnabled } from './logger';
 import { onBlocNavigationAttempt, createBlocNavigationGate, installBlocNavigationGate, blocFrameInfo, registerBlocNavigationIpc, BLOC_NAV_PUSH_CHANNEL } from './bloc-html-guard';
@@ -330,183 +327,46 @@ if (VITE_DEV_SERVER_URL || process.env.ORCHESTRA_DEBUG_PORT) {
   app.commandLine.appendSwitch('remote-allow-origins', '*');
 }
 
-async function createMainWindow() {
-  await loadHostState();
+function getMainWindow(): BrowserWindow {
+  if (!mainWindow) throw new Error('main window not ready');
+  return mainWindow;
+}
 
-  // Drop the default Electron menu (File/Edit/View/Window/Help). We don't ship
-  // any custom menu commands; the strip just eats vertical space.
-  Menu.setApplicationMenu(null);
-
-  // Window/taskbar icon (Linux WMs read it from the window, not the package).
-  // Lives in dist/ (vite copies public/); absent in dev before a first build.
-  const windowIcon = path.join(__dirname, '../dist/icon.png');
-  mainWindow = new BrowserWindow({
-    width: 1400,
-    height: 900,
-    minWidth: 900,
-    minHeight: 600,
-    title: 'Orchestra',
-    backgroundColor: '#0b0d10',
-    autoHideMenuBar: true,
-    ...(fs.existsSync(windowIcon) ? { icon: windowIcon } : {}),
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.js'),
-      contextIsolation: true,
-      nodeIntegration: false,
-    },
-  });
-  mainWindow.setMenuBarVisibility(false);
-  // #458: the desktop client attached — re-raise what was parked across a restart. (A closed window is no longer a client: `canBroadcast` reads it live.)
-  mainWindow.webContents.once('did-finish-load', () => noteClientsChanged());
-
-  // The host (#455): the bus, then every fleet mechanism — the SAME list the windowless role runs (src/main/host-services.ts). The window above already exists,
-  // so a bus failure can still be shown (`bus:unavailable`) and a session started from it finds the hooks socket bound.
-  await startHostServices();
-
-  // NOTE: these two handlers are independent and NOT deduped against each
-  // other. A `target="_blank"` click normally routes only through the
-  // window-open handler, but any gesture that falls back to a same-frame
-  // navigation reaches `will-navigate` as well — and then ONE click opens the
-  // URL TWICE. The `origin` tags below exist to make that visible in the log:
-  // two `[open-url]` lines for one click means the duplication is here; one
-  // line means it is below us (see openUrlExternally's comment).
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    void openUrlExternally(url, 'window-open');
-    return { action: 'deny' };
-  });
-
-  // Bloc HTML (#415): a sub-frame of the app window is a model-written bloc — it never navigates (UX guard since D5: #416 asks the human first).
-  mainWindow.webContents.on('will-frame-navigate', (event) => {
-    if (event.isMainFrame || event.url === 'about:srcdoc') return;
-    event.preventDefault();
-    log.warn(onBlocNavigationAttempt(event.url, blocFrameInfo(event)));
-  });
-
-  mainWindow.webContents.on('will-navigate', (event, url) => {
-    const current = mainWindow?.webContents.getURL() ?? '';
-    if (url === current) return;
-    if (VITE_DEV_SERVER_URL && url.startsWith(VITE_DEV_SERVER_URL)) return;
-    event.preventDefault();
-    void openUrlExternally(url, 'will-navigate');
-  });
-
-  // Renderer/GPU crash recovery. Two distinct "the window went black" failure
-  // modes are handled here, because they log and recover differently:
-  //
-  //  1. render-process-gone — the renderer PROCESS died (OOM SIGKILL, segfault).
-  //     Chromium leaves its white "sad tab" page until the user quits and
-  //     relaunches by hand.
-  //  2. GPU-process crash — the renderer JS stays ALIVE but every WebGL/canvas
-  //     context in the page is lost at once (they all share the one GPU
-  //     process), and the compositor can leave a BLACK content surface with the
-  //     window chrome still painted. This mode logs NOTHING today: the observed
-  //     black-screen reports have no render-process-gone line and no Crashpad
-  //     dump, i.e. no process died — a live renderer painting black. A stack of
-  //     ~40 mounted xterm WebGL contexts (one per open workspace) is the likely
-  //     GPU-process stressor; the pane-mount LRU cap in the renderer bounds that,
-  //     and reloading re-establishes the GL contexts here.
-  //
-  // Everything the renderer holds is rebuildable from main (store hydration, a
-  // fresh xterm that repaints via `claude --continue`, live event
-  // resubscription), so a reload restores a working UI in place — agents keep
-  // running throughout; pty.ts retains undeliverable output while the window
-  // can't receive. Guard against a reload loop (reload → same heavy state →
-  // crash again): after 3 crash-triggered reloads in 60s, stop and leave the
-  // window as-is rather than thrash.
+/** Renderer / GPU crash recovery of the app window (what the in-app host window carried before #462): a dead renderer or a lost GL context is reloaded in place — everything the window holds is rebuildable
+ *  from the daemon, agents keep running. Guarded against a reload loop: after 3 crash-triggered reloads in 60 s it stops and leaves the window as-is. A live-but-wedged renderer is only logged. */
+function installRendererRecovery(win: BrowserWindow): void {
   let recentReloads: number[] = [];
   const guardedReload = (why: string) => {
     const now = Date.now();
     recentReloads = recentReloads.filter((t) => now - t < 60_000);
     recentReloads.push(now);
     if (recentReloads.length > 3) {
-      log.error(
-        `${why}: reload loop (${recentReloads.length} in 60s) — giving up on auto-reload; restart Orchestra manually`,
-      );
+      log.error(`${why}: reload loop (${recentReloads.length} in 60s) — giving up on auto-reload; restart Orchestra manually`);
       return;
     }
-    // Small delay so a system-wide event (OOM killer sweep, GPU reset) settles
-    // before we ask Chromium to spin up a fresh renderer / GPU context.
+    // a small delay lets a system-wide event (OOM killer sweep, GPU reset) settle before a fresh renderer / GPU context is asked for
     setTimeout(() => {
-      const w = mainWindow;
-      if (w && !w.isDestroyed()) {
+      if (!win.isDestroyed()) {
         log.info(`reloading renderer after ${why}`);
-        w.webContents.reload();
+        win.webContents.reload();
       }
     }, 1000);
   };
-
-  mainWindow.webContents.on('render-process-gone', (_event, details) => {
+  win.webContents.on('render-process-gone', (_event, details) => {
     if (details.reason === 'clean-exit') return;
-    log.error(
-      `renderer process gone: reason=${details.reason} exitCode=${details.exitCode}`,
-    );
+    log.error(`renderer process gone: reason=${details.reason} exitCode=${details.exitCode}`);
     guardedReload('renderer crash');
   });
-
-  // GPU-process crash: the renderer survives but its GL contexts are gone, which
-  // is the "black content, live window" signature. The deprecated
-  // `gpu-process-crashed` event is gone from this Electron's typings, so we key
-  // off the app-level `child-process-gone` with type 'GPU'. Reloading the window
-  // makes the renderer re-establish its WebGL contexts against the freshly
-  // respawned GPU process. (A second, diagnostic-only child-process-gone handler
-  // outside createMainWindow logs every helper death; this one recovers.)
+  // the GPU process died: the renderer survives with every GL context lost (black content, live window). Keyed off the app-level `child-process-gone`, type 'GPU'.
   const onGpuGone = (_event: Electron.Event, details: Electron.Details) => {
     if (details.type !== 'GPU' || details.reason === 'clean-exit') return;
-    log.error(
-      `gpu process gone: reason=${details.reason} exitCode=${details.exitCode} — recovering renderer GL contexts`,
-    );
+    log.error(`gpu process gone: reason=${details.reason} exitCode=${details.exitCode} — recovering renderer GL contexts`);
     guardedReload('gpu crash');
   };
   app.on('child-process-gone', onGpuGone);
-  mainWindow.on('closed', () => app.off('child-process-gone', onGpuGone));
-
-  // A renderer that is ALIVE but wedged (event loop blocked, or a GPU stall that
-  // never surfaces as a crash) paints nothing new — another route to a black
-  // window. We can't safely auto-reload here (a reload would discard an
-  // in-progress operation), but logging the transition turns a silent "it went
-  // black" into a dated, diagnosable event; if `responsive` never follows an
-  // `unresponsive`, that IS the black-screen occurrence.
-  mainWindow.webContents.on('unresponsive', () => {
-    log.error('renderer unresponsive — window may appear black/frozen until it recovers');
-  });
-  mainWindow.webContents.on('responsive', () => {
-    log.info('renderer responsive again');
-  });
-
-  await hostBootSweeps(); // before the renderer fetches the list: no ghost rows
-  if (VITE_DEV_SERVER_URL) {
-    await mainWindow.loadURL(VITE_DEV_SERVER_URL);
-  } else {
-    await mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
-  }
-
-  // Agents that were running when Orchestra last exited are NOT relaunched
-  // here. Startup used to resume every one of them headlessly, which meant a
-  // restart with many live workspaces immediately spawned that many `claude
-  // --continue` processes, each reloading a full session. Instead the agent
-  // starts the first time the user opens the workspace (its SDK session
-  // resumes the stored `sdkSessionId`), so the conversation still picks up
-  // where it left off — just on demand.
-
-  startRepoSync(); // base-branch sync, host state; the window's focus below re-triggers it
-  mainWindow.on('focus', () => {
-    void syncAllRepos().catch((e) => log.warn('syncAllRepos (focus) failed', e));
-  });
-}
-
-/** The windowless role's boot (`ORCHESTRA_ROLE=hostd`, #455): the host and nothing else — the same list the app role runs around its window. */
-async function bootWindowless(): Promise<void> {
-  await runHostd({
-    // #457: the daemon serves its host channels to the attached app once the hooks socket is ours
-    afterSocketBound: async () => {
-      if (hostdIpc) await startHostdAttachServer(hostdIpc.handlers);
-    },
-  }); // #456: preflight + the same host list + socket-bound wait (src/main/hostd.ts)
-}
-
-function getMainWindow(): BrowserWindow {
-  if (!mainWindow) throw new Error('main window not ready');
-  return mainWindow;
+  win.on('closed', () => app.off('child-process-gone', onGpuGone));
+  win.webContents.on('unresponsive', () => log.error('renderer unresponsive — window may appear black/frozen until it recovers'));
+  win.webContents.on('responsive', () => log.info('renderer responsive again'));
 }
 
 /** #457 — the window of an app attached to the daemon: no store, no host service. Host channels forward over the link, host pushes land on the same channels, the link state rides `hostd:link`. */
@@ -621,6 +481,7 @@ async function createClientWindow(link: HostdClient): Promise<void> {
   win.on('closed', () => {
     if (mainWindow === win) mainWindow = null;
   });
+  installRendererRecovery(win);
   if (VITE_DEV_SERVER_URL) await win.loadURL(VITE_DEV_SERVER_URL);
   else await win.loadFile(path.join(__dirname, '../dist/index.html'));
 }
@@ -628,7 +489,7 @@ async function createClientWindow(link: HostdClient): Promise<void> {
 // ---------- The frontend's module-scope registrations (ONCE) ----------
 //
 // #455: everything below needs a window or a renderer (the panel, profiles, voice, the ipcMain channels). The windowless role never runs it, and it is called exactly once at
-// module scope — NOT from createMainWindow (a second ipcMain.handle THROWS on darwin when `activate` re-creates the window). The host's own channels (the registrar calls)
+// module scope — NOT from the window builder (a second ipcMain.handle THROWS on darwin when `activate` re-creates the window). The host's own channels (the registrar calls)
 // stay here until the transport (#457) carries them.
 /** #457: the host's ipcMain channels (the METHOD_IPC_CHANNELS table + every host registrar + the two inline bus writes). The app role registers them for its renderer; the daemon role registers the SAME ones with ipcMain captured, then serves them over the attach socket. */
 function registerHostChannels(): void {
@@ -651,7 +512,7 @@ function registerHostChannelsInner(): void {
 
   // ── Fleet-bus IPC (#118) — registered ONCE at module top level ───────────────
   //
-  // N1 (reviewer, ledger #123): these MUST NOT live in createMainWindow(), which
+  // N1 (reviewer, ledger #123): these MUST NOT live in the window builder (createClientWindow), which
   // `app.on('activate')` re-calls when 0 windows exist. On darwin `ipcMain.handle`
   // THROWS on a second registration for the same channel, so a re-registration
   // crashed the app on macOS re-activate. Registering at module scope runs exactly
@@ -711,7 +572,6 @@ function registerFrontend(): void {
   // feature self-gates on the local STT models existing (voiceAvailable).
   initVoice();
 
-  registerHostChannels();
   // Bloc HTML navigation (#416): the confirmation is pushed to the app window; only a confirmed id reaches openUrlExternally (the path a link in a reply takes).
   const blocNavGate = createBlocNavigationGate({
     showConfirmation: (req) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(BLOC_NAV_PUSH_CHANNEL, req); },
@@ -739,29 +599,6 @@ if (ROLE === 'app') registerFrontend();
 // from the deleteMany handler; the shared table now broadcasts it through the
 // platform seam, which reaches this window identically.
 
-// ---------- Dependency Check ----------
-
-async function checkDependencies(): Promise<void> {
-  // Feeds the Electron-native startup warning dialog.
-  const status = await probeDependencies();
-  if (status.messages.length > 0) {
-    await dialog
-      .showMessageBox({
-        type: 'warning',
-        title: 'Missing Dependencies',
-        message: 'Orchestra requires the following tools:',
-        detail: status.messages.join('\n\n'),
-        buttons: ['Continue Anyway', 'Quit'],
-        defaultId: 1,
-      })
-      .then(({ response }) => {
-        if (response === 1) {
-          app.quit();
-        }
-      });
-  }
-}
-
 // ---------- Lifecycle ----------
 // In CLI mode the GUI lifecycle is never wired up — the dynamic import at the
 // top of this module handles the command and exits the process.
@@ -776,8 +613,7 @@ function shutdownFrontend(): void {
 
 function shutdownSubsystems(): void {
   shutdownFrontend();
-  void stopHostdAttachServer();
-  stopHostServices();
+  hostdBoot?.shutdownHostd(); // the daemon role only: the attach server + every host service (keepers detach). The app role has none.
 }
 
 if (!ORCHESTRA_CLI_MODE) {
@@ -829,33 +665,31 @@ if (!ORCHESTRA_CLI_MODE) {
       // not `app.quit()` — so the lifecycle wiring below never runs and we never reach `ready`, touch the shared store, or wipe the events dir.
       exitBeforeReady('another Orchestra instance is already running — focusing it and exiting');
     } else {
+      // #462: the app is only a client. A live host holds the lock → attach; none → start the daemon (unit, else the detached foreground mode) and wait for it to take the lock;
+      // nothing startable → no host here, and no fallback that hosts in this process: whenReady shows one line and exits.
       try {
-        // #461: fleetHost 'daemon' and no live host → start the daemon first (it takes the lock), so the line below reads « client »
-        startDaemonBeforeHosting({ fleetHost: store.readFleetHostSync(), appImage: APPIMAGE_PATH, lockDeps, log: (l) => log.info(l) });
-      } catch (e) {
-        log.warn('daemon autostart threw — the app hosts', e);
-      }
-      try {
-        const r = acquireHostRole('app', lockDeps);
-        decideRoleAtStart(undefined, r.role); // #456: fleetHost + the lock verdict, logged (the app steps aside for a live daemon, hosts itself otherwise)
-        if (r.role === 'client') {
-          // A live host that is not this window (a daemon): this app is its CLIENT (#457) — it attaches in whenReady and hosts nothing.
+        const d = ensureDaemonForApp({
+          appImage: APPIMAGE_PATH,
+          lockDeps,
+          log: (l) => log.info(l),
+          command: APPIMAGE_PATH ? { exec: APPIMAGE_PATH, args: [] } : { exec: process.execPath, args: [app.getAppPath()] },
+        });
+        if (d.ok) {
           attachAsClient = true;
           store.setReadOnly('this app is attached to the daemon, which owns store.json'); // #457: before anything can save the never-loaded DEFAULT over the fleet
-          log.info(`a host is already running (pid ${r.holder?.pid ?? '?'}) — this app attaches to it as a client`);
-        } else if (r.role === 'exit') {
-          exitBeforeReady('the host lock refused this app — exiting');
+        } else {
+          noDaemonReason = d.why;
+          log.error(`no daemon: ${d.why}`);
         }
       } catch (e) {
-        lockFailed(e);
+        noDaemonReason = `the daemon start threw (${e instanceof Error ? e.message : String(e)})`;
+        log.error(`no daemon: ${noDaemonReason}`, e);
       }
     }
   } else {
     // The windowless host without its lock could run beside another host (two hosts steal each other's keepers): it exits instead.
     let r: ReturnType<typeof acquireHostRole> | null = null;
     try {
-      const refused = hostdGate(); // #456: fleetHost='app' ⇒ this daemon never runs (exit 78), before it touches the lock
-      if (refused !== null) { releaseClientLock(lockDeps); app.exit(refused); }
       r = acquireHostRole('hostd', lockDeps);
     } catch (e) {
       log.error('host lock failed — the windowless host will not run without it', e);
@@ -899,10 +733,18 @@ if (!ORCHESTRA_CLI_MODE) {
       );
     }
     try {
-      // #395 / #843: the panels live in THIS app whichever host it has — it sweeps agent-browser daemons of an earlier run, owns the CDP seat and answers the daemon's browser calls (bindHostRequestHandlers)
-      if (ROLE === 'app') initBrowserCliHost();
-      // Dependency probing spawns subshells; don't make the user wait at a blank screen for it. Frontend only (it pops a native dialog).
-      if (ROLE === 'app' && attachAsClient) {
+      if (ROLE === 'app') {
+        // #462: the app hosts nothing. No daemon (none running, none startable) → ONE line, then exit; otherwise attach and show the fleet the daemon holds.
+        if (!attachAsClient) {
+          const msg = `Orchestra's daemon is not running (${noDaemonReason ?? 'unknown reason'}). Start it with \`orchestra hostd start\`, then reopen the app.`;
+          process.stderr.write(`${msg}\n`);
+          // ORCHESTRA_NO_AUTOSTART=1 is a rig / CI / headless run: no modal to wait on, the line above and the exit code carry the news
+          if (process.env.ORCHESTRA_NO_AUTOSTART !== '1') dialog.showErrorBox('Orchestra', msg);
+          releaseClientLock(lockDeps);
+          app.exit(1);
+          return;
+        }
+        initBrowserCliHost(); // #395 / #843: the panels live in THIS app — it sweeps agent-browser daemons of an earlier run, owns the CDP seat and answers the daemon's browser calls (bindHostRequestHandlers)
         // #457: attach to the daemon; refused / unreachable → this app can be neither client nor host (the lock is the daemon's): say so and leave.
         try {
           hostdLink = await attachHostdClient({ appVersion: app.getVersion(), ...clientHandshake(app.getVersion()), onUnknownFrame: reverseClientSeam(), onFirstAttachRetry: (err, ms) => log.info(`waiting for the daemon (${Math.round(ms / 1000)} s): ${err.message}`) }); // #846: hello first, nothing forwarded unless the daemon's reply is ok
@@ -918,14 +760,10 @@ if (!ORCHESTRA_CLI_MODE) {
         log.info('main window ready (client of the daemon)');
         return;
       }
-      if (ROLE === 'app') void checkDependencies().catch((e) => log.warn('checkDependencies failed', e));
-      // The host's pre-window steps (CLI shim, keeper runtime): an early agent session must find them in place.
-      hostPreBoot();
-      if (ROLE === 'app') await createMainWindow();
-      else await bootWindowless();
-      // The host's post-boot steps: seal secrets, reconcile keepers, loop scan, CLI shim. After the store is loaded (loadHostState).
-      hostPostBoot(keyringDecision?.store === 'gnome-libsecret');
-      log.info(ROLE === 'app' ? 'main window ready' : 'hostd ready (no window)');
+      // The windowless role (ORCHESTRA_ROLE=hostd): the ONLY process that runs the host. Its module is loaded here and nowhere else (grep gate scripts/check-no-app-host.mjs).
+      hostdBoot = await import('./hostd');
+      await hostdBoot.bootHostd({ attachHandlers: hostdIpc?.handlers ?? null, sealSecrets: keyringDecision?.store === 'gnome-libsecret' });
+      log.info('hostd ready (no window)');
     } catch (e) {
       log.error('startup failed', e);
       throw e;
@@ -954,6 +792,6 @@ if (!ORCHESTRA_CLI_MODE) {
   });
 
   app.on('activate', () => {
-    if (ROLE === 'app' && BrowserWindow.getAllWindows().length === 0) void (hostdLink ? createClientWindow(hostdLink) : createMainWindow());
+    if (ROLE === 'app' && hostdLink && BrowserWindow.getAllWindows().length === 0) void createClientWindow(hostdLink);
   });
 }

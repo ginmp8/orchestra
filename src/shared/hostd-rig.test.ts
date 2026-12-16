@@ -35,7 +35,7 @@ test('7. every claim has a must-FAIL arm in the rig, and each is wired to the SA
     { claim: 'keepers survive and are served by the next daemon (sameKeeper)', positive: "arm('keeper'", mustFail: "arm('mf-keeper-respawn'", redWhen: /sameKeeper === false/ },
     { claim: 'a second host exits, socket/inode/pointer unchanged', positive: "arm('secondhost'", mustFail: "arm('mf-secondhost-unguarded'", redWhen: /!\(r\.exited && r\.unchanged\)/ },
     { claim: 'a live listener is never unlinked', positive: "arm('liveprobe'", mustFail: "arm('mf-liveprobe-unguarded'", redWhen: /!r\.liveRefused/ },
-    { claim: 'fleetHost decides the role (app ⇒ nobody woken)', positive: "arm('fleethost'", mustFail: "arm('mf-fleethost-ignored'", redWhen: /woke !== null/ },
+    { claim: 'the app never hosts (no daemon ⇒ nobody woken)', positive: "arm('appnohost'", mustFail: "arm('mf-appnohost-ignored'", redWhen: /woke !== null/ },
   ];
   for (const c of claims) {
     assert.ok(rigSrc.includes(c.positive), `positive arm for: ${c.claim}`);
@@ -43,8 +43,8 @@ test('7. every claim has a must-FAIL arm in the rig, and each is wired to the SA
     const body = rigSrc.slice(rigSrc.indexOf(c.mustFail), rigSrc.indexOf(c.mustFail) + 700);
     assert.ok(c.redWhen.test(body), `the must-FAIL arm for "${c.claim}" passes only when its instrument reads RED`);
   }
-  // the wake claim's red arm is the fleethost-ignored one run the other way round: "woken" must be measurable at all (mf-fleethost-ignored); the unit-level arms live in the three test files
-  for (const f of ['socket-probe.test.ts', 'fleet-host.test.ts']) {
+  // the wake claim's red arm is the appnohost-ignored one run the other way round: "woken" must be measurable at all (mf-appnohost-ignored); the unit-level arms live in the three test files
+  for (const f of ['socket-probe.test.ts', 'app-daemon-start.test.ts']) {
     assert.match(fs.readFileSync(path.join(root, 'src/shared', f), 'utf8'), /MUST-FAIL arm/, `${f} carries its must-FAIL arm`);
   }
 });

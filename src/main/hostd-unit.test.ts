@@ -118,7 +118,7 @@ test('ensureHostd: a host that answers is left alone; a live host PROCESS is wai
   assert.equal(await ensureHostd(x.d), 'unit');
   assert.deepEqual(x.calls, ['unit']);
   x = deps({ answers: [false, true] });
-  assert.equal(await ensureHostd(x.d), 'foreground', 'no unit installed: the foreground mode, whatever the fleetHost setting');
+  assert.equal(await ensureHostd(x.d), 'foreground', 'no unit installed: the foreground mode');
   assert.deepEqual(x.calls, ['foreground']);
   // an app booting / relaunching (or a daemon starting) holds the single-instance lock: nothing is started behind it
   x = deps({ answers: [false, false, true], unit: () => 'ours', hostProcessAlive: () => true });

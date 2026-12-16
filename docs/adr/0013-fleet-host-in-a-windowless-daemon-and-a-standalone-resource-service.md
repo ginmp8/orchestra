@@ -20,7 +20,7 @@ Rules of the host daemon:
 - **The socket path never changes** across a handover, so a keeper's frozen `ORCHESTRA_SOCK` stays valid. A stale socket is unlinked only after a liveness probe fails.
 - **Only the lock holder migrates the bus schema.** The CLI never migrates: it refuses against a newer schema and asks the host otherwise. The keeper sends a version integer in its handshake, and a host refuses a keeper it cannot serve.
 - **Interactive PTYs stay in the app** (Run script, nvim, account login).
-- **Fast switch.** Promotion needs the #139 rig passing (packaged app in a headless sway, fake API, zero tokens: réveil, Pause, keepers surviving, app attaching) and one real wave on the daemon. Rollback is to stop the unit. The in-app host code is removed two waves after promotion. Inside the daemon each mechanism still ships behind its switch.
+- **Fast switch.** Promotion needs the #139 rig passing (packaged app in a headless sway, fake API, zero tokens: réveil, Pause, keepers surviving, app attaching) and one real wave on the daemon. The in-app host code was removed two waves after promotion (#462, 2026-12-16): there is no rollback to an app-hosted fleet any more — the rollback is the previous release. Inside the daemon each mechanism still ships behind its switch.
 
 ## Considered options
 

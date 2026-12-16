@@ -31,11 +31,12 @@ test('index.ts: the decision is logged after initLogger; startup re-encryption r
   const ready = index.slice(index.search(/app\.whenReady\(\)\.then/));
   const init = ready.indexOf('initLogger();');
   const logLine = ready.indexOf('[secrets] password-store:');
-  const win = ready.indexOf('await createMainWindow();');
-  const reenc = ready.indexOf("hostPostBoot(keyringDecision?.store === 'gnome-libsecret')");
-  assert.ok(init >= 0 && init < logLine && logLine < win && win < reenc, JSON.stringify({ init, logLine, win, reenc }));
+  const boot = ready.indexOf('await hostdBoot.bootHostd(');
+  const reenc = ready.indexOf("sealSecrets: keyringDecision?.store === 'gnome-libsecret'");
+  assert.ok(init >= 0 && init < logLine && logLine < boot && boot < reenc, JSON.stringify({ init, logLine, boot, reenc })); // #462: the daemon's boot (hostd.ts bootHostd) is the only host path; it runs hostPostBoot(sealSecrets) after the store loads
   assert.match(index, /if \(sealSecrets\) reencryptInBackground\('startup'\);/, 'the host post-boot seals only when told our own unlocked probe selected libsecret (#455: moved to host-services.ts)');
-  assert.match(ready, /hostPostBoot\(keyringDecision\?\.store === 'gnome-libsecret'\)/, 'a locked/recognised keyring is never touched at startup');
+  assert.match(ready, /sealSecrets: keyringDecision\?\.store === 'gnome-libsecret'/, 'a locked/recognised keyring is never touched at startup');
+  assert.match(read('src/main/hostd.ts'), /hostPostBoot\(o\.sealSecrets\)/);
   assert.doesNotMatch(index, /reencryptPlaintextSecrets\(\)/, 'index.ts never calls the unguarded re-encryption directly');
 });
 

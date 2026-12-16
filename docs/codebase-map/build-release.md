@@ -31,7 +31,7 @@ The same artifact is both the GUI and the CLI (`<app> cli …`).
   raster of the same SVG) feeds electron-builder via `linux.icon`. Copies in
   `public/` land in `dist/` at build time: `dist/icon.svg` is the favicon
   (`index.html`), `dist/icon.png` the runtime `BrowserWindow` icon (set in
-  `src/main/index.ts` `createMainWindow`, guarded by `existsSync` since dev runs
+  `src/main/index.ts` `createClientWindow` (#462; was `createMainWindow`), guarded by `existsSync` since dev runs
   may predate any build). Regenerate the PNGs from the SVG with `@resvg/resvg-js`
   if the mark changes, and keep `build/` and `public/` in sync. Launchers (rofi
   etc.) resolve the desktop entry's `Icon=orchestra` via the XDG icon theme, not
