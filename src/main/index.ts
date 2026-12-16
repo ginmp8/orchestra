@@ -188,8 +188,9 @@ if (!ORCHESTRA_CLI_MODE && process.env.ORCHESTRA_HOME) {
 }
 import { initPlatform, orchestraHome, platform } from './platform';
 import { createElectronPlatform } from './platform/electron';
-import { flushBrowserTabs, flushProfileStorage, initBrowserPanels } from './browser-panel';
-import { initBrowserProfiles } from './browser-profiles-host';
+import { destroyPanel, flushBrowserTabs, flushProfileStorage, initBrowserPanels } from './browser-panel';
+import { bindProfilesMirror, initBrowserProfiles } from './browser-profiles-host';
+import { createProfilesMirror } from './hostd-profiles';
 import { createBrowserTabsStore } from './browser-tabs-store';
 import { selectLinuxPasswordStore } from './linux-keyring';
 import { setKeyringSelectionReason } from './secrets';
@@ -431,13 +432,21 @@ async function createClientWindow(link: HostdClient): Promise<void> {
     focusBinding.noteActive(id);
     return link.call('setActiveWorkspace', [id]);
   });
+  // #462: the profils navigateur records are the daemon's — the panel + the service read a mirror of them (refreshed on every (re)attach, kept by the pushes)
+  const profiles = createProfilesMirror((m, a) => link.call(m, a));
+  bindProfilesMirror(profiles);
+  await profiles.refresh().catch((e) => log.warn('browser profiles: could not read the daemon\'s records', e));
   link.onPush((channel, args) => {
+    profiles.onPush(channel, args);
     // #458: the daemon has no display — it asks THIS app to open a URL / path / login window on its own
     if (channel === HOST_OPEN_CHANNEL) {
       runHostOpen(args, { openUrl: (u) => openUrlExternally(u, 'host-open'), openPath: (p) => openLocal({ kind: 'path', path: p }), openLogin: (id, u, l) => openLocal({ kind: 'account-login', accountId: id, url: u, label: l }), reveal: (p) => openLocal({ kind: 'reveal', path: p }) });
       return;
     }
     if (DAEMON_PUSH_DROPPED.includes(channel)) return;
+    // #462: the panels live here, the daemon archives / deletes — a workspace gone from the fleet loses its panel, CDP proxy and agent-browser daemon
+    const gone = channel === 'workspace:update' ? ((args[0] as { id?: string; archived?: boolean } | undefined)?.archived ? [(args[0] as { id: string }).id] : []) : channel === 'workspace:removed' ? [args[0] as string] : channel === 'workspaces:removed' ? (args[0] as string[]) : [];
+    for (const id of gone) if (typeof id === 'string') destroyPanel(id);
     send(channel, ...args);
   });
   let wasDown = false;
@@ -445,6 +454,7 @@ async function createClientWindow(link: HostdClient): Promise<void> {
     send(HOST_LINK_CHANNEL, state);
     if (state.state === 'reconnecting') wasDown = true;
     // the daemon is back: everything the window holds is rebuildable from the host, so reload it (agents were running throughout)
+    if (state.state === 'attached') void profiles.refresh().catch(() => {});
     if (state.state === 'attached' && wasDown) {
       wasDown = false;
       log.info(`daemon reattached (pid ${state.hostPid}${state.restarted ? ', restarted' : ''}) — reloading the window`);

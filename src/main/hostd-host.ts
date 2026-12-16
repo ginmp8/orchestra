@@ -16,6 +16,7 @@ import { serverHandshake } from './hostd-handshake-wiring';
 import { reverseServerSeams } from './hostd-reverse-wiring';
 import { bindDaemonLink } from './host-clients';
 import { focusHostMethods, withFocusSeams } from './hostd-focus';
+import { profilesHostMethods } from './hostd-profiles';
 
 const hlog = scoped('hostd');
 let server: AttachServer | null = null;
@@ -28,6 +29,19 @@ export function parkedPushes(): Array<{ ch: string; args: unknown[] }> {
   }
   return out;
 }
+
+/** #462: the records of the profils navigateur the attached app's service reads and writes (the panels live in the app). */
+const profileDaemonDeps = {
+  read: () => ({ profiles: store.getBrowserProfiles(), workspaces: store.workspaces.map((w) => ({ id: w.id, browserProfileId: w.browserProfileId })) }),
+  write: (next: Parameters<typeof store.setBrowserProfiles>[0]) => store.setBrowserProfiles(next),
+  setWorkspace: async (wsId: string, profileId: string | undefined) => {
+    const ws = store.getWorkspace(wsId);
+    if (!ws) return;
+    const updated = { ...ws, browserProfileId: profileId }; // `undefined`, not a deleted key: the renderer MERGES a workspace:update
+    await store.upsertWorkspace(updated);
+    platform.broadcast('workspace:update', updated);
+  },
+};
 
 export async function startHostdAttachServer(captured: ReadonlyMap<string, (event: any, ...args: any[]) => unknown>): Promise<AttachServer> {
   if (server) return server;
@@ -45,7 +59,7 @@ export async function startHostdAttachServer(captured: ReadonlyMap<string, (even
   server = await createAttachServer({
     token,
     socketPath: defaultAttachSocketPath(orchestraHome()),
-    methods: new Map([...buildHostMethods(captured, METHOD_IPC_CHANNELS), ...focusHostMethods()]), // #842: setFocus / notificationClick are daemon-only calls (no OrchestraAPI member)
+    methods: new Map([...buildHostMethods(captured, METHOD_IPC_CHANNELS), ...focusHostMethods(), ...profilesHostMethods(profileDaemonDeps)]), // #842: setFocus / notificationClick are daemon-only calls (no OrchestraAPI member)
     hostVersion: platform.getAppVersion(),
     answerHello: serverHandshake(platform.getAppVersion()), // #846: build + protocol judged on the first line
     ...focusSeams, // #843: host → app requests ride the attach socket; #842: the client's focus + the notification replay; #458: the attach edge feeds noteClientsChanged
