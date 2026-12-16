@@ -1488,7 +1488,7 @@ Two host-derived signals, both reusing EXISTING kinds (`escalation`, `status`) �
 | File | What it is |
 |---|---|
 | `src/shared/bus-liveness.ts` | The PURE policy — `decideEscalation` (guards incl. `done-released` #160, `held` + `fleet-active` #204), `pruneEscalationLedger`, `phaseChanged`, `escalationBody`, `STALE_AFTER_MS`. No Electron/bus imports, so it is unit- and mutation-testable directly. |
-| `src/main/bus-liveness-roster.ts` | `buildLivenessRoster(store, waveRunId)` — the roster mapping extracted from `index.ts` (#236) so the real silence start is driven through `sweepBusLiveness` in tests. |
+| `src/main/bus-liveness-roster.ts` | `buildLivenessRoster(store, waveRunId)` — the roster mapping extracted from `index.ts` (#236) so the real silence start is driven through `sweepBusLiveness` in tests; archived workspaces are left out (no session to check on). |
 | `src/main/bus-liveness.ts` | The effectful half — the sweep, the escalation/status writers, the injected roster/waiting/**released** (`readReleasedReaders`, #160; a run's own coordinator is also released by a `worker_done` in its PARENT run, where it was dispatched — #204)/switch seams, the per-tick `heldRunIds` hold read + `activeCoordinators` derivation (#204), the counters, D1 tolerance. |
 | `src/shared/bus-liveness.test.ts` | Pure policy tests (incl. the 4 #160 done-released arms); each names the mutant it kills. |
 | `src/main/bus-liveness-roster.test.ts` | #236: the real roster + real activity clock into the real sweep — fresh member (app up 2 h) not escalated, old member floors at app start, member with activity uses it, fresh running child shields its OPS, one-reader source pin. |

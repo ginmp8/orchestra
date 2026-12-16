@@ -165,6 +165,21 @@ test('#236 no regression: an OLD member with no activity still floors at APP STA
   assert.equal(escalations(db, 'c9-ops', 'c9-old-b'), 1, 'past the window of the floor: escalated once');
 });
 
+test('an ARCHIVED member with a task is never escalated (no session to check on)', (t) => {
+  // MUTANT: keep archived workspaces in the roster — every host restart re-escalates a finished, archived implementer.
+  const db = tmpBus(t);
+  bootAppThen(T0);
+  const done = ws({ id: 'c9-archived', archived: true, status: 'stopped' } as Partial<Workspace>);
+  const live = ws({ id: 'c9-live' });
+  const roster = arm(db, storeOf(done, live));
+  assert.deepEqual(roster().map((m) => m.reader).sort(), ['c9-live', 'c9-ops']);
+
+  at(T0 + STALE_AFTER_MS + MIN);
+  sweepBusLiveness();
+  assert.equal(escalations(db, 'c9-ops', 'c9-archived'), 0, 'archived: never escalated');
+  assert.equal(escalations(db, 'c9-ops', 'c9-live'), 1, 'a live silent member still is');
+});
+
 test('#236 a member WITH activity idles from that activity (not app start, not createdAt)', (t) => {
   // MUTANT: ignore the activity stamp (`max(appStart, createdAt)` only) — a member active
   //   2 m ago on a 2 h-old app is escalated as silent since app start.
