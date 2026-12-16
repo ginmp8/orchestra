@@ -1373,7 +1373,8 @@ try {
   fs.writeFileSync(portFile, String(cdpPort2));
   const installFake = (version) => {
     const tmp = `${INSTALLED}.tmp`;
-    fs.writeFileSync(tmp, `#!/bin/sh\n# fake installed Orchestra ${version}\nOLD=$(cat '${path.join(world.d, 'app.pid')}')\nif kill -0 "$OLD" 2>/dev/null; then echo "old-alive $#" > '${relaunchRecord}'; else echo "old-gone $#" > '${relaunchRecord}'; fi\necho $$ > '${app2PidFile}'\nexport ORCHESTRA_DEBUG_PORT=$(cat '${portFile}')\nexec '${path.join(APP_DIR, 'node_modules/electron/dist/electron')}' '${APP_DIR}' --ozone-platform=wayland >> '${path.join(world.d, 'app2.log')}' 2>&1\n`, { mode: 0o755 });
+    // #462: a daemon relaunched through this file (the phone's « Relancer », or the desktop's) leaves its own record (`.host` files) and takes no debug port: the app's are the plain ones
+    fs.writeFileSync(tmp, `#!/bin/sh\n# fake installed Orchestra ${version}\nS=''; [ "$ORCHESTRA_ROLE" = hostd ] && S='.host'\nOLD=$(cat "${path.join(world.d, 'app')}$S.pid")\nif kill -0 "$OLD" 2>/dev/null; then echo "old-alive $#" > "${relaunchRecord}$S"; else echo "old-gone $#" > "${relaunchRecord}$S"; fi\necho $$ > "${app2PidFile}$S"\nexport ORCHESTRA_DEBUG_PORT=$(cat '${portFile}')\nOZ=--ozone-platform=wayland; if [ "$ORCHESTRA_ROLE" = hostd ]; then OZ=--ozone-platform=headless; unset ORCHESTRA_DEBUG_PORT; fi\nexec '${path.join(APP_DIR, 'node_modules/electron/dist/electron')}' '${APP_DIR}' $OZ >> '${path.join(world.d, 'app2.log')}' 2>&1\n`, { mode: 0o755 });
     const st = fs.statSync(tmp);
     fs.writeFileSync(`${INSTALLED}.version.tmp`, `${version} ${st.ino} ${st.size}\n`); fs.renameSync(`${INSTALLED}.version.tmp`, `${INSTALLED}.version`);
     fs.renameSync(tmp, INSTALLED);
@@ -1433,8 +1434,12 @@ try {
   const rlPanel = `(() => { const p = document.getElementById('relaunch'); return { state: p.dataset.state, hidden: p.hidden, msg: document.getElementById('rlMsg').textContent }; })()`;
   const cdpPort3 = await freePort();
   fs.writeFileSync(portFile, String(cdpPort3));
-  fs.writeFileSync(path.join(world.d, 'app.pid'), String(appPid));
-  for (const f of [relaunchRecord, app2PidFile]) { try { fs.unlinkSync(f); } catch {} }
+  // #462: the phone server is the DAEMON's sidecar — « Relancer » from the phone relaunches the daemon (the app is a client that reattaches), so the process that must exit is the host
+  const hostPidNow = () => { try { return JSON.parse(fs.readFileSync(path.join(world.ohome, 'host.lock'), 'utf8')).pid; } catch { return null; } };
+  const hostPidA = hostPidNow();
+  if (!hostPidA || hostPidA === appPid) throw new Error(`no daemon behind the app (host.lock pid ${hostPidA}, app ${appPid})`);
+  fs.writeFileSync(path.join(world.d, 'app.host.pid'), String(hostPidA));
+  for (const f of [relaunchRecord, app2PidFile, `${relaunchRecord}.host`, `${app2PidFile}.host`]) { try { fs.unlinkSync(f); } catch {} }
   await phone.eval(`location.hash = ''; true`);
   await waitFor(() => phone.eval(`document.getElementById('live').dataset.live === 'on' && !document.getElementById('home').hidden`), 30000, 'the phone back online after the desktop relaunch');
   const info1 = await appInfo();
@@ -1442,7 +1447,7 @@ try {
   await waitFor(() => phone.eval(`document.getElementById('appUpdate').hidden`), 30000, 'the phone banner to follow the relaunched app').catch(() => null);
   const noBanner = await phone.eval(`document.getElementById('appUpdate').hidden`);
   const loadedAt = await phone.eval(`performance.timeOrigin`);
-  const pidA = appPid;
+  const pidA = hostPidA;
   await tapOn('#relaunchBtn');
   const confirm = await phone.eval(rlPanel);
   saveShot('phone-relaunch-confirm.png', await phone.shot());
@@ -1456,19 +1461,23 @@ try {
   await tapOn('#rlGo');
   const waiting = await phone.eval(rlPanel);
   cdp?.close(); cdp = null;
-  await waitFor(() => { try { process.kill(pidA, 0); return false; } catch { return true; } }, 30000, 'the old app gone (phone relaunch)');
-  const rec3 = await waitFor(() => (fs.existsSync(relaunchRecord) ? fs.readFileSync(relaunchRecord, 'utf8').trim() : null), 30000, 'the installed app started (phone relaunch)');
-  appPid = Number(await waitFor(() => (fs.existsSync(app2PidFile) ? fs.readFileSync(app2PidFile, 'utf8').trim() : null), 10000, 'the new app pid (phone relaunch)'));
-  const target3 = await waitFor(async () => (await (await fetch(`http://127.0.0.1:${cdpPort3}/json`)).json()).find((x) => x.type === 'page' && x.url.includes('dist/index.html')) || null, 60000, 'the phone-relaunched app page').catch(() => null);
+  await waitFor(() => { try { process.kill(pidA, 0); return false; } catch { return true; } }, 30000, 'the old daemon gone (phone relaunch)');
+  const rec3 = await waitFor(() => (fs.existsSync(`${relaunchRecord}.host`) ? fs.readFileSync(`${relaunchRecord}.host`, 'utf8').trim() : null), 30000, 'the installed app started (phone relaunch)');
+  const hostPid2 = Number(await waitFor(() => (fs.existsSync(`${app2PidFile}.host`) ? fs.readFileSync(`${app2PidFile}.host`, 'utf8').trim() : null), 10000, 'the new daemon pid (phone relaunch)'));
+  await waitFor(() => hostPidNow() === hostPid2, 60000, 'the new daemon holds host.lock (phone relaunch)').catch(() => null);
+  // the app (a client) outlives the daemon and reattaches: its window reloads — reconnect to its page
+  let appAlive = true; try { process.kill(appPid, 0); } catch { appAlive = false; }
+  const target3 = await waitFor(async () => (await (await fetch(`http://127.0.0.1:${cdpPort2}/json`)).json()).find((x) => x.type === 'page' && x.url.includes('dist/index.html')) || null, 60000, 'the app page after the daemon relaunch').catch(() => null);
   if (target3) { cdp = await Cdp.connect(target3.webSocketDebuggerUrl); await cdp.send('Page.enable'); }
-  const booted3 = target3 ? await waitFor(() => cdp.eval(`!!document.querySelector('[data-am-open]')`), 60000, 'the phone-relaunched app UI').catch(() => false) : false;
+  const booted3 = target3 ? await waitFor(() => cdp.eval(`!!document.querySelector('[data-am-open]')`), 60000, 'the reattached app UI').catch(() => false) : false;
   const done = await waitFor(async () => { const p = await phone.eval(rlPanel); return p.state === 'done' ? p : null; }, 90000, 'the phone says « relancé »').catch(async () => phone.eval(rlPanel));
   saveShot('phone-relaunch-done.png', await phone.shot());
-  const info2 = await appInfo();
+  await waitFor(() => sockConnects(SOCK), 60000, 'the phone server of the new daemon').catch(() => null);
+  const info2 = await waitFor(async () => (await appInfo().catch(() => null)), 30000, 'the new daemon answers /api/workspaces').catch(() => null);
   const sameDoc = (await phone.eval(`performance.timeOrigin`)) === loadedAt;
-  clause('relaunch/from-phone', waiting.state === 'wait' && rec3 === 'old-gone 0' && appPid !== pidA && booted3 && done.state === 'done' && done.msg === `Orchestra relancé (v${info2?.version}).` && !!info2 && info2.startedAt !== info1?.startedAt && sameDoc,
-    `trusted ↻ then « Relancer » ⇒ « ${waiting.state} »; old app ${pidA} exited, the installed app started after it (« ${rec3} »), new app ${appPid} booted=${booted3}; the open phone page (not reloaded: ${sameDoc}) says « ${done.msg} »; startedAt ${info1?.startedAt} → ${info2?.startedAt}`);
-  try { process.kill(appPid, 0); } catch { throw new Error('the phone-relaunched app is not running'); }
+  clause('relaunch/from-phone', waiting.state === 'wait' && rec3 === 'old-gone 0' && hostPid2 !== pidA && appAlive && booted3 && done.state === 'done' && done.msg === `Orchestra relancé (v${info2?.version}).` && !!info2 && info2.startedAt !== info1?.startedAt && sameDoc,
+    `trusted ↻ then « Relancer » ⇒ « ${waiting.state} »; old daemon ${pidA} exited, the installed app started after it (« ${rec3} »), new daemon ${hostPid2}, the app ${appPid} alive=${appAlive} reattached booted=${booted3}; the open phone page (not reloaded: ${sameDoc}) says « ${done.msg} »; startedAt ${info1?.startedAt} → ${info2?.startedAt}`);
+  if (!appAlive) throw new Error('the app did not survive the daemon relaunch');
 
 
   // bloc/* (#421): a REAL turn (real CLI, fake API) whose reply carries a scripted bloc HTML. The phone frames it from /bloc/<id>; from inside it
@@ -1513,11 +1522,12 @@ try {
 
   // app crash ⇒ the server exits (no orphan listening)
   cdp?.close(); cdp = null;
-  process.kill(appPid, 'SIGKILL');
-  await waitFor(() => serverPids(TOKEN_FILE).length === 0, 15000, 'server gone after app SIGKILL').catch(() => null);
+  const hostNow = hostPidNow() ?? appPid; // #462: the server is the daemon's sidecar — it dies with the daemon, not with the client app
+  process.kill(hostNow, 'SIGKILL');
+  await waitFor(() => serverPids(TOKEN_FILE).length === 0, 15000, 'server gone after host SIGKILL').catch(() => null);
   const left = serverPids(TOKEN_FILE);
   const stillServing = await sockConnects(SOCK);
-  clause('supervise/dies-with-app', left.length === 0 && !stillServing, `after app SIGKILL: server pids [${left.join(',')}], socket ${stillServing ? 'STILL ANSWERS' : 'dead'} (${fs.existsSync(SOCK) ? 'file left' : 'file removed'})`);
+  clause('supervise/dies-with-app', left.length === 0 && !stillServing, `after host (daemon) SIGKILL: server pids [${left.join(',')}], socket ${stillServing ? 'STILL ANSWERS' : 'dead'} (${fs.existsSync(SOCK) ? 'file left' : 'file removed'})`);
 
   const dup = shots.length !== new Set(shots.map((s) => s.md5)).size;
   clause('ctl/screenshots-distinct', !dup, shots.map((s) => `${path.basename(s.file)}=${s.md5.slice(0, 8)}`).join(' '));
