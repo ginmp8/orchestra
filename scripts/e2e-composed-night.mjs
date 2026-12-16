@@ -29,10 +29,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { roleFromEnv, emitRoleLine, voidExit, seedFleetHost, enterHostdInProcess, HostdAbsent, witness, armStopAt } from './lib/host-role.mjs';
+import { roleFromEnv, emitRoleLine, voidExit, enterHostdInProcess, HostdAbsent, witness, armStopAt } from './lib/host-role.mjs';
 
 // #847: HOST_ROLE=app|hostd (+ HOST_CLIENT=none|attached; HOST_ROLE_STOP_AT_MS = the must-FAIL arm: the daemon is stopped that long into the night). hostd = THIS process is the daemon of the scratch home
-// (`fleetHost: 'daemon'` seeded before the store loads, then the daemon's own entry runs its start list); the night's hand wiring then re-seats the services it measures. The night's result line of the role is printed last.
+// (the daemon's own entry runs its start list); the night's hand wiring then re-seats the services it measures. The night's result line of the role is printed last.
 const { role: HOST_ROLE, client: HOST_CLIENT } = roleFromEnv();
 const RIG_ID = 'test:composed-night';
 
@@ -137,7 +137,6 @@ initPlatform({
 // an EXISTING install has a store.json (load() otherwise leaves `loadedFromDisk` false and the memory Pause / the alert wait for a store that is "not loaded yet")
 fs.mkdirSync(path.join(tmpHome, 'orchestra'), { recursive: true });
 fs.writeFileSync(path.join(tmpHome, 'orchestra', 'store.json'), JSON.stringify({ repos: [], workspaces: [], accounts: [], selfTuneRuns: [] }));
-if (HOST_ROLE === 'hostd') seedFleetHost(path.join(tmpHome, 'orchestra', 'store.json'), 'daemon');
 const { store } = await import(`${REPO}/src/main/store.ts`);
 await store.load?.();
 if (HOST_ROLE === 'hostd') {

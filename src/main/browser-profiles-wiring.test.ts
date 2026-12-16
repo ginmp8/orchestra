@@ -108,9 +108,12 @@ test('the host moves open panels off a deleted profile, waits for the closed vie
   const host = code('main/browser-profiles-host.ts');
   assert.match(host, /openPanelsOn: workspacesOnProfile,/);
   assert.match(host, /settleViews: \(\) => settleClosedViews\(\d+\),/);
-  assert.match(host, /const updated = \{ \.\.\.ws, browserProfileId: profileId \};/, 'an ABSENT key would keep the old id in the renderer\'s merged record');
-  assert.doesNotMatch(host, /delete updated\.browserProfileId/);
-  assert.match(host, /platform\.broadcast\('workspace:update', updated\)/);
+  // #462: the record is written by the DAEMON (hostd-host.ts) — the app's service reaches it through the mirror
+  const daemon = code('main/hostd-host.ts');
+  assert.match(daemon, /const updated = \{ \.\.\.ws, browserProfileId: profileId \};/, 'an ABSENT key would keep the old id in the renderer\'s merged record');
+  assert.doesNotMatch(daemon, /delete updated\.browserProfileId/);
+  assert.match(daemon, /platform\.broadcast\('workspace:update', updated\)/);
+  assert.match(host, /setWorkspaceProfile: \(wsId, profileId\) => need\(\)\.setWorkspaceProfile\(wsId, profileId\)/);
 });
 
 test('the host stops sign-in persistence for a deleted profile before its wipe, and settle is boolean (a timeout keeps the profile)', () => {

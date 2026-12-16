@@ -321,7 +321,7 @@ describe('the CLI starts the daemon (real systemctl --user + the built CLI)', { 
       const u = newUnit();
       const store = path.join(u.home, 'userData', 'orchestra');
       fs.mkdirSync(store, { recursive: true });
-      fs.writeFileSync(path.join(store, 'store.json'), JSON.stringify({ repos: [], workspaces: [], accounts: [], fleetHost: 'daemon' }));
+      fs.writeFileSync(path.join(store, 'store.json'), JSON.stringify({ repos: [], workspaces: [], accounts: [] }));
       const dbg = 20000 + Math.floor(Math.random() * 20000);
       const unitEnv = { ORCHESTRA_HOME: u.home, HOME: u.rigHome, SHELL: '/bin/bash', XDG_CONFIG_HOME: path.join(u.rigHome, '.config'), XDG_CACHE_HOME: path.join(u.rigHome, '.cache'), DBUS_SESSION_BUS_ADDRESS: `unix:path=${u.home}/no-bus` };
       return { ...u, dbg, unitEnv, args: [ROOT, '--no-sandbox', `--remote-debugging-port=${dbg}`] };

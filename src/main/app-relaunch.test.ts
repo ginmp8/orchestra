@@ -80,7 +80,8 @@ test('host wiring: app-update-host binds createRelauncher, the phone route still
   const read = (p: string) => fs.readFileSync(path.join(import.meta.dirname, '../..', p), 'utf8');
   const host = read('src/main/app-update-host.ts');
   assert.match(host, /export const relaunchApp = createRelauncher\(/);
-  assert.match(host, /spawn\('\/bin\/sh', argv, \{ detached: true, stdio: 'ignore', env: process\.env \}\)/);
+  assert.match(host, /spawn\('\/bin\/sh', argv, \{ detached: true, stdio: 'ignore', env \}\)/);
+  assert.match(host, /BOOT_HOSTD \? \{ \.\.\.process\.env, ORCHESTRA_ROLE: 'hostd', \.\.\.HOSTD_OZONE_ENV \} : process\.env/, '#462: a relaunched daemon comes back as the daemon');
   assert.match(read('src/main/app-strip.ts'), /decideStrip\(\{ boot: m\?\.current\(\)/);
   assert.match(host, /bindDaemonBuild\(setDaemonBuild\)/, 'the attach client (#457) feeds the strip');
   assert.match(host, /strip\.hasDaemon\(\) \? 'app'/);

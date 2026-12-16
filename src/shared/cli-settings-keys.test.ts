@@ -28,8 +28,7 @@ test('parseSettingValue: types, bounds, enums; a refusal names the key and the t
   assert.deepEqual(parseSettingValue(k('bloc-html'), 'on'), { ok: true, value: true });
   assert.deepEqual(parseSettingValue(k('vague.asleep-min'), '30'), { ok: true, value: 30 });
   for (const bad of ['0', '1441', '7.5', 'x', '']) assert.equal(parseSettingValue(k('vague.asleep-min'), bad).ok, false, bad);
-  assert.equal(parseSettingValue(k('fleet-host'), 'daemon').ok, true);
-  assert.match((parseSettingValue(k('fleet-host'), 'cloud') as { error: string }).error, /fleet-host is a enum \(app\|daemon\)/);
+  assert.match((parseSettingValue(k('effort.workspace'), 'huge') as { error: string }).error, /effort\.workspace is a enum/);
   assert.equal(parseSettingValue(k('effort.workspace'), 'default').ok, true);
   assert.equal(parseSettingValue(k('memory-guard.admission-gb'), '2.5').ok, true);
   assert.equal(parseSettingValue(k('model.workspace'), 'bad model!').ok, false);

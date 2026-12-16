@@ -270,7 +270,7 @@ completion, relaunch reattach + transcript, explicit-stop kill).
     the lazy reattach would otherwise pass the `sessions.get` check twice and
     spawn two rival query()/keeper clients.
 - Startup: `installKeeper()` before the window; `reconcileKeepersAtStartup()` AFTER
-  `createMainWindow()` — the store loads in there, and reaping against an
+  `loadHostState()` (the daemon's boot, #462) — the store loads in there, and reaping against an
   unloaded store kills every legitimate keeper (E2E-caught bug). Its orphan/duplicate
   reap is `reapKeepersNow()` (resource-monitor.ts — store-loaded guard, identity
   re-verified, `resources.md`), never a bare `killKeeper` on `store.getWorkspace`.

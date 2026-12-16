@@ -72,11 +72,10 @@ test('1. settings list shows each key with type and current value; set with a wr
   assert.match(listed.stdout, new RegExp(`^model\\.workspace\\s+string\\s+${models.workspace}\\s*$`, 'm'));
   assert.match(listed.stdout, /^bloc-html\s+bool \(true\|false\)\s+(true|false)\s*$/m);
   assert.match(listed.stdout, /^vague\.asleep-min\s+int 1…1440\s+\d+\s*$/m);
-  assert.match(listed.stdout, /^fleet-host\s+enum \(app\|daemon\)\s+(app|daemon)\s*$/m);
   const json = JSON.parse((await run('settings', ['list', '--json'])).stdout) as Array<{ key: string; type: string; value: string }>;
   assert.equal(json.length, SETTINGS_KEYS.length);
   const before = journal.length;
-  for (const [key, value, type] of [['bloc-html', 'maybe', 'bool'], ['vague.asleep-min', '0', 'int'], ['vague.asleep-min', 'x', 'int'], ['fleet-host', 'cloud', 'enum'], ['memory-guard.admission-gb', 'lots', 'number'], ['effort.workspace', 'huge', 'enum']] as const) {
+  for (const [key, value, type] of [['bloc-html', 'maybe', 'bool'], ['vague.asleep-min', '0', 'int'], ['vague.asleep-min', 'x', 'int'], ['memory-guard.admission-gb', 'lots', 'number'], ['effort.workspace', 'huge', 'enum']] as const) {
     const r = await run('settings', ['set', key, value]);
     assert.equal(r.exit, 2, `${key}=${value}`);
     assert.match(r.stderr, new RegExp(`${key.replace(/\./g, '\\.')} is a ${type}`), r.stderr);
@@ -94,8 +93,6 @@ test('2. settings set changes what the window\'s Settings dialog reads', async (
   assert.equal(((await handlers.effortDefaults()) as { spawned: string }).spawned, 'high');
   assert.equal((await run('settings', ['set', 'bloc-html', 'off'])).exit, 0);
   assert.equal(await handlers.blocHtmlEnabled(), false);
-  assert.equal((await run('settings', ['set', 'fleet-host', 'daemon'])).exit, 0);
-  assert.equal(await handlers.fleetHost(), 'daemon');
   const humanBefore = ((await handlers.vagueDelays()) as { humanMin: number }).humanMin;
   const r = await run('settings', ['set', 'vague.asleep-min', '7']);
   assert.equal(r.exit, 0, r.stderr);

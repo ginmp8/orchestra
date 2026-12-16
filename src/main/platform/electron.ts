@@ -1,6 +1,6 @@
-import { app, safeStorage, shell, BrowserWindow, Notification } from 'electron';
+import { app, safeStorage, shell, BrowserWindow } from 'electron';
 import path from 'node:path';
-import { type OrchestraPlatform, type UiNotification } from './index';
+import { type OrchestraPlatform } from './index';
 import { closeLoginBrowser, openLoginBrowser } from '../login-browser';
 
 // The Electron implementation of the platform seam, aimed at the real main
@@ -39,28 +39,14 @@ export function createElectronPlatform(getWindow: () => BrowserWindow | null): O
       return canSend(getWindow());
     },
 
+    // #462: the focus gate + the agent-finished toast are HOST concerns — the daemon backs them with its attached client's state (hostd-focus.ts, spread over this object), and the app
+    // (a client) runs no host code. Reaching these in the app means host code is running there: refuse loudly instead of answering « unfocused » / dropping the toast.
     isFocused() {
-      const win = getWindow();
-      return !!win && !win.isDestroyed() && win.isFocused();
+      throw new Error('platform.isFocused() is a host method: the app role hosts nothing (#462)');
     },
 
-    notify(n: UiNotification) {
-      // Native Electron notification with click-to-focus — unchanged. Errors
-      // are swallowed exactly as before (notifications unsupported).
-      try {
-        const toast = new Notification({ title: n.title, body: n.body, silent: true });
-        toast.on('click', () => {
-          const win = getWindow();
-          if (win && !win.isDestroyed()) {
-            win.show();
-            win.focus();
-          }
-          this.broadcast('workspace:focus', n.wsId);
-        });
-        toast.show();
-      } catch {
-        /* notifications unsupported on this platform */
-      }
+    notify() {
+      throw new Error('platform.notify() is a host method: the app role hosts nothing (#462)');
     },
 
     async openExternal(url) {

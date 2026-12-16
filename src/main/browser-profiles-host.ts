@@ -9,27 +9,28 @@ import { reprofilePanel, settleClosedViews, setBrowserProfileResolver, stopSignI
 import { createBrowserProfilesService } from './browser-profiles.ts';
 import { registerBrowserProfilesIpc, type ProfileIpcEvent } from './browser-profiles-ipc.ts';
 import { log } from './logger';
-import { platform } from './platform';
-import { store } from './store';
+import type { ProfilesMirror } from './hostd-profiles';
 import { setDeletingProfilesProbe } from './spawn-profile-gate.ts';
+
+/** The app holds no store.json (#462): the profile records are the daemon's, read through this mirror, bound once the link is up. */
+let mirror: ProfilesMirror | null = null;
+export function bindProfilesMirror(m: ProfilesMirror): void {
+  mirror = m;
+}
+const need = (): ProfilesMirror => {
+  if (!mirror) throw new Error('browser profiles: not attached to the daemon');
+  return mirror;
+};
 
 export function initBrowserProfiles(getMainWebContentsId: () => number | null): void {
   // A panel's identity comes from the workspace RECORD: a profile deleted since (dangling id) reads as ephemeral.
-  setBrowserProfileResolver((wsId) => effectiveProfileId(store.getWorkspace(wsId)?.browserProfileId, store.getBrowserProfiles()));
+  setBrowserProfileResolver((wsId) => effectiveProfileId(mirror?.profileOf(wsId), mirror?.getProfiles() ?? []));
 
   const service = createBrowserProfilesService({
-    getProfiles: () => store.getBrowserProfiles(),
-    setProfiles: (next) => store.setBrowserProfiles(next),
-    workspaces: () => store.workspaces,
-    setWorkspaceProfile: async (wsId, profileId) => {
-      const ws = store.getWorkspace(wsId);
-      if (!ws) return;
-      // `undefined`, not a deleted key: the renderer MERGES a workspace:update (`{...old, ...w}`), so an absent key would keep the old id there.
-      // JSON persistence drops the undefined, so store.json is clean either way.
-      const updated = { ...ws, browserProfileId: profileId };
-      await store.upsertWorkspace(updated);
-      platform.broadcast('workspace:update', updated);
-    },
+    getProfiles: () => mirror?.getProfiles() ?? [],
+    setProfiles: (next) => need().setProfiles(next),
+    workspaces: () => mirror?.workspaces() ?? [],
+    setWorkspaceProfile: (wsId, profileId) => need().setWorkspaceProfile(wsId, profileId), // the daemon records it and broadcasts workspace:update (`undefined` = detach)
     reprofilePanel,
     clearEphemeral: async (wsId) => {
       const ses = session.fromPartition(ephemeralPartition(wsId));

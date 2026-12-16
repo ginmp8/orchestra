@@ -191,14 +191,15 @@ test('counters: an ABSENT source yields [], and the pane says so rather than sho
 // index.ts imports electron and cannot be unit-imported (same technique as
 // spawn-default-model.test.ts). It reddens if the registration drifts back
 // inside the function.
-test('N1 — bus IPC is registered OUTSIDE createMainWindow (no double-register crash)', () => {
+test('N1 — bus IPC is registered OUTSIDE the window builder (no double-register crash)', () => {
   const indexSrc = readFileSync(path.join(here, 'index.ts'), 'utf8');
   // Span of createMainWindow(): from its declaration to the matching close brace,
   // found by brace-depth walking (the function is top-level, so its body is the
   // first depth-0 `}` after the opening `{`).
-  const declRe = /\basync function createMainWindow\s*\(/;
+  const declRe = /\basync function createClientWindow\s*\(/; // #462: the app's only window builder (createMainWindow is gone)
   const declIdx = indexSrc.search(declRe);
-  assert.ok(declIdx >= 0, 'createMainWindow must exist');
+  assert.ok(declIdx >= 0, 'createClientWindow must exist');
+  assert.doesNotMatch(indexSrc, /createMainWindow/, 'the in-app host window is gone (#462)');
   const openIdx = indexSrc.indexOf('{', declIdx);
   let depth = 0;
   let closeIdx = -1;
@@ -212,21 +213,21 @@ test('N1 — bus IPC is registered OUTSIDE createMainWindow (no double-register 
       }
     }
   }
-  assert.ok(closeIdx > openIdx, 'createMainWindow body must be brace-balanced');
+  assert.ok(closeIdx > openIdx, 'createClientWindow body must be brace-balanced');
   const body = indexSrc.slice(openIdx, closeIdx + 1);
   // The registration must NOT appear inside the function body.
   assert.ok(
     !body.includes('registerBusPaneIpc('),
-    'registerBusPaneIpc() must NOT be inside createMainWindow (re-run by app.on(activate) → darwin double-register throw)',
+    'registerBusPaneIpc() must NOT be inside the window builder (re-run by app.on(activate) → darwin double-register throw)',
   );
   assert.ok(
     !/ipcMain\.handle\(\s*'bus:setSwitches'|handle\(\s*'bus:setSwitches'/.test(body),
-    "bus:setSwitches must NOT be registered inside createMainWindow",
+    "bus:setSwitches must NOT be registered inside the window builder",
   );
   // And the must-PASS half: they ARE registered somewhere at module scope. Without
   // this, deleting the registration entirely would also satisfy the guard above.
   assert.match(indexSrc, /^ {2}registerBusPaneIpc\(\);/m, 'registerBusPaneIpc must be registered at module top level');
-  assert.match(indexSrc, /^if \(ROLE === 'app'\) registerFrontend\(\);$/m, '…inside registerFrontend(), which index.ts calls ONCE at module scope (#455)');
+  assert.match(indexSrc, /^if \(ROLE === 'hostd'\) registerHostChannels\(\);$/m, '…inside registerHostChannels(), which index.ts calls ONCE at module scope for the daemon role — the app registers none of them (#462)');
   assert.match(indexSrc, /^ {2}handle\(\s*'bus:setSwitches'/m, 'bus:setSwitches must be registered at module top level');
 });
 

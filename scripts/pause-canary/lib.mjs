@@ -257,7 +257,7 @@ export async function launchApp(rig, { extraEnv = {}, hostRole = null } = {}) {
     ORCHESTRA_HOME: rig.H, CLAUDE_CONFIG_DIR: rig.cfg, ...extraEnv,
   };
   assertScratch('ORCHESTRA_HOME', baseEnv.ORCHESTRA_HOME); assertScratch('CLAUDE_CONFIG_DIR', baseEnv.CLAUDE_CONFIG_DIR); assertScratch('HOME', baseEnv.HOME);
-  // #847: HOST_ROLE=hostd — the DAEMON (the packaged binary, ORCHESTRA_ROLE=hostd, no window) is brought up FIRST on the rig's home with `fleetHost: 'daemon'` seeded; the window below is then the app role, a CLIENT of it
+  // #847: HOST_ROLE=hostd — the DAEMON (the packaged binary, ORCHESTRA_ROLE=hostd, no window) is brought up FIRST on the rig's home; the window below is then the app role, a CLIENT of it
   let daemon = null;
   if (hostRole?.role === 'hostd') {
     daemon = await startHostdChild({ bin: rig.appBin, args: ['--ozone-platform=wayland'], env: baseEnv, home: rig.H, storeFile: path.join(rig.H, 'userData', 'orchestra', 'store.json'), logFile: path.join(rig.H, 'hostd.log') });

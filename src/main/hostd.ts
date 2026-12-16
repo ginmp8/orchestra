@@ -1,37 +1,21 @@
 // #456 / ADR 0013 — `ORCHESTRA_ROLE=hostd`: the SAME packaged binary with no window runs the fleet host. The lock + the host list are #455's (host-lock.ts, host-services.ts);
-// this file is the daemon's own: the `fleetHost` gate, the live-listener precheck, the socket-bound wait and the SIGTERM path. Keepers detach on stop (they outlive it).
+// this file is the daemon's own: the live-listener precheck, the socket-bound wait and the SIGTERM path. Keepers detach on stop (they outlive it).
 import fs from 'node:fs';
 import { app } from 'electron';
 import { probeSocket } from '../shared/socket-probe';
-import { decideStartRole, type FleetHost, type StartRoleDecision } from '../shared/fleet-host';
-import type { HostRole } from '../shared/host-role';
-import { store } from './store';
 import { log } from './logger';
 import { getHookSocketPath, hostSocketPath } from './hooks-server';
 import { currentHostLockDeps, releaseHostLock } from './host-lock';
 import { setAppQuitting } from './keeper-client';
 import * as appUpdateHost from './app-update-host';
 import { wireHostdUnitRestartFrom } from './hostd-unit';
-import { hostBootSweeps, loadHostState, startHostServices, startRepoSync } from './host-services';
+import { hostBootSweeps, hostPostBoot, hostPreBoot, loadHostState, startHostServices, startRepoSync, stopHostServices } from './host-services';
+import { startHostdAttachServer, stopHostdAttachServer } from './hostd-host';
 
-/** Exit codes of a daemon that did not become the host: 0 = another host holds the lock (benign, a unit must not restart-loop on it); 78 = fleetHost is 'app'; 3 = the socket bind was refused. */
-export const HOSTD_EXIT = { lockHeld: 0, fleetHostApp: 78, socketRefused: 3 } as const;
+/** Exit codes of a daemon that did not become the host: 0 = another host holds the lock (benign, a unit must not restart-loop on it); 3 = the socket bind was refused. */
+export const HOSTD_EXIT = { lockHeld: 0, socketRefused: 3 } as const;
 
 const SOCKET_BOUND_TIMEOUT_MS = 20_000;
-
-/** The start decision of EITHER role (ADR 0013 decision 6): `fleetHost` read sync from store.json, before the store loads, then the pure `decideStartRole`. */
-export function decideRoleAtStart(envRole: string | undefined, hostVerdict: HostRole): StartRoleDecision & { fleetHost: FleetHost } {
-  const fleetHost = store.readFleetHostSync();
-  const decision = decideStartRole({ envRole, fleetHost, hostVerdict });
-  log.info(`${envRole === 'hostd' ? 'hostd' : 'start-role'}: fleetHost='${fleetHost}' lock-verdict='${hostVerdict}' → ${decision.role}: ${decision.reason}`);
-  return { ...decision, fleetHost };
-}
-
-/** Before the daemon takes the lock: a daemon with fleetHost='app' never runs. Returns the exit code, or null = go on. */
-export function hostdGate(): number | null {
-  const d = decideRoleAtStart('hostd', 'host');
-  return d.role === 'exit' ? HOSTD_EXIT.fleetHostApp : null;
-}
 
 async function socketBound(): Promise<boolean> {
   const t0 = Date.now();
@@ -82,4 +66,22 @@ export async function runHostd(opts: { afterSocketBound?: () => Promise<void> } 
   wireHostdUnitRestartFrom(appUpdateHost); // #846 point: a relaunch under systemd = `systemctl --user restart` (KillMode=process keeps the keepers)
   await hostBootSweeps();
   startRepoSync();
+}
+
+/** The windowless role's whole boot (index.ts loads this module ONLY for `ORCHESTRA_ROLE=hostd` — the app role never reaches a host start, #462): the host's pre-window steps, the list above, the post-boot steps. */
+export async function bootHostd(o: { attachHandlers: ReadonlyMap<string, (event: any, ...args: any[]) => unknown> | null; sealSecrets: boolean }): Promise<void> {
+  hostPreBoot();
+  await runHostd({
+    // #457: the daemon serves its host channels to the attached app once the hooks socket is ours
+    afterSocketBound: async () => {
+      if (o.attachHandlers) await startHostdAttachServer(o.attachHandlers);
+    },
+  });
+  hostPostBoot(o.sealSecrets);
+}
+
+/** The daemon's quit: the attach server, then every host service (keepers detach, they outlive it). */
+export function shutdownHostd(): void {
+  void stopHostdAttachServer();
+  stopHostServices();
 }

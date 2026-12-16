@@ -13,6 +13,8 @@ export const HOSTD_UNIT_TEST_RE = /^orchestra-hostd-test-[0-9a-f]{8}\.service$/;
 export const HOSTD_UNIT_MARKER = '# managed by `orchestra hostd install` — edits are overwritten';
 /** Variables a user manager may import from the compositor: a unit that must have NO display unsets them (a stale WAYLAND_DISPLAY makes Chromium dial a dead socket). */
 export const HOSTD_UNSET_ENV = ['DISPLAY', 'WAYLAND_DISPLAY', 'WAYLAND_SOCKET', 'SWAYSOCK'] as const;
+/** Window-side debug env the APP carries (#462: it now starts the daemon): inherited, the windowless daemon would grab the app's CDP port / dev-server URL. Stripped from the FOREGROUND daemon's env only. */
+export const HOSTD_FOREGROUND_UNSET_ENV = ['ORCHESTRA_DEBUG_PORT', 'VITE_DEV_SERVER_URL'] as const;
 /** The daemon's ozone hint: src/main/index.ts relaunches itself when the hint != 'headless', so the unit / foreground env MUST carry it (f1: absent ⇒ the unit's main process exits at once, the host lives untracked). */
 export const HOSTD_OZONE_ENV = { ELECTRON_OZONE_PLATFORM_HINT: 'headless' } as const;
 
@@ -238,7 +240,7 @@ export function resolveHostdCommand(env: HostdEnv, o: { execPath?: string; elect
 /** The env a FOREGROUND host runs with: the unit's own (role, no display) — the same facts the unit text states, so the two modes cannot drift. */
 export function hostdForegroundEnv(base: HostdEnv, extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = { ...base, ORCHESTRA_ROLE: 'hostd', ...extra };
-  for (const k of HOSTD_UNSET_ENV) delete out[k];
+  for (const k of [...HOSTD_UNSET_ENV, ...HOSTD_FOREGROUND_UNSET_ENV]) delete out[k];
   Object.assign(out, HOSTD_OZONE_ENV);
   return out;
 }

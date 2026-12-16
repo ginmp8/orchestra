@@ -82,26 +82,24 @@ test('1. a start*/init*/register*/install* call added later, in neither file\'s 
   }
 });
 
-test('1. ONE startHostServices() is called by the app role (after its window) and by the windowless role; nothing else calls a host start', () => {
+test('1. ONE startHostServices() — called by the windowless role alone (#462: the app role calls no host start); nothing else calls a host start', () => {
   assert.match(HOST, /export async function startHostServices\(\)/);
-  const appRole = INDEX.slice(INDEX.indexOf('async function createMainWindow()'), INDEX.indexOf('async function bootWindowless()'));
   const windowless = code('src/main/hostd.ts').slice(code('src/main/hostd.ts').indexOf('export async function runHostd('));
-  assert.match(INDEX.slice(INDEX.indexOf('async function bootWindowless()'), INDEX.indexOf('function getMainWindow()')), /await runHostd\(/, 'the windowless role is runHostd (#456)');
-  assert.equal([...INDEX.matchAll(/\bstartHostServices\(\)/g)].length, 1, 'one call site in index.ts (the app role); the windowless role calls it from hostd.ts');
-  assert.ok(appRole.includes('new BrowserWindow(') && appRole.indexOf('new BrowserWindow(') < appRole.indexOf('await startHostServices()'), 'the app role starts the host once its window exists');
+  assert.equal([...INDEX.matchAll(/\bstartHostServices\(/g)].length, 0, 'index.ts (the app role) never calls it');
+  assert.match(INDEX, /await hostdBoot\.bootHostd\(/, 'the windowless role is bootHostd → runHostd (#456), loaded by a dynamic import');
   assert.ok(windowless.includes('await startHostServices()') && !/BrowserWindow|loadFile|loadURL/.test(windowless), 'the windowless role starts the host and touches no window');
-  assert.match(INDEX, /await ?store\.load|await loadHostState\(\)/, 'host state loads first');
+  assert.match(windowless, /await loadHostState\(\);\n\s*await startHostServices\(\)/, 'host state loads first');
   // the host module never reaches for a window, a renderer channel or a native dialog
   assert.doesNotMatch(HOST, /\b(?:BrowserWindow|ipcMain|dialog\.|webContents\.send|mainWindow)\b/);
 });
 
-test('2. the whenReady host steps run in the host path (hostPreBoot / hostPostBoot), for BOTH roles; checkDependencies is the app role\'s alone', () => {
+test('2. the host steps (hostPreBoot / hostPostBoot) run in the daemon\'s boot alone, in order; the app role runs none', () => {
   const ready = INDEX.slice(INDEX.search(/app\.whenReady\(\)\.then/));
-  assert.match(ready, /hostPreBoot\(\);/);
-  assert.match(ready, /hostPostBoot\(keyringDecision\?\.store === 'gnome-libsecret'\);/);
-  assert.match(ready, /if \(ROLE === 'app'\) void checkDependencies\(\)/, 'the native dialog is app-only');
-  assert.ok(ready.indexOf('hostPreBoot();') < ready.indexOf('await createMainWindow()'), 'the shims + keeper runtime precede the window (an early session must find them)');
-  assert.ok(ready.indexOf('await createMainWindow()') < ready.indexOf('hostPostBoot('), 'the keeper reconcile follows the store load');
+  assert.match(ready, /bootHostd\(\{[^}]*sealSecrets: keyringDecision\?\.store === 'gnome-libsecret'/);
+  assert.doesNotMatch(ready, /hostPreBoot|hostPostBoot|checkDependencies/, 'the app role runs no host step and no dependency probe');
+  const hostd = code('src/main/hostd.ts');
+  const boot = hostd.slice(hostd.indexOf('export async function bootHostd('));
+  assert.ok(boot.indexOf('hostPreBoot();') < boot.indexOf('await runHostd(') && boot.indexOf('await runHostd(') < boot.indexOf('hostPostBoot(o.sealSecrets)'), 'the shims + keeper runtime precede the host list; the keeper reconcile follows the store load');
   const pre = HOST.slice(HOST.indexOf('export function hostPreBoot()'), HOST.indexOf('export async function startHostServices'));
   for (const c of ['installAgentCliShim();', 'installAgentGuiLaunchShims();', 'installKeeper();']) assert.ok(pre.includes(c), `hostPreBoot runs ${c}`);
   const post = HOST.slice(HOST.indexOf('export function hostPostBoot('), HOST.indexOf('async function reconcileKeepersAtStartup'));

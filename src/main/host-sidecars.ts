@@ -1,5 +1,5 @@
 // The opt-in sidecars of the HOST (#844, B8, ADR 0013): Slack bot (#813), Accès mobile (#334), « Mise à jour disponible ». None needs a window —
-// whichever role is the host (the app under `fleetHost: app`, the daemon under `hostd`) calls ONE start and ONE stop, so they live and die with the
+// whichever role is the host (the daemon, `hostd`) calls ONE start and ONE stop, so they live and die with the
 // HOST, not with a window. Each is gated by its own setting inside its own module (off ⇒ no process, nothing connects); the update monitor has no setting.
 import { startSlackBotHost, stopSlackBotHost, slackBotView } from './slack-host';
 import { startAccesMobileHost, stopAccesMobileHost, accesMobileHealth } from './acces-mobile-host';

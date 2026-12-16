@@ -1,6 +1,7 @@
 // « Nouvelle version installée » — the HOST: watches the installed AppImage's directory (createWatcher, #330) + a 60 s poll, the
 // `appUpdate:*` IPC, and the relaunch (wait for this process to exit, then exec the installed file — app.relaunch() would re-exec
 // the OLD mounted binary). Logic: app-update.ts / shared/app-update.ts.
+import { HOSTD_OZONE_ENV } from './hostd-unit';
 import { app, ipcMain } from 'electron';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -134,7 +135,9 @@ export const relaunchApp = createRelauncher({
   systemdManaged: () => BOOT_SYSTEMD,
   restartUnit: () => hostdRestart,
   spawnExec: (argv) => {
-    spawn('/bin/sh', argv, { detached: true, stdio: 'ignore', env: process.env }).unref();
+    // #462: the daemon's relaunch outside systemd (a foreground daemon) must come back AS the daemon — index.ts stripped ORCHESTRA_ROLE from process.env at boot
+    const env = BOOT_HOSTD ? { ...process.env, ORCHESTRA_ROLE: 'hostd', ...HOSTD_OZONE_ENV } : process.env;
+    spawn('/bin/sh', argv, { detached: true, stdio: 'ignore', env }).unref();
   },
   quit: () => app.quit(),
   after: (fn, ms) => {

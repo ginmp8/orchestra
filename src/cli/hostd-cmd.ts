@@ -20,7 +20,7 @@ import {
   uninstallHostdUnit,
   type HostdUnitOpts,
 } from '../main/hostd-unit.ts';
-import { probeHostSocket, readFleetHost } from './ensure-hostd.ts';
+import { probeHostSocket } from './ensure-hostd.ts';
 
 export const HOSTD_USAGE = `usage: orchestra hostd install [--no-linger] [--no-start]
        orchestra hostd print-unit
@@ -96,7 +96,6 @@ export async function runHostdCmd(args: string[], env: NodeJS.ProcessEnv = proce
       const lines = [
         `unit: ${installed === 'ours' ? `${hostdUnitName(env)} ${hasUserSystemd() ? hostdUnitActive({ envRead: env }) : '(no systemd)'}` : installed === 'foreign' ? 'a unit file NOT written by Orchestra' : 'not installed'}`,
         `linger: ${lingerOut}`,
-        `fleetHost: ${readFleetHost(env)}`,
         `host answering: ${(await probeHostSocket(env)) ? 'yes' : 'no'}`,
       ];
       return { stdout: lines.join('\n'), exit: 0 };

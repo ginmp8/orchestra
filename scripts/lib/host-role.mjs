@@ -1,7 +1,7 @@
 // #847 (B11, epic #448) — the HOST ROLE a composed rig runs under: `HOST_ROLE=app|hostd` (+ `HOST_CLIENT=none|attached` for the daemon). ONE reader of the env, ONE result-line format, ONE completeness rule,
 // the daemon launcher + its liveness witness. Shared by canary:pause, test:vague, test:relance, test:composed-night; plain ESM (no TS import) so a rig runs with no loader flag.
 // A rig asked for a role it cannot start says VOID (exit 3) — never PASS: a green line of a role that did not run is the failure this file exists to prevent.
-// The daemon's entry names are the FROZEN ones of #456 (v1): `ORCHESTRA_ROLE=hostd`, Settings value `fleetHost: 'daemon'` (store.json), `runHostd` of src/main/hostd.ts.
+// The daemon's entry names are the FROZEN ones of #456 (v1): `ORCHESTRA_ROLE=hostd`, `runHostd` of src/main/hostd.ts.
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
@@ -108,18 +108,11 @@ export async function witness(daemon) {
 }
 
 // ── starting the daemon ──
-/** Settings value `fleetHost` (#456): which host runs, read at start by both roles. Merged into the scratch store file; the rest of it is kept. */
-export function seedFleetHost(storeFile, value) {
-  let data = {};
-  try { data = JSON.parse(fs.readFileSync(storeFile, 'utf8')); } catch { /* a fresh store */ }
-  fs.mkdirSync(path.dirname(storeFile), { recursive: true });
-  fs.writeFileSync(storeFile, JSON.stringify({ ...data, fleetHost: value }, null, 2));
-}
 export class HostdAbsent extends Error {}
 
 /**
  * IN-PROCESS daemon (the headless rigs): this process BECOMES the hostd of `home` — `ORCHESTRA_ROLE=hostd`, then `runHostd()` of the tree under test (takes the host lock, runs the start list with no window).
- * The caller seeds `fleetHost: 'daemon'` (`seedFleetHost`) BEFORE `store.load()` — the Settings value is read at start. Throws HostdAbsent when the tree has no daemon entry (#456 not on it): the caller says VOID.
+ * Throws HostdAbsent when the tree has no daemon entry (#456 not on it): the caller says VOID.
  */
 export async function enterHostdInProcess({ repo, home, handOver = false }) {
   const entry = process.env.HOST_ROLE_ENTRY ? path.resolve(process.env.HOST_ROLE_ENTRY) : path.join(repo, 'src', 'main', 'hostd.ts');   // HOST_ROLE_ENTRY: the tests' stand-in only
@@ -141,7 +134,6 @@ export async function enterHostdInProcess({ repo, home, handOver = false }) {
  * `stop(sig)` signals it (identity re-read first: never a recycled pid).
  */
 export async function startHostdChild({ bin, args = [], env, home, storeFile, logFile, readyMs = 90_000 }) {
-  seedFleetHost(storeFile, 'daemon');
   const out = fs.openSync(logFile, 'w');
   const child = spawn(bin, args, { cwd: home, env: { ...env, ORCHESTRA_ROLE: 'hostd', ORCHESTRA_HOME: home }, stdio: ['ignore', out, out] });
   const identity = identityOf(child.pid);
