@@ -173,3 +173,13 @@ test('restartHostdUnit never blocks: the daemon restarts ITS OWN unit, so a bloc
   assert.deepEqual(calls, [['restart', '--no-block', 'orchestra-hostd-test-0000beef.service']]);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('#462: the foreground daemon an APP starts never inherits the app\'s window-side debug env (it would take the app\'s CDP port / dev-server URL)', () => {
+  const e = hostdForegroundEnv({ ORCHESTRA_DEBUG_PORT: '9222', VITE_DEV_SERVER_URL: 'http://localhost:5173', PATH: '/p' });
+  assert.equal(e.ORCHESTRA_DEBUG_PORT, undefined);
+  assert.equal(e.VITE_DEV_SERVER_URL, undefined);
+  assert.equal(e.PATH, '/p');
+  // MUST-FAIL arm: the strip is not a blanket delete — an unrelated variable survives and the role is forced
+  assert.equal(hostdForegroundEnv({ ORCHESTRA_HOME: '/h' }).ORCHESTRA_HOME, '/h');
+  assert.equal(e.ORCHESTRA_ROLE, 'hostd');
+});

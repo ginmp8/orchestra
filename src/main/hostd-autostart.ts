@@ -8,7 +8,8 @@ import { hasUserSystemd, hostdUnitInstalled, installHostdUnit, startHostdUnit } 
 import { peekHostRole, type HostLockDeps } from './host-lock';
 import { startForegroundHost } from '../cli/ensure-hostd';
 
-export type DaemonForApp = { ok: true; started: 'live' | 'unit' | 'foreground' } | { ok: false; why: string };
+/** `owned` = the foreground daemon of a rig / dev home (non-default ORCHESTRA_HOME): the app stops it at its own quit, as it stopped its in-app host before #462. The default home's daemon outlives the app. */
+export type DaemonForApp = { ok: true; started: 'live' | 'unit' | 'foreground'; owned?: import('node:child_process').ChildProcess } | { ok: false; why: string };
 
 /** `command` = the binary the foreground daemon runs (`undefined` = the one `resolveHostdCommand` finds). */
 export function ensureDaemonForApp(o: { appImage: string; lockDeps: HostLockDeps; log: (l: string) => void; command?: { exec: string; args: string[] }; waitMs?: number }): DaemonForApp {
@@ -28,14 +29,15 @@ export function ensureDaemonForApp(o: { appImage: string; lockDeps: HostLockDeps
   const pin: Record<string, string> = {};
   for (const k of ['HOME', 'SHELL', 'ORCHESTRA_HOME'] as const) if (env[k]?.trim()) pin[k] = env[k]!.trim();
   const how = d.start === 'unit' ? (d.install ? 'unit installed' : 'unit') : 'foreground';
-  const r = d.start === 'unit' ? (d.install ? installHostdUnit({ exec: o.appImage, args: [], env: pin }, { start: true }) : startHostdUnit()) : startForegroundHost(env, o.command);
+  const customHome = !!env.ORCHESTRA_HOME?.trim() && path.resolve(env.ORCHESTRA_HOME.trim()) !== path.join(os.homedir(), '.orchestra');
+  const r: { ok: boolean; error?: string; child?: import('node:child_process').ChildProcess } = d.start === 'unit' ? (d.install ? installHostdUnit({ exec: o.appImage, args: [], env: pin }, { start: true }) : startHostdUnit()) : startForegroundHost(env, o.command, { owned: customHome });
   if (!r.ok) return { ok: false, why: `no daemon is running and starting it failed (${how}): ${r.error ?? 'unknown error'}` };
   const deadline = Date.now() + (o.waitMs ?? 45_000);
   const nap = new Int32Array(new SharedArrayBuffer(4));
   while (Date.now() < deadline) {
     if (peekHostRole('app', o.lockDeps) === 'client') {
       o.log(`daemon started (${how}) and holds the host lock — this app attaches as its client`);
-      return { ok: true, started: d.start };
+      return { ok: true, started: d.start, owned: r.child };
     }
     Atomics.wait(nap, 0, 0, 250);
   }

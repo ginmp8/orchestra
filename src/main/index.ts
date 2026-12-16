@@ -33,6 +33,7 @@ setHostSidecarsRole(ROLE === 'hostd' ? 'daemon' : 'app'); // #844: `bus-status` 
 // #457 (B2a): the daemon role captures ipcMain so every host channel is served over the attach socket (hostd-host.ts); an app that meets a live daemon is its CLIENT (`hostdLink`, set in whenReady).
 const hostdIpc = !ORCHESTRA_CLI_MODE && ROLE === 'hostd' ? captureIpcHandle(ipcMain) : null;
 let attachAsClient = false;
+let ownedDaemon: import('node:child_process').ChildProcess | null = null; // #462: the foreground daemon of a rig / dev home, stopped when this app quits (a default home's daemon outlives the app)
 let noDaemonReason: string | null = null; // #462: set when the app found no daemon and could not start one — it hosts nothing, whenReady says so and exits
 let hostdLink: HostdClient | null = null;
 let hostdBoot: typeof import('./hostd') | null = null; // the daemon role's module, loaded only for ORCHESTRA_ROLE=hostd (#462)
@@ -685,6 +686,7 @@ if (!ORCHESTRA_CLI_MODE) {
         });
         if (d.ok) {
           attachAsClient = true;
+          ownedDaemon = d.owned ?? null;
           store.setReadOnly('this app is attached to the daemon, which owns store.json'); // #457: before anything can save the never-loaded DEFAULT over the fleet
         } else {
           noDaemonReason = d.why;
@@ -793,6 +795,10 @@ if (!ORCHESTRA_CLI_MODE) {
     // their detached keepers (keeper-client.ts). Deliberately NO sdkStop here —
     // surviving quit is the feature; shutdownSubsystems stays SDK-free.
     setAppQuitting();
+    if (ownedDaemon) {
+      try { ownedDaemon.kill('SIGTERM'); } catch { /* already gone */ } // keepers detach on a daemon stop (they outlive it)
+      ownedDaemon = null;
+    }
     if (hostdLink) {
       stopAppUpdate();
       hostdLink.close();
