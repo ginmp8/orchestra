@@ -46,3 +46,31 @@ test('#457/#462 — the app ATTACHES to the daemon (started when none runs) and 
 test('#457 — a refused / unreachable attach tells the human, frees the client lock and exits', () => {
   assert.match(index, /dialog\.showErrorBox\('Orchestra', msg\);\n\s*releaseClientLock\(lockDeps\);\n\s*app\.exit\(0\)/);
 });
+
+// #462 — the app holds no host handler, so EVERY channel of the shared table must have an owner in the app: a host member is forwarded by installForwarders, a frontend-only one is registered by
+// registerFrontend's loop. A member in neither set would answer « No handler registered » in the window (the in-app copy that used to catch it is gone).
+import { HOST_API_METHODS, FRONTEND_ONLY_API_METHODS } from '../shared/host-api-split.ts';
+const tableMembers = (): string[] => {
+  const src = fs.readFileSync(path.join(root, 'src/main/api-handlers.ts'), 'utf8');
+  const body = src.match(/export const METHOD_IPC_CHANNELS[^{]*\{([\s\S]*?)\n\};/)![1];
+  return [...body.matchAll(/^\s+(\w+):\s*'[^']+'/gm)].map((m) => m[1]);
+};
+const UNOWNED_DEAD = ['getDiff']; // 'git:diff': in the table, in no preload / OrchestraAPI — nothing invokes it
+
+test('#462 — every member of the shared table is owned in the app: forwarded (host) or registered by registerFrontend (frontend-only)', () => {
+  const host = new Set(HOST_API_METHODS), fe = new Set(FRONTEND_ONLY_API_METHODS);
+  const orphans = tableMembers().filter((m) => !host.has(m) && !fe.has(m) && !UNOWNED_DEAD.includes(m));
+  assert.deepEqual(orphans, [], 'a table member that is neither host nor frontend-only has no handler in the app');
+  assert.ok(tableMembers().filter((m) => fe.has(m)).length >= 20, 'control: the table carries the frontend-only members the loop must register');
+  const reg = between('function registerFrontend()', "if (ROLE === 'app') registerFrontend()");
+  assert.match(reg, /for \(const \[method, channel\] of Object\.entries\(METHOD_IPC_CHANNELS\)\) \{\s*if \(!isFrontendOnlyMethod\(method\)\) continue;[\s\S]{0,260}handle\(channel,/, 'registerFrontend registers the frontend-only members of the table');
+  assert.doesNotMatch(reg, /isHostMethod|registerHostChannels/, 'and never a host member');
+});
+
+test('MUST-FAIL arm: a frontend-only member dropped from the classification, or the registration loop removed, turns the check above red', () => {
+  const fe = new Set(FRONTEND_ONLY_API_METHODS.filter((m) => m !== 'browserShow'));
+  const host = new Set(HOST_API_METHODS);
+  assert.deepEqual(tableMembers().filter((m) => !host.has(m) && !fe.has(m) && !UNOWNED_DEAD.includes(m)), ['browserShow'], 'the orphan scan sees a member nobody owns');
+  const reg = between('function registerFrontend()', "if (ROLE === 'app') registerFrontend()").replace(/for \(const \[method, channel\][\s\S]*?\n  \}\n/, '');
+  assert.doesNotMatch(reg, /isFrontendOnlyMethod/, 'without the loop the registration pin reads red');
+});

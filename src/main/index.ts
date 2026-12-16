@@ -221,6 +221,7 @@ import { apiHandlers, METHOD_IPC_CHANNELS, openUrlExternally } from './api-handl
 import { noteClientsChanged, openLocal } from './host-clients';
 import { acquireClientLock, acquireHostRole, releaseClientLock, releaseHostLock, setClientFocusHandler, setHostLockHome } from './host-lock';
 import { PARKED_METHOD } from '../shared/hostd-protocol';
+import { isFrontendOnlyMethod } from '../shared/host-api-split';
 import { attachHostdClient, HostdLinkError, type HostdClient } from './hostd-client';
 import { recordHostChannels } from './host-method-table';
 import { captureIpcHandle, installForwarders, runHostOpen, DAEMON_PUSH_DROPPED, HOST_LINK_CHANNEL, HOST_OPEN_CHANNEL } from './hostd-methods';
@@ -571,6 +572,14 @@ function registerFrontend(): void {
   // Voice dictation (composer mic). Registers its own ipcMain handlers; the
   // feature self-gates on the local STT models existing (voiceAvailable).
   initVoice();
+
+  // #462: the app registers ONLY the frontend-only members of the shared table (browser panel, openExternal, getAppVersion, revealLogs, the terminals' first registration …); every host member is
+  // forwarded to the daemon by installForwarders (createClientWindow) — the app holds no copy of a host handler.
+  for (const [method, channel] of Object.entries(METHOD_IPC_CHANNELS)) {
+    if (!isFrontendOnlyMethod(method)) continue;
+    const handler = apiHandlers[method as keyof typeof apiHandlers] as (...args: unknown[]) => unknown;
+    handle(channel, (_e, ...args) => handler(...args));
+  }
 
   // Bloc HTML navigation (#416): the confirmation is pushed to the app window; only a confirmed id reaches openUrlExternally (the path a link in a reply takes).
   const blocNavGate = createBlocNavigationGate({
