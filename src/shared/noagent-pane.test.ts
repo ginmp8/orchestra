@@ -1,7 +1,7 @@
 // #612 — the no-agent pane's pure half: the log filter / tail, the journal → ticket rows fold, the dashboard counts.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ago, boardView, emptyBoard, filterLog, foldEvent, foldJournal, lineTone, parsePlanTitles, parseRunReport, shortTurn, splitStamp, type JournalEvent } from './noagent-pane.ts';
+import { ago, boardView, emptyBoard, filterLog, foldEvent, foldJournal, lineTone, parsePlanTitles, parseParkReason, parseRunReport, ticketLabel, shortTurn, splitStamp, type JournalEvent } from './noagent-pane.ts';
 
 const T = (n: number): string => `2026-12-15T00:${String(n).padStart(2, '0')}:00.000Z`;
 const fold = (evs: JournalEvent[]) => { const b = emptyBoard(); for (const e of evs) foldEvent(b, e); return b; };
@@ -211,7 +211,7 @@ test('parseRunReport: the closing JSON line → counts, the irreversible choices
   assert.equal(r.raw, REPORT_LINE);
   for (const not of ['', 'run over (exit 0)', '{"exit":0}', '{"exit":0,"report":{"merged":"x"}}', '{"exit":0,"passes":1,"report":{', '{"kind":"end","exit":0}']) assert.equal(parseRunReport(not), null, not);
   const parked = parseRunReport(JSON.stringify({ exit: 3, passes: 2, reason: 'settled', report: { merged: [], parked: [{ ticket: 'C', cause: 'ci', reason: 'red twice' }], dropped: ['D'], unfinished: ['E'] } }))!;
-  assert.deepEqual([parked.exit, parked.reason, parked.parked, parked.dropped, parked.unfinished, parked.choiceCount], [3, 'settled', [{ ticket: 'C', cause: 'ci', reason: 'red twice' }], ['D'], ['E'], 0]);
+  assert.deepEqual([parked.exit, parked.reason, parked.parked, parked.dropped, parked.unfinished, parked.choiceCount], [3, 'settled', [{ ticket: 'C', cause: 'ci', reason: 'red twice', parts: null }], ['D'], ['E'], 0]);
 });
 
 test('filterLog lifts the closing report out of the lines; a pass printed after it drops it; « 0 parked » is not an error', () => {
@@ -227,4 +227,16 @@ test('filterLog lifts the closing report out of the lines; a pass printed after 
   assert.equal(lineTone('fanout run r1: 1 merged, 2 parked'), 'err');
   assert.equal(lineTone('X parked behind Y'), 'err');
   assert.equal(lineTone('10 parked'), 'err');
+});
+
+test('parseParkReason cuts the loop\'s deadline park into its parts; any other reason stays whole', () => {
+  const cut = 'x'.repeat(160);
+  assert.deepEqual(parseParkReason('silent 21 min in state « nominated-read »: loop owes it — read the head the implementer nominated; last statement: implementer said « 940: blocked — Nothing to change; it is done »'),
+    { what: 'Silent 21 min in state « nominated-read »', actor: 'loop', owes: 'read the head the implementer nominated', statementBy: 'implementer', statement: '940: blocked — Nothing to change; it is done' });
+  assert.deepEqual(parseParkReason('silent 40 min in state « review »: reviewer 1a2b3c4d owes it — a verdict; last statement: last review 2 of abcdef012345: changes'),
+    { what: 'Silent 40 min in state « review »', actor: 'reviewer 1a2b3c4d', owes: 'a verdict', statementBy: '', statement: 'last review 2 of abcdef012345: changes' });
+  assert.equal(parseParkReason(`silent 5 min in state « s »: loop owes it — o; last statement: implementer said « ${cut} »`)?.statement, `${cut}…`); // the unmarked cut of an older loop
+  assert.equal(parseParkReason('the suite stayed red after 2 re-deliveries'), null);
+  assert.equal(parseParkReason('blocked by 940'), null);
+  assert.deepEqual([ticketLabel('940'), ticketLabel('NMC-7559'), ticketLabel('T1')], ['#940', 'NMC-7559', 'T1']);
 });

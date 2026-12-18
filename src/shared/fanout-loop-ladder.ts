@@ -100,7 +100,7 @@ const actorOf = (s: LoopState, id: string, kind: ActorKind): string | null => (k
 /** The actor's last statement, for the park: the implementer's last status, else the last verdict recorded on the ticket. */
 function lastStatement(s: LoopState, id: string): string {
   const said = s.loop.said?.[id];
-  if (said?.body) return `implementer said « ${said.body.slice(0, 160)} »`;
+  if (said?.body) return `implementer said « ${said.body} »`; // already clipped (and marked « … ») where the loop stored it
   const t = s.tickets[id];
   const last = (t.reviews ?? [])[(t.reviews ?? []).length - 1];
   return last ? `last review ${last.n} of ${head12(last.head)}: ${last.verdict}` : 'nothing said';
