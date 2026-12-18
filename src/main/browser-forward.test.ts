@@ -295,6 +295,18 @@ test('C4g (#961) the attached app\'s Electron processes join the host\'s `app` l
   assert.deepEqual(withAttachedAppProcs(own), own, 'no app attached → the host\'s own processes only');
 });
 
+test('C4h (#990) the page\'s sample bills a tab opened after the follower\'s last pull — the tab list is re-read with the processes, not the ≤ 3 s old copy', async () => {
+  const follower = followBrowserTabSource({ enabled: () => true, intervalMs: 3_600_000 });
+  cleanups.push(() => follower.stop());
+  const tabs: Array<[string, string, number | null]> = [['wsA', 't1', 120]];
+  await attachApp(tabHandlers(appSource(tabs)));
+  assert.equal(await follower.refreshNow(), true);
+  tabs.push(['wsB', 't1', 80]); // a second workspace opens its tab between two pulls
+  assert.deepEqual(currentBrowserTabMemory(undefined, undefined, table)?.byWorkspace.map((w) => w.wsId), ['wsA'], 'control: the follower\'s own copy has not seen it yet');
+  await refreshAttachedAppProcs(); // what sampleResources awaits before it reads the tabs
+  assert.deepEqual(currentBrowserTabMemory(undefined, undefined, table)?.byWorkspace.map((w) => w.wsId), ['wsA', 'wsB'], 'wsB\'s tab is billed on the sample that follows');
+});
+
 test('C4f the follower withdraws only its own source: a source registered by someone else survives a detach', async () => {
   const follower = followBrowserTabSource({ enabled: () => true, intervalMs: 3_600_000 });
   cleanups.push(() => follower.stop());
