@@ -10,6 +10,9 @@ export interface SocketModeDeps {
   onEvent: (payload: unknown) => void;
   onHealth: (h: { state: 'connected' } | { state: 'disconnected'; reason: string }) => void;
   log: (line: string) => void;
+  /** Liveness probe period / allowed silence (ms) — tests shorten them. */
+  pingEveryMs?: number;
+  silenceMs?: number;
 }
 
 export interface SocketMode {
@@ -17,6 +20,9 @@ export interface SocketMode {
 }
 
 const MAX_BACKOFF_MS = 30_000;
+// A half-open socket (network drop, suspend) fires no close/error: we ping, and anything heard counts as alive; silence ⇒ reconnect.
+const PING_EVERY_MS = 10_000;
+const SILENCE_MS = 30_000;
 
 export function startSocketMode(d: SocketModeDeps): SocketMode {
   let stopped = false;
@@ -42,9 +48,24 @@ export function startSocketMode(d: SocketModeDeps): SocketMode {
     const sock = new WebSocket(url, { handshakeTimeout: 15_000 });
     ws = sock;
     let done = false;
+    let heardAt = Date.now();
+    const heard = (): void => {
+      heardAt = Date.now();
+    };
+    const silence = d.silenceMs ?? SILENCE_MS;
+    const probe = setInterval(() => {
+      if (Date.now() - heardAt > silence) return lost(`no traffic for ${Math.round((Date.now() - heardAt) / 1000)} s`);
+      try {
+        sock.ping();
+      } catch {
+        /* not open yet — the handshake timeout covers it */
+      }
+    }, d.pingEveryMs ?? PING_EVERY_MS);
+    probe.unref?.();
     const lost = (reason: string): void => {
       if (done) return;
       done = true;
+      clearInterval(probe);
       if (ws === sock) ws = null;
       try {
         sock.terminate();
@@ -55,8 +76,12 @@ export function startSocketMode(d: SocketModeDeps): SocketMode {
     };
     sock.on('open', () => {
       opened = true;
+      heard();
     });
+    sock.on('pong', heard);
+    sock.on('ping', heard);
     sock.on('message', (raw) => {
+      heard();
       let m: { type?: string; envelope_id?: string; payload?: unknown; reason?: string };
       try {
         m = JSON.parse(raw.toString());

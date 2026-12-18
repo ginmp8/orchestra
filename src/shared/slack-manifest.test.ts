@@ -64,6 +64,7 @@ test('the manifest subscribes exactly to the events the code handles, in Socket 
   assert.deepEqual([...botEvents].sort(), Object.keys(SLACK_EVENT_SCOPES).sort());
   assert.equal(manifest.settings.socket_mode_enabled, true);
   assert.ok(manifest.features.bot_user.display_name);
+  assert.equal(manifest.features.bot_user.always_online, true); // Socket Mode gives a bot no presence: without it the bot reads offline
   assert.equal(manifest.features.app_home.messages_tab_enabled, true); // a DM needs the Messages tab
   assert.equal(manifest.features.app_home.messages_tab_read_only_enabled, false);
   assert.ok(!('request_url' in manifest.settings.event_subscriptions), 'Socket Mode: no public URL (ADR 0015)');
@@ -74,7 +75,7 @@ test('the scopes are the spec list of #812', () => {
     [...botScopes].sort(),
     ['app_mentions:read', 'chat:write', 'reactions:write', 'channels:history', 'groups:history', 'im:history', 'im:read', 'users:read'].sort(),
   );
-  assert.equal(SLACK_MANIFEST_VERSION, 1);
+  assert.equal(SLACK_MANIFEST_VERSION, 2);
 });
 
 test('token shapes', () => {
