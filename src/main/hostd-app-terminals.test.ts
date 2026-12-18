@@ -35,7 +35,7 @@ test('#960 the app reports at bind, on every PTY change, and a failing call neve
 
 test('#960 wiring: the Veille asks the app\'s terminals too, the app reports them, the daemon forgets them on detach', () => {
   const read = (f: string) => fs.readFileSync(path.join(import.meta.dirname, f), 'utf8');
-  assert.match(read('hibernation.ts'), /ptyIsRunning\(id\) \|\| appTerminalLive\(id\)/);
+  assert.match(read('hibernation.ts'), /isRunning\(`\$\{ws\.id\}:run`\) \|\| appTerminalLive\(`\$\{ws\.id\}:run`\)/);
   assert.match(read('index.ts'), /bindTerminalReports\(/);
   assert.match(read('hostd-host.ts'), /appTerminalsHostMethods\(\)/);
   assert.match(read('hostd-host.ts'), /clearAppTerminals\(\)/);
