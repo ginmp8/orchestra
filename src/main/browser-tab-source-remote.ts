@@ -36,9 +36,13 @@ export function attachedAppProcs(now: number = Date.now()): AppProcessMetric[] {
   return attachedProcs && now - attachedProcs.at <= PROCS_MAX_AGE_MS ? attachedProcs.procs : [];
 }
 
-/** Re-read the attached app's processes NOW (the page's sample: a 3 s old working set would lag a page that is still filling). Never throws; no app = no-op. */
+/** The running follower's pull (null = none): the page's sample re-reads the app through it so the tab list and the processes come from ONE fresh snapshot (#990). */
+let followerPull: ((timeoutMs?: number) => Promise<boolean>) | null = null;
+
+/** Re-read the attached app NOW — its tabs AND processes (the page's sample: a 3 s old copy would miss a tab opened since, and lag a page that is still filling). Never throws; no app = no-op. */
 export async function refreshAttachedAppProcs(request: typeof requestClient = requestClient, timeoutMs = 1_000): Promise<void> {
   if (!clientAttached() || !attachedProcs) return; // only while the follower holds an app copy: an app with no panel module stays unlisted
+  if (followerPull) { await followerPull(timeoutMs); return; }
   try {
     const v = await request(BROWSER_TAB_SOURCE_METHOD, {}, { timeoutMs });
     if (valid(v) && clientAttached() && attachedProcs) attachedProcs = { at: Date.now(), procs: Array.isArray(v.appProcs) ? v.appProcs : [] };
@@ -107,11 +111,11 @@ export function followBrowserTabSource(deps: FollowDeps = {}): { stop(): void; r
     }
     attachedProcs = null; // after the block: scripts/browser-forward-mutants.mjs anchors on the lines above
   };
-  const refreshNow = async (): Promise<boolean> => {
+  const refreshNow = async (askTimeoutMs: number = timeoutMs): Promise<boolean> => {
     if (!enabled() || !attached()) return false;
     const my = epoch;
     try {
-      const v = await request(BROWSER_TAB_SOURCE_METHOD, {}, { timeoutMs });
+      const v = await request(BROWSER_TAB_SOURCE_METHOD, {}, { timeoutMs: askTimeoutMs });
       if (my !== epoch || !attached()) return false;
       if (!valid(v)) throw new Error('the app answered the tab source with something that is not a snapshot');
       snap = { at: now(), v };
@@ -136,6 +140,7 @@ export function followBrowserTabSource(deps: FollowDeps = {}): { stop(): void; r
     if (isAttached) void refreshNow();
   });
   timer = setInterval(() => void refreshNow(), intervalMs);
+  if (enabled()) followerPull = refreshNow;
   timer.unref?.();
   if (attached()) void refreshNow();
   return {
@@ -144,6 +149,7 @@ export function followBrowserTabSource(deps: FollowDeps = {}): { stop(): void; r
       if (timer) clearInterval(timer);
       timer = null;
       epoch += 1;
+      if (followerPull === refreshNow) followerPull = null;
       if (enabled()) uninstall();
     },
     refreshNow,
