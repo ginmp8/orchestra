@@ -101,11 +101,11 @@ export function followBrowserTabSource(deps: FollowDeps = {}): { stop(): void; r
   };
   const uninstall = (): void => {
     snap = null;
-    attachedProcs = null;
     if (installed) {
       installed = false;
       if (current() === source) set(null);
     }
+    attachedProcs = null; // after the block: scripts/browser-forward-mutants.mjs anchors on the lines above
   };
   const refreshNow = async (): Promise<boolean> => {
     if (!enabled() || !attached()) return false;
