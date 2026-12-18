@@ -125,6 +125,10 @@ const nonConnectCalls = () => fakeSlack.calls.filter((c) => c.method !== 'apps.c
 // #815: a colleague earns ONE private note (chat.postEphemeral, to them) — the only call the « runs nothing » arm may see; never a 👀 or a post
 const ephemeralCalls = () => fakeSlack.calls.filter((c) => c.method === 'chat.postEphemeral').length;
 const view = () => cdp.eval(`window.orchestra.slackBot()`);
+// the sidebar status strip (SlackBotStrip, prototype verdict B): its tone + text + rect, and a named screenshot of it
+const strip = () => cdp.eval(`(() => { const e = document.querySelector('[data-slack-strip]'); if (!e) return null; const r = e.getBoundingClientRect(); return { tone: e.dataset.slackStrip, text: e.innerText.replace(/\\s+/g, ' '), inside: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && r.width > 0, dot: getComputedStyle(e.querySelector('.slack-bot-strip-dot')).backgroundColor }; })()`);
+const shots = [];
+const shotStrip = async (name) => { fs.mkdirSync(OUT, { recursive: true }); const f = path.join(OUT, name); fs.writeFileSync(f, await cdp.shot()); shots.push(f); return f; };
 const wsList = () => cdp.eval(`window.orchestra.listWorkspaces().then((l) => l.map((w) => ({ id: w.id, parentId: w.parentId ?? null, repoPath: w.repoPath, accountId: w.accountId ?? null, sdkPermissionMode: w.sdkPermissionMode ?? null, model: w.model ?? null, archived: !!w.archived, kind: w.kind ?? null })))`);
 const filLie = () => { try { return JSON.parse(fs.readFileSync(path.join(world.ohome, 'slack', 'fil-lie.json'), 'utf8')).entries; } catch { return {}; } };
 const mention = (text, ts, user = OWNER, threadTs) => fakeSlack.deliver(fakeSlack.mention({ user, channel: CHAN, team: TEAM, text: `<@U0RIGBOT01> ${text}`, ts, ...(threadTs ? { threadTs } : {}) }));
@@ -148,10 +152,13 @@ try {
   const v0 = await view();
   clause('off/default', v0.settings.enabled === false && v0.health.state === 'off' && v0.tokens.bot === false && v0.tokens.app === false, `settings ${JSON.stringify(v0.settings)} health ${JSON.stringify(v0.health)} tokens ${JSON.stringify(v0.tokens)}`);
   clause('off/no-process-no-connection', slackPids().length === 0 && fakeSlack.opens() === 0 && fakeSlack.calls.length === 0 && !fs.existsSync(BOT_JS), `slack processes ${slackPids().length}, Socket Mode opens ${fakeSlack.opens()}, Web API calls ${fakeSlack.calls.length}, bundle installed ${fs.existsSync(BOT_JS)} (6 s after boot)`);
+  clause('strip/off-none', (await strip()) === null, `strip while off: ${JSON.stringify(await strip())}; shot ${await shotStrip('strip-1-off-none.png')}`);
   // enabled without tokens: still nothing connects
   const noTok = await cdp.eval(`window.orchestra.setSlackBot({ slackUserId: ${JSON.stringify(OWNER)}, defaultRepo: ${JSON.stringify(world.repo)}, enabled: true })`);
   await sleep(3000);
   clause('off/enabled-without-tokens-never-connects', noTok.ok && noTok.view.health.state === 'disconnected' && /jetons/.test(noTok.view.health.reason ?? '') && slackPids().length === 0 && fakeSlack.opens() === 0, `after enabling with no token: health ${JSON.stringify(noTok.view.health)}, processes ${slackPids().length}, opens ${fakeSlack.opens()}`);
+  const stripBad = await waitFor(async () => { const x = await strip(); return x?.tone === 'bad' ? x : null; }, 15000, 'the red strip');
+  clause('strip/disconnected-red-with-reason', /Slack déconnecté/.test(stripBad.text) && /jetons Slack manquants/.test(stripBad.text) && stripBad.inside && stripBad.dot === 'rgb(255, 107, 107)', `strip ${JSON.stringify(stripBad)}; shot ${await shotStrip('strip-2-disconnected-red.png')}`);
   const badTok = await cdp.eval(`window.orchestra.setSlackBotToken('bot', 'not-a-slack-token')`);
   clause('on/token-shape-refused', badTok.ok === false && /xoxb-/.test(badTok.error), `${badTok.error}`);
 
@@ -173,6 +180,8 @@ try {
   clause('on/no-token-in-argv-or-environ', !Object.values(TOKENS).some((t) => procArgv.includes(t) || environOf(pids[0]).join('\n').includes(t)), `argv ${procArgv.slice(0, 160)}`);
   const open = fakeSlack.calls.find((c) => c.method === 'apps.connections.open');
   clause('on/connected', open?.as === 'app' && viewOn.health.state === 'connected' && viewOn.tokens.bot && viewOn.tokens.app && !JSON.stringify(viewOn).includes('xox'), `apps.connections.open authorised as ${open?.as}; health ${JSON.stringify(viewOn.health)}; the view carries no token value`);
+  const stripOk = await waitFor(async () => { const x = await strip(); return x?.tone === 'ok' ? x : null; }, 15000, 'the green strip');
+  clause('strip/connected-green', /Slack connecté/.test(stripOk.text) && /aucune demande/.test(stripOk.text) && stripOk.inside && stripOk.dot === 'rgb(91, 214, 139)', `strip ${JSON.stringify(stripOk)}; shot ${await shotStrip('strip-3-connected-green.png')}`);
 
   // the owner's mention
   const ws0 = await wsList(); const model0 = modelReqs();
@@ -197,6 +206,14 @@ try {
   clause('turn/eyes-to-check', fakeSlack.reactionsOn(CHAN, TS1).join() === 'white_check_mark' && fakeSlack.calls.some((c) => c.method === 'reactions.add' && c.body.name === 'eyes'), `reactions on the mention, in order: ${fakeSlack.calls.filter((c) => c.method.startsWith('reactions.') && c.body.timestamp === TS1).map((c) => `${c.method.split('.')[1]}:${c.body.name}`).join(' ')}`);
   await waitFor(() => filLie()[key1]?.lastReplyTs, 20000, 'lastReplyTs');
   clause('turn/last-reply-recorded', !!filLie()[key1].lastReplyTs, `fil lié ${JSON.stringify(filLie()[key1])}`);
+  const stripAge = await waitFor(async () => { const x = await strip(); return /dernière (à l’instant|il y a)/.test(x?.text ?? '') ? x : null; }, 15000, 'the last demande age in the strip');
+  clause('strip/last-demande-age', stripAge.tone === 'ok', `strip ${JSON.stringify(stripAge)}; shot ${await shotStrip('strip-4-connected-last-demande.png')}`);
+  const sr = await cdp.eval(`(() => { const r = document.querySelector('[data-slack-strip]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+  const dlgBefore = await cdp.eval(`!!document.querySelector('.slack-bot-settings')`);
+  for (const type of ['mousePressed', 'mouseReleased']) await cdp.send('Input.dispatchMouseEvent', { type, x: sr.x, y: sr.y, button: 'left', clickCount: 1 });
+  const dlgAfter = await waitFor(() => cdp.eval(`!!document.querySelector('.slack-bot-settings')`), 5000, 'Settings > Bot Slack to open');
+  clause('strip/click-opens-settings', dlgBefore === false && dlgAfter === true, `settings dialog ${dlgBefore} -> ${dlgAfter}; shot ${await shotStrip('strip-5-click-opened-settings.png')}`);
+  await cdp.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); document.querySelector('.modal-backdrop')?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));`);
 
   // a colleague
   const callsBefore = nonConnectCalls() - ephemeralCalls(), ephBefore = ephemeralCalls(), modelBefore = modelReqs(), wsBefore = (await wsList()).length;
@@ -272,6 +289,10 @@ try {
   await waitFor(() => fakeSlack.connections() === 0, 10000, 'the connection to close');
   const opens = fakeSlack.opens(); await sleep(4000);
   clause('off-again/process-gone-nothing-reconnects', off.ok && off.view.health.state === 'off' && slackPids().length === 0 && fakeSlack.opens() === opens, `health ${JSON.stringify(off.view.health)}; processes ${slackPids().length}; opens stay ${opens}`);
+  const stripGone = await waitFor(async () => ((await strip()) === null ? true : null), 15000, 'the strip to go');
+  clause('strip/off-again-gone', stripGone, `strip after switching off: ${JSON.stringify(await strip())}; shot ${await shotStrip('strip-6-off-again-none.png')}`);
+  const sums = shots.map((f) => md5(fs.readFileSync(f)));
+  clause('strip/screenshots-distinct', new Set(sums).size === sums.length, shots.map((f, k) => `${path.basename(f)} ${sums[k]}`).join('; '));
 
   const failed = results.filter((r) => !r.ok);
   console.log(`\n${results.length - failed.length}/${results.length} clauses PASS${failed.length ? ` — FAILED: ${failed.map((f) => f.name).join(', ')}` : ''}`);

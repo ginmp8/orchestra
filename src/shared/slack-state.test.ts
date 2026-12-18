@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatLastDemande, slackStatusCopy, type SlackStatusInput } from './slack-state.ts';
+import { formatLastDemande, slackStatusCopy, slackStripCopy, type SlackStatusInput } from './slack-state.ts';
 
 const NOW = new Date(2026, 11, 9, 14, 8).getTime();
 const view = (state: 'off' | 'connected' | 'disconnected', reason?: string, enabled = true, lastDemandeAt: number | null = null): SlackStatusInput => ({
@@ -49,4 +49,20 @@ test('the copy never carries a token even when the host reason does not (shape o
   const c = slackStatusCopy(view('connected', undefined, true, NOW), NOW);
   assert.match(c.lastDemande, /^Last demande: /);
   assert.ok(!/xox[bp]-|xapp-/.test(JSON.stringify(c)));
+});
+
+test('strip: none while the feature is off or never read; connected shows the last demande age; disconnected the host reason', () => {
+  assert.equal(slackStripCopy(null, NOW), null);
+  assert.equal(slackStripCopy(view('off', undefined, false), NOW), null);
+  assert.equal(slackStripCopy(view('off', undefined, true), NOW), null);
+  assert.deepEqual(slackStripCopy(view('connected', undefined, true, NOW - 5 * 60_000), NOW), { tone: 'ok', label: 'Slack connecté', detail: 'dernière il y a 5 min' });
+  assert.equal(slackStripCopy(view('connected'), NOW)!.detail, 'aucune demande');
+  assert.deepEqual(slackStripCopy(view('disconnected', 'jetons Slack manquants'), NOW), { tone: 'bad', label: 'Slack déconnecté', detail: 'jetons Slack manquants' });
+  assert.equal(slackStripCopy(view('disconnected'), NOW)!.detail, 'aucune raison donnée');
+});
+
+test('strip: failed polls never leave « connecté » on screen', () => {
+  const c = slackStripCopy(view('connected', undefined, true, NOW), NOW, true)!;
+  assert.equal(c.tone, 'bad');
+  assert.doesNotMatch(c.label, /connecté/);
 });

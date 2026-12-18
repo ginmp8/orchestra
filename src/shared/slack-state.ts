@@ -45,3 +45,33 @@ export function slackStatusCopy(status: SlackStatusInput, now: number): SlackSta
   // off: nothing connects — the host reports `off` only while the feature is switched off.
   return { tone: 'off', headline: 'Off — nothing connects', reason: settings.enabled ? 'the Slack host reports it off' : 'the feature is off (default)', lastDemande };
 }
+
+/** The sidebar strip (prototype verdict B, 2026-12-18): shown only while the feature is on; a click opens Settings > Bot Slack. */
+export interface SlackStripCopy {
+  tone: 'ok' | 'bad';
+  label: string;
+  /** Right-hand detail: the last demande's age (connected) or the host's reason (disconnected). */
+  detail: string;
+}
+
+function agoFr(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000));
+  if (s < 60) return 'à l’instant';
+  const m = Math.round(s / 60);
+  if (m < 60) return `il y a ${m} min`;
+  const h = Math.round(m / 60);
+  if (h < 48) return `il y a ${h} h`;
+  return `il y a ${Math.round(h / 24)} j`;
+}
+
+/** null = no strip (feature off, or never read). `unreadable` = the last polls failed: never leave a frozen « connecté » on screen. */
+export function slackStripCopy(status: SlackStatusInput | null, now: number, unreadable = false): SlackStripCopy | null {
+  if (!status || !status.settings.enabled || status.health.state === 'off') return null;
+  if (unreadable) return { tone: 'bad', label: 'Statut Slack indisponible', detail: '' };
+  if (status.health.state === 'connected') {
+    const at = status.lastDemandeAt;
+    const detail = at == null || !Number.isFinite(at) ? 'aucune demande' : `dernière ${agoFr(now - at)}`;
+    return { tone: 'ok', label: 'Slack connecté', detail };
+  }
+  return { tone: 'bad', label: 'Slack déconnecté', detail: status.health.reason?.trim() || 'aucune raison donnée' };
+}

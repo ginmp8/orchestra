@@ -57,6 +57,7 @@ import { dialog } from './Dialog';
 import { PauseAwareGlyph, PauseRowActions, PauseRowBadge, PauseRowBar, PauseRowNote, PauseUnreadableStrip } from './pause/PauseRow';
 import { WatchersStrip } from './WatchersStrip';
 import { ClaudeCodeUpdateStrip } from './ClaudeCodeUpdateStrip';
+import { SlackBotStrip } from './SlackBotStrip';
 import { PauseMenuHost } from './pause/PauseMenu';
 import { pauseDimClass } from '../../shared/pause-ui-view';
 import { vagueDimClass } from '../../shared/vague-human';
@@ -2811,6 +2812,8 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
       <UsageBars />
       {/* « Mise à jour disponible »: a newer Claude Code is published than the one installed; the button lives in its popover. */}
       <ClaudeCodeUpdateStrip />
+      {/* Bot slack status (prototype verdict B, 2026-12-18): shown only while the feature is on; a click opens its Settings. */}
+      <SlackBotStrip onOpen={() => setSlackBotOpen(true)} />
       {/* Icon-only footer: four tertiary destinations behind tooltips + the
           version. Labels moved to title/aria-label so the row costs one slim
           line regardless of sidebar width. */}
