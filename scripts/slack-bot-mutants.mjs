@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // Bot slack (#813) — mutants of each guard: the unmutated tree is GREEN (control), every mutant must turn the Slack tests RED.
-//   node scripts/slack-bot-mutants.mjs [--only <id>]
+//   node scripts/slack-bot-mutants.mjs [--part i/4] [--only <id>] [--check-anchors]   (split #758: 36 mutants x ~40 s outgrew the 10-min cap)
 // Each mutant edits ONE source file in place and restores it from memory afterwards (also on a signal).
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { parsePart, partProblem, sliceMutants } from './lib/mutant-part.mjs';
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const TESTS = ['src/shared/slack-core.test.ts', 'src/main/slack-fil-lie.test.ts', 'src/slack-bot/slack-bot.test.ts', 'src/main/slack-wiring.test.ts', 'src/main/secrets.test.ts', 'src/slack-bot/slack-repo-choice.test.ts', 'src/shared/slack-repo.test.ts', 'src/main/slack-reply-host.test.ts', 'src/shared/slack-thread-prompt.test.ts', 'src/shared/slack-fil-lie-instruction.test.ts'].filter((t) => !(process.env.NO_WIRING && /wiring/.test(t)));
@@ -49,6 +50,16 @@ const MUTANTS = [
   ['M36-edit-other-workspace', 'src/main/slack-fil-lie.ts', [["return postedTsList.some((x) => x.workspaceId === workspaceId && x.key === key && x.ts === ts);", "return postedTsList.some((x) => x.key === key && x.ts === ts);"]], 'a ts another workspace posted passes the own-post check (#873)'],
 ];
 
+const PARTS = 4; // package.json: test:slack-bot-mutants (part 1/4), -2 … -4; .github/ci-rigs.json has one entry per part (src/shared/mutant-part.test.ts pins them)
+const args = process.argv.slice(2);
+const budgetBad = partProblem(MUTANTS.length, PARTS);
+if (args.includes('--check-anchors')) {
+  const stale = MUTANTS.filter(([, file, edits]) => { const src = fs.readFileSync(path.join(root, file), 'utf8'); return (Array.isArray(edits[0]) ? edits : [edits]).some(([from]) => !src.includes(from)); });
+  for (const [id] of stale) console.log(`STALE anchor: ${id}`);
+  if (budgetBad) console.log(`BAD part budget: ${budgetBad}`);
+  process.exit(stale.length || budgetBad ? 1 : 0);
+}
+const { part } = parsePart(args, PARTS);
 const run = () => spawnSync(process.execPath, ['--test', '--experimental-strip-types', '--disable-warning=ExperimentalWarning', ...TESTS], { cwd: root, encoding: 'utf8', timeout: 240_000 });
 const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null;
 
@@ -57,7 +68,9 @@ if (control.status !== 0) { console.error('CONTROL RED — fix the tests first:\
 console.log('control: GREEN');
 
 let escaped = 0;
-for (const [id, file, edits, what] of MUTANTS) {
+const MINE = sliceMutants(MUTANTS, part, PARTS);
+console.log(`PART ${part}/${PARTS}: ${MINE.length} of ${MUTANTS.length} mutants`);
+for (const [id, file, edits, what] of MINE) {
   const pairs = Array.isArray(edits[0]) ? edits : [edits];
   if (only && id !== only) continue;
   const abs = path.join(root, file);
