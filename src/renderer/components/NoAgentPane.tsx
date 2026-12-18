@@ -1,7 +1,7 @@
 // #612 — the pane of a NO-AGENT workspace: a dashboard of the fan-out run it owns (tickets read from the run journal) above its raw log. Host side: src/main/noagent-pane.ts; parsing: shared/noagent-pane.ts.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
-import { ago, lineTone, splitStamp, type BoardRow, type LogView, type NoAgentPaneData, type TicketState } from '../../shared/noagent-pane';
+import { ago, lineTone, splitStamp, type BoardRow, type LogView, type NoAgentPaneData, type RunReportView, type TicketState } from '../../shared/noagent-pane';
 
 const REFRESH_MS = 3000; // the cadence App.tsx already polls `runScriptStatus` at for a no-agent workspace
 const STATE_LABEL: Record<TicketState, string> = { merged: 'merged', nominated: 'in review', started: 'in progress', parked: 'parked', planned: 'planned', dropped: 'dropped' };
@@ -40,6 +40,80 @@ function LogLines({ log, tail }: { log: LogView; tail: boolean }) {
         );
       })}
     </div>
+  );
+}
+
+const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+
+/** The closing report of `fanout run`, drawn from the JSON line of the log: what is left for a person first, the choices the agents took alone folded. */
+function RunReport({ r }: { r: RunReportView }) {
+  const ok = r.exit === 0;
+  const count = (n: number, label: string, tone: 'ok' | 'warn') => (
+    <span className={n === 0 ? 'av-noagent-rep-zero' : `av-noagent-rep-${tone}`}><b>{n}</b> {label}</span>
+  );
+  return (
+    <section className="av-noagent-rep" data-testid="noagent-report" data-exit={r.exit}>
+      <div className="av-noagent-rep-head">
+        <span className="av-noagent-rep-title"><span className={`av-noagent-dot av-noagent-rep-dot-${ok ? 'ok' : 'err'}`} />{ok ? 'Run finished' : 'Run ended unfinished'}</span>
+        <span className="av-noagent-rep-sep" />
+        {count(r.merged.length, 'merged', 'ok')}
+        {count(r.parked.length, 'parked', 'warn')}
+        {count(r.dropped.length, 'dropped', 'warn')}
+        {count(r.unfinished.length, 'unfinished', 'warn')}
+        <span className="av-noagent-rep-end">exit {r.exit}{r.passes !== null ? ` · ${plural(r.passes, 'pass', 'passes')}` : ''}</span>
+      </div>
+      {r.irreversible.map((c) => (
+        <div key={c.n} className="av-noagent-rep-todo" data-testid="noagent-report-todo">
+          <div className="av-noagent-rep-tag">For you to run · irreversible</div>
+          <div className="av-noagent-rep-q">{c.question}</div>
+          <div className="av-noagent-rep-a">{c.answer}</div>
+          <div className="av-noagent-rep-ref">{c.ticket}{c.pr !== null ? ` · PR #${c.pr}` : c.branch ? ` · ${c.branch}` : ''}</div>
+        </div>
+      ))}
+      {r.parked.length > 0 && (
+        <div className="av-noagent-rep-todo" data-testid="noagent-report-parked">
+          <div className="av-noagent-rep-tag">Parked</div>
+          {r.parked.map((p) => (
+            <div key={p.ticket} className="av-noagent-rep-a"><b>{p.ticket}</b>{p.cause ? ` [${p.cause}]` : ''} {p.reason}</div>
+          ))}
+        </div>
+      )}
+      {r.unfinished.length > 0 && (
+        <div className="av-noagent-rep-todo">
+          <div className="av-noagent-rep-tag">Unfinished</div>
+          <div className="av-noagent-rep-a">{r.unfinished.join(', ')}{r.reason ? ` — ${r.reason}` : ''}</div>
+        </div>
+      )}
+      {r.dropped.length > 0 && (
+        <div className="av-noagent-rep-todo">
+          <div className="av-noagent-rep-tag">Dropped</div>
+          <div className="av-noagent-rep-a">{r.dropped.join(', ')}</div>
+        </div>
+      )}
+      {r.choiceCount > 0 && (
+        <details className="av-noagent-rep-fold" data-testid="noagent-report-choices">
+          <summary><b>{plural(r.choiceCount, 'choice')} the agents took alone</b><span>{r.choices.map((g) => `${g.ticket} ×${g.items.length}`).join(' · ')}</span></summary>
+          {r.choices.map((g) => (
+            <div key={g.ticket} className="av-noagent-rep-grp">
+              <div className="av-noagent-rep-gh"><b>{g.ticket}</b>{g.pr !== null && <span>PR #{g.pr}</span>}</div>
+              {g.items.map((c) => (
+                <div key={c.n} className="av-noagent-rep-row">
+                  <span className="av-noagent-rep-n">{c.n}</span>
+                  <div>
+                    <div className="av-noagent-rep-q">{c.question}</div>
+                    <div className="av-noagent-rep-a">{c.answer}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ))}
+        </details>
+      )}
+      <details className="av-noagent-rep-fold">
+        <summary><b>Raw JSON</b></summary>
+        <pre className="av-noagent-rep-raw">{r.raw}</pre>
+      </details>
+    </section>
   );
 }
 
@@ -133,6 +207,7 @@ export function NoAgentPane({ workspaceId, isActive }: { workspaceId: string; is
           <TicketTable rows={b.rows} now={data.now} />
         </>
       )}
+      {data.log.report && <RunReport r={data.log.report} />}
       <details className="av-noagent-details" open={!b} key={b ? 'fanout' : 'script'}>
         <summary>{b ? 'Raw log (noise hidden)' : 'Last output'}</summary>
         <LogLines log={data.log} tail />

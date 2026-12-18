@@ -1,7 +1,7 @@
 // #612 — the no-agent pane's pure half: the log filter / tail, the journal → ticket rows fold, the dashboard counts.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ago, boardView, emptyBoard, filterLog, foldEvent, foldJournal, lineTone, parsePlanTitles, shortTurn, splitStamp, type JournalEvent } from './noagent-pane.ts';
+import { ago, boardView, emptyBoard, filterLog, foldEvent, foldJournal, lineTone, parsePlanTitles, parseRunReport, shortTurn, splitStamp, type JournalEvent } from './noagent-pane.ts';
 
 const T = (n: number): string => `2026-12-15T00:${String(n).padStart(2, '0')}:00.000Z`;
 const fold = (evs: JournalEvent[]) => { const b = emptyBoard(); for (const e of evs) foldEvent(b, e); return b; };
@@ -191,4 +191,40 @@ test('a journal of the build before the cascade events: `end settled` says parke
   assert.equal(b.rows.B.turn, '');
   const wrong = fold(evs.map((e) => (e.kind === 'end' ? { ...e, parked: 1 } : e))); // 1 parked + 1 merged = 2 of 3: the counts do not say what B is
   assert.equal(wrong.rows.B.state, 'started');
+});
+
+const REPORT_LINE = JSON.stringify({ exit: 0, passes: 46, report: { run: 'r1', merged: ['A', 'B'], parked: [], dropped: [], unfinished: [], irreversible: [], choices: [
+  { n: 10, ticket: 'A', question: 'Send a real email?', rule: 'reversible-default', answer: 'irreversible: never ran it (fail closed)', pr: 183, branch: 'impl-A' },
+  { n: 1, ticket: 'B', question: 'q1', rule: 'reversible-default', answer: 'refuse to start (fail closed)', pr: 186, branch: 'impl-B' },
+  { n: 5, ticket: 'A', question: 'q5', rule: 'reversible-default', answer: 'a5', pr: 183, branch: 'impl-A' },
+  { n: 2, ticket: 'B', question: 'q2', rule: 'reversible-default', answer: 'a2', pr: 186, branch: 'impl-B' },
+] } });
+
+test('parseRunReport: the closing JSON line → counts, the irreversible choices apart, the others grouped by ticket', () => {
+  const r = parseRunReport(REPORT_LINE)!;
+  assert.equal(r.exit, 0);
+  assert.equal(r.passes, 46);
+  assert.deepEqual(r.merged, ['A', 'B']);
+  assert.deepEqual(r.irreversible.map((c) => [c.n, c.answer]), [[10, 'never ran it (fail closed)']]);
+  assert.equal(r.choiceCount, 3);
+  assert.deepEqual(r.choices.map((g) => [g.ticket, g.pr, g.items.map((c) => c.n)]), [['B', 186, [1, 2]], ['A', 183, [5]]]);
+  assert.equal(r.raw, REPORT_LINE);
+  for (const not of ['', 'run over (exit 0)', '{"exit":0}', '{"exit":0,"report":{"merged":"x"}}', '{"exit":0,"passes":1,"report":{', '{"kind":"end","exit":0}']) assert.equal(parseRunReport(not), null, not);
+  const parked = parseRunReport(JSON.stringify({ exit: 3, passes: 2, reason: 'settled', report: { merged: [], parked: [{ ticket: 'C', cause: 'ci', reason: 'red twice' }], dropped: ['D'], unfinished: ['E'] } }))!;
+  assert.deepEqual([parked.exit, parked.reason, parked.parked, parked.dropped, parked.unfinished, parked.choiceCount], [3, 'settled', [{ ticket: 'C', cause: 'ci', reason: 'red twice' }], ['D'], ['E'], 0]);
+});
+
+test('filterLog lifts the closing report out of the lines; a pass printed after it drops it; « 0 parked » is not an error', () => {
+  const v = filterLog(`[pass 46] end: every ticket merged\n${REPORT_LINE}\nmerged 2 (A, B) · parked 0 · choices 4`, false);
+  assert.deepEqual(v.lines, ['[pass 46] end: every ticket merged', 'merged 2 (A, B) · parked 0 · choices 4']);
+  assert.equal(v.report?.merged.length, 2);
+  assert.equal(v.hidden, 0);
+  assert.equal(filterLog(`${REPORT_LINE}\n[pass 47] woken`, false).report, null);
+  assert.equal(filterLog(`${REPORT_LINE}\n2026-12-15T00:14:49.045Z pass 47 start (mail)`, false).report, null);
+  assert.equal(filterLog('a\nb', false).report, null);
+  assert.equal(lineTone('fanout run r1: 3 merged, 0 parked'), '');
+  assert.equal(lineTone('merged 2 (A, B) · parked 0 · choices 4'), 'ok');
+  assert.equal(lineTone('fanout run r1: 1 merged, 2 parked'), 'err');
+  assert.equal(lineTone('X parked behind Y'), 'err');
+  assert.equal(lineTone('10 parked'), 'err');
 });

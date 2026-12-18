@@ -16,7 +16,62 @@ export interface LogView {
   hidden: number;
   /** The window started mid-file: older lines exist and are not shown. */
   cut: boolean;
+  /** The closing report `fanout run` printed as ONE JSON line, read out of the log (its line is not in `lines`). null = none in the window, or the loop passed again after it. */
+  report?: RunReportView | null;
 }
+
+/** One choice an agent took alone, as the closing report lists it. */
+export interface RunReportChoice { n: number; ticket: string; question: string; answer: string; pr: number | null; branch: string | null }
+/** What the pane draws of the closing report (`fanout-report.ts` `Report`) — only the fields it shows, each checked, since the log is text anyone can write to. */
+export interface RunReportView {
+  exit: number;
+  passes: number | null;
+  reason: string;
+  merged: string[];
+  parked: Array<{ ticket: string; cause: string; reason: string }>;
+  dropped: string[];
+  unfinished: string[];
+  /** The choices whose answer starts `irreversible:` (prefix removed): a human still has something to run. */
+  irreversible: RunReportChoice[];
+  /** The other choices, grouped by ticket in first-seen order. */
+  choices: Array<{ ticket: string; pr: number | null; items: RunReportChoice[] }>;
+  choiceCount: number;
+  /** The log line itself. */
+  raw: string;
+}
+
+const IRREVERSIBLE_RE = /^\s*irreversible\s*:\s*/i;
+/** The closing report out of ONE log line (`{"exit":…,"passes":…,"report":{…}}`, `cli/fanout-run.ts`); null for any other line. */
+export function parseRunReport(line: string): RunReportView | null {
+  const raw = line.trim();
+  if (!raw.startsWith('{"exit":') || !raw.includes('"report":{')) return null;
+  let o: { exit?: unknown; passes?: unknown; reason?: unknown; report?: Record<string, unknown> };
+  try { o = JSON.parse(raw); } catch { return null; }
+  const r = o.report;
+  if (typeof o.exit !== 'number' || !r || typeof r !== 'object' || !Array.isArray(r.merged)) return null;
+  const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+  const s = (v: unknown): string => (typeof v === 'string' ? v : '');
+  const objs = (v: unknown): Array<Record<string, unknown>> => (Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => !!x && typeof x === 'object') : []);
+  const irreversible: RunReportChoice[] = [];
+  const choices: RunReportView['choices'] = [];
+  let choiceCount = 0;
+  for (const c of objs(r.choices)) {
+    const item: RunReportChoice = { n: typeof c.n === 'number' ? c.n : 0, ticket: s(c.ticket), question: s(c.question), answer: s(c.answer), pr: typeof c.pr === 'number' ? c.pr : null, branch: s(c.branch) || null };
+    if (IRREVERSIBLE_RE.test(item.answer)) { irreversible.push({ ...item, answer: item.answer.replace(IRREVERSIBLE_RE, '') }); continue; }
+    choiceCount++;
+    let g = choices.find((x) => x.ticket === item.ticket);
+    if (!g) { g = { ticket: item.ticket, pr: item.pr, items: [] }; choices.push(g); }
+    g.items.push(item);
+  }
+  return {
+    exit: o.exit, passes: typeof o.passes === 'number' ? o.passes : null, reason: s(o.reason),
+    merged: strs(r.merged), dropped: strs(r.dropped), unfinished: strs(r.unfinished),
+    parked: objs(r.parked).map((p) => ({ ticket: s(p.ticket), cause: s(p.cause), reason: s(p.reason) })),
+    irreversible, choices, choiceCount, raw,
+  };
+}
+/** A line the loop prints when it passes: a report read before it belongs to a run that went on. */
+const PASS_LINE_RE = /^(?:\d{4}-\d\d-\d\dT\S+\s+)?(?:\[pass \d+\]|pass \d+ start)/;
 
 /** `text` = the tail window of the log. `cut` = the window did not start at byte 0 (its first, partial line is dropped). */
 export function filterLog(text: string, cut: boolean, max = LOG_LINES_MAX): LogView {
@@ -24,12 +79,16 @@ export function filterLog(text: string, cut: boolean, max = LOG_LINES_MAX): LogV
   if (cut) raw = raw.slice(1);
   const lines: string[] = [];
   let hidden = 0;
+  let report: RunReportView | null = null;
   for (const l of raw) {
     if (!l.trim()) continue;
-    if (NOISE_RE.test(l)) hidden++;
-    else lines.push(l);
+    const r = parseRunReport(l); // before the noise filter: a report quotes anything (`GPU`, `ERROR:` in an answer)
+    if (r) { report = r; continue; }
+    if (NOISE_RE.test(l)) { hidden++; continue; }
+    if (report && PASS_LINE_RE.test(l)) report = null;
+    lines.push(l);
   }
-  return { lines: lines.length > max ? lines.slice(lines.length - max) : lines, hidden, cut };
+  return { lines: lines.length > max ? lines.slice(lines.length - max) : lines, hidden, cut, report };
 }
 
 /** `2026-12-15T00:14:49.045Z rest` → the HH:MM:SS and the rest; a line with no stamp is all `rest`. */
@@ -42,7 +101,7 @@ export type LineTone = 'ok' | 'err' | 'warn' | 'dim' | '';
 /** The colour of a log line, from its text only. */
 export function lineTone(rest: string): LineTone {
   if (/merged |run over \(exit 0\)|exit 0\b/.test(rest)) return 'ok';
-  if (/error|refused|failed|FAIL|parked/i.test(rest)) return 'err';
+  if (/error|refused|failed|FAIL|parked/i.test(rest.replace(/\b(?:0 parked|parked:? 0)\b/gi, ''))) return 'err'; // « 0 parked » is the good news
   if (/^pass \d+ (took|start)|^sleeping|^woken|^\[pass \d+\] (sleeping|woken)/.test(rest)) return 'dim';
   if (/wait start|escalat|stalled/i.test(rest)) return 'warn';
   return '';
