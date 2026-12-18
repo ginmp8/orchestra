@@ -2,7 +2,7 @@
 // against this table, and that every Slack Web API method the sources call is listed here, so a new call cannot ship without its scope.
 
 /** Bumped whenever the manifest changes in a way an installed app must be updated for (the wizard says so). */
-export const SLACK_MANIFEST_VERSION = 1;
+export const SLACK_MANIFEST_VERSION = 2;
 
 /** Bot-token scope each Web API method needs (docs.slack.dev/reference/methods/<method>). `connections:write` is the APP-level token's. */
 export const SLACK_METHOD_SCOPES: Readonly<Record<string, readonly string[]>> = {
