@@ -259,6 +259,18 @@ const MUTANTS = {
   'sandbox-api': { clause: 'I3', dir: 'dist/assets', from: 'sandbox:"allow-scripts"', to: '"data-x":"allow-scripts"' },
   'sandbox-loop': { clause: 'I4', dir: 'dist/assets', from: 'sandbox:"allow-scripts"', to: '"data-x":"allow-scripts"' },
 };
+// #963: dist-electron is never emptied by a rebuild (vite-plugin-electron shares the outDir), so a rebuild whose bundle hash moved leaves the OLD index-<hash>.js beside the new one.
+// The anchor is searched only in the files main.js / preload.js actually load (transitive ./x.js refs) — a stale chunk is not the app, and must not make the anchor «found in 2 files».
+function loadedElectronFiles(dir) {
+  const seen = new Set(), todo = ['main.js', 'preload.js'].map((f) => path.join(dir, f)).filter((f) => fs.existsSync(f));
+  while (todo.length) {
+    const f = todo.pop();
+    if (seen.has(f)) continue;
+    seen.add(f);
+    for (const m of fs.readFileSync(f, 'utf8').matchAll(/(?:require\(|import\(|from\s*)["'](\.\/[^"']+\.js)["']/g)) { const g = path.join(dir, m[1]); if (fs.existsSync(g)) todo.push(g); }
+  }
+  return [...seen];
+}
 function makeMutantCopy(armDir, m) {
   const copy = path.join(armDir, 'app'); fs.mkdirSync(copy, { recursive: true });
   for (const d of ['dist', 'dist-electron']) fs.cpSync(path.join(APP_DIR, d), path.join(copy, d), { recursive: true });
@@ -267,7 +279,7 @@ function makeMutantCopy(armDir, m) {
   for (const extra of ['build']) if (fs.existsSync(path.join(APP_DIR, extra))) fs.symlinkSync(path.join(APP_DIR, extra), path.join(copy, extra));
   const proofs = [];
   for (const mm of [m, ...(m.also ?? [])]) {
-    const files = walk(path.join(copy, mm.dir)).filter((f) => f.endsWith('.js'));
+    const files = (mm.dir === 'dist-electron' ? loadedElectronFiles(path.join(copy, mm.dir)) : walk(path.join(copy, mm.dir))).filter((f) => f.endsWith('.js'));
     const hit = files.map((f) => ({ f, n: fs.readFileSync(f, 'utf8').split(mm.from).length - 1 })).filter((x) => x.n > 0);
     const want = mm.count ?? 1;   // `count`: the pinned number of occurrences of the anchor (default 1) — every one is mutated, never loosened to «≥1» (#857); re-pin it when the source's count moves (#963)
     if (hit.length !== 1 || hit[0].n !== want) throw new Error(`mutation string ${JSON.stringify(mm.from)} found ${JSON.stringify(hit)} — must be exactly ${want} occurrence(s) in 1 file`);
