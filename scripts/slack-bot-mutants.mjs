@@ -4,7 +4,7 @@
 // Each mutant edits ONE source file in place and restores it from memory afterwards (also on a signal).
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { parsePart, partProblem, sliceMutants } from './lib/mutant-part.mjs';
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
@@ -60,10 +60,16 @@ if (args.includes('--check-anchors')) {
   process.exit(stale.length || budgetBad ? 1 : 0);
 }
 const { part } = parsePart(args, PARTS);
-const run = () => spawnSync(process.execPath, ['--test', '--experimental-strip-types', '--disable-warning=ExperimentalWarning', ...TESTS], { cwd: root, encoding: 'utf8', timeout: 240_000 });
+// ASYNC on purpose (#963): a blocking spawnSync holds the event loop, so run-job's SIGTERM at the 10-min cap never reached the restore handler and a mutated src stayed in the checkout.
+const run = () => new Promise((resolve) => {
+  const c = spawn(process.execPath, ['--test', '--experimental-strip-types', '--disable-warning=ExperimentalWarning', ...TESTS], { cwd: root, timeout: 240_000, stdio: ['ignore', 'pipe', 'pipe'] });
+  let stdout = '';
+  c.stdout.on('data', (d) => { stdout += d; });
+  c.on('close', (status) => resolve({ status, stdout }));
+});
 const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null;
 
-const control = run();
+const control = await run();
 if (control.status !== 0) { console.error('CONTROL RED — fix the tests first:\n' + control.stdout.split('\n').filter((l) => /^not ok|# fail/.test(l)).join('\n')); process.exit(2); }
 console.log('control: GREEN');
 
@@ -77,10 +83,10 @@ for (const [id, file, edits, what] of MINE) {
   const original = fs.readFileSync(abs, 'utf8');
   if (pairs.some(([from]) => !original.includes(from))) { console.log(`${id}: STALE (pattern not found in ${file})`); escaped++; continue; }
   const restore = () => fs.writeFileSync(abs, original);
-  process.once('SIGINT', () => { restore(); process.exit(130); });
+  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(sig, () => { restore(); process.exit(130); }); // #963: run-job's 10-min cap sends SIGTERM — a mutated src left in the checkout rebuilt the next rig's bundle under a new hash
   try {
     fs.writeFileSync(abs, pairs.reduce((src, [from, to]) => src.replace(from, to), original));
-    const r = run();
+    const r = await run();
     const red = (r.stdout.match(/^not ok .*/gm) ?? []).slice(0, 3);
     if (r.status === 0) { console.log(`${id}: SURVIVED — ${what}`); escaped++; } else console.log(`${id}: killed (${red.length ? red[0].slice(0, 90) : 'suite failed'}) — ${what}`);
   } finally { restore(); }
