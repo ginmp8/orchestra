@@ -50,7 +50,7 @@ export const MUTANTS = [
   ['M28-implementer-statement-not-quoted', DG, [["implementer: ${i.implementerSaid ? `« ${clip(i.implementerSaid)} »` : '(said nothing)'}", "implementer: (said nothing)"]]],
   ['M29-park-journaled-under-another-reason', CR, [["{ kind: 'park', ticket: id, reason: 'disagreement', cause", "{ kind: 'park', ticket: id, reason: 'same-situation', cause"]]],
   ['M30-audit-disagreements-not-counted', AU, [["if (e.reason === 'disagreement') { s.disagreements.parked++;", "if (false as boolean) { s.disagreements.parked++;"]]],
-  ['M31-implementer-statement-never-kept', LP, [["said: { ...x.loop.said, [ticket]: { at: deps.now(), head: x.tickets[ticket]?.head ?? '', body: loopClip(m.body, 240) } }, ", ""]]],
+  ['M31-implementer-statement-never-kept', LP, [["said: { ...x.loop.said, [ticket]: { at: deps.now(), head: x.tickets[ticket]?.head ?? '', body: loopClip(m.body, 600) } }, ", ""]]],
   ['M32-corrections-do-not-read-the-statement', CR, [["const said = readLoopState(deps.home, deps.run)?.loop.said?.[id] ?? null,", "const said = null as { body: string } | null,"]]],
   // equivalent: the wording of the line told to the reviewer when its CI claim is refused (pinned by its shape, not its sentence)
   ['E01-claim-refusal-wording', CC, [["'no check of that name on this head'", "'that job is not among the checks of this head'"]], 'equivalent'],

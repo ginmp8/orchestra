@@ -28,7 +28,7 @@ export interface RunReportView {
   passes: number | null;
   reason: string;
   merged: string[];
-  parked: Array<{ ticket: string; cause: string; reason: string }>;
+  parked: Array<{ ticket: string; cause: string; reason: string; /** the loop's deadline park, cut into its parts; null = a reason of any other shape (shown whole) */ parts: ParkParts | null }>;
   dropped: string[];
   unfinished: string[];
   /** The choices whose answer starts `irreversible:` (prefix removed): a human still has something to run. */
@@ -39,6 +39,21 @@ export interface RunReportView {
   /** The log line itself. */
   raw: string;
 }
+
+/** The reason of a deadline park (`fanout-loop-ladder.ts`: `silent N min in state « X »: <actor> owes it — <what>; last statement: <statement>`), in parts. */
+export interface ParkParts { what: string; actor: string; owes: string; statementBy: string; statement: string }
+const PARK_RE = /^(silent \d+ min in state « [^»]+ »): (.+?) owes it — (.+?); last statement: (.*)$/s;
+/** Statements cut to this length with no mark by a loop older than 0.5.449. */
+const OLD_STATEMENT_CUT = 160;
+export function parseParkReason(reason: string): ParkParts | null {
+  const m = PARK_RE.exec(reason.trim());
+  if (!m) return null;
+  const said = /^(\S+) said « (.*) »$/s.exec(m[4]);
+  const text = said ? said[2] : m[4];
+  return { what: m[1].replace(/^s/, 'S'), actor: m[2], owes: m[3], statementBy: said ? said[1] : '', statement: said && text.length === OLD_STATEMENT_CUT ? `${text}…` : text };
+}
+/** `940` → `#940` (a forge issue number); any other id (`NMC-7559`, `T1`) as it is. */
+export const ticketLabel = (id: string): string => (/^\d+$/.test(id) ? `#${id}` : id);
 
 const IRREVERSIBLE_RE = /^\s*irreversible\s*:\s*/i;
 /** The closing report out of ONE log line (`{"exit":…,"passes":…,"report":{…}}`, `cli/fanout-run.ts`); null for any other line. */
@@ -66,7 +81,7 @@ export function parseRunReport(line: string): RunReportView | null {
   return {
     exit: o.exit, passes: typeof o.passes === 'number' ? o.passes : null, reason: s(o.reason),
     merged: strs(r.merged), dropped: strs(r.dropped), unfinished: strs(r.unfinished),
-    parked: objs(r.parked).map((p) => ({ ticket: s(p.ticket), cause: s(p.cause), reason: s(p.reason) })),
+    parked: objs(r.parked).map((p) => ({ ticket: s(p.ticket), cause: s(p.cause), reason: s(p.reason), parts: parseParkReason(s(p.reason)) })),
     irreversible, choices, choiceCount, raw,
   };
 }

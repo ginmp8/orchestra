@@ -420,7 +420,7 @@ export async function stepMail(ctx: LoopCtx): Promise<void> {
       } else if ((m.kind === 'status' || m.kind === 'worker_done') && ticket && s.tickets[ticket]?.implementer === m.sender) {
         ctx.signals.add(ticket);
         const fixed = m.kind === 'status' && isFixedStatus(m.body); // #751: « fixed » — read by `stepRereads` (a new head consumes it; an unchanged one is a re-read of the same head)
-        ctx.update((x) => ({ ...x, loop: { ...x.loop, signalled: { ...x.loop.signalled, [ticket]: true as const }, said: { ...x.loop.said, [ticket]: { at: deps.now(), head: x.tickets[ticket]?.head ?? '', body: loopClip(m.body, 240) } }, ...(fixed ? { fixed: { ...x.loop.fixed, [ticket]: { at: deps.now(), head: x.tickets[ticket]?.head ?? '', note: loopClip(m.body.replace(/^(?:[^\s:]+:\s*)?fixed\s*[—-]?\s*/i, ''), 200) } } } : {}), handled: { ...x.loop.handled, [m.seq]: 'done' as const } } })); // durable before the ack: the mail is gone once acked
+        ctx.update((x) => ({ ...x, loop: { ...x.loop, signalled: { ...x.loop.signalled, [ticket]: true as const }, said: { ...x.loop.said, [ticket]: { at: deps.now(), head: x.tickets[ticket]?.head ?? '', body: loopClip(m.body, 600) } }, ...(fixed ? { fixed: { ...x.loop.fixed, [ticket]: { at: deps.now(), head: x.tickets[ticket]?.head ?? '', note: loopClip(m.body.replace(/^(?:[^\s:]+:\s*)?fixed\s*[—-]?\s*/i, ''), 200) } } } : {}), handled: { ...x.loop.handled, [m.seq]: 'done' as const } } })); // durable before the ack: the mail is gone once acked
       } else markDone(m.seq);
     });
     if (!ok) failed.push(m.seq);

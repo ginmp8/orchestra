@@ -1,7 +1,7 @@
 // #612 — the pane of a NO-AGENT workspace: a dashboard of the fan-out run it owns (tickets read from the run journal) above its raw log. Host side: src/main/noagent-pane.ts; parsing: shared/noagent-pane.ts.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
-import { ago, lineTone, splitStamp, type BoardRow, type LogView, type NoAgentPaneData, type RunReportView, type TicketState } from '../../shared/noagent-pane';
+import { ago, lineTone, splitStamp, ticketLabel, type BoardRow, type LogView, type NoAgentPaneData, type RunReportView, type TicketState } from '../../shared/noagent-pane';
 
 const REFRESH_MS = 3000; // the cadence App.tsx already polls `runScriptStatus` at for a no-agent workspace
 const STATE_LABEL: Record<TicketState, string> = { merged: 'merged', nominated: 'in review', started: 'in progress', parked: 'parked', planned: 'planned', dropped: 'dropped' };
@@ -46,8 +46,9 @@ function LogLines({ log, tail }: { log: LogView; tail: boolean }) {
 const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 
 /** The closing report of `fanout run`, drawn from the JSON line of the log: what is left for a person first, the choices the agents took alone folded. */
-function RunReport({ r }: { r: RunReportView }) {
+function RunReport({ r, titles }: { r: RunReportView; titles: Record<string, string> }) {
   const ok = r.exit === 0;
+  const ticket = (id: string) => (<><b>{ticketLabel(id)}</b>{titles[id] && <span className="av-noagent-rep-tt">{titles[id]}</span>}</>);
   const count = (n: number, label: string, tone: 'ok' | 'warn') => (
     <span className={n === 0 ? 'av-noagent-rep-zero' : `av-noagent-rep-${tone}`}><b>{n}</b> {label}</span>
   );
@@ -67,35 +68,44 @@ function RunReport({ r }: { r: RunReportView }) {
           <div className="av-noagent-rep-tag">For you to run · irreversible</div>
           <div className="av-noagent-rep-q">{c.question}</div>
           <div className="av-noagent-rep-a">{c.answer}</div>
-          <div className="av-noagent-rep-ref">{c.ticket}{c.pr !== null ? ` · PR #${c.pr}` : c.branch ? ` · ${c.branch}` : ''}</div>
+          <div className="av-noagent-rep-ref">{ticketLabel(c.ticket)}{titles[c.ticket] ? ` ${titles[c.ticket]}` : ''}{c.pr !== null ? ` · PR #${c.pr}` : c.branch ? ` · ${c.branch}` : ''}</div>
         </div>
       ))}
       {r.parked.length > 0 && (
         <div className="av-noagent-rep-todo" data-testid="noagent-report-parked">
           <div className="av-noagent-rep-tag">Parked</div>
           {r.parked.map((p) => (
-            <div key={p.ticket} className="av-noagent-rep-a"><b>{p.ticket}</b>{p.cause ? ` [${p.cause}]` : ''} {p.reason}</div>
+            <div key={p.ticket} className="av-noagent-rep-park">
+              <div className="av-noagent-rep-tk">{ticket(p.ticket)}{p.cause && <span className="av-noagent-rep-cause">{p.cause}</span>}</div>
+              {p.parts ? (
+                <>
+                  <div>{p.parts.what}</div>
+                  <div className="av-noagent-rep-a">{p.parts.actor === 'loop' ? 'The loop' : p.parts.actor === 'ci' ? 'The CI' : `The ${p.parts.actor}`} owed it: {p.parts.owes}</div>
+                  <div className="av-noagent-rep-quote"><span>Last statement{p.parts.statementBy ? ` · ${p.parts.statementBy}` : ''}</span>{p.parts.statement}</div>
+                </>
+              ) : <div className="av-noagent-rep-a">{p.reason}</div>}
+            </div>
           ))}
         </div>
       )}
       {r.unfinished.length > 0 && (
         <div className="av-noagent-rep-todo">
           <div className="av-noagent-rep-tag">Unfinished</div>
-          <div className="av-noagent-rep-a">{r.unfinished.join(', ')}{r.reason ? ` — ${r.reason}` : ''}</div>
+          <div className="av-noagent-rep-a">{r.unfinished.map(ticketLabel).join(', ')}{r.reason ? ` — ${r.reason}` : ''}</div>
         </div>
       )}
       {r.dropped.length > 0 && (
         <div className="av-noagent-rep-todo">
           <div className="av-noagent-rep-tag">Dropped</div>
-          <div className="av-noagent-rep-a">{r.dropped.join(', ')}</div>
+          <div className="av-noagent-rep-a">{r.dropped.map(ticketLabel).join(', ')}</div>
         </div>
       )}
       {r.choiceCount > 0 && (
         <details className="av-noagent-rep-fold" data-testid="noagent-report-choices">
-          <summary><b>{plural(r.choiceCount, 'choice')} the agents took alone</b><span>{r.choices.map((g) => `${g.ticket} ×${g.items.length}`).join(' · ')}</span></summary>
+          <summary><b>{plural(r.choiceCount, 'choice')} the agents took alone</b><span>{r.choices.map((g) => `${ticketLabel(g.ticket)} ×${g.items.length}`).join(' · ')}</span></summary>
           {r.choices.map((g) => (
             <div key={g.ticket} className="av-noagent-rep-grp">
-              <div className="av-noagent-rep-gh"><b>{g.ticket}</b>{g.pr !== null && <span>PR #{g.pr}</span>}</div>
+              <div className="av-noagent-rep-gh">{ticket(g.ticket)}{g.pr !== null && <span>PR #{g.pr}</span>}</div>
               {g.items.map((c) => (
                 <div key={c.n} className="av-noagent-rep-row">
                   <span className="av-noagent-rep-n">{c.n}</span>
@@ -207,7 +217,7 @@ export function NoAgentPane({ workspaceId, isActive }: { workspaceId: string; is
           <TicketTable rows={b.rows} now={data.now} />
         </>
       )}
-      {data.log.report && <RunReport r={data.log.report} />}
+      {data.log.report && <RunReport r={data.log.report} titles={Object.fromEntries((b?.rows ?? []).filter((x) => x.title).map((x) => [x.ticket, x.title]))} />}
       <details className="av-noagent-details" open={!b} key={b ? 'fanout' : 'script'}>
         <summary>{b ? 'Raw log (noise hidden)' : 'Last output'}</summary>
         <LogLines log={data.log} tail />
