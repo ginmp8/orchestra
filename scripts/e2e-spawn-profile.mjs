@@ -204,7 +204,7 @@ try {
   const kids = {};
   // ── a1: honoured ──
   if (ARMS.has('a1')) {
-    const r = orch(['spawn', '--name', 'impl-prof-honoured', '--task', 'reply ok and stop.', '--profile', P.name], 'ws-ops', KEY_OPS);
+    const r = orch(['workspace', 'spawn', '--name', 'impl-prof-honoured', '--task', 'reply ok and stop.', '--profile', P.name], 'ws-ops', KEY_OPS);
     const id = spawnedId(r); kids.honoured = id;
     clause('a1/cli-says-passed', r.code === 0 && !!id && r.stdout.includes(`Profile “${P.name}” passed`) && r.stderr === '', `rc ${r.code}; stdout «${r.stdout.trim()}»; stderr «${r.stderr.trim()}»`);
     const rec = await wsRec(id);
@@ -216,7 +216,7 @@ try {
   }
   // ── a2: a profile the parent does not hold ──
   if (ARMS.has('a2')) {
-    const r = orch(['spawn', '--name', 'impl-prof-refused', '--task', 'reply ok and stop.', '--profile', Q.name], 'ws-ops', KEY_OPS);
+    const r = orch(['workspace', 'spawn', '--name', 'impl-prof-refused', '--task', 'reply ok and stop.', '--profile', Q.name], 'ws-ops', KEY_OPS);
     const id = spawnedId(r); kids.refused = id;
     clause('a2/refused-worker-still-created-with-a-warning', r.code === 0 && !!id && /^warning: --profile not applied: you hold “Staging admin”/.test(r.stderr) && r.stderr.includes('navigation éphémère'), `rc ${r.code}; stdout «${r.stdout.trim()}»; stderr «${r.stderr.trim()}»`);
     clause('a2/message-does-not-name-the-unheld-profile', !r.stderr.includes(Q.id) && !r.stdout.includes(Q.id), `stderr «${r.stderr.trim()}» (the requested NAME is echoed; the unheld profile's id never is)`);
@@ -228,7 +228,7 @@ try {
   }
   // ── a3: no flag ──
   if (ARMS.has('a3')) {
-    const r = orch(['spawn', '--name', 'impl-prof-plain', '--task', 'reply ok and stop.'], 'ws-ops', KEY_OPS);
+    const r = orch(['workspace', 'spawn', '--name', 'impl-prof-plain', '--task', 'reply ok and stop.'], 'ws-ops', KEY_OPS);
     const id = spawnedId(r); kids.plain = id;
     const rec = await wsRec(id);
     const w = await panelWho(id, 'impl-prof-plain', 'plain');
@@ -236,21 +236,21 @@ try {
   }
   // ── a4: a caller that holds nothing ──
   if (ARMS.has('a4')) {
-    const r = orch(['spawn', '--name', 'impl-prof-bare', '--task', 'reply ok and stop.', '--profile', P.name], 'ws-bare', KEY_BARE);
+    const r = orch(['workspace', 'spawn', '--name', 'impl-prof-bare', '--task', 'reply ok and stop.', '--profile', P.name], 'ws-bare', KEY_BARE);
     const id = spawnedId(r); kids.bare = id;
     const rec = await wsRec(id);
     const w = await panelWho(id, 'impl-prof-bare', 'bare');
     clause('a4/caller-holding-nothing-is-refused', r.code === 0 && /you hold no profil navigateur/.test(r.stderr) && rec?.browserProfileId === null && w.who === 'anon', `rc ${r.code}; stderr «${r.stderr.trim()}»; record ${JSON.stringify(rec)}; panel who:${w.who}`);
-    const det = orch(['spawn', '--detached', '--name', 'impl-prof-detached', '--task', 'reply ok and stop.', '--profile', P.name], 'ws-ops', KEY_OPS);
+    const det = orch(['workspace', 'spawn', '--detached', '--name', 'impl-prof-detached', '--task', 'reply ok and stop.', '--profile', P.name], 'ws-ops', KEY_OPS);
     kids.detached = spawnedId(det);
     const detRec = await wsRec(kids.detached);
     clause('a4/detached-worker-gets-no-profile', det.code === 0 && /a --detached worker has no parent/.test(det.stderr) && detRec?.browserProfileId === null && detRec?.parentId === null, `rc ${det.code}; stderr «${det.stderr.trim()}»; record ${JSON.stringify(detRec)}`);
   }
   // ── a5: identity ──
   if (ARMS.has('a5')) {
-    const noKey = orch(['spawn', '--name', 'impl-prof-nokey', '--task', 'reply ok and stop.', '--profile', P.name], 'ws-ops', null);
+    const noKey = orch(['workspace', 'spawn', '--name', 'impl-prof-nokey', '--task', 'reply ok and stop.', '--profile', P.name], 'ws-ops', null);
     kids.nokey = spawnedId(noKey);
-    const wrongKey = orch(['spawn', '--name', 'impl-prof-forged', '--task', 'reply ok and stop.', '--profile', P.name], 'ws-ops', KEY_BARE);
+    const wrongKey = orch(['workspace', 'spawn', '--name', 'impl-prof-forged', '--task', 'reply ok and stop.', '--profile', P.name], 'ws-ops', KEY_BARE);
     kids.forged = spawnedId(wrongKey);
     const recs = [await wsRec(kids.nokey), await wsRec(kids.forged)];
     const wA = await panelWho(kids.nokey, 'impl-prof-nokey', 'nokey');
@@ -297,11 +297,11 @@ try {
     const realKey = environOf(pid).find((x) => x.startsWith('ORCHESTRA_SESSION_KEY=')).split('=')[1];
     const reg = JSON.parse(fs.readFileSync(path.join(world.ohome, 'session-keys.json'), 'utf8')).sessions['ws-ops'];
     clause('a7/a-fresh-session-registers-its-own-key', !!realKey && realKey !== KEY_OPS && reg.hash === sha256(realKey) && reg.hash !== sha256(KEY_OPS), `claude pid ${pid} carries a key (not the seeded one); session-keys.json ws-ops hash == sha256(that key): ${reg.hash === sha256(realKey)}; the file holds hashes only`);
-    const good = orch(['spawn', '--name', 'impl-prof-realkey', '--task', 'reply ok and stop.', '--profile', P.name], 'ws-ops', realKey);
+    const good = orch(['workspace', 'spawn', '--name', 'impl-prof-realkey', '--task', 'reply ok and stop.', '--profile', P.name], 'ws-ops', realKey);
     kids.real = spawnedId(good);
     const gRec = await wsRec(kids.real);
     clause('a7/real-session-key-passes-the-profile', good.code === 0 && gRec?.browserProfileId === P.id && good.stdout.includes('passed') && good.stderr === '', `rc ${good.code}; stdout «${good.stdout.trim().split('\n').pop()}»; stderr «${good.stderr.trim()}»; record ${JSON.stringify(gRec)}`);
-    const stale = orch(['spawn', '--name', 'impl-prof-superseded', '--task', 'reply ok and stop.', '--profile', P.name], 'ws-ops', KEY_OPS);
+    const stale = orch(['workspace', 'spawn', '--name', 'impl-prof-superseded', '--task', 'reply ok and stop.', '--profile', P.name], 'ws-ops', KEY_OPS);
     kids.stale = spawnedId(stale);
     const sRec = await wsRec(kids.stale);
     clause('a7/superseded-session-key-is-refused', stale.code === 0 && /could not vouch/.test(stale.stderr) && sRec?.browserProfileId === null, `rc ${stale.code}; stderr «${stale.stderr.trim()}»; record ${JSON.stringify(sRec)}`);
