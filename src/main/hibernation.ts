@@ -19,7 +19,10 @@
 import { store } from './store';
 import { platform } from './platform';
 import { scoped } from './logger';
-import { isRunning } from './pty'; // the RUN-script PTY probe only (`<id>:run`)
+import { isRunning as ptyIsRunning } from './pty'; // the RUN-script PTY probe only (`<id>:run`)
+import { appTerminalLive } from './hostd-app-terminals';
+/** A Run terminal is live here (daemon-owned, pre-#462) OR in the attached app (#960). */
+const isRunning = (id: string): boolean => ptyIsRunning(id) || appTerminalLive(id);
 import { sdkHasBackgroundTasks, sdkSessionLive, sdkStopIfLive } from './sdk-delivery';
 // NOTE the .ts extension on this VALUE import: main modules pulled into
 // `node --test --experimental-strip-types` suites do not resolve extensionless
