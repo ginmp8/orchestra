@@ -16930,6 +16930,7 @@
    "id": "test:slack-bot-mutants",
    "command": "node scripts/slack-bot-mutants.mjs",
    "class": "RUNS_IN_CI",
+   "timeoutMin": 30,
    "wallSec": 241,
    "paths": [
     "scripts/slack-bot-mutants.mjs",
