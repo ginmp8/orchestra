@@ -70,12 +70,12 @@ test('the manifest subscribes exactly to the events the code handles, in Socket 
   assert.ok(!('request_url' in manifest.settings.event_subscriptions), 'Socket Mode: no public URL (ADR 0015)');
 });
 
-test('the scopes are the spec list of #812', () => {
+test('the scopes are the spec list of #812 plus the group DM pair', () => {
   assert.deepEqual(
     [...botScopes].sort(),
-    ['app_mentions:read', 'chat:write', 'reactions:write', 'channels:history', 'groups:history', 'im:history', 'im:read', 'users:read'].sort(),
+    ['app_mentions:read', 'chat:write', 'reactions:write', 'channels:history', 'groups:history', 'im:history', 'im:read', 'mpim:history', 'mpim:read', 'users:read'].sort(),
   );
-  assert.equal(SLACK_MANIFEST_VERSION, 2);
+  assert.equal(SLACK_MANIFEST_VERSION, 3);
 });
 
 test('token shapes', () => {

@@ -82,6 +82,7 @@ export async function startFakeSlack(tokens: { bot: string; app: string }): Prom
         if (method === 'conversations.replies' && !body.ts) return reply({ ok: false, error: 'invalid_arguments', response_metadata: { messages: ['[ERROR] missing required field: ts'] } });
         return reply({ ok: true, messages: threads.get(String(body.channel)) ?? [] });
       }
+      if (method === 'auth.test') return reply({ ok: true, user_id: 'U0BOT' });
       return reply({ ok: true });
     });
   });
