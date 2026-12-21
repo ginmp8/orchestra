@@ -30,7 +30,7 @@ export interface FakeSlack {
   /** Deliver one `events_api` envelope to every connected socket. */
   deliver: (payload: unknown, opts?: { retryAttempt?: number }) => Promise<void>;
   /** What `conversations.replies` / `conversations.history` return for a channel. */
-  setThread: (channel: string, messages: { ts: string; user?: string; bot_id?: string; text: string }[]) => void;
+  setThread: (channel: string, messages: { ts: string; user?: string; bot_id?: string; text: string; attachments?: unknown[] }[]) => void;
   mention: (m: { user: string; channel: string; text: string; ts: string; threadTs?: string; team?: string }) => unknown;
   dm: (m: { user: string; channel: string; text: string; ts: string; team?: string }) => unknown;
   /** Slack asks the client to reconnect. */
