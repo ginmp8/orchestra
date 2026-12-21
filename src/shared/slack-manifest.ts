@@ -2,7 +2,7 @@
 // against this table, and that every Slack Web API method the sources call is listed here, so a new call cannot ship without its scope.
 
 /** Bumped whenever the manifest changes in a way an installed app must be updated for (the wizard says so). */
-export const SLACK_MANIFEST_VERSION = 3;
+export const SLACK_MANIFEST_VERSION = 4;
 
 /** Bot-token scope each Web API method needs (docs.slack.dev/reference/methods/<method>). `connections:write` is the APP-level token's. */
 export const SLACK_METHOD_SCOPES: Readonly<Record<string, readonly string[]>> = {
@@ -28,6 +28,12 @@ export const SLACK_EVENT_SCOPES: Readonly<Record<string, string>> = {
   'message.im': 'im:history',
   // A group DM: the mention of the bot is read out of this event (slack-core.ts).
   'message.mpim': 'mpim:history',
+};
+
+/** Scope each manifest FEATURE rides with. `agent_view` is what lists the app in a group DM's « Add people » (measured 2026-12-21 with a
+ *  throwaway app: listed with agent_view + assistant:write, not listed with the mpim scopes alone) — docs/codebase-map/slack-bot.md § Group DMs. */
+export const SLACK_FEATURE_SCOPES: Readonly<Record<string, string>> = {
+  agent_view: 'assistant:write',
 };
 
 /** The app-level token's scope (Basic Information → App-Level Tokens): not a manifest field, the wizard creates it by hand. */

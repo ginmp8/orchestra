@@ -9,6 +9,9 @@
       "messages_tab_enabled": true,
       "messages_tab_read_only_enabled": false
     },
+    "agent_view": {
+      "agent_description": "Runs a workspace on its owner's computer from a mention, and answers in the thread."
+    },
     "bot_user": {
       "display_name": "Orchestra",
       "always_online": true
@@ -18,6 +21,7 @@
     "scopes": {
       "bot": [
         "app_mentions:read",
+        "assistant:write",
         "chat:write",
         "reactions:write",
         "channels:history",
