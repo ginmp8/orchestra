@@ -1634,8 +1634,12 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   duplicate: `user:0` at row 0 and row 181 → anchoring jumped 13032px → 0px).
   NOTE `applyAgentHistory`'s "dedupe by message id" only ever suppressed those
   accidental collisions — history and live ids are disjoint by design, so a turn
-  present in BOTH lists (the LRU-eviction overlap) still renders twice; that is
-  a separate, still-open bug needing content-based dedupe.
+  present in BOTH lists is caught by its own identity instead: a user row's
+  `rewindId` is the transcript uuid on both sides, and `mergeHistoryIntoLive`
+  (`beforeLiveTurns`, `renderer/history-backfill.ts`) cuts the history at the
+  first turn the live fold also holds — a pane opened after a headless start
+  (Slack demande, spawn) used to show the first prompt twice. A live fold that
+  began MID-turn still overlaps for that turn's rows (no user row to key on).
 - **Skills autocomplete** — `agent-sdk.ts sdkListSkills(wsId)` scans the worktree's
   `.claude/skills/*`, the account config dir's `skills/*`, and the ENABLED plugins'
   skill dirs (project shadows user shadows plugin) for `AgentSkillInfo`

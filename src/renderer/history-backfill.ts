@@ -89,10 +89,20 @@ export function dropLiveEchoes<T extends EchoRow>(history: readonly T[], live: r
   return history.filter((m) => !(isEchoable(m) && seen.has(echoKey(m))));
 }
 
-/** The store's merge of a disk backfill into a session that already folded live messages: history is OLDER, so it is prepended; a row the live fold already holds — by id, or as an echo — is not repeated. */
-export function mergeHistoryIntoLive<T extends EchoRow & { id: string }, L extends EchoRow & { id: string }>(history: readonly T[], live: readonly L[]): Array<T | L> {
+/** A user turn has ONE identity on both sides: `rewindId` is the uuid the live send gave the SDK and the uuid the transcript line carries. History from the first turn the live fold also holds is the
+ *  live fold's own rows read back off disk (their ids differ by design) — cut it there, or a pane opened after a headless start (Slack demande, spawn) shows that turn twice. */
+type TurnRow = EchoRow & { id: string; rewindId?: string };
+function beforeLiveTurns<T extends TurnRow>(history: readonly T[], live: readonly TurnRow[]): readonly T[] {
+  const liveTurns = new Set(live.filter((m) => m.role === 'user' && m.rewindId).map((m) => m.rewindId));
+  if (liveTurns.size === 0) return history;
+  const cut = history.findIndex((m) => m.role === 'user' && !!m.rewindId && liveTurns.has(m.rewindId));
+  return cut < 0 ? history : history.slice(0, cut);
+}
+
+/** The store's merge of a disk backfill into a session that already folded live messages: history is OLDER, so it is prepended; a row the live fold already holds — by id, as a turn it folded itself, or as an echo — is not repeated. */
+export function mergeHistoryIntoLive<T extends TurnRow, L extends TurnRow>(history: readonly T[], live: readonly L[]): Array<T | L> {
   const liveIds = new Set(live.map((m) => m.id));
-  return [...dropLiveEchoes(history.filter((m) => !liveIds.has(m.id)), live), ...live];
+  return [...dropLiveEchoes(beforeLiveTurns(history, live).filter((m) => !liveIds.has(m.id)), live), ...live];
 }
 
 export function dedupeHistoryAgainstLive(opts: {

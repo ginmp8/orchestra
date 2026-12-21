@@ -130,3 +130,19 @@ test('H03: a history row the live fold already holds BY ID is not repeated — w
   const sameText = mergeHistoryIntoLive([{ id: 'h2', role: 'assistant', at: 2, text: 't1' }], [{ id: 'a', role: 'assistant', at: 2, text: 't1' }]);
   assert.deepEqual(sameText.map((m) => m.id), ['h2', 'a'], 'a different id with identical content is a different row (only notices/errors echo by content)');
 });
+
+test('a turn the live fold started headless (Slack demande, spawn) and the backfill reads back off disk renders ONCE: history is cut at the first turn live also holds (same rewindId, different ids)', () => {
+  const live = [{ id: 'user:0', role: 'user', at: 10, text: 'demande', rewindId: 'u-2' }, { id: 's:1:0', role: 'assistant', at: 11, text: 'reply' }];
+  const history = [
+    { id: 'user:1000000000', role: 'user', at: 1, text: 'older', rewindId: 'u-1' },
+    { id: 'h:1:0', role: 'assistant', at: 2, text: 'older reply' },
+    { id: 'user:1000000002', role: 'user', at: 10, text: 'demande', rewindId: 'u-2' },
+    { id: 'h:3:0', role: 'assistant', at: 11, text: 'reply' },
+  ];
+  assert.deepEqual(mergeHistoryIntoLive(history, live).map((m) => m.id), ['user:1000000000', 'h:1:0', 'user:0', 's:1:0'], 'the shared turn and what follows it come from live only');
+  assert.deepEqual(mergeHistoryIntoLive(history.slice(2, 3), live.slice(0, 1)).map((m) => m.id), ['user:0'], 'the reported shape: the first prompt alone on both sides');
+  const other = [{ id: 'user:0', role: 'user', at: 10, text: 'demande', rewindId: 'u-9' }];
+  assert.equal(mergeHistoryIntoLive(history, other).length, 5, 'control: the same text under another rewindId is another turn — nothing cut');
+  const noId = [{ id: 'user:0', role: 'user', at: 10, text: 'demande' }];
+  assert.equal(mergeHistoryIntoLive(history, noId).length, 5, 'control: a live row with no rewindId cuts nothing');
+});
