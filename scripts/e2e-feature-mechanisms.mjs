@@ -98,6 +98,8 @@ sdk.__setQueryFactoryForTests(({ prompt, options }) => {
   };
 });
 
+// help.ts first, as the CLI entry does: feature-cmd ⇄ help is an import cycle since #1050
+const featureCmd = async () => { await import(`${REPO}/src/cli/help.ts`); return import(`${REPO}/src/cli/feature-cmd.ts`); };
 const addWs = async (id, extra = {}) => {
   const dir = path.join(root, 'wt', id);
   fs.mkdirSync(dir, { recursive: true });
@@ -399,7 +401,7 @@ const arms = {
 
   // the host has started counting and nothing has fired
   async counted() {
-    const cmd = await import(`${REPO}/src/cli/feature-cmd.ts`);
+    const cmd = await featureCmd();
     const report = JSON.parse(cmd.runFeatureCommand(['report', '--json'], { home: HOME, now: () => Date.now() }).stdout);
     return { since: report.features.filter((f) => f.mechanism).map((f) => [f.id, f.countedSince]), today: new Date().toISOString().slice(0, 10) };
   },
@@ -408,7 +410,7 @@ const arms = {
     const b = await bootWake();
     await b.send();
     await until(() => sent.length === 1);
-    const cmd = await import(`${REPO}/src/cli/feature-cmd.ts`);
+    const cmd = await featureCmd();
     const report = JSON.parse(cmd.runFeatureCommand(['report', '--json'], { home: HOME, now: () => Date.now() }).stdout);
     return { delivered: sent.length, gaps: report.gaps.length };
   },
@@ -429,7 +431,7 @@ const arms = {
     await again();
     skew = 11 * 60_000; sweep(); skew = 0;
     await again();
-    const cmd = await import(`${REPO}/src/cli/feature-cmd.ts`);
+    const cmd = await featureCmd();
     const text = cmd.runFeatureCommand(['report'], { home: HOME, now: () => Date.now() }).stdout;
     const json = JSON.parse(cmd.runFeatureCommand(['report', '--json'], { home: HOME, now: () => Date.now() }).stdout);
     return { text, json: json.features.find((f) => f.id === 'reveil') };
