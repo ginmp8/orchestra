@@ -1,20 +1,17 @@
-// #1046 — the window's counting, bound to the feature catalogue + store (#1045). Runs in the APP role only: the daemon never counts a forwarded call (#1044, counted once where the act starts).
-import { ipcMain } from 'electron';
-import { partOf } from '../shared/feature-catalogue';
-import { recordAbandon, recordEmploi } from './feature-store';
-import { orchestraHome } from './platform';
-import { METHOD_IPC_CHANNELS } from './api-handlers';
-import { HOST_REGISTRAR_CHANNELS } from '../shared/host-api-split';
-import { channelMembers, createWindowUsage, instrumentIpc, type WindowUsage } from '../shared/window-usage';
+// #1046 — the window's counting, bound to the feature catalogue + store (#1045). Installed in the APP role only: the daemon never counts a forwarded call (#1044, counted once where the act starts).
+import { partOf } from '../shared/feature-catalogue.ts';
+import { recordAbandon, recordEmploi } from './feature-store.ts';
+import { HOST_REGISTRAR_CHANNELS } from '../shared/host-api-split.ts';
+import { channelMembers, createWindowUsage, instrumentIpc, type WindowUsage } from '../shared/window-usage.ts';
 
-/** Install the counter on ipcMain — call BEFORE the first registration. */
-export function installWindowUsage(): WindowUsage {
+/** Install the counter on the app's ipcMain — call BEFORE the first registration. `tableChannels` = METHOD_IPC_CHANNELS, `home` = ORCHESTRA_HOME. */
+export function installWindowUsage(ipc: Parameters<typeof instrumentIpc>[0], tableChannels: Readonly<Record<string, string>>, home: () => string): WindowUsage {
   const usage = createWindowUsage({
     partOf,
-    emploi: (x) => recordEmploi(orchestraHome(), { ...x, source: 'human' }),
-    abandon: (x) => recordAbandon(orchestraHome(), { ...x, source: 'human' }),
+    emploi: (x) => recordEmploi(home(), { ...x, source: 'human' }),
+    abandon: (x) => recordAbandon(home(), { ...x, source: 'human' }),
   });
-  let members: Map<string, string> | null = null;
-  instrumentIpc(ipcMain, usage, () => (members ??= channelMembers(METHOD_IPC_CHANNELS, HOST_REGISTRAR_CHANNELS)));
+  const members = channelMembers(tableChannels, HOST_REGISTRAR_CHANNELS);
+  instrumentIpc(ipc, usage, () => members);
   return usage;
 }

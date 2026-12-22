@@ -571,7 +571,7 @@ function registerHostChannelsInner(): void {
 if (ROLE === 'hostd') registerHostChannels();
 
 function registerFrontend(): void {
-  const usage = installWindowUsage(); // #1046 — before every registration below and the forwarders: each window call is counted here, once
+  const usage = installWindowUsage(ipcMain, METHOD_IPC_CHANNELS, orchestraHome); // #1046 — before every registration below and the forwarders: each window call is counted here, once
   // The embedded browser panel attaches its per-workspace WebContentsView to the
   // main window's content view; give it the same live accessor.
   initBrowserPanels(

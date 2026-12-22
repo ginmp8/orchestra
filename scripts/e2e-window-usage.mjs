@@ -23,8 +23,11 @@ fs.mkdirSync(path.join(voiceDir, 'models'), { recursive: true });
 fs.writeFileSync(path.join(voiceDir, 'models/ggml-parakeet-tdt-0.6b-v3-f16.bin'), '');
 fs.writeFileSync(path.join(voiceDir, 'whisper.cpp/build/bin/parakeet-cli'), `#!/bin/sh\nfor f; do :; done\nstat -c %s "$f" >> '${sttLog}'\n[ -e '${silent}' ] || echo "bonjour le monde"\n`, { mode: 0o755 });
 
-// A prompt carrying HOLD keeps its turn running, so the next one waits in the queue tray.
-const api = await startFakeApi({ keepMessages: true, reply: (r) => (JSON.stringify(r.messages?.at?.(-1) ?? '').includes('HOLD') ? { delayMs: 15_000 } : undefined) });
+// The turn whose newest rig prompt says RIGHOLD stays running, so the next prompt waits in the queue tray.
+const api = await startFakeApi({ keepMessages: true, reply: (r) => {
+  const s = JSON.stringify(r.messages ?? []);
+  return r.tools > 0 && s.lastIndexOf('RIGHOLD') > Math.max(s.lastIndexOf('RIGRUN'), s.lastIndexOf('RIGDROP')) ? { delayMs: 15_000 } : undefined;
+} });
 const h = await launch(ctx, {
   appDir, armDir: path.join(ctx.RIG_DIR, 'arm'), tag: 'usage', w: 1400, h: 900,
   args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
@@ -39,8 +42,8 @@ const clause = (name, ok, detail) => { if (!ok) bad++; console.log(`${ok ? 'PASS
 
 /** Totals of the 90-day window per part name, plus the grand total, read the way a human reads them. */
 function report() {
-  const raw = execFileSync(path.join(appDir, 'node_modules/electron/dist/electron'), [path.join(appDir, 'dist-electron/cli.js'), 'feature', 'report', '--json'],
-    { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: h.world.fakeHome, ORCHESTRA_HOME: h.world.ohome, ELECTRON_RUN_AS_NODE: '1' } });
+  const raw = execFileSync(process.execPath, [path.join(appDir, 'dist-electron/cli.js'), 'feature', 'report', '--json'],
+    { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: h.world.fakeHome, ORCHESTRA_HOME: h.world.ohome } });
   return JSON.parse(raw);
 }
 const win90 = (x) => (Array.isArray(x.windows) ? x.windows.find((w) => w.days === 90) : x.windows?.['90'] ?? x.windows?.d90) ?? {};
@@ -98,14 +101,19 @@ try {
   // ── C5 (queued prompt) ──
   const send = (text) => cdp.eval(`window.orchestra.agentSdkSend(${WS}, ${JSON.stringify(text)}).then(() => 1)`, 90_000);
   const idleAgent = () => waitFor(async () => !(await has('.av-view.active .av-queue-row')) && (await has('.av-view.active .av-rewind-btn:not([disabled])')), 90_000, 'the turn to end');
-  await send('HOLD first');
-  await send('second, will run');
+  const queued = () => waitFor(() => has('.av-view.active .av-queue-row'), 30_000, 'the prompt in the queue tray');
+  await send('RIGHOLD first');
+  await sleep(1000);
+  await send('second RIGRUN');
+  await queued();
   await idleAgent();
   await sleep(2000);
   const kept = totals('agentSdkQueueRemove');
   clause('C5 a queued prompt that runs is not an abandon', totals().abandoned === 1 && kept.abandoned === 0, `abandons ${totals().abandoned}`);
-  await send('HOLD third');
-  await send('fourth, removed');
+  await send('RIGHOLD third');
+  await sleep(1000);
+  await send('fourth RIGDROP');
+  await queued();
   await click('.av-view.active .av-queue-remove');
   await idleAgent();
   await settle();
