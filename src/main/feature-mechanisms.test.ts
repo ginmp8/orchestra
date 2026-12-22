@@ -108,6 +108,15 @@ test('7. the report shows firings, effects, and pending / unknown apart', () => 
   assert.deepEqual((r.json as { figures: Record<string, Figures> }).figures['7'], fig(1, 1, 1, 1));
 });
 
+test('every mécanisme is counted since the day the host first counts it, fired or not', () => {
+  const r = runArm('counted');
+  const since = r.since as [string, string | null][];
+  assert.equal(since.length, 11);
+  assert.deepEqual(since.filter(([, day]) => day !== r.today), []);
+  const off = runArm('counted', { home: 'counted-off', env: { E2E_NO_COUNTING: '1' } });
+  assert.equal((off.since as [string, string | null][]).filter(([, day]) => day !== null).length, 0, 'control: no host, not counted yet');
+});
+
 test('a store that cannot be written never stops the mécanisme, and the report shows the gap', () => {
   const r = runArm('unwritable');
   assert.equal(r.delivered, 1);

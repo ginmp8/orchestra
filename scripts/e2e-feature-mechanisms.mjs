@@ -351,6 +351,12 @@ const arms = {
     return {};
   },
 
+  // the host has started counting and nothing has fired
+  async counted() {
+    const cmd = await import(`${REPO}/src/cli/feature-cmd.ts`);
+    const report = JSON.parse(cmd.runFeatureCommand(['report', '--json'], { home: HOME, now: () => Date.now() }).stdout);
+    return { since: report.features.filter((f) => f.mechanism).map((f) => [f.id, f.countedSince]), today: new Date().toISOString().slice(0, 10) };
+  },
   // a store that cannot be written: the Réveil still happens, the report says something was not written
   async unwritable() {
     const b = await bootWake();
