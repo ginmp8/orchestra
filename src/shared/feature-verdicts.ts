@@ -70,7 +70,7 @@ export function judgeFeature(f: VerdictFacts): Judgement {
   if (improve) return { verdict: 'improve', rule: improve };
 
   if (f.countedDays === undefined || f.countedDays < WINDOW_DAYS) {
-    return { verdict: 'too-early', rule: `counted for ${f.countedDays ?? 0} days, less than ${WINDOW_DAYS}` };
+    return { verdict: 'too-early', rule: f.countedDays === undefined ? 'not counted yet' : `counted for ${f.countedDays} days, less than ${WINDOW_DAYS}` };
   }
   if (f.gapInWindow) return { verdict: 'too-early', rule: `a gap in the counting inside the last ${WINDOW_DAYS} days` };
 

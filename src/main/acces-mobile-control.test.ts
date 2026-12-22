@@ -72,5 +72,5 @@ test('archive: the live workspace is archived; unknown / archived / malformed â‡
   for (const id of ['gone', undefined, 42, '../x']) assert.deepEqual(await r.c.archive({ id }), { ok: false, error: 'unknown or archived workspace' }, String(id));
   assert.deepEqual(r.calls, [['archive', 'w1']]);
   const broken = rig({ archive: async () => { throw new Error('store write failed'); } });
-  assert.deepEqual(await broken.c.archive({ id: 'w1' }), { ok: false, error: 'store write failed' });
+  assert.deepEqual(await broken.c.archive({ id: 'w1' }), { ok: false, error: 'store write failed', failed: true });
 });
