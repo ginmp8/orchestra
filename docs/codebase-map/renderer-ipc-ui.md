@@ -603,3 +603,15 @@ toggles renderer activity-pipeline logging (persisted, reloads).
 
 ## The Boucle's phase on a no-agent row (#977)
 A no-agent workspace's sidebar row shows its Boucle's PHASE instead of a bare `idle` glyph: `différée — 21/12 09:07 + #965 fermé` (only the conditions still unmet) / `en cours — N/M fusionnés` / `terminée — <exit reason>` (`exit N: …` when non-zero) / `arrêtée` (the command process is gone and the journal never said the end); a workspace with no journal (a plain script) renders nothing, its row is today's. Pure fold `shared/noagent-pane.ts` `bouclePhase(board, running)` over the SAME `Board` the pane uses (`deferred` events → `Board.deferred`; `end` / `plan` / `merge` as before; a `deferred` start or a `pass` clears an old `end`); the text of the unmet conditions is `shared/boucle-wait.ts` `waitingText` (renderer-safe, no fs). Host: `noAgentPaneReader().read(id, rec, running, { phaseOnly })` returns `phase` next to `board`; the phase comes from the journal + the live process, never the log or the record. Row: `renderer/components/BouclePhase.tsx` `BouclePhaseNote` (both row renderers of `Sidebar.tsx`, after `VagueRowNote`; class `ws-status-note boucle-phase boucle-phase-<kind>`, `boucle-phase.css`) polls `window.orchestra.noAgentPane(id, true)` (`phaseOnly`: no log read) every 3 s for a `noAgent === true` workspace. Tests `boucle-phase.test.ts`, `main/noagent-pane.test.ts` (#977 arms), `main/boucle-phase-wiring.test.ts`; mutants `S01`–`S11` of `pnpm run test:fanout-deferred-mutants`.
+
+## Window usage counting (#1046, feature report #1044)
+
+The APP process counts; the daemon counts nothing it forwards (one act = one count).
+
+- `src/shared/window-usage.ts` — the rules: `instrumentIpc` wraps `ipcMain.handle`, so every later registration (table, registrars, daemon forwarders) is counted when the catalogue says `act`; outcome from the result (`outcomeOfResult`) or the throw; `WINDOW_GESTURES` / `WINDOW_ABANDONS` = the only names a window report may carry.
+- `src/main/window-usage-host.ts` binds catalogue + store; installed first thing in `registerFrontend()` (`src/main/index.ts`).
+- Gestures with no counted call: `reportGesture` (`src/renderer/usage-gestures.ts`, batched 2 s) from `store.ts` (pages, Insights, diff), `App.tsx` (jump palette, browser, file pane), `BrowserPanel.tsx` (design mode). A gesture whose call is `act` is ignored.
+- One click, several calls (Merge all, plan approval, account Save / Login, repo Save with unchanged fields, a CLI-asked login terminal): `followUp(member)` before the extra call — its success is not an emploi.
+- Abandons: dictation = stopped with no text reaching the composer (`voice.ts` `VoiceSession.take`); Rewind = popover closed without confirm (`RewindControl.tsx`); queued prompt = a removal call that removed something.
+- **Trap:** a member the window also calls by itself must be `background` in the catalogue, or an idle window counts emplois.
+- Rigs: `src/main/window-usage.wiring.test.ts` (real store), `pnpm run test:window-usage` (real window, 10 min idle, LOCAL_ONLY).

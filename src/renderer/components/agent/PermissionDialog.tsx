@@ -37,6 +37,7 @@ import { ToolInput } from './toolInput';
 import { AskUserQuestionCard } from './AskUserQuestionCard';
 import { ASK_USER_QUESTION, parseAskUserQuestion } from './askUserQuestion';
 import { MarkdownView } from './MarkdownView';
+import { followUp } from '../../usage-gestures';
 
 export function PermissionDialog({
   workspaceId,
@@ -178,6 +179,7 @@ export function PermissionDialog({
       // Orchestra's autonomous default (bypass); `accept-edits` keeps prompts
       // for non-edit tools. Persisted + live-applied by main.
       const target = choice === 'accept-edits' ? 'acceptEdits' : 'bypassPermissions';
+      followUp('agentSdkSetPermissionMode'); // the plan's answer is the act
       void window.orchestra
         .agentSdkSetPermissionMode(workspaceId, target)
         .catch((e) => console.error('agentSdkSetPermissionMode failed', e));

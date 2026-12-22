@@ -6,10 +6,12 @@ import { channelMembers, createWindowUsage, instrumentIpc, type WindowUsage } fr
 
 /** Install the counter on the app's ipcMain — call BEFORE the first registration. `tableChannels` = METHOD_IPC_CHANNELS, `home` = ORCHESTRA_HOME. */
 export function installWindowUsage(ipc: Parameters<typeof instrumentIpc>[0], tableChannels: Readonly<Record<string, string>>, home: () => string): WindowUsage {
+  const source = 'human' as const;
   const usage = createWindowUsage({
     partOf,
-    emploi: (x) => recordEmploi(home(), { ...x, source: 'human' }),
-    abandon: (x) => recordAbandon(home(), { ...x, source: 'human' }),
+    // The write is synchronous SQLite: after the call has answered, never before.
+    emploi: (x) => void setImmediate(() => recordEmploi(home(), { ...x, source })),
+    abandon: (x) => void setImmediate(() => recordAbandon(home(), { ...x, source })),
   });
   const members = channelMembers(tableChannels, HOST_REGISTRAR_CHANNELS);
   instrumentIpc(ipc, usage, () => members);

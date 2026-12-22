@@ -320,6 +320,7 @@ class VoiceSession {
   }
 
   private async finalize(pcm: Int16Array, take: { produced: boolean }): Promise<void> {
+    const opts = this.opts; // the next dictation reconfigures the session while this one is still transcribing
     const { text: final, secs } = await transcribe(this.tmp, pcm);
     if (!final) {
       // Nothing was heard. Clear the ghost the partials painted, otherwise it
@@ -327,24 +328,25 @@ class VoiceSession {
       this.emit({ type: 'partial', text: '' });
       return;
     }
-    const vocab = this.opts.vocab || DEFAULT_VOCAB;
+    const vocab = opts.vocab || DEFAULT_VOCAB;
 
-    if (this.opts.mode === 'edit') {
+    if (opts.mode === 'edit') {
       this.emit({ type: 'instruction', text: final, secs });
       const t0 = Date.now();
       try {
         const revised = await worker.ask(
           fillPrompt(EDIT_PROMPT, {
-            full: this.opts.full ?? '',
-            target: this.opts.target ?? '',
+            full: opts.full ?? '',
+            target: opts.target ?? '',
             instr: final,
             vocab,
           }),
         );
-        if (revised.trim() && this.opts.target) take.produced = true;
+        if (revised.trim() && opts.target) take.produced = true;
         this.emit({ type: 'revision', text: revised, secs: (Date.now() - t0) / 1000 });
         this.lastClean = revised;
       } catch (e) {
+        take.produced = true; // a failed rewrite was not discarded by the human
         this.emit({ type: 'error', text: `edit failed: ${String(e)}` });
       }
       return;

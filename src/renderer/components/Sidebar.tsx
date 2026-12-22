@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { followUp } from '../usage-gestures';
 import { SelectionFrame } from './SelectionFrame';
 import { EmptyReposFold } from './EmptyReposFold';
 import { GearIcon, GitHubIcon } from './icons';
@@ -879,6 +880,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
   useEffect(
     () =>
       window.orchestra.onAccountLoginRequest((accountId) => {
+        followUp('accountLoginStart'); // the command was counted at its CLI dispatch, the terminal it opens is not a second act
         setAccountLoginRequest(accountId);
         setAccountsSettingsOpen(true);
       }),

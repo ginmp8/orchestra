@@ -1,5 +1,5 @@
 // #1046 (spec #1044) — what the window counts. Pure: the catalogue and the store come in as `WindowUsageDeps` (src/main/window-usage-host.ts binds the real ones).
-import { isHostMethod } from './host-api-split.ts';
+import { FRONTEND_ONLY_API_METHODS, HOST_API_METHODS, isHostMethod } from './host-api-split.ts';
 
 export type UsageOutcome = 'ok' | 'refused' | 'failed';
 export type UsageSurface = 'host' | 'frontend';
@@ -33,7 +33,11 @@ export type WindowAbandon = keyof typeof WINDOW_ABANDONS;
 
 export type WindowReport =
   | { kind: 'gesture'; name: WindowGesture; at: number }
-  | { kind: 'abandon'; name: WindowAbandon; at: number };
+  | { kind: 'abandon'; name: WindowAbandon; at: number }
+  /** The NEXT call of this member belongs to a gesture already counted: its success is not a second emploi (its failure still is). */
+  | { kind: 'follow-up'; name: string; at: number };
+
+const MEMBERS: ReadonlySet<string> = new Set([...HOST_API_METHODS, ...FRONTEND_ONLY_API_METHODS]);
 
 /** The channel the window reports its batches on (preload `reportUsage`). */
 export const USAGE_REPORT_CHANNEL = 'usage:report';
@@ -97,7 +101,7 @@ export function outcomeOfResult(member: string, result: unknown): UsageOutcome {
 
 export interface WindowUsage {
   /** Run one window call, count it if its part is an act. The call's result / throw are passed through untouched. */
-  call: <T>(member: string, run: () => T | Promise<T>) => Promise<T>;
+  call: <T>(member: string, run: () => T | Promise<T>, args?: readonly unknown[]) => Promise<T>;
   /** One batch from the window: its gestures and abandons. Unknown names are ignored (nothing the renderer sends is ever stored as text). */
   report: (batch: unknown) => void;
   abandoned: (surface: UsageSurface, name: string, at?: number) => void;
@@ -117,25 +121,35 @@ export function createWindowUsage(deps: WindowUsageDeps, now: () => number = Dat
       const p = deps.partOf(surface, name);
       if (p) deps.abandon({ feature: p.feature, part: p.part, at });
     });
-  const count = (member: string, outcome: UsageOutcome, at: number): void => {
+  const followUps = new Map<string, number>();
+  // A queued prompt already counted as removed: a second click on it removes nothing, and the call does not say so.
+  const removed = new Set<string>();
+  const count = (member: string, args: readonly unknown[], outcome: UsageOutcome, at: number, followUp: boolean): void => {
     const surface: UsageSurface = isHostMethod(member) ? 'host' : 'frontend';
     quietly(() => {
+      if (followUp && outcome === 'ok') return;
       const p = deps.partOf(surface, member);
       if (p?.kind === 'act') deps.emploi({ feature: p.feature, part: p.part, outcome, durationMs: now() - at, at });
     });
-    if (outcome === 'ok' && REMOVES_QUEUED.has(member)) abandoned(surface, member, at);
+    if (outcome === 'ok' && REMOVES_QUEUED.has(member)) {
+      const key = `${member} ${String(args[0])} ${String(args[1])}`;
+      if (!removed.has(key)) abandoned(surface, member, at);
+      removed.add(key);
+    }
   };
   return {
-    async call(member, run) {
+    async call(member, run, args = []) {
       const at = now();
+      const pending = followUps.get(member) ?? 0;
+      if (pending) followUps.set(member, pending - 1);
       let result;
       try {
         result = await run();
       } catch (e) {
-        count(member, 'failed', at);
+        count(member, args, 'failed', at, pending > 0);
         throw e;
       }
-      count(member, outcomeOfResult(member, result), at);
+      count(member, args, outcomeOfResult(member, result), at, pending > 0);
       return result;
     },
     report(batch) {
@@ -143,7 +157,9 @@ export function createWindowUsage(deps: WindowUsageDeps, now: () => number = Dat
       for (const item of batch.slice(0, USAGE_REPORT_MAX) as Array<Partial<WindowReport> | null>) {
         if (!item || typeof item.name !== 'string') continue;
         const at = typeof item.at === 'number' && Number.isFinite(item.at) ? item.at : now();
-        if (item.kind === 'abandon' && Object.hasOwn(WINDOW_ABANDONS, item.name)) {
+        if (item.kind === 'follow-up') {
+          if (MEMBERS.has(item.name)) followUps.set(item.name, (followUps.get(item.name) ?? 0) + 1);
+        } else if (item.kind === 'abandon' && Object.hasOwn(WINDOW_ABANDONS, item.name)) {
           const a = WINDOW_ABANDONS[item.name as WindowAbandon];
           abandoned(a.surface, a.name, at);
         } else if (item.kind === 'gesture' && Object.hasOwn(WINDOW_GESTURES, item.name)) {
@@ -168,7 +184,7 @@ export function instrumentIpc(ipc: IpcLike, usage: WindowUsage, members: () => R
   ipc.handle = (channel, fn) => {
     original(channel, (event, ...args) => {
       const member = members().get(channel);
-      return member ? usage.call(member, () => fn(event, ...args)) : fn(event, ...args);
+      return member ? usage.call(member, () => fn(event, ...args), args) : fn(event, ...args);
     });
   };
   ipc.handle(USAGE_REPORT_CHANNEL, (_e, batch: unknown) => usage.report(batch));
