@@ -8,7 +8,7 @@
 //    OPS; the container restart runs first, FI-1.7). Only runs whose stored motive is 'memory' (epoch-matched) are ever lifted: a manual pause — or one a human took over — is never touched.
 //  • `applyMemoryPause` — the entry the host calls on a guard edge (`pause_due` / `pause_liftable`) and on every tick (a LEVEL read of the snapshot: also right after an app restart).
 
-import { mechanismFired } from './feature-watch.ts';
+import { mechanismFired, noteLimitHit } from './feature-watch.ts';
 import { openGate, send, type BusDb } from './bus.ts';
 import { getRun } from './bus-runs.ts';
 import { revertResumeToPaused } from './pause-reprise.ts';
@@ -69,6 +69,8 @@ export interface MemoryPauseLedger {
 export const newMemoryPauseLedger = (): MemoryPauseLedger => ({ imposed: new Map() });
 
 const mem = (bytes: number): string => `MemAvailable ${formatGb(bytes, 2)}`;
+/** #1048: « the same limit » of a memory Reprise, as a `goes-on` account key. */
+const memoryLimit = (runId: string): string => `memory:${runId}`;
 
 // ─── which runs are REALLY under a memory Pause (read-only: `orchestra bus-status`, D1 of ledger #329) ────────────────────────────────────────────────────
 
@@ -202,7 +204,9 @@ export function imposeMemoryPause(deps: MemoryPauseDeps, ctx: MemoryImposeContex
       deps.log.warn(`memory-pause: imposing the Pause on run ${runId} threw — retried at the next read`, e);
     }
   }
-  if (out.some((e) => e.outcome === 'paused' || e.outcome === 'repaused')) mechanismFired('admission'); // #1048: one per episode's Pause
+  const hit = out.filter((e) => e.outcome === 'paused' || e.outcome === 'repaused');
+  for (const e of hit) noteLimitHit('', memoryLimit(e.runId)); // #1048: a Reprise paused again at once had no effect
+  if (hit.length > 0) mechanismFired('admission'); // #1048: one per episode's Pause
   return out;
 }
 
@@ -311,6 +315,10 @@ function liftOne(deps: MemoryPauseDeps, db: BusDb, run: MemoryPausedRun, availBy
     return { runId: run.runId, action: 'wait', why: 'reprise-threw' };
   }
   if (outcome === 'changed-meanwhile') return { runId: run.runId, action: 'wait', why: 'changed-meanwhile' };
+  if (outcome === 'resuming') {
+    const fleet = deps.listWorkspaces().filter((w) => !w.archived && liveChain(deps, w).ids.includes(run.runId));
+    mechanismFired('reprise', { subjects: fleet.map((w) => w.id), accounts: [memoryLimit(run.runId)] }); // #1048
+  }
   if (outcome === 'resuming' || outcome === 'already-resuming') {
     deps.log.info(`memory-pause: ${mem(availBytes)} — memory is back, run ${run.runId} Reprise started (${outcome}; cycle ${run.reason.pauseCycle})`);
   } else if (outcome === 'refused') {

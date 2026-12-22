@@ -17,7 +17,7 @@ Rules (window 10 min):
 | `react` | Réveil, Relance | a turn starts after the firing, then a tool call |
 | `active` | Vague endormie | a member starts a turn or calls a tool |
 | `comeback` | Veille | session not live after the stop, then the next non-interrupted turn ends clean (no expiry) |
-| `goes-on` | Reprise, quota-limit resume | a turn ends clean, or still runs at the window's end; a limit on the same workspace / account = no |
+| `goes-on` | Reprise (usage-limit and memory Pause), quota-limit resume | a turn ends clean, or still runs at the window's end; a limit on the same workspace / account (memory: the run paused again) = no |
 | `read` | Avis de fin de boucle | the parent acked it (no expiry) |
 | `none` | the 4 filets de sécurité | never judged (`unknown`) |
 
@@ -25,6 +25,7 @@ Traps:
 - The judged workspaces live in memory only: a host restart makes every pending firing `unknown` (`host` = `<pid>.<start ticks>`).
 - Turn starts and tool calls come from the CLI's hooks (events spool); a turn's end from agent-sdk `emit`.
 - An `error` row is an end only when no `turn-end` comes with it (`noteErrorRow`): a human's Stop emits both.
+- A queued quota resume counts only while one of the handed-over prompt ids is still queued (« Send now » takes them).
 - Arm (`armMechanism`) BEFORE the await that wakes, `fired()` / `drop()` after.
 - A keeper started before this build counts nothing.
 

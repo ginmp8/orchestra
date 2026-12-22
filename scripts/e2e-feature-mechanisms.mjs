@@ -201,6 +201,22 @@ const arms = {
     await until(() => figures('quota-resume').effect === 1);
     return { sent: sent.length, left: store.getWorkspace('q1')?.queuedPrompts?.length ?? 0 };
   },
+  // the human presses « Send now » before the auto flush; a later, unrelated queued prompt is auto-flushed
+  async quota_manual_send() {
+    fs.writeFileSync(path.join(root, 'orchestra', 'usage.json'), JSON.stringify({ fiveHour: { utilization: 1, resetsAt: null }, sevenDay: { utilization: 1, resetsAt: null }, fetchedAt: Date.now() + 60_000 }));
+    await addWs('q1', { sdkSessionId: 's1048', queuedPrompts: [{ id: 'p', text: 'carry on', queuedAt: Date.now() + 3_600_000 }] });
+    const pq = await import(`${REPO}/src/main/prompt-queue.ts`);
+    await activity.markStoppedOnUsageLimit('q1', Date.now() - 60_000);
+    cliHooks = true;
+    await pq.__tickForTests(); // hands the resume over to the queue; a prompt newer than the usage reading is not flushed
+    const handed = store.getWorkspace('q1')?.lastStopReason ?? null;
+    await pq.flushQueuedPrompts('q1', { force: true });
+    await until(() => sent.length === 1);
+    await store.upsertWorkspace({ ...store.getWorkspace('q1'), queuedPrompts: [{ id: 'later', text: 'unrelated', queuedAt: Date.now() - 7_200_000 }] });
+    await pq.__tickForTests();
+    await until(() => sent.length === 2);
+    return { handed, sent: sent.length };
+  },
   quota_same_limit: () => arms.quota('limit'),
 
   async reprise(comeBack) {
@@ -285,6 +301,36 @@ const arms = {
     await until(() => figures('vague-endormie').effect === 1);
     return { told };
   },
+
+  // a memory Pause, then memory comes back: the host's own Reprise
+  async memory_reprise(again) {
+    await addWs('lead');
+    await addWs('m1', { parentId: 'lead', sdkSessionId: 's1048' });
+    const db = openBus();
+    startRun(db, 'lead');
+    const host = await import(`${REPO}/src/main/pause-memory-host.ts`);
+    memBytes = 256 * 1024 ** 2;
+    guard.sampleMemoryGuardNow();
+    const imposed = host.reconcileMemoryPauseNow().imposed;
+    host.memoryPauseDeps().now = () => Date.now() + 3_600_000; // past the wait for the Pause trap (not started here)
+    memBytes = 16 * 1024 ** 3;
+    guard.sampleMemoryGuardNow();
+    const lifted = host.reconcileMemoryPauseNow().lifted;
+    const atReprise = figures('auto-reprise');
+    if (again) {
+      memBytes = 256 * 1024 ** 2;
+      guard.sampleMemoryGuardNow();
+      host.reconcileMemoryPauseNow();
+    } else {
+      hook('m1', 'submit');
+      await sleep(700);
+      skew = 11 * 60_000;
+      sweep();
+    }
+    return { imposed, lifted, atReprise };
+  },
+  memory_goes_on: () => arms.memory_reprise(false),
+  memory_paused_again: () => arms.memory_reprise(true),
 
   async admission() {
     await addWs('lead');

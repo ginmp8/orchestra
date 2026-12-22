@@ -87,6 +87,19 @@ test('4. a resume that hits the same limit at once does not have its effect', ()
   assert.deepEqual(runArm('reprise_goes_on').rows['auto-reprise'], fig(1, 0, 0, 0), 'control');
 });
 
+test('a queued resume the human sends himself is never counted, not even on a later queued prompt', () => {
+  const r = runArm('quota_manual_send');
+  assert.deepEqual([r.handed, r.sent], [null, 2], 'handed over to the queue, then both sends happened');
+  assert.equal(r.rows['quota-resume'], undefined);
+});
+
+test('the automatic Reprise of a memory Pause is a Reprise automatique; paused again at once = no effect', () => {
+  const goes = runArm('memory_goes_on');
+  assert.deepEqual(goes.atReprise, fig(0, 0, 1, 0));
+  assert.deepEqual(goes.rows['auto-reprise'], fig(1, 0, 0, 0));
+  assert.deepEqual(runArm('memory_paused_again').rows['auto-reprise'], fig(0, 1, 0, 0));
+});
+
 test('5. an Avis de fin de boucle has its effect only once the parent has read it', () => {
   const r = runArm('avis');
   assert.equal(r.ended, true);
