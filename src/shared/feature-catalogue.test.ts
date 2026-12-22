@@ -52,7 +52,7 @@ function cliVerbs(): string[] {
     ...CLI_REGISTRY.map((e) => `${e.noun} ${e.verb}`),
     ...routed,
     ...Object.entries(legacy).flatMap(([noun, verbs]) => verbs.map((v) => `${noun} ${v}`)),
-    ...rest.map((n) => (n === 'browser' ? 'browser *' : n === 'feature' ? 'feature report' : n)),
+    ...rest.flatMap((n) => (n === 'browser' ? ['browser *'] : n === 'feature' ? ['feature report', 'feature import'] : [n])),
     'log calls', 'agent wait',
   ])];
 }

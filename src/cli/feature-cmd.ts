@@ -2,19 +2,27 @@
 import { FEATURE_CATALOGUE } from '../shared/feature-catalogue.ts';
 import { buildFeatureReport, EMPLOI_SOURCES, REPORT_WINDOWS, type FeatureReport, type FeatureReportRow, type PartReport, type Windows } from '../shared/feature-report.ts';
 import { readFeatureRows } from '../main/feature-store.ts';
+import { importPastCommands, renderImport } from './feature-import.ts';
 
 export const FEATURE_USAGE = `usage: orchestra feature report [--feature <name>] [--json]
+       orchestra feature import [--json]
 
 Each feature's emplois (one deliberate use: a gesture or a command) over the last
 7, 30 and 90 days as ok / refused / failed, by source (human, agent, host), with
 its last use, the day counting of it started, and the days with a gap (something
 could not be written). Counted on this machine only; no argument or text is kept.
   --feature <name>  one feature (its id or name) and its parts
-  --json            the report object`;
+  --json            the report object
+
+import rebuilds the agents' past \`orchestra …\` commands from the transcripts of
+every account, shown apart as "rebuilt" (no outcome, no duration). Only days
+before real counting started; running it again adds nothing.`;
 
 export interface FeatureCmdDeps {
   home: string;
   now(): number;
+  /** Where `import` finds the accounts and their transcripts; the process env by default. */
+  env?: NodeJS.ProcessEnv;
 }
 
 export interface FeatureCmdResult {
@@ -67,9 +75,21 @@ function render(report: FeatureReport, withParts: boolean): string {
   return `${lines.join('\n')}\n`;
 }
 
+function runImport(rest: readonly string[], deps: FeatureCmdDeps): FeatureCmdResult {
+  const unknown = rest.find((a) => a !== '--json');
+  if (unknown !== undefined) return refusal(`orchestra feature import: unknown argument "${unknown}"\n${FEATURE_USAGE}`);
+  try {
+    const result = importPastCommands(deps);
+    return { exit: 0, stdout: rest.includes('--json') ? `${JSON.stringify(result)}\n` : renderImport(result), stderr: '' };
+  } catch (e) {
+    return { exit: 1, stdout: '', stderr: `orchestra feature import: the feature store cannot be written, nothing was imported (${(e as Error).message})\n` };
+  }
+}
+
 /** `argv` = what follows `orchestra feature`. */
 export function runFeatureCommand(argv: readonly string[], deps: FeatureCmdDeps): FeatureCmdResult {
   const [verb, ...rest] = argv;
+  if (verb === 'import') return runImport(rest, deps);
   if (verb !== 'report') return refusal(FEATURE_USAGE);
   let json = false;
   let wanted: string | undefined;
