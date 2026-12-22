@@ -35,3 +35,4 @@ test('5. a filet de sécurité that never fired gives safety-net, never remove-c
 test('6. a gap inside the 90 days gives too-early, never remove-candidate', () => green('gap'));
 test('7. a feature added later has its own 90 days', () => green('added_later'));
 test('8. rebuilt data never shortens the 90 days', () => green('rebuilt'));
+test('9. a mécanisme with more than 20 % of at least 10 firings without effect gives improve; pending and unknown left out', () => green('mechanisms'));

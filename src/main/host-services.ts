@@ -1,6 +1,7 @@
 // #455 (spec #448, ADR 0013): the host's start, split from the window's so a windowless process can run it (as prototype #139 did). Moved VERBATIM from
 // src/main/index.ts (`createMainWindow` + the `whenReady` steps + `shutdownSubsystems`); no behaviour change — the app is still the only host. Nothing in this file
 // touches a BrowserWindow, `ipcMain` or `dialog`: those are the frontend's (index.ts), and a grep gate in host-split.test.ts keeps it so.
+import { startFeatureMechanisms, stopFeatureMechanisms } from './feature-mechanisms.ts';
 import { startFanoutLoopReaper } from './fanout-acceptance-wiring.ts';
 import { platform } from './platform';
 import { reencryptInBackground } from './secrets';
@@ -115,6 +116,8 @@ export async function startHostServices(): Promise<void> {
   // `app.on('activate')` when 0 windows exist, and on darwin a second
   // `ipcMain.handle` for an already-registered channel THROWS — a re-registration
   // here crashed the app on macOS re-activate. Top-level registration runs once.
+  // #1048: count the mécanismes' firings — before any of them can fire.
+  startFeatureMechanisms();
   try {
     const version = initBus();
     log.info(`bus: opened ${busPath()} (schema v${version})`);
@@ -502,6 +505,7 @@ export function stopHostServices(): void {
   // stop its timer before closeBus() so it can never fire against a closed handle.
   stopBusLiveness();
   stopRelance();
+  stopFeatureMechanisms();
   stopVagueEndormie();
   stopPauseTrap();
   // Last: a clean close checkpoints the WAL back into the main file and

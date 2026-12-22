@@ -11,6 +11,7 @@ Which features are used, by whom, which fail — counted on this computer only; 
 | The store: `recordEmploi` / `recordAbandon` / `readFeatureRows` / `openFeatureStore` | `src/main/feature-store.ts` |
 | The CLI counter (source, outcome, duration) | `src/cli/feature-count.ts`, started and finished by `runCli` (`src/cli/index.ts`) |
 | The verb | `src/cli/feature-cmd.ts` (reads the file: works with the host down) |
+| `feature import` (#1050): the run, the transcripts, one line of one, the shell words | `src/cli/feature-import.ts`, `src/cli/feature-transcripts.ts`, `src/shared/feature-import.ts`, `src/shared/shell-commands.ts`; one test per criterion `src/cli/feature-import-rig.test.ts` |
 | The composed flow (one test per criterion) | `scripts/feature-report-flow.mjs`, `src/cli/feature-report-rig.test.ts` |
 
 ## Rules a change must keep
@@ -41,3 +42,12 @@ First match: `safety-net`, `improve`, `too-early`, `remove-candidate`, `ok`; eac
 - The 30 days before = the same `buildFeatureReport` as of `now - 30d`; a change that stops bounding its windows by `now` breaks the rule.
 - `too-early`: under 90 days since `countedSince` (null = never counted), a gap day inside the 90, or an unreadable store.
 - A rebuilt emploi in the window blocks `remove-candidate` but never enters the clock or the rate; abandons count for neither.
+
+## Import of past agent commands (#1050)
+
+- Read: `<configDir>/projects/**/*.jsonl` of the default login dir, `$CLAUDE_CONFIG_DIR` and every account in the app's `store.json`; `Bash` / `Monitor` tool calls only. Nothing exists for the window, phone or Slack.
+- A run is a command word `orchestra` in the shell's sense: a quoted string (`ssh '…'`, `bash -c '…'`) or a heredoc body is never one, `$(…)` and backticks are.
+- Named like a live one: old names are rewritten (`todaysArgv`, from `VERB_ROUTES`), then `commandName` + `partOf`; only `act` parts.
+- Source `agent`, `rebuilt`, no outcome or duration (a call the human denied counts too). A day `>= countedSince(feature)` is never imported.
+- Once per tool call id (`imported_runs`, a feature-store migration): forks, migrations and later imports add nothing. Ids and rows are written in ONE transaction (`recordRebuiltEmplois`): all or nothing.
+- One line that is not JSON = a torn transcript: nothing of that file is imported, it is counted as skipped and a later import reads it again.

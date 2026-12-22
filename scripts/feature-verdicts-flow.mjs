@@ -37,7 +37,8 @@ await store.load?.();
 const { dispatchCallRequest } = await import(`${REPO}/src/main/call-route-host.ts`);
 const { startWatchStream, closeAllWatchStreams } = await import(`${REPO}/src/main/watch-host.ts`);
 const { watchHostDeps } = await import(`${REPO}/src/main/watch-wiring.ts`);
-const { recordEmploi } = await import(`${REPO}/src/main/feature-store.ts`);
+const { startFeatureMechanisms, stopFeatureMechanisms, sweepFeatureMechanisms } = await import(`${REPO}/src/main/feature-mechanisms.ts`);
+const { armMechanism, noteTurnStart, noteAction } = await import(`${REPO}/src/main/feature-watch.ts`);
 
 /** How long the host takes to answer: what makes a command slow. */
 let hostDelayMs = 0;
@@ -78,6 +79,13 @@ const report = async (home, day = 0, extra = [], opts = {}) => {
   if (r.code !== 0) throw new Error(`feature report failed: ${r.stderr}`);
   return JSON.parse(r.stdout);
 };
+/** The host starting on `home` as if `day` days from today: what starts counting the mécanismes. */
+const hostStart = (home, day) => new Promise((resolve, reject) => {
+  const code = `const m = await import(${JSON.stringify(`${REPO}/src/main/feature-mechanisms.ts`)}); m.startFeatureMechanisms({ home: ${JSON.stringify(home)} }); m.stopFeatureMechanisms();`;
+  execFile(process.execPath, ['--require', clock, '--experimental-strip-types', '--no-warnings', '--import', './scripts/.r2-register.mjs', '--input-type=module', '-e', code],
+    { cwd: REPO, encoding: 'utf8', env: { PATH: process.env.PATH, HOME: root, ORCHESTRA_HOME: home, RIG_NOW: String(NOON + day * DAY) } },
+    (err, _out, stderr) => (err ? reject(new Error(stderr)) : resolve()));
+});
 const row = (rep, id) => rep.features.find((f) => f.id === id);
 const brief = (rep, id) => { const f = row(rep, id); return f && { verdict: f.verdict, rule: f.rule, countedSince: f.countedSince }; };
 const newHome = (name) => path.join(root, `${name}-home`);
@@ -95,6 +103,8 @@ await step('clock', async () => {
   const h89 = newHome('c89');
   const a = await create(h90, -90);
   const b = await create(h89, -89);
+  await hostStart(h90, -90);
+  await hostStart(h89, -89);
   const r90 = await report(h90);
   const r89 = await report(h89);
   const text = (await at(h90, 0, ['feature', 'report'])).stdout;
@@ -102,8 +112,10 @@ await step('clock', async () => {
     && row(r90, 'fork').verdict === 'remove-candidate' && row(r89, 'fork').verdict === 'too-early'
     && row(r90, 'scratch-workspace').verdict === 'remove-candidate' // used 90 days ago: out of the window
     && row(r89, 'scratch-workspace').verdict === 'too-early'
-    && /Fork \[fork\][^\n]*\n {2}verdict: remove-candidate — no emploi in 90 days/.test(text),
-    { r90: [brief(r90, 'fork'), brief(r90, 'scratch-workspace')], r89: [brief(r89, 'fork'), brief(r89, 'scratch-workspace')] });
+    && row(r90, 'reveil').verdict === 'remove-candidate' && /no firing/.test(row(r90, 'reveil').rule) && row(r89, 'reveil').verdict === 'too-early'
+    && /Fork \[fork\][^\n]*\n {2}verdict: remove-candidate — no emploi in 90 days/.test(text)
+    && /Réveil \[reveil\][^\n]*\n {3}7d: 0 firing[^\n]*\n[^\n]*\n[^\n]*\n {2}verdict: remove-candidate — no firing in 90 days/.test(text),
+    { r90: [brief(r90, 'fork'), brief(r90, 'scratch-workspace'), brief(r90, 'reveil')], r89: [brief(r89, 'fork'), brief(r89, 'scratch-workspace'), brief(r89, 'reveil')] });
 });
 
 // ── 2: refused + failed
@@ -165,6 +177,7 @@ await step('waits', async () => {
 await step('safety_net', async () => {
   const h = newHome('nets');
   await report(h, -100);
+  await hostStart(h, -100);
   const rep = await report(h);
   const nets = rep.features.filter((f) => f.safetyNet);
   const only = async (v) => (await report(h, 0, ['--verdict', v])).features.map((f) => f.id);
@@ -222,20 +235,65 @@ await step('added_later', async () => {
   }
 });
 
-// ── 8: rebuilt data (written as the transcript import writes it: `recordEmploi` with `rebuilt`)
+// ── 8: rebuilt data — past commands of a transcript, brought in by the real `feature import`
 await step('rebuilt', async () => {
-  const young = newHome('rebuilt-young');
-  const old = newHome('rebuilt-old');
-  const past = { feature: 'fork', part: 'agent fork', source: 'agent', at: NOON - 200 * DAY, rebuilt: true };
-  await report(young, -30);
-  await report(old, -100);
-  recordEmploi(young, past);
-  recordEmploi(old, past);
-  const a = await report(young);
-  const b = await report(old);
-  clause('rebuilt', row(a, 'fork').countedSince === iso(-30) && row(a, 'fork').verdict === 'too-early'
-    && row(b, 'fork').countedSince === iso(-100) && row(b, 'fork').verdict === 'remove-candidate',
-    { a: brief(a, 'fork'), b: brief(b, 'fork') });
+  const transcript = (name, daysAgo) => {
+    const dir = path.join(root, `claude-${name}`);
+    fs.mkdirSync(path.join(dir, 'projects', 'p'), { recursive: true });
+    const lines = daysAgo.map((d, i) => JSON.stringify({
+      timestamp: new Date(NOON - d * DAY).toISOString(), uuid: `${name}-${i}`,
+      message: { content: [{ type: 'tool_use', id: `toolu_${name}_${i}`, name: 'Bash', input: { command: 'orchestra agent fork some-agent' } }] },
+    }));
+    fs.writeFileSync(path.join(dir, 'projects', 'p', 's.jsonl'), `${lines.join('\n')}\n`);
+    return { env: { CLAUDE_CONFIG_DIR: dir } };
+  };
+  const run = async (name, countedFrom, daysAgo) => {
+    const h = newHome(`rebuilt-${name}`);
+    await report(h, countedFrom);
+    const imported = await at(h, 0, ['feature', 'import', '--json'], transcript(name, daysAgo));
+    const rep = await report(h);
+    return { imported: imported.code === 0 ? JSON.parse(imported.stdout).imported : imported.stderr, rebuilt: row(rep, 'fork').windows['90'].rebuilt, ...brief(rep, 'fork') };
+  };
+  const young = await run('young', -30, [200, 60]);
+  const old = await run('old', -100, [200]);
+  clause('rebuilt', young.imported === 2 && young.rebuilt === 1 && young.countedSince === iso(-30) && young.verdict === 'too-early'
+    && old.imported === 1 && old.countedSince === iso(-100) && old.verdict === 'remove-candidate',
+    { young, old });
+});
+
+// ── 9: a mécanisme's firings, counted and settled by the host's own recorder, judged by the report
+await step('mechanisms', async () => {
+  const h = newHome('mech');
+  await hostStart(h, -100);
+  let now = Date.now() - 20 * 60_000;
+  startFeatureMechanisms({ home: h, now: () => now, sweepMs: 3_600_000 });
+  try {
+    const fire = (kind, n, known) => { for (let i = 0; i < n; i++) armMechanism(kind).fired(known); };
+    // Réveil, observed: 7 agents take a turn and act, 3 stay silent past the window
+    for (let i = 0; i < 10; i++) armMechanism('reveil', { subjects: [`w${i}`] }).fired();
+    for (let i = 0; i < 7; i++) { noteTurnStart(`w${i}`); noteAction(`w${i}`); }
+    now += 11 * 60_000;
+    sweepFeatureMechanisms(h);
+    fire('relance', 8, 'effect'); fire('relance', 2, 'no-effect');
+    // 3 of 10 judged, among 40 more that are pending or unknown
+    fire('reprise', 7, 'effect'); fire('reprise', 3, 'no-effect'); fire('reprise', 20); fire('reprise', 20, 'unknown');
+    // only 9 judged
+    fire('vagueEndormie', 6, 'effect'); fire('vagueEndormie', 3, 'no-effect'); fire('vagueEndormie', 4); fire('vagueEndormie', 4, 'unknown');
+    // 3 of 8 judged: 12 with the others would be enough, and 25 % of them
+    fire('quotaResume', 5, 'effect'); fire('quotaResume', 3, 'no-effect'); fire('quotaResume', 4, 'unknown');
+    const r = await report(h);
+    const figures = (id) => row(r, id).figures['90'];
+    const got = Object.fromEntries(['reveil', 'relance', 'auto-reprise', 'vague-endormie', 'quota-resume'].map((id) => [id, { ...brief(r, id), figures: figures(id) }]));
+    const listed = (await report(h, 0, ['--verdict', 'improve'])).features.map((f) => f.id);
+    clause('mechanisms',
+      got.reveil.verdict === 'improve' && got.reveil.figures.effect === 7 && got.reveil.figures.noEffect === 3
+      && got['auto-reprise'].verdict === 'improve' && got['auto-reprise'].figures.pending === 20 && got['auto-reprise'].figures.unknown === 20 && /^3 of 10 firings/.test(got['auto-reprise'].rule)
+      && got.relance.verdict === 'ok' && got['vague-endormie'].verdict === 'ok' && got['quota-resume'].verdict === 'ok'
+      && listed.join() === 'reveil,auto-reprise',
+      { got, listed });
+  } finally {
+    stopFeatureMechanisms();
+  }
 });
 
 server.close();

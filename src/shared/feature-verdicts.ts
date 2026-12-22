@@ -81,18 +81,15 @@ export function judgeFeature(f: VerdictFacts): Judgement {
   return { verdict: 'ok', rule: 'none of the other rules applies' };
 }
 
-/** A report row once 1048's figures are on it (mécanismes only). */
-type FiringRow = FeatureReportRow & { figures?: { '90'?: { firings: number; effect: number; noEffect: number } } };
-
 export type JudgedRow = FeatureReportRow & Judgement;
 export type JudgedReport = Omit<FeatureReport, 'features'> & { features: JudgedRow[] };
 
 const DAY_MS = 86_400_000;
 
-function factsOf(row: FiringRow, before: FeatureReportRow, report: FeatureReport, now: number): VerdictFacts {
+function factsOf(row: FeatureReportRow, before: FeatureReportRow, report: FeatureReport, now: number): VerdictFacts {
   const w = row.windows[90];
   const first = daysBefore(now, WINDOW_DAYS - 1);
-  const firings = row.figures?.['90'];
+  const firings = row.figures?.[WINDOW_DAYS]; // #1048: mécanismes only
   return {
     safetyNet: row.safetyNet,
     mechanism: row.mechanism,

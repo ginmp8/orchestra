@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type Database from 'better-sqlite3';
 import { loadDatabaseCtor } from './bus-binding.ts';
+import { defaultHostLockDeps, ownRecord, probePid } from './host-lock.ts';
 import { FEATURE_CATALOGUE, FEATURE_IDS, PART_NAMES, isCounted } from '../shared/feature-catalogue.ts';
 import { dayOf, daysBefore, durationBucket, EMPLOI_OUTCOMES, EMPLOI_SOURCES, type EmploiOutcome, type EmploiSource, type FeatureStoreRows } from '../shared/feature-report.ts';
 
@@ -22,6 +23,11 @@ const MIGRATIONS: readonly string[] = [
    CREATE TABLE abandons (day TEXT NOT NULL, feature TEXT NOT NULL, part TEXT NOT NULL, source TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, feature, part, source));
    CREATE TABLE durations (day TEXT NOT NULL, feature TEXT NOT NULL, part TEXT NOT NULL, bucket INTEGER NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, feature, part, bucket));
    CREATE TABLE counted_since (feature TEXT PRIMARY KEY, day TEXT NOT NULL);`,
+  // #1050: the tool calls `feature import` already rebuilt (opaque transcript ids) — daily totals cannot tell.
+  `CREATE TABLE imported_runs (key TEXT PRIMARY KEY)`,
+  // #1048: one row per mécanisme firing; `effect` NULL while undecided, `host` = `<pid>.<start ticks>` of the process that can still decide it.
+  `CREATE TABLE firings (id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, feature TEXT NOT NULL, source TEXT NOT NULL, effect TEXT, host TEXT NOT NULL);
+   CREATE INDEX firings_day ON firings (day);`,
 ];
 
 function construct(home: string, opts: Record<string, unknown> = {}): FeatureDb {
@@ -54,7 +60,7 @@ const insertCountedSince = (db: FeatureDb, feature: string, day: string): void =
 
 function prune(db: FeatureDb, now: number): void {
   const cutoff = daysBefore(now, FEATURE_RETENTION_DAYS);
-  for (const table of ['daily', 'abandons', 'durations']) {
+  for (const table of ['daily', 'abandons', 'durations', 'firings']) {
     if (db.prepare(`SELECT 1 FROM ${table} WHERE day < ? LIMIT 1`).get(cutoff)) db.prepare(`DELETE FROM ${table} WHERE day < ?`).run(cutoff);
   }
 }
@@ -89,6 +95,18 @@ function gapDays(home: string): string[] {
   }
 }
 
+/** `<pid>.<start ticks>`: a recycled pid is another host. */
+export function hostToken(home: string): string {
+  const rec = ownRecord(defaultHostLockDeps(home));
+  return `${rec.pid}.${rec.startTicks}`;
+}
+
+export function hostAlive(home: string, token: string): boolean {
+  const [pid, ticks] = token.split('.').map(Number);
+  const probe = probePid(defaultHostLockDeps(home))(pid);
+  return probe.alive && (probe.startTicks === null || probe.startTicks === ticks);
+}
+
 /** A day, never the error: its text can hold a path. */
 function recordGap(home: string, now: number): void {
   try {
@@ -103,7 +121,8 @@ function recordGap(home: string, now: number): void {
   }
 }
 
-function write(home: string, now: number, run: (db: FeatureDb) => void): void {
+/** One write transaction; never throws — a failed write is noted as a gap, and answers false. */
+export function writeFeatureStore(home: string, now: number, run: (db: FeatureDb) => void): boolean {
   try {
     const db = openFeatureStore(home, { now });
     try {
@@ -111,8 +130,10 @@ function write(home: string, now: number, run: (db: FeatureDb) => void): void {
     } finally {
       db.close();
     }
+    return true;
   } catch {
     recordGap(home, now);
+    return false;
   }
 }
 
@@ -129,15 +150,35 @@ export function recordEmploi(
   const day = dayOf(at);
   if (day < daysBefore(now, FEATURE_RETENTION_DAYS)) return;
   const rebuilt = x.rebuilt === true;
-  write(home, now, (db) => {
-    db.prepare('INSERT INTO daily (day, feature, part, source, outcome, rebuilt, n) VALUES (?, ?, ?, ?, ?, ?, 1) ON CONFLICT DO UPDATE SET n = n + 1').run(
-      day, x.feature, x.part, x.source, rebuilt ? '' : (x.outcome ?? 'ok'), rebuilt ? 1 : 0,
-    );
+  writeFeatureStore(home, now, (db) => {
+    addDaily(db, day, x, rebuilt);
     if (!rebuilt) insertCountedSince(db, x.feature, day);
     if (!rebuilt && x.durationMs !== undefined && Number.isFinite(x.durationMs)) {
       db.prepare('INSERT INTO durations (day, feature, part, bucket, n) VALUES (?, ?, ?, ?, 1) ON CONFLICT DO UPDATE SET n = n + 1').run(day, x.feature, x.part, durationBucket(x.durationMs));
     }
   });
+}
+
+/** A rebuilt row has no outcome. */
+const addDaily = (db: FeatureDb, day: string, x: { feature: string; part: string; source: EmploiSource; outcome?: EmploiOutcome }, rebuilt: boolean): void => {
+  db.prepare('INSERT INTO daily (day, feature, part, source, outcome, rebuilt, n) VALUES (?, ?, ?, ?, ?, ?, 1) ON CONFLICT DO UPDATE SET n = n + 1').run(
+    day, x.feature, x.part, x.source, rebuilt ? '' : (x.outcome ?? 'ok'), rebuilt ? 1 : 0,
+  );
+};
+
+/** #1050: rebuilt agent emplois, each tool call once. One transaction for the call's id AND its row: all or nothing, and it THROWS. Returns how many were new. */
+export function recordRebuiltEmplois(db: FeatureDb, rows: readonly { key: string; feature: string; part: string; at: number }[]): number {
+  const claim = db.prepare('INSERT OR IGNORE INTO imported_runs (key) VALUES (?)');
+  return db.transaction(() => {
+    let added = 0;
+    for (const r of rows) {
+      const x = { feature: r.feature, part: r.part, source: 'agent' as const };
+      if (!declared(x) || !claim.run(r.key).changes) continue;
+      addDaily(db, dayOf(r.at), x, true);
+      added++;
+    }
+    return added;
+  }).immediate();
 }
 
 export function recordAbandon(home: string, x: { feature: string; part: string; source: EmploiSource; at?: number }): void {
@@ -146,18 +187,29 @@ export function recordAbandon(home: string, x: { feature: string; part: string; 
   if (!declared(x) || !Number.isFinite(new Date(at).getTime())) return;
   const day = dayOf(at);
   if (day < daysBefore(now, FEATURE_RETENTION_DAYS)) return;
-  write(home, now, (db) => {
+  writeFeatureStore(home, now, (db) => {
     db.prepare('INSERT INTO abandons (day, feature, part, source, n) VALUES (?, ?, ?, ?, 1) ON CONFLICT DO UPDATE SET n = n + 1').run(day, x.feature, x.part, x.source);
   });
 }
 
-function rowsOf(db: FeatureDb, now: number): Omit<FeatureStoreRows, 'gaps'> {
+/** A firing still undecided whose host is gone can no longer be observed: unknown. */
+function firingsOf(db: FeatureDb, home: string, cutoff: string): FeatureStoreRows['firings'] {
+  try {
+    const rows = db.prepare('SELECT day, feature, effect, host, COUNT(*) AS n FROM firings WHERE day >= ? GROUP BY day, feature, effect, host').all(cutoff) as Array<{ day: string; feature: string; effect: 'effect' | 'no-effect' | 'unknown' | null; host: string; n: number }>;
+    return rows.map((r) => ({ day: r.day, feature: r.feature, effect: r.effect ?? (hostAlive(home, r.host) ? 'pending' : 'unknown'), n: r.n }));
+  } catch {
+    return []; // a store opened read-only before the table existed
+  }
+}
+
+function rowsOf(db: FeatureDb, home: string, now: number): Omit<FeatureStoreRows, 'gaps'> {
   const cutoff = daysBefore(now, FEATURE_RETENTION_DAYS);
   const all = <T>(sql: string): T[] => db.prepare(sql).all(cutoff) as T[];
   return {
     daily: all<FeatureStoreRows['daily'][number]>('SELECT * FROM daily WHERE day >= ?').map((r) => ({ ...r, rebuilt: Boolean(r.rebuilt) })),
     abandons: all<FeatureStoreRows['abandons'][number]>('SELECT * FROM abandons WHERE day >= ?'),
     durations: all<FeatureStoreRows['durations'][number]>('SELECT * FROM durations WHERE day >= ?'),
+    firings: firingsOf(db, home, cutoff),
     countedSince: Object.fromEntries((db.prepare('SELECT feature, day FROM counted_since').all() as { feature: string; day: string }[]).map((r) => [r.feature, r.day])),
   };
 }
@@ -170,7 +222,7 @@ export function readFeatureRows(home: string, now: number): FeatureStoreRows {
     try {
       const db = open();
       try {
-        return { ...rowsOf(db, now), gaps: writable ? gaps : [...gaps, dayOf(now)] };
+        return { ...rowsOf(db, home, now), gaps: writable ? gaps : [...gaps, dayOf(now)] };
       } finally {
         db.close();
       }
@@ -178,5 +230,5 @@ export function readFeatureRows(home: string, now: number): FeatureStoreRows {
       writable = false;
     }
   }
-  return { daily: [], abandons: [], durations: [], countedSince: {}, gaps: [...gaps, dayOf(now)], unreadable: true };
+  return { daily: [], abandons: [], durations: [], firings: [], countedSince: {}, gaps: [...gaps, dayOf(now)], unreadable: true };
 }

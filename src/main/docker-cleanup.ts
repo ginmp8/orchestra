@@ -3,6 +3,7 @@
 // every row we act on. Platform-free (no store / bus / electron import): the deps are injected so node --test drives the real code on the fake Docker API.
 // Docker unavailable / any API error is REPORTED, never thrown: a delete must not hang on a daemon.
 
+import { mechanismFired } from './feature-watch.ts';
 import { createDockerApi, DockerApiError, type DockerApi, type DockerContainerSummary } from './docker-api.ts';
 import { DOCKER_LABEL_RUN, DOCKER_LABEL_WS, attributedWorkspaceId } from '../shared/docker-labels.ts';
 import { attributedLabelFilter } from '../shared/pause-containers.ts';
@@ -161,6 +162,7 @@ export async function sweepOrphanContainers(d: SweepDeps, o: { max?: number } = 
       }
     }
     if (deferred > 0) d.info(`docker-sweep: ${deferred} more orphan container(s) wait for the next pass (limit ${max} per pass)`);
+    if (removed > 0) mechanismFired('restarts'); // #1048: one per sweep that removed something
     return { skipped: answered === 0 ? 'no-daemon' : null, removed, failed };
   } catch (e) {
     d.warn('docker-sweep: pass failed', e);

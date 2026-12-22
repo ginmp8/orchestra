@@ -3,8 +3,10 @@ import { FEATURE_CATALOGUE } from '../shared/feature-catalogue.ts';
 import { EMPLOI_SOURCES, REPORT_WINDOWS, type PartReport, type Windows } from '../shared/feature-report.ts';
 import { buildJudgedReport, VERDICTS, type JudgedReport, type JudgedRow, type Verdict } from '../shared/feature-verdicts.ts';
 import { readFeatureRows } from '../main/feature-store.ts';
+import { importPastCommands, renderImport } from './feature-import.ts';
 
 export const FEATURE_USAGE = `usage: orchestra feature report [--feature <name>] [--verdict <name>] [--json]
+       orchestra feature import [--json]
 
 Each feature's emplois (one deliberate use: a gesture or a command) over the last
 7, 30 and 90 days as ok / refused / failed, by source (human, agent, host), with
@@ -19,11 +21,17 @@ Verdicts, first match wins, each printed with its rule; nothing is removed for y
                     firings without effect), or a 30-day median above 1 s and doubled
   too-early         counted for less than 90 days, or a gap in them
   remove-candidate  no emploi (no firing) in 90 days
-  ok                none of these`;
+  ok                none of these
+
+import rebuilds the agents' past \`orchestra …\` commands from the transcripts of
+every account, shown apart as "rebuilt" (no outcome, no duration). Only days
+before real counting started; running it again adds nothing.`;
 
 export interface FeatureCmdDeps {
   home: string;
   now(): number;
+  /** Where `import` finds the accounts and their transcripts; the process env by default. */
+  env?: NodeJS.ProcessEnv;
 }
 
 export interface FeatureCmdResult {
@@ -52,9 +60,19 @@ const since = (row: JudgedRow): string => (row.countedSince ? `counted since ${r
 
 const verdictLine = (row: JudgedRow): string => `  verdict: ${row.verdict} — ${row.rule}`;
 
+/** #1048: a mécanisme shows firings, effects, pending and unknown apart; a filet de sécurité its firings only. */
+function mechanismLines(row: JudgedRow): string[] {
+  return REPORT_WINDOWS.map((w) => {
+    const f = row.figures![w];
+    const head = `  ${`${w}d`.padStart(3)}: ${f.firings} firing(s)`;
+    return row.safetyNet ? head : `${head} — effect ${f.effect}, no effect ${f.noEffect}, pending ${f.pending}, unknown ${f.unknown}`;
+  });
+}
+
 function featureLines(row: JudgedRow): string[] {
+  if (row.figures && (row.figures[90].firings > 0 || (row.countedSince && !used(row)))) return [`${row.name} [${row.id}] — ${since(row)}`, ...mechanismLines(row), verdictLine(row)];
   if (!used(row)) return [`${row.name} [${row.id}] — 0 ok, 0 refused, 0 failed (7/30/90d), never used, ${since(row)}`, verdictLine(row)];
-  return [`${row.name} [${row.id}] — ${since(row)}, last use ${row.lastUse ?? 'never'}`, verdictLine(row), ...windowLines(row.windows, '  ')];
+  return [`${row.name} [${row.id}] — ${since(row)}, last use ${row.lastUse ?? 'never'}`, ...windowLines(row.windows, '  '), verdictLine(row)];
 }
 
 function partLines(part: PartReport): string[] {
@@ -78,9 +96,21 @@ function render(report: JudgedReport, withParts: boolean): string {
   return `${lines.join('\n')}\n`;
 }
 
+function runImport(rest: readonly string[], deps: FeatureCmdDeps): FeatureCmdResult {
+  const unknown = rest.find((a) => a !== '--json');
+  if (unknown !== undefined) return refusal(`orchestra feature import: unknown argument "${unknown}"\n${FEATURE_USAGE}`);
+  try {
+    const result = importPastCommands(deps);
+    return { exit: 0, stdout: rest.includes('--json') ? `${JSON.stringify(result)}\n` : renderImport(result), stderr: '' };
+  } catch (e) {
+    return { exit: 1, stdout: '', stderr: `orchestra feature import: the feature store cannot be written, nothing was imported (${(e as Error).message})\n` };
+  }
+}
+
 /** `argv` = what follows `orchestra feature`. */
 export function runFeatureCommand(argv: readonly string[], deps: FeatureCmdDeps): FeatureCmdResult {
   const [verb, ...rest] = argv;
+  if (verb === 'import') return runImport(rest, deps);
   if (verb !== 'report') return refusal(FEATURE_USAGE);
   let json = false;
   let wanted: string | undefined;

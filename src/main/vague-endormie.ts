@@ -7,6 +7,7 @@
 // The HUMAN step (#429, shared/vague-human.ts): once an episode is due (15 min after the Relance, or at the declaration for a parentless coordinator) the sweep fires ONE notification, persists `humanAt`, and publishes the
 // marks the sidebar draws; the mark ends with the episode. Relancer (`relanceVagueNow`) nudges the coordinator again — never a coordinator without a parent (nothing is ever sent to the LEAD's conversation).
 
+import { armMechanism } from './feature-watch.ts';
 import { log } from './logger.ts';
 import { RELANCE_RETRY_MS, type RelanceDelivery } from './relance.ts';
 import type { RelanceCensus } from '../shared/relance.ts';
@@ -239,6 +240,7 @@ async function runSweep(deps: VagueDeps): Promise<string[]> {
         save(deps); // at most once across a crash: what was marked is not sent again
         inflight.add(f.runId);
         publishMarks(deps); // the Relancer is disabled while this delivery is in flight
+        const firing = armMechanism('vagueEndormie', { subjects: fresh.members.map((m) => m.wsId) }); // #1048
         const delivery: Promise<RelanceDelivery> = (async () => deps.deliver(f.coordinator.wsId, text))()
           .catch((e: unknown) => {
             log.warn(`vague-endormie: delivery to ${f.coordinator.wsId} threw`, e);
@@ -252,7 +254,9 @@ async function runSweep(deps: VagueDeps): Promise<string[]> {
         const settle = (result: RelanceDelivery): void => {
           const cur = states.get(f.runId);
           const same = cur?.episode?.declaredAt === declaredAt; // a late result of an OLD episode must not touch a newer one
+          if (result !== 'sent') firing.drop();
           if (result === 'sent') {
+            firing.fired();
             counters.nudged++;
             attempts.delete(f.runId);
             heldLogged.delete(f.runId);
