@@ -52,12 +52,17 @@ const server = http.createServer((req, res) => {
     try {
       if (hostDelayMs) await new Promise((r) => setTimeout(r, hostDelayMs));
       if (req.url === '/call') out = await dispatchCallRequest(JSON.parse(data || '{}'));
+      // the Browser panel's host answer; the `agent-browser` it names only sleeps for the time `wait` is asked
+      else if (req.url === '/browser') out = { ok: true, binary: fakeAgentBrowser, env: {} };
     } catch (e) { out = { ok: false, error: String(e?.message ?? e), failed: true }; }
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify(out));
   });
 });
 await new Promise((r) => server.listen(sock, r));
+
+const fakeAgentBrowser = path.join(root, 'agent-browser');
+fs.writeFileSync(fakeAgentBrowser, `#!${process.execPath}\nsetTimeout(() => {}, Number(process.argv.at(-1)) || 0);\n`, { mode: 0o755 });
 
 // The commands' clock: pinned to noon UTC so no run straddles midnight, then shifted by whole days.
 const DAY = 86_400_000;
@@ -168,9 +173,15 @@ await step('waits', async () => {
   for (let i = 0; i < 3; i++) codes.push((await wait(-45, '200ms')).code);
   for (let i = 0; i < 3; i++) codes.push((await wait(-10, '2500ms')).code);
   closeAllWatchStreams();
-  const f = row(await report(h), 'send-message');
-  const part = f.parts.find((p) => p.part === 'agent wait');
-  clause('waits', part.windows['90'].ok === 6 && f.windows['90'].durations.count === 0 && f.verdict === 'ok', { codes, part: part.windows['90'].ok, durations: f.windows['90'].durations, verdict: f.verdict });
+  const browserWait = (day, ms) => at(h, day, ['browser', 'wait', ms], { env: { ORCHESTRA_WS_ID: ws } });
+  for (let i = 0; i < 3; i++) codes.push((await browserWait(-45, '200')).code);
+  for (let i = 0; i < 3; i++) codes.push((await browserWait(-10, '3000')).code);
+  const rep = await report(h);
+  const got = [['send-message', 'agent wait'], ['browser-panel', 'browser *']].map(([id, name]) => {
+    const f = row(rep, id);
+    return { id, ok: f.parts.find((p) => p.part === name).windows['90'].ok, durations: f.windows['90'].durations.count, verdict: f.verdict, rule: f.rule };
+  });
+  clause('waits', got.every((g) => g.ok === 6 && g.durations === 0 && g.verdict === 'ok'), { codes, got });
 });
 
 // ── 5: a filet de sécurité that never fired

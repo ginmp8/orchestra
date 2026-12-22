@@ -31,7 +31,7 @@ Which features are used, by whom, which fail — counted on this computer only; 
 - Socket routes that catch a throw and answer `{ok:false}` add `brokeFlag(e)`; a new one must too, else a breakage reads « refused ». `watch` / `agent wait` mark their own refusals (`WatchCmdIo.refused`).
 - `watch` is one emploi whatever its spelling, for the first word that names a feature; `watch all` and plumbing pushes are not counted.
 - `settings get|set|clear <key>` counts as the registry verb of the key's method (`settings set bloc-html` → `settings set-bloc-html`); `settings list` is plumbing.
-- No duration for the verbs that wait by design (`WAITS_BY_DESIGN`, every `watch`).
+- No duration for the verbs that wait by design (`WAITS_BY_DESIGN`, every `watch`, `browser wait` — counted as `browser *`).
 - Help requests and unknown commands are not counted.
 
 ## Verdicts (#1049)
