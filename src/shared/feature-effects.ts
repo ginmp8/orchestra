@@ -8,14 +8,14 @@ export const MECHANISMS = {
   reveil: { feature: 'reveil', rule: 'react' },
   relance: { feature: 'relance', rule: 'react' },
   vagueEndormie: { feature: 'vague-endormie', rule: 'active' },
-  reprise: { feature: 'reprise-automatique', rule: 'goes-on' },
-  quotaResume: { feature: 'quota-limit-resume', rule: 'goes-on' },
-  avisFin: { feature: 'avis-de-fin-de-boucle', rule: 'read' },
+  reprise: { feature: 'auto-reprise', rule: 'goes-on' },
+  quotaResume: { feature: 'quota-resume', rule: 'goes-on' },
+  avisFin: { feature: 'end-notice', rule: 'read' },
   // filets de sécurité: counted, never judged
-  admission: { feature: 'admission-memory-pause', rule: 'none' },
-  plafond: { feature: 'plafond-memoire', rule: 'none' },
+  admission: { feature: 'admission', rule: 'none' },
+  plafond: { feature: 'memory-cap', rule: 'none' },
   dockerLimits: { feature: 'docker-limits', rule: 'none' },
-  restarts: { feature: 'automatic-restarts-cleanups', rule: 'none' },
+  restarts: { feature: 'auto-restarts', rule: 'none' },
 } as const;
 
 export type MechanismKind = keyof typeof MECHANISMS;

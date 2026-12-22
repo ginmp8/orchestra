@@ -40,13 +40,13 @@ const FIRED: ReadonlyArray<readonly [string, readonly string[]]> = [
   ['reveil_effect', ['reveil']],
   ['relance', ['relance']],
   ['vague', ['vague-endormie']],
-  ['reprise_goes_on', ['reprise-automatique']],
-  ['quota_goes_on', ['quota-limit-resume']],
-  ['avis', ['avis-de-fin-de-boucle']],
-  ['admission', ['admission-memory-pause']],
-  ['plafond_and_oom', ['plafond-memoire', 'docker-limits']],
+  ['reprise_goes_on', ['auto-reprise']],
+  ['quota_goes_on', ['quota-resume']],
+  ['avis', ['end-notice']],
+  ['admission', ['admission']],
+  ['plafond_and_oom', ['memory-cap', 'docker-limits']],
   ['docker_refusal', ['docker-limits']],
-  ['restarts', ['automatic-restarts-cleanups']],
+  ['restarts', ['auto-restarts']],
 ];
 
 test('1. each of the 11 mécanismes, fired through its real path, adds one firing with source host', () => {
@@ -78,13 +78,13 @@ test('3. a Veille whose agent comes back with an error does not have its effect'
 });
 
 test('4. a resume that hits the same limit at once does not have its effect', () => {
-  assert.deepEqual(runArm('quota_same_limit').rows['quota-limit-resume'], fig(0, 1, 0, 0));
-  assert.deepEqual(runArm('reprise_same_limit').rows['reprise-automatique'], fig(0, 1, 0, 0));
-  assert.deepEqual(runArm('quota_goes_on').rows['quota-limit-resume'], fig(1, 0, 0, 0), 'control');
+  assert.deepEqual(runArm('quota_same_limit').rows['quota-resume'], fig(0, 1, 0, 0));
+  assert.deepEqual(runArm('reprise_same_limit').rows['auto-reprise'], fig(0, 1, 0, 0));
+  assert.deepEqual(runArm('quota_goes_on').rows['quota-resume'], fig(1, 0, 0, 0), 'control');
   const queued = runArm('quota_queued');
   assert.deepEqual([queued.sent, queued.left], [1, 0]);
-  assert.deepEqual(queued.rows['quota-limit-resume'], fig(1, 0, 0, 0), 'a resume through the queued prompt counts once');
-  assert.deepEqual(runArm('reprise_goes_on').rows['reprise-automatique'], fig(1, 0, 0, 0), 'control');
+  assert.deepEqual(queued.rows['quota-resume'], fig(1, 0, 0, 0), 'a resume through the queued prompt counts once');
+  assert.deepEqual(runArm('reprise_goes_on').rows['auto-reprise'], fig(1, 0, 0, 0), 'control');
 });
 
 test('5. an Avis de fin de boucle has its effect only once the parent has read it', () => {
@@ -92,7 +92,7 @@ test('5. an Avis de fin de boucle has its effect only once the parent has read i
   assert.equal(r.ended, true);
   assert.deepEqual(r.unread, fig(0, 0, 1, 0));
   assert.deepEqual(r.taken, fig(0, 0, 1, 0), 'a lot taken and not acked is not read');
-  assert.deepEqual(r.rows['avis-de-fin-de-boucle'], fig(1, 0, 0, 0));
+  assert.deepEqual(r.rows['end-notice'], fig(1, 0, 0, 0));
 });
 
 test('6. a host restart inside the window gives unknown, never a failure', () => {
@@ -103,8 +103,15 @@ test('6. a host restart inside the window gives unknown, never a failure', () =>
 test('7. the report shows firings, effects, and pending / unknown apart', () => {
   runArm('reveil_left_pending', { home: 'report' });
   const r = runArm('report', { home: 'report', env: { E2E_KEEP: '1' } });
-  assert.match(r.text as string, /Réveil\n {2}7d: 4 firing\(s\) · effect 1 · no effect 1 · pending 1 · unknown 1\n/);
+  assert.match(r.text as string, /Réveil \[reveil\] — counted since \d{4}-\d\d-\d\d\n {3}7d: 4 firing\(s\) — effect 1, no effect 1, pending 1, unknown 1\n/);
+  assert.match(r.text as string, /Docker limits \[docker-limits\] — counted since \d{4}-\d\d-\d\d\n {3}7d: 0 firing\(s\)\n/, 'a filet de sécurité shows firings only');
   assert.deepEqual((r.json as { figures: Record<string, Figures> }).figures['7'], fig(1, 1, 1, 1));
+});
+
+test('a store that cannot be written never stops the mécanisme, and the report shows the gap', () => {
+  const r = runArm('unwritable');
+  assert.equal(r.delivered, 1);
+  assert.equal(r.gaps, 1);
 });
 
 test('control: without the host\'s counting started, the same real paths record nothing', () => {

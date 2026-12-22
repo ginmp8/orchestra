@@ -38,8 +38,8 @@ allowed="\$(head -n 1 "\$d/subagent-model" | tr -d '[:space:]')"
 [ "\$asked" = "\$allowed" ] && exit 0
 safe="\$(printf '%s' "\$asked" | tr -cd 'A-Za-z0-9._:[]/-' | cut -c1-80)"
 if command -v orchestra >/dev/null 2>&1; then
-  if command -v timeout >/dev/null 2>&1; then timeout 8 orchestra fanout subagent-model-refused --asked "\$safe" --allowed "\$allowed" </dev/null >/dev/null 2>&1 || true
-  else orchestra fanout subagent-model-refused --asked "\$safe" --allowed "\$allowed" </dev/null >/dev/null 2>&1 || true; fi
+  if command -v timeout >/dev/null 2>&1; then ORCHESTRA_FROM_HOOK=1 timeout 8 orchestra fanout subagent-model-refused --asked "\$safe" --allowed "\$allowed" </dev/null >/dev/null 2>&1 || true
+  else ORCHESTRA_FROM_HOOK=1 orchestra fanout subagent-model-refused --asked "\$safe" --allowed "\$allowed" </dev/null >/dev/null 2>&1 || true; fi
 fi
 if [ -n "\$allowed" ]; then use="the session model (\$allowed)"; else use="the session model"; fi
 echo "[orchestra] BLOCKED: this run's agents all run on one model — a subagent started with model \\"\$safe\\" is refused. Call the Agent tool again WITHOUT the model parameter: it runs on \$use." >&2

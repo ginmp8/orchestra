@@ -5,6 +5,7 @@
  * and only it — its endpoint. The workspace is resolved per call from `{id, session key}` (ADR 0008):
  * there is no argument that names another workspace's panel.
  */
+import { brokeFlag } from '../shared/feature-report.ts';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -353,7 +354,7 @@ export async function servePanelCall(call: BrowserPanelCall, stillOpen: (id: str
     // the URL travels in the client's ENVIRONMENT (AGENT_BROWSER_CDP), not its argv: cmdline is world-readable on this host, environ is not
     return { ok: true, binary, wsUrl: ep.server.wsUrl, env: { ...abEnv(l, ep.session, shot), AGENT_BROWSER_CDP: ep.server.wsUrl } };
   } catch (e) {
-    return { ok: false, code: 'unavailable', error: e instanceof Error ? e.message : String(e) };
+    return { ok: false, code: 'unavailable', error: e instanceof Error ? e.message : String(e), ...brokeFlag(e) };
   }
 }
 

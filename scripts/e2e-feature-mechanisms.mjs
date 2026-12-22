@@ -50,11 +50,12 @@ const { DEFAULT_BUS_SWITCHES } = await import(`${REPO}/src/shared/bus-switches.t
 
 let skew = 0;
 const clock = () => Date.now() + skew;
+if (ARM === 'unwritable') fs.mkdirSync(path.join(HOME, 'feature-usage.sqlite'));
 if (!process.env.E2E_NO_COUNTING) fm.startFeatureMechanisms({ home: HOME, now: clock, sweepMs: 3_600_000 });
 const figures = (feature) => fm.mechanismFigures(HOME, feature, 90);
 const rows = () => {
   const out = {};
-  for (const f of ['veille', 'reveil', 'relance', 'vague-endormie', 'reprise-automatique', 'quota-limit-resume', 'avis-de-fin-de-boucle', 'admission-memory-pause', 'plafond-memoire', 'docker-limits', 'automatic-restarts-cleanups']) {
+  for (const f of ['veille', 'reveil', 'relance', 'vague-endormie', 'auto-reprise', 'quota-resume', 'end-notice', 'admission', 'memory-cap', 'docker-limits', 'auto-restarts']) {
     const v = figures(f);
     if (v.firings) out[f] = v;
   }
@@ -185,7 +186,7 @@ const arms = {
     turnResult = comeBack;
     cliHooks = true;
     await pq.__tickForTests();
-    await until(() => figures('quota-limit-resume').effect + figures('quota-limit-resume').noEffect === 1);
+    await until(() => figures('quota-resume').effect + figures('quota-resume').noEffect === 1);
     return { marker: store.getWorkspace('q1')?.lastStopReason ?? null, sent: sent.length };
   },
   quota_goes_on: () => arms.quota('success'),
@@ -197,7 +198,7 @@ const arms = {
     await activity.markStoppedOnUsageLimit('q1', Date.now() - 60_000);
     cliHooks = true;
     await pq.__tickForTests();
-    await until(() => figures('quota-limit-resume').effect === 1);
+    await until(() => figures('quota-resume').effect === 1);
     return { sent: sent.length, left: store.getWorkspace('q1')?.queuedPrompts?.length ?? 0 };
   },
   quota_same_limit: () => arms.quota('limit'),
@@ -214,7 +215,7 @@ const arms = {
     const paused = db.prepare("SELECT paused_at FROM runs WHERE id='lead'").get();
     host.pauseAutoDeps().now = () => Date.now() + 3_600_000; // past the wait for the Pause trap (not started here)
     const evaluated = await host.evaluatePausedRuns();
-    const atReprise = figures('reprise-automatique');
+    const atReprise = figures('auto-reprise');
     hook('m1', 'submit');
     await sleep(700);
     if (comeBack === 'limit') await activity.markStoppedOnUsageLimit('m1', Date.now() + 3_600_000);
@@ -235,10 +236,10 @@ const arms = {
     const wiring = await import(`${REPO}/src/main/fanout-acceptance-wiring.ts`);
     const ended = await wiring.dispatchFanoutAcceptanceRequest({ op: 'end', run: 'b1', from: 'b1', key: 'key-of-b1', exit: 0, reason: '' });
     sweep();
-    const unread = figures('avis-de-fin-de-boucle');
+    const unread = figures('end-notice');
     const lot = busMod.check(db, 'p1', 'p1');
     sweep();
-    const taken = figures('avis-de-fin-de-boucle');
+    const taken = figures('end-notice');
     busMod.ack(db, 'p1', 'p1', lot.delivery.id);
     sweep();
     return { ended: ended.ok, error: undefined, unread, taken };
@@ -312,7 +313,7 @@ const arms = {
     appendMemNotice(file, dockerOomRecord('m1', 2, { id: 'abc', name: 'web', at: Date.now() }, 1));
     keeper.drainMemNotices('m1');
     keeper.drainMemNotices('m1'); // a second drain delivers nothing new
-    await until(() => figures('plafond-memoire').firings === 1 && figures('docker-limits').firings === 1);
+    await until(() => figures('memory-cap').firings === 1 && figures('docker-limits').firings === 1);
     await sleep(200);
     return {};
   },
@@ -350,6 +351,15 @@ const arms = {
     return {};
   },
 
+  // a store that cannot be written: the Réveil still happens, the report says something was not written
+  async unwritable() {
+    const b = await bootWake();
+    await b.send();
+    await until(() => sent.length === 1);
+    const cmd = await import(`${REPO}/src/cli/feature-cmd.ts`);
+    const report = JSON.parse(cmd.runFeatureCommand(['report', '--json'], { home: HOME, now: () => Date.now() }).stdout);
+    return { delivered: sent.length, gaps: report.gaps.length };
+  },
   // the report over one Réveil with its effect, one without, one still pending — and, after `reveil_left_pending` on the same home, one unknown
   async report() {
     const b = await bootWake('w2');
@@ -379,7 +389,7 @@ try {
   if (!arms[ARM]) throw new Error(`unknown arm ${ARM}`);
   out = await arms[ARM]();
   await sleep(100);
-  console.log(JSON.stringify({ arm: ARM, ...out, rows: rows(), sources: await sources() }));
+  console.log(JSON.stringify({ arm: ARM, ...out, rows: rows(), sources: ARM === 'unwritable' ? [] : await sources() }));
   process.exit(0);
 } catch (e) {
   console.error(e);

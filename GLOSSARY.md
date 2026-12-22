@@ -455,3 +455,24 @@ same thread continues it. The workspace is an ordinary top-level one with its
 mission.
 _Avoid_: session (a workspace outlives its sessions), Slack workspace (that is
 Slack's own word for a team)
+
+### Feature report
+
+**Feature**:
+Something Orchestra does that its owner can name and could remove as one block.
+The calls, commands and buttons that make it up are its *parts*.
+_Avoid_: part used for the whole, module (a code unit, not what the owner removes)
+
+**Emploi**:
+One deliberate act that calls on a feature: a gesture by the human or a command
+by an agent. Reading counts when asked for; a refresh the app does alone never
+does.
+_Avoid_: usage (that word is the Claude quota: `orchestra app usage`,
+`orchestra account usage`)
+
+**Mécanisme**:
+A feature the host triggers by itself. It has firings and effects, no emplois.
+_Avoid_: automation, background feature
+
+**Filet de sécurité** (safety net):
+A mécanisme for a rare bad case. Never firing says nothing against it.
