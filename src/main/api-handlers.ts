@@ -207,6 +207,7 @@ type ServableApi = Omit<
   | 'pathForFile'
   | 'voiceAvailable'
   | 'voiceStart'
+  | 'reportUsage'
   | 'voicePcm'
   | 'voiceStop'
   // The bus pane's three READ-ONLY channels (#118) are registered by

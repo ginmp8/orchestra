@@ -6675,6 +6675,27 @@
    "group": 20
   },
   {
+   "id": "test:window-usage",
+   "command": "pnpm run test:window-usage",
+   "class": "LOCAL_ONLY",
+   "reason": "runs the installed `claude` CLI of the host inside the built app under a private sway and idles it 10 minutes; run it by hand after a change to what the window counts.",
+   "paths": [
+    "@bundle:app",
+    "@bundle:cli",
+    "@bundle:keeper",
+    "@bundle:acces-mobile",
+    "@bundle:slack-bot",
+    "scripts/build-bus-abi.mjs",
+    "scripts/disk-guard.cjs",
+    "scripts/e2e-contained-rig.sh",
+    "!src/shared/fanout-*.ts",
+    "!src/shared/verified-fanout-*.ts",
+    "!src/cli/fanout-*.ts",
+    "!src/main/fanout-*.ts",
+    "!src/main/verified-fanout-*.ts"
+   ]
+  },
+  {
    "id": "test:background-scripts",
    "command": "pnpm run test:background-scripts",
    "class": "LOCAL_ONLY",

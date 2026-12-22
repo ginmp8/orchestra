@@ -196,6 +196,7 @@ import { selectLinuxPasswordStore } from './linux-keyring';
 import { setKeyringSelectionReason } from './secrets';
 import { disposeAllEndpoints, initBrowserCliHost } from './browser-cdp-host';
 import { initVoice, disposeVoice } from './voice';
+import { installWindowUsage } from './window-usage-host';
 import { store } from './store';
 import { getBus, send } from './bus';
 import { registerBusPaneIpc, registerStaleRunSource } from './bus-pane';
@@ -570,6 +571,7 @@ function registerHostChannelsInner(): void {
 if (ROLE === 'hostd') registerHostChannels();
 
 function registerFrontend(): void {
+  const usage = installWindowUsage(); // #1046 — before every registration below and the forwarders: each window call is counted here, once
   // The embedded browser panel attaches its per-workspace WebContentsView to the
   // main window's content view; give it the same live accessor.
   initBrowserPanels(
@@ -586,7 +588,7 @@ function registerFrontend(): void {
 
   // Voice dictation (composer mic). Registers its own ipcMain handlers; the
   // feature self-gates on the local STT models existing (voiceAvailable).
-  initVoice();
+  initVoice(() => usage.abandoned('frontend', 'voiceStart'));
 
   // #462: the app registers ONLY the frontend-only members of the shared table (browser panel, openExternal, getAppVersion, revealLogs, the terminals' first registration …); every host member is
   // forwarded to the daemon by installForwarders (createClientWindow) — the app holds no copy of a host handler.

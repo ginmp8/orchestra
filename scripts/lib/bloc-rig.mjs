@@ -106,19 +106,19 @@ export function listProcsByHome(home) {
 }
 
 /** Boot a BUILT app (appDir; the pinned Electron is read from appDir/node_modules) in my own sway at w×h with a scratch world. */
-export async function launch(ctx, { appDir, armDir, tag, w, h }) {
+export async function launch(ctx, { appDir, armDir, tag, w, h, args = [], extraEnv = {} }) {
   const world = seedWorld(ctx, path.join(armDir, 'world'), tag);
   sh('swaymsg', ['output', 'HEADLESS-1', 'resolution', `${w}x${h}`]);
   sh('swaymsg', ['default_border', 'none']);
   const port = await freePort();
   const env = { PATH: `${world.stubDir}:/usr/local/bin:/usr/bin:/bin`, HOME: world.fakeHome, XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR, XDG_CONFIG_HOME: path.join(world.fakeHome, '.config'), XDG_CACHE_HOME: path.join(world.fakeHome, '.cache'),
     WAYLAND_DISPLAY: ctx.RIG_WAYLAND, SWAYSOCK: process.env.SWAYSOCK, ELECTRON_OZONE_PLATFORM_HINT: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
-    ORCHESTRA_HOME: world.ohome, ORCHESTRA_DEBUG_PORT: String(port), ORCHESTRA_SELF_TUNE_CMD: '/bin/true', CLAUDE_CONFIG_DIR: world.cfg, LANG: 'C.UTF-8' };
+    ORCHESTRA_HOME: world.ohome, ORCHESTRA_DEBUG_PORT: String(port), ORCHESTRA_SELF_TUNE_CMD: '/bin/true', CLAUDE_CONFIG_DIR: world.cfg, LANG: 'C.UTF-8', ...extraEnv };
   for (const k of ['HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'ORCHESTRA_HOME', 'CLAUDE_CONFIG_DIR']) ctx.mustBeScratch(`env.${k}`, env[k]);
   if ('DISPLAY' in env || env.WAYLAND_DISPLAY !== ctx.RIG_WAYLAND) ctx.refuse('child env would reach the human display');
   const logFile = path.join(armDir, 'app.log');
   const fd = fs.openSync(logFile, 'w');
-  const app = spawn(path.join(appDir, 'node_modules/electron/dist/electron'), [appDir, '--ozone-platform=wayland'], { cwd: appDir, env, stdio: ['ignore', fd, fd], detached: true });
+  const app = spawn(path.join(appDir, 'node_modules/electron/dist/electron'), [appDir, '--ozone-platform=wayland', ...args], { cwd: appDir, env, stdio: ['ignore', fd, fd], detached: true });
   let cdp;
   const stop = async () => {
     cdp?.close();

@@ -1,3 +1,4 @@
+import type { WindowReport } from './window-usage.ts';
 import type { BusSnapshot, BusRunSummary } from './bus-view.ts';
 import type { NoAgentPaneData } from './noagent-pane.ts';
 import type { BusSwitches } from './bus-switches.ts';
@@ -801,6 +802,9 @@ export interface OrchestraAPI {
   voicePcm: (wsId: string, pcm: ArrayBuffer) => Promise<void>;
   /** Mic released: flush the buffered utterance as a final. */
   voiceStop: (wsId: string) => Promise<void>;
+
+  /** #1046: gestures and abandons the window reports for the feature counts (frontend-local: the app records them). */
+  reportUsage: (batch: WindowReport[]) => Promise<void>;
 
   // Events
   /** Voice pipeline events (partial/final/clean/revision…), keyed by workspace.

@@ -203,7 +203,8 @@ export const FRONTEND_ONLY_API_METHODS: readonly string[] = [
   'voiceAvailable',
   'voiceStart',
   'voicePcm',
-  'voiceStop',];
+  'voiceStop',
+  'reportUsage',];
 
 /** The `on*` push subscriptions the host drives: the daemon's `platform.broadcast` reaches the window on the same channel. */
 export const HOST_PUSH_SUBSCRIPTIONS: readonly string[] = [
@@ -278,6 +279,7 @@ export const FRONTEND_ONLY_IPC_CHANNELS: readonly string[] = [
   'voice:start',
   'voice:pcm',
   'voice:stop',
+  'usage:report',
   'blocNav:pending',
   'blocNav:answer',
   'browserProfiles:list',

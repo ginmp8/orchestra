@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
+import { reportGesture } from '../usage-gestures';
 import { shouldSyncUrlBar } from '../../shared/browser-url-bar';
 import type { BrowserPanelState, BrowserProfile, BrowserTabResult } from '../../shared/types';
 import { tabLabel } from '../../shared/browser-tab-state';
@@ -459,7 +460,10 @@ export function BrowserPanel({ workspaceId, isActive }: Props) {
           }
           aria-label="Design mode"
           aria-pressed={designArmed}
-          onClick={() => setDesignArmed((v) => !v)}
+          onClick={() => {
+            if (!designArmed) reportGesture('design-mode');
+            setDesignArmed((v) => !v);
+          }}
         >
           {/* Crosshair */}
           <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">

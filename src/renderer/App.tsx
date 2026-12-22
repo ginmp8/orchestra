@@ -14,6 +14,7 @@ import { HostLinkBanner } from './components/HostLinkBanner';
 import { AppUpdateBanner } from './components/AppUpdateBanner';
 import { SandboxControlBar } from './components/SandboxControlBar';
 import { InsightsView } from './components/Insights';
+import { reportGesture } from './usage-gestures';
 import { JumpPalette } from './components/JumpPalette';
 import { ResourcesView } from './components/ResourcesView';
 import { BusPane } from './components/BusPane';
@@ -182,6 +183,9 @@ export function App() {
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, []);
+  useEffect(() => {
+    if (jumpOpen) reportGesture('jump-palette');
+  }, [jumpOpen]);
 
   // Auto-open the browser pane FOR THE NAVIGATING WORKSPACE when its agent
   // drives the panel (the agent's `navigate` tool works main-side, but the
@@ -411,6 +415,7 @@ export function App() {
   const browserOpen = !!active && browserOpenIds.has(active.id);
   const toggleBrowser = () => {
     if (!active) return;
+    if (!browserOpen) reportGesture('browser-panel');
     setBrowserOpenIds((prev) => {
       const next = new Set(prev);
       if (!next.delete(active.id)) next.add(active.id);
@@ -676,7 +681,10 @@ export function App() {
               </div>
               <button
                 className={`pane-toggle ${nvimOpen ? 'active' : ''}`}
-                onClick={() => setNvimOpen((v) => !v)}
+                onClick={() => {
+                  if (!nvimOpen) reportGesture('file-pane');
+                  setNvimOpen((v) => !v);
+                }}
                 title={nvimOpen ? 'Hide file pane' : 'Show file pane'}
                 aria-label={nvimOpen ? 'Hide file pane' : 'Show file pane'}
                 aria-pressed={nvimOpen}
