@@ -18,7 +18,7 @@ Which features are used, by whom, which fail — counted on this computer only; 
 - **Nothing a caller typed is stored**: day, feature id, catalogue part name, enums, a duration bucket. `recordEmploi` drops a feature or part the catalogue does not declare.
 - **Counting never breaks a feature**: `record*` never throws; a failed write adds its day to `<ORCHESTRA_HOME>/feature-gaps.log` (once a day). The store is `<ORCHESTRA_HOME>/feature-usage.sqlite` (not `bus.sqlite`), schema versioned by `user_version` (append to `MIGRATIONS`), rows older than 365 days dropped on open.
 - `counted_since` is seeded the first time a store sees an `act` part on a `COUNTED_SURFACES` surface (or a real emploi); a feature nothing counts yet reads « not counted yet ». A ticket that starts counting a surface adds it there. Rebuilt rows (no outcome, no duration) never move it.
-- The window re-calls `getReviewDiff`, `getStagedDiff`, `nvimStart` and `browserDesignArm` by itself: they are `background`, and the window reports those gestures itself.
+- The window re-calls `getReviewDiff`, `getStagedDiff`, `nvimStart` and `browserDesignArm` by itself: they are `background`, and the window reports those gestures itself. `jumpPalette` names a gesture that calls no method (#1046).
 
 ## CLI specifics
 

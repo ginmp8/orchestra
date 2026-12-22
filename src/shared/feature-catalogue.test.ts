@@ -78,6 +78,7 @@ test('the catalogue names only real members, each once', () => {
   const real = new Set(members().map((m) => `${m.surface} ${m.name}`));
   // synthetic: `fanout run` with --not-before / --after-closed
   real.add('cli fanout run-deferred');
+  real.add('frontend jumpPalette'); // synthetic: a window gesture that calls no method
   const declared = [...FEATURE_CATALOGUE.flatMap((f) => f.parts), ...PLUMBING_PARTS].map((p) => `${p.surface} ${p.name}`);
   assert.deepEqual(declared.filter((d) => !real.has(d)), []);
   assert.deepEqual(declared.filter((d, i) => declared.indexOf(d) !== i), []);
