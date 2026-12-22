@@ -32,6 +32,14 @@ Which features are used, by whom, which fail — counted on this computer only; 
 - No duration for the verbs that wait by design (`WAITS_BY_DESIGN`, every `watch`).
 - Help requests and unknown commands are not counted.
 
+## Phone and Slack specifics (#1047)
+
+- Counter: `src/main/feature-remote.ts`, at the entry (`mobileRpcHandlers.call`, `createSlackRoutes`). An `act` part counts one emploi of its feature AND one of `mobile-access` / `slack-bot`, source human.
+- Outcome: `{ok:false}` = refused, or failed when it carries `failed` (`brokeFlag`); a throw follows `thrownIsRefusal`. A workspace created but not started is failed.
+- Rewind abandon (phone): the page sends `/api/rewind-cancel`, another preview replaces the pending one, or 30 min pass. A Slack demande refused at the repo step is reported on `/slack/refused`.
+- A refusal the phone server makes itself (400 / 413 / 415 / 429) is counted refused through `/mobile/refused` (operation name only). Tests: `src/main/feature-remote-phone.test.ts`, `src/slack-bot/slack-feature-count.test.ts`.
+
+
 ## Import of past agent commands (#1050)
 
 - Read: `<configDir>/projects/**/*.jsonl` of the default login dir, `$CLAUDE_CONFIG_DIR` and every account in the app's `store.json`; `Bash` / `Monitor` tool calls only. Nothing exists for the window, phone or Slack.

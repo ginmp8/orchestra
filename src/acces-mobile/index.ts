@@ -59,6 +59,7 @@ const server = createAccesMobileServer({
   readToken: () => fs.readFileSync(tokenFile, 'utf8'),
   upstream: (route, body, timeoutMs) => rpc.call(route, body, timeoutMs),
   upstreamStream: (route, onMessage, onEnd) => rpc.stream(route, onMessage, onEnd),
+  refused: (route) => void rpc.call('/mobile/refused', { route }, 5000).catch(() => {}), // #1047: counted by main
   log: (line) => process.stderr.write(`acces-mobile: ${line}\n`),
 });
 server.on('error', (e: NodeJS.ErrnoException) => fail(`listen failed: ${e.code ?? e.message}`));

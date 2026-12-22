@@ -74,7 +74,7 @@ export const FEATURE_CATALOGUE: readonly Feature[] = [
     { host: 'agentSdkSend agentSdkClear agentSdkCompact', cli: 'agent send, agent clear, agent compact, agent history, agent wait', phone: '/mobile/send', slack: '/slack/send' },
     { host: 'agentSdkHistory agentSkills', phone: '/mobile/conversation /mobile/skills', cli: 'agent skills' }),
   feature(10, 'interrupt', 'Interrupt', { host: 'agentSdkInterrupt', cli: 'agent interrupt', phone: '/mobile/interrupt' }),
-  feature(11, 'rewind', 'Rewind', { host: 'agentSdkRewind', cli: 'agent rewind, agent rewind-preview', phone: '/mobile/rewind' }, { host: 'agentSdkRewindPreview', phone: '/mobile/rewind-preview' }),
+  feature(11, 'rewind', 'Rewind', { host: 'agentSdkRewind', cli: 'agent rewind, agent rewind-preview', phone: '/mobile/rewind' }, { host: 'agentSdkRewindPreview', phone: '/mobile/rewind-preview /mobile/rewind-cancel' }),
   feature(12, 'fork', 'Fork', { host: 'agentSdkFork', cli: 'agent fork' }),
   feature(13, 'prompt-queue', 'Prompt queue',
     { host: 'queuePrompt removeQueuedPrompt flushQueuedPrompts agentSdkQueueRemove agentSdkQueueEdit agentSdkQueueMove agentSdkQueueCoalesce', cli: 'agent queue-add, agent queue-drop, agent queue-flush, agent queue-list, agent queue-remove, agent queue-edit, agent queue-move, agent queue-coalesce' },
@@ -158,10 +158,10 @@ export const FEATURE_CATALOGUE: readonly Feature[] = [
     }),
   feature(42, 'mobile-access', 'Accès mobile',
     { host: 'setAccesMobile regenerateAccesMobileToken', cli: 'settings acces-mobile, settings set-acces-mobile, settings regenerate-acces-mobile-token', phone: '/mobile/relaunch' },
-    { host: 'accesMobile', phone: '/mobile/workspaces /mobile/stream' }),
+    { host: 'accesMobile', phone: '/mobile/workspaces /mobile/stream /mobile/refused' }),
   feature(43, 'slack-bot', 'Bot Slack',
     { host: 'setSlackBot setSlackBotToken', cli: 'slack read, slack reply, slack edit, settings slack-bot, settings set-slack-bot, settings set-slack-bot-token' },
-    { host: 'slackBot', slack: '/slack/hello /slack/settings /slack/health /slack/lookup /slack/response /slack/replied' }),
+    { host: 'slackBot', slack: '/slack/hello /slack/settings /slack/health /slack/lookup /slack/response /slack/replied /slack/refused' }),
   feature(44, 'claude-code-update', 'Claude Code update',
     { host: 'runClaudeCodeUpdate ackClaudeCodeUpdate', cli: 'app claude-update, app claude-update-run, app claude-update-ack, watch claude-code-update' },
     { host: 'claudeCodeUpdateState' }),
@@ -220,7 +220,7 @@ export function partOf(surface: FeatureSurface, name: string): PartRef | undefin
 }
 
 /** The surfaces counted today; #1046 / #1047 add theirs. A feature with no `act` part on one of them is « not counted yet ». */
-export const COUNTED_SURFACES: ReadonlySet<FeatureSurface> = new Set(['cli']);
+export const COUNTED_SURFACES: ReadonlySet<FeatureSurface> = new Set(['cli', 'phone', 'slack']);
 
 export const isCounted = (f: Feature): boolean => f.parts.some((p) => p.kind === 'act' && COUNTED_SURFACES.has(p.surface));
 
