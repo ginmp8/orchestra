@@ -12,12 +12,12 @@ const appDir = argv[0];
 const ctx = contain(argv);
 const out = ctx.flag('--out', path.join(ctx.RIG_DIR, 'shots'));
 fs.mkdirSync(out, { recursive: true });
-const NAME = 'Watch the rig counter';
+const NAME = 'Watch the rig counter and report every change it makes while the agent sleeps';
 let launched = false;
 const api = await startFakeApi({ reply: (r) => {
   if (launched || !r.stream || !r.tools) return undefined;
   launched = true;
-  return { toolUse: { name: 'Bash', input: { command: 'i=0; while true; do i=$((i+1)); echo "tick $i rig-marker"; sleep 1; done', description: NAME, run_in_background: true } } };
+  return { toolUse: { name: 'Bash', input: { command: 'i=0; while true; do i=$((i+1)); echo "tick $i rig-marker $(printf %0200d 0)"; sleep 1; done', description: NAME, run_in_background: true } } };
 } });
 const h = await launch(ctx, { appDir, armDir: path.join(ctx.RIG_DIR, 'arm'), tag: 'bgs', w: 1400, h: 900 });
 fs.writeFileSync(path.join(h.world.stubDir, 'claude'), `#!/bin/sh\nexport ANTHROPIC_BASE_URL=${api.url} ANTHROPIC_API_KEY=sk-ant-fake-rig-key HTTPS_PROXY=${api.proxyUrl} HTTP_PROXY=${api.proxyUrl} NO_PROXY=127.0.0.1,localhost\nexec ${fs.realpathSync(path.join(ctx.LIVE_HOME, '.local/bin/claude'))} "$@"\n`, { mode: 0o755 });
@@ -42,7 +42,16 @@ try {
   await sleep(4500);
   const later = await state();
   clause('output-moves', later.last !== s1.last, `${s1.last} -> ${later.last}`);
+  // the name is never cut, whatever the output's length and the window's width
+  const whole = () => cdp.eval(`(() => { const t = document.querySelector('.av-view.active .bg-script-title'), l = document.querySelector('.av-view.active .bg-script-last'), s = document.querySelector('.av-view.active .bg-script-stop'), b = document.querySelector('.av-view.active .bg-scripts').getBoundingClientRect(); const r = document.createRange(); r.selectNodeContents(t); const x = r.getBoundingClientRect(), y = t.getBoundingClientRect();
+    return { fits: x.right <= y.right + 1 && x.bottom <= y.bottom + 1 && t.scrollWidth <= t.clientWidth && getComputedStyle(t).textOverflow !== 'ellipsis', lines: Math.round(y.height / parseFloat(getComputedStyle(t).lineHeight) || y.height / 17), outputCut: l.scrollWidth > l.clientWidth, stopInside: s.getBoundingClientRect().right <= b.right }; })()`);
+  const wide = await whole();
   await shot('1-live');
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width: 860, height: 800, deviceScaleFactor: 1, mobile: false }); await sleep(600);
+  const narrow = await whole();
+  await shot('1-narrow');
+  await cdp.send('Emulation.clearDeviceMetricsOverride'); await sleep(600);
+  clause('name-is-whole', wide.fits && wide.outputCut && wide.stopInside && narrow.fits && narrow.stopInside, JSON.stringify({ wide, narrow }));
   await cdp.eval(`document.querySelector('.av-view.active .bg-script-main').click()`); await sleep(400);
   const s2 = await state();
   clause('unfolds', !!s2.output?.includes('$ i=0;') && s2.output.includes('rig-marker'), `${s2.output?.length} chars`);

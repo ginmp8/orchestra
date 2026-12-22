@@ -5,8 +5,9 @@
 .bg-script + .bg-script { border-top: 1px solid var(--av-hairline); }
 .bg-script-line { display: flex; align-items: center; gap: 12px; padding: 6px 10px; }
 .bg-script-main { display: flex; align-items: center; gap: 9px; flex: 1; min-width: 0; padding: 0; border: 0; background: none; box-shadow: none; color: var(--av-text); font-size: 12.5px; text-align: left; cursor: pointer; }
-.bg-script-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bg-script-last { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--av-text-dim); }
+/* The name is always whole (it wraps when the line is too short); the output line takes only what is left. */
+.bg-script-title { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.bg-script-last { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--av-text-dim); }
 .bg-script-num { flex: none; font-size: 11px; color: var(--av-text-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .bg-script-stop { flex: none; padding: 2px 8px; border: 1px solid var(--av-hairline-strong); border-radius: 6px; background: transparent; box-shadow: none; color: var(--av-text-dim); font-size: 11px; cursor: pointer; }
 .bg-script-stop:hover:not(:disabled) { color: var(--av-error); border-color: var(--av-error); }
