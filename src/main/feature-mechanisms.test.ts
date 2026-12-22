@@ -49,7 +49,7 @@ const FIRED: ReadonlyArray<readonly [string, readonly string[]]> = [
   ['restarts', ['automatic-restarts-cleanups']],
 ];
 
-test('criterion 1 — each of the 11 mécanismes, fired through its real path, adds one firing with source host', () => {
+test('1. each of the 11 mécanismes, fired through its real path, adds one firing with source host', () => {
   const seen = new Set<string>();
   for (const [arm, features] of FIRED) {
     const r = runArm(arm);
@@ -61,7 +61,7 @@ test('criterion 1 — each of the 11 mécanismes, fired through its real path, a
   assert.equal(seen.size, 11);
 });
 
-test('criterion 2 — a Réveil followed by a turn with an action within 10 minutes has its effect; one followed by nothing does not', () => {
+test('2. a Réveil followed by a turn with an action within 10 minutes has its effect; one followed by nothing does not', () => {
   assert.deepEqual(runArm('reveil_effect').rows.reveil, fig(1, 0, 0, 0));
   const nothing = runArm('reveil_nothing');
   assert.deepEqual(nothing.beforeExpiry, fig(0, 0, 1, 0), 'window open = pending, neither');
@@ -69,7 +69,7 @@ test('criterion 2 — a Réveil followed by a turn with an action within 10 minu
   assert.deepEqual(runArm('reveil_turn_only').rows.reveil, fig(0, 1, 0, 0), 'a turn with no action is no effect');
 });
 
-test('criterion 3 — a Veille whose agent comes back with an error does not have its effect', () => {
+test('3. a Veille whose agent comes back with an error does not have its effect', () => {
   const failed = runArm('veille_error');
   assert.deepEqual(failed.hibernated, ['v1']);
   assert.deepEqual(failed.atVeille, fig(0, 0, 1, 0));
@@ -77,7 +77,7 @@ test('criterion 3 — a Veille whose agent comes back with an error does not hav
   assert.deepEqual(runArm('veille_ok').rows.veille, fig(1, 0, 0, 0), 'control: a clean come-back has it');
 });
 
-test('criterion 4 — a resume that hits the same limit at once does not have its effect', () => {
+test('4. a resume that hits the same limit at once does not have its effect', () => {
   assert.deepEqual(runArm('quota_same_limit').rows['quota-limit-resume'], fig(0, 1, 0, 0));
   assert.deepEqual(runArm('reprise_same_limit').rows['reprise-automatique'], fig(0, 1, 0, 0));
   assert.deepEqual(runArm('quota_goes_on').rows['quota-limit-resume'], fig(1, 0, 0, 0), 'control');
@@ -87,7 +87,7 @@ test('criterion 4 — a resume that hits the same limit at once does not have it
   assert.deepEqual(runArm('reprise_goes_on').rows['reprise-automatique'], fig(1, 0, 0, 0), 'control');
 });
 
-test('criterion 5 — an Avis de fin de boucle has its effect only once the parent has read it', () => {
+test('5. an Avis de fin de boucle has its effect only once the parent has read it', () => {
   const r = runArm('avis');
   assert.equal(r.ended, true);
   assert.deepEqual(r.unread, fig(0, 0, 1, 0));
@@ -95,12 +95,12 @@ test('criterion 5 — an Avis de fin de boucle has its effect only once the pare
   assert.deepEqual(r.rows['avis-de-fin-de-boucle'], fig(1, 0, 0, 0));
 });
 
-test('criterion 6 — a host restart inside the window gives unknown, never a failure', () => {
+test('6. a host restart inside the window gives unknown, never a failure', () => {
   assert.deepEqual(runArm('reveil_left_pending', { home: 'restart' }).rows.reveil, fig(0, 0, 1, 0));
   assert.deepEqual(runArm('after_restart', { home: 'restart', env: { E2E_KEEP: '1' } }).rows.reveil, fig(0, 0, 0, 1));
 });
 
-test('criterion 7 — the report shows firings, effects, and pending / unknown apart', () => {
+test('7. the report shows firings, effects, and pending / unknown apart', () => {
   runArm('reveil_left_pending', { home: 'report' });
   const r = runArm('report', { home: 'report', env: { E2E_KEEP: '1' } });
   assert.match(r.text as string, /Réveil\n {2}7d: 4 firing\(s\) · effect 1 · no effect 1 · pending 1 · unknown 1\n/);
