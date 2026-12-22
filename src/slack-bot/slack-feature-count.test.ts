@@ -38,6 +38,7 @@ async function harness(opts: { settings?: Partial<SlackBotSettings> } = {}) {
     postInThread: async () => {},
     ownerAllows: (op) => op.user === OWNER,
     answer: () => ({ ok: true }),
+    answerPermission: () => ({ ok: true }),
     now: Date.now,
   });
   const routes = createSlackRoutes({
@@ -123,6 +124,20 @@ test('criterion 2: an owner’s answer to the agent’s question is an emploi of
     } as unknown as AgentEvent);
     await h.routes.handlers.call('/slack/answer', { key: filLieKey({ team: 'T0TEAM', channel: CHAN, threadTs: '1700000001.000100' }), text: '1', ts: '1700000002.000100', user: OWNER, fallbackSend: false });
     assert.deepEqual(await counted(h.home), [...DEMANDE, 'emploi Bot Slack human ok', 'emploi Answer questions and permissions human ok'].sort());
+  } finally {
+    await h.stop();
+  }
+});
+
+test('criterion 5 (Slack): an owner’s unreadable answer to the agent’s question is refused', { timeout: 40_000 }, async () => {
+  const h = await harness();
+  try {
+    await h.mention('1700000001.000100', 'fix the thing');
+    await h.fake.waitFor(() => h.spawns() === 1);
+    await settle();
+    h.bridge.onAgentEvent('ws-1', { type: 'permission-request', name: 'Bash', requestId: 'req-2', title: 'run it?', input: {} } as unknown as AgentEvent);
+    await h.routes.handlers.call('/slack/answer', { key: filLieKey({ team: 'T0TEAM', channel: CHAN, threadTs: '1700000001.000100' }), text: 'maybe', ts: '1700000002.000100', user: OWNER, fallbackSend: false });
+    assert.deepEqual(await counted(h.home), [...DEMANDE, 'emploi Answer questions and permissions human refused', 'emploi Bot Slack human refused'].sort());
   } finally {
     await h.stop();
   }

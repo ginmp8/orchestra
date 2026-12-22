@@ -73,7 +73,7 @@ export function createRewindAbandons(home: FeatureHome, timeoutMs = PREVIEW_ABAN
       timer.unref?.();
       pending.set(wsId, { rewindId, timer });
     },
-    /** The preview itself did not succeed: it is counted as such, never also as an abandon. */
+    /** The preview itself did not succeed: it is counted as such, and is no longer pending. */
     unpreviewed(wsId: string, rewindId: string): void {
       if (pending.get(wsId)?.rewindId === rewindId) take(wsId);
     },

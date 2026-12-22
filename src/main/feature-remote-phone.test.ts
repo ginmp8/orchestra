@@ -233,3 +233,15 @@ test('a launch repeated under the same request id is one emploi', { timeout: 30_
     h.close();
   }
 });
+
+test('criterion 5 (phone): a Rewind preview main refuses is a refused Rewind, and no abandon', { timeout: 30_000 }, async () => {
+  const h = await startPhoneHost();
+  try {
+    const res = await h.request('POST', '/api/rewind-preview?id=w1&rewind=33333333-3333-4333-8333-333333333333');
+    assert.equal(res.body.ok, false);
+    await h.request('POST', '/api/rewind-cancel?id=w1&rewind=33333333-3333-4333-8333-333333333333');
+    assert.deepEqual(await counted(h.home), ['emploi Accès mobile human refused', 'emploi Rewind human refused']);
+  } finally {
+    h.close();
+  }
+});
