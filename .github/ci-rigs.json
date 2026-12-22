@@ -7473,6 +7473,8 @@
     "src/shared/accounts.ts",
     "src/shared/admission.ts",
     "src/shared/agent-events.ts",
+    "src/shared/agent-transcript.ts",
+    "src/shared/attachments.ts",
     "src/shared/browser-chip.ts",
     "src/shared/browser-tab-memory.ts",
     "src/shared/bus-fencing.ts",

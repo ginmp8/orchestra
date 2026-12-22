@@ -117,6 +117,8 @@ interface TranscriptEnvelope {
    *  main-chain assistant turn's input components are the only context figure
    *  available (same formula as `activity.ts computeContextTokens`). */
   message?: {
+    /** Assistant lines: the API message id, shared with the live stream's `message_start`. */
+    id?: string;
     role?: string;
     content?: unknown;
     usage?: TranscriptUsage;
@@ -448,11 +450,12 @@ export function transcriptToEvents(
       }
       const content = entry.message?.content;
       if (!Array.isArray(content)) continue;
+      const mid = typeof entry.message?.id === 'string' ? { messageId: entry.message.id } : {};
       for (const b of content as TranscriptBlock[]) {
         if (b?.type === 'text' && typeof b.text === 'string' && b.text.trim()) {
           const index = blockIndex++;
-          out.push(st(ctx, { type: 'block-start', index, kind: 'text' }));
-          out.push(st(ctx, { type: 'text-delta', index, text: b.text }));
+          out.push(st(ctx, { type: 'block-start', index, kind: 'text', ...mid }));
+          out.push(st(ctx, { type: 'text-delta', index, text: b.text, ...mid }));
           out.push(st(ctx, { type: 'block-stop', index }));
         } else if (b?.type === 'tool_use' && typeof b.id === 'string') {
           const index = blockIndex++;

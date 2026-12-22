@@ -1636,10 +1636,14 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   accidental collisions — history and live ids are disjoint by design, so a turn
   present in BOTH lists is caught by its own identity instead: a user row's
   `rewindId` is the transcript uuid on both sides, and `mergeHistoryIntoLive`
-  (`beforeLiveTurns`, `renderer/history-backfill.ts`) cuts the history at the
+  (`sharedFrom`, `renderer/history-backfill.ts`) cuts the history at the
   first turn the live fold also holds — a pane opened after a headless start
-  (Slack demande, spawn) used to show the first prompt twice. A live fold that
-  began MID-turn still overlaps for that turn's rows (no user row to key on).
+  (Slack demande, spawn) used to show the first prompt twice. A turn with NO user
+  row (woken by a Monitor event / background task end) or a live fold that began
+  mid-turn is cut at its first shared assistant text instead: `messageId`, the API
+  `msg_…` id, set on text rows from the stream's `message_start`
+  (`NormalizeContext.streamMessageId`) and from the transcript line. A window that
+  attached mid-block gets the missing head of the text from the disk row.
 - **Skills autocomplete** — `agent-sdk.ts sdkListSkills(wsId)` scans the worktree's
   `.claude/skills/*`, the account config dir's `skills/*`, and the ENABLED plugins'
   skill dirs (project shadows user shadows plugin) for `AgentSkillInfo`

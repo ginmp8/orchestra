@@ -88,6 +88,8 @@ export interface NormalizeContext {
    *  stream (#341), so the CLI's post-`/compact` re-emit of the last one renders
    *  nothing. Bounded by {@link LOCAL_COMMAND_UUID_CAP}; created on first use. */
   localCommandUuids?: Set<string>;
+  /** API id (`msg_…`) of the assistant message being streamed: `message_start` sets it, `message_stop` clears it. */
+  streamMessageId?: string;
 }
 
 /** How many local-command `uuid`s a stream context remembers (oldest dropped). */
@@ -104,6 +106,8 @@ interface RawDelta {
 interface RawStreamEvent {
   type?: string; // content_block_start | content_block_delta | content_block_stop | message_delta | ...
   index?: number;
+  /** `message_start` only: the API message, whose `id` the transcript lines carry too. */
+  message?: { id?: string };
   delta?: RawDelta;
   content_block?: { type?: string; id?: string; name?: string };
 }
@@ -422,6 +426,11 @@ function normalizeStreamEvent(ctx: NormalizeContext, ev: RawStreamEvent): AgentE
   const out: AgentEvent[] = [];
   const index = ev.index ?? 0;
 
+  if (ev.type === 'message_start' || ev.type === 'message_stop') {
+    ctx.streamMessageId = ev.type === 'message_start' && typeof ev.message?.id === 'string' ? ev.message.id : undefined;
+    return out;
+  }
+
   if (ev.type === 'content_block_start') {
     const blockType = ev.content_block?.type;
     if (blockType === 'text' || blockType === 'thinking' || blockType === 'tool_use') {
@@ -437,6 +446,7 @@ function normalizeStreamEvent(ctx: NormalizeContext, ev: RawStreamEvent): AgentE
           type: 'block-start',
           index,
           kind: blockType,
+          ...(blockType === 'text' && ctx.streamMessageId ? { messageId: ctx.streamMessageId } : {}),
           ...(blockType === 'tool_use' && typeof cb?.id === 'string' ? { toolUseId: cb.id } : {}),
           ...(blockType === 'tool_use' && typeof cb?.name === 'string' ? { name: cb.name } : {}),
         }),
@@ -456,7 +466,7 @@ function normalizeStreamEvent(ctx: NormalizeContext, ev: RawStreamEvent): AgentE
   if (ev.type === 'content_block_delta' && ev.delta) {
     const d = ev.delta;
     if (d.type === 'text_delta' && typeof d.text === 'string') {
-      out.push(stamp(ctx, { type: 'text-delta', index, text: d.text }));
+      out.push(stamp(ctx, { type: 'text-delta', index, text: d.text, ...(ctx.streamMessageId ? { messageId: ctx.streamMessageId } : {}) }));
     } else if (d.type === 'input_json_delta' && typeof d.partial_json === 'string') {
       out.push(stamp(ctx, { type: 'tool-input-delta', index, partialJson: d.partial_json }));
     }
@@ -481,8 +491,7 @@ function normalizeStreamEvent(ctx: NormalizeContext, ev: RawStreamEvent): AgentE
     return out;
   }
 
-  // message_start / message_delta / message_stop carry no per-block content we
-  // render incrementally; the terminal `result` message is the turn boundary.
+  // message_delta carries no per-block content we render incrementally; the terminal `result` message is the turn boundary.
   return out;
 }
 
@@ -1518,7 +1527,7 @@ export function foldEvent(session: AgentSession, event: AgentEvent): AgentSessio
         // every model/config) and what to test before building a text UI here.
         messages.push({ id, role: 'assistant', index: event.index, at: event.at, thinking: true });
       } else {
-        messages.push({ id, role: 'assistant', index: event.index, at: event.at, text: '' });
+        messages.push({ id, role: 'assistant', index: event.index, at: event.at, text: '', ...(event.messageId ? { messageId: event.messageId } : {}) });
       }
       return { ...next, messages };
     }
@@ -1551,6 +1560,7 @@ export function foldEvent(session: AgentSession, event: AgentEvent): AgentSessio
           index: event.index,
           at: event.at,
           text: event.text,
+          ...(event.messageId ? { messageId: event.messageId } : {}),
         });
       } else {
         messages[i] = { ...messages[i], text: (messages[i].text ?? '') + event.text };

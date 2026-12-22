@@ -1231,6 +1231,8 @@ export interface AgentTextDeltaEvent extends AgentEventBase {
   type: 'text-delta';
   index: number;
   text: string;
+  /** See {@link RenderMessage.messageId}. On every delta: a window that attaches mid-block never sees the block-start. */
+  messageId?: string;
 }
 
 /** An assistant `thinking` content block STARTED. Thinking text is redacted on
@@ -1262,6 +1264,8 @@ export interface AgentBlockStartEvent extends AgentEventBase {
   type: 'block-start';
   index: number;
   kind: 'text' | 'thinking' | 'tool_use';
+  /** For `text` blocks: see {@link RenderMessage.messageId}. */
+  messageId?: string;
   /** For `tool_use` blocks: the SDK `content_block.id` (`toolu_…`), when the
    *  stream provides it. Lets the fold mint the tool's RenderMessage with its
    *  FINAL id up front, so the later {@link AgentToolUseEvent} updates the same
@@ -1895,6 +1899,9 @@ export interface RenderMessage {
   index?: number;
   /** Assistant/user/system/error text, accumulated from deltas. */
   text?: string;
+  /** For assistant text: the API message id (`msg_…`), the same live and on disk — how a history backfill recognises a row the
+   *  live fold already holds. Not unique: one message can hold several text blocks. */
+  messageId?: string;
   /** For a `system` notice row: the notice category (icon/accent + special
    *  formatting, e.g. rate-limit reset time). */
   noticeKind?: AgentNoticeKind;

@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { shouldRequestHistory, dedupeHistoryAgainstLive, dropLiveEchoes, mergeHistoryIntoLive } from './history-backfill.ts';
-import { foldEvents, emptySession } from '../shared/agent-events.ts';
+import { foldEvents, emptySession, normalizeSdkMessage } from '../shared/agent-events.ts';
+import { transcriptToEvents, HISTORY_SEQ_BASE } from '../shared/agent-transcript.ts';
 import { interleaveMemNotices, makeMemNotice, memNoticeEntryOf } from '../shared/mem-notice.ts';
 import type { MemKillRecord } from '../shared/memory-scope.ts';
 
@@ -145,4 +146,49 @@ test('a turn the live fold started headless (Slack demande, spawn) and the backf
   assert.equal(mergeHistoryIntoLive(history, other).length, 5, 'control: the same text under another rewindId is another turn — nothing cut');
   const noId = [{ id: 'user:0', role: 'user', at: 10, text: 'demande' }];
   assert.equal(mergeHistoryIntoLive(history, noId).length, 5, 'control: a live row with no rewindId cuts nothing');
+});
+
+// End to end on the real normalize / fold / transcript paths: a turn woken by a Monitor event has no user row on either side.
+const wokenTurn = () => {
+  const ctx = { seq: 0, now: () => 5 };
+  const text = (id: string, t: string[]) => [
+    { type: 'stream_event', event: { type: 'message_start', message: { id } } },
+    { type: 'stream_event', event: { type: 'content_block_start', index: 0, content_block: { type: 'text' } } },
+    ...t.map((x) => ({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: x } } })),
+    { type: 'stream_event', event: { type: 'content_block_stop', index: 0 } },
+    { type: 'stream_event', event: { type: 'message_stop' } },
+  ];
+  const tool = { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_1', name: 'Bash', input: {} }] } };
+  const events = [...text('msg_a', ['Je ', 'vérifie.']), tool, ...text('msg_b', ['Tout ', 'va bien.'])].flatMap((m) => normalizeSdkMessage(m, ctx));
+  const line = (id: string, block: object) => JSON.stringify({ type: 'assistant', timestamp: '2026-12-22T13:12:52Z', message: { id, content: [block] } });
+  const disk = [
+    line('msg_old', { type: 'text', text: 'Je vérifie.' }), // an older turn that said the same words
+    line('msg_a', { type: 'text', text: 'Je vérifie.' }),
+    line('msg_a', { type: 'tool_use', id: 'toolu_1', name: 'Bash', input: {} }),
+    line('msg_b', { type: 'text', text: 'Tout va bien.' }),
+  ].join('\n');
+  const history = foldEvents(emptySession('w'), transcriptToEvents(disk, { seq: HISTORY_SEQ_BASE })).messages;
+  return { events, history };
+};
+const shown = (ms: ReadonlyArray<{ text?: string; id: string }>) => ms.map((m) => m.text ?? m.id);
+const WHOLE = ['Je vérifie.', 'Je vérifie.', 'toolu_1', 'Tout va bien.'];
+
+test('a turn with no user row (woken by a Monitor event) renders ONCE when the pane opens after it, wherever the window attached', () => {
+  const { events, history } = wokenTurn();
+  assert.deepEqual(shown(history), WHOLE, 'control: the disk holds the older turn and the woken one');
+  let checked = 0;
+  for (let from = 0; from < events.length; from++) {
+    const live = foldEvents(emptySession('w'), events.slice(from)).messages;
+    if (live.length === 0) continue;
+    checked++;
+    assert.deepEqual(shown(mergeHistoryIntoLive(history, live)), WHOLE, `window attached at event ${from}`);
+  }
+  assert.ok(checked >= 7, `attach points checked: ${checked}`);
+});
+
+test('a text still streaming live but complete on disk keeps the live row, so the deltas to come are not appended twice', () => {
+  const { events, history } = wokenTurn();
+  const live = foldEvents(emptySession('w'), events.slice(0, 2)); // block-start + 'Je '
+  const merged = { ...live, messages: mergeHistoryIntoLive(history.slice(0, 2), live.messages) };
+  assert.deepEqual(shown(foldEvents(merged, events.slice(2)).messages), WHOLE);
 });

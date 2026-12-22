@@ -89,20 +89,39 @@ export function dropLiveEchoes<T extends EchoRow>(history: readonly T[], live: r
   return history.filter((m) => !(isEchoable(m) && seen.has(echoKey(m))));
 }
 
-/** A user turn has ONE identity on both sides: `rewindId` is the uuid the live send gave the SDK and the uuid the transcript line carries. History from the first turn the live fold also holds is the
- *  live fold's own rows read back off disk (their ids differ by design) — cut it there, or a pane opened after a headless start (Slack demande, spawn) shows that turn twice. */
-type TurnRow = EchoRow & { id: string; rewindId?: string };
-function beforeLiveTurns<T extends TurnRow>(history: readonly T[], live: readonly TurnRow[]): readonly T[] {
+type TurnRow = EchoRow & { id: string; rewindId?: string; messageId?: string };
+
+/** Same assistant text block, live and on disk: same API message, and the live text is a piece of the disk text (all of it, its head while still streaming, or its tail when the window attached mid-block). */
+const sameTextBlock = (h: TurnRow, l: TurnRow): boolean =>
+  h.role === 'assistant' && l.role === 'assistant' && !!h.messageId && h.messageId === l.messageId && !!l.text?.trim() && !!h.text?.includes(l.text.trim());
+
+/** The first history row the live fold also holds: from there on, history is the live fold's own rows read back off disk (their ids differ by design). A user turn is known by `rewindId` (the transcript
+ *  uuid); a turn nobody typed (Monitor event, background task end) has no user row, so its assistant text is known by `messageId`. Tool rows need no key: their id is the tool id on both sides. */
+function sharedFrom(history: readonly TurnRow[], live: readonly TurnRow[]): { cut: number; liveRow?: TurnRow } {
   const liveTurns = new Set(live.filter((m) => m.role === 'user' && m.rewindId).map((m) => m.rewindId));
-  if (liveTurns.size === 0) return history;
-  const cut = history.findIndex((m) => m.role === 'user' && !!m.rewindId && liveTurns.has(m.rewindId));
-  return cut < 0 ? history : history.slice(0, cut);
+  const liveTexts = live.filter((m) => m.role === 'assistant' && m.messageId);
+  for (let cut = 0; cut < history.length; cut++) {
+    const h = history[cut];
+    if (h.role === 'user' && h.rewindId && liveTurns.has(h.rewindId)) return { cut };
+    const liveRow = liveTexts.find((l) => sameTextBlock(h, l));
+    if (liveRow) return { cut, liveRow };
+  }
+  return { cut: history.length };
 }
 
-/** The store's merge of a disk backfill into a session that already folded live messages: history is OLDER, so it is prepended; a row the live fold already holds — by id, as a turn it folded itself, or as an echo — is not repeated. */
+/** A window that attached mid-block holds a text without its head; only the disk row has it. */
+function withHead<L extends TurnRow>(liveRow: L, diskText: string): L {
+  const piece = liveRow.text!.trim();
+  if (diskText.trimStart().startsWith(piece)) return liveRow;
+  return { ...liveRow, text: diskText.slice(0, diskText.lastIndexOf(piece)) + liveRow.text!.trimStart() };
+}
+
+/** The store's merge of a disk backfill into a session that already folded live messages: history is OLDER, so it is prepended; a row the live fold already holds — by id, as a turn or text it folded itself, or as an echo — is not repeated. */
 export function mergeHistoryIntoLive<T extends TurnRow, L extends TurnRow>(history: readonly T[], live: readonly L[]): Array<T | L> {
   const liveIds = new Set(live.map((m) => m.id));
-  return [...dropLiveEchoes(beforeLiveTurns(history, live).filter((m) => !liveIds.has(m.id)), live), ...live];
+  const { cut, liveRow } = sharedFrom(history, live);
+  const rows = liveRow ? live.map((m) => (m === liveRow ? withHead(m, history[cut].text!) : m)) : live;
+  return [...dropLiveEchoes(history.slice(0, cut).filter((m) => !liveIds.has(m.id)), live), ...rows];
 }
 
 export function dedupeHistoryAgainstLive(opts: {
