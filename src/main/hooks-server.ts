@@ -664,7 +664,7 @@ export async function startHooksServer(): Promise<void> {
           }
         } catch (e) {
           log.error(`hook route ${route} failed`, e);
-          send(200, { ok: false, error: e instanceof Error ? e.message : 'internal error' });
+          send(200, { ok: false, error: e instanceof Error ? e.message : 'internal error', failed: true });
         }
       })();
     });

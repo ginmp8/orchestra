@@ -20,7 +20,8 @@ export function registerCallRefusal(r: CallRefusal): void {
   registeredRefusals.push(r);
 }
 
-export type CallReply = { ok: true; result: unknown } | { ok: false; error: string };
+/** `failed` = the handler broke, as opposed to a call that was refused (#1045 counts them apart). */
+export type CallReply = { ok: true; result: unknown } | { ok: false; error: string; failed?: true };
 
 export interface CallRouteDeps {
   verify(id: string, key: string): 'ok' | 'superseded' | 'unregistered';
@@ -173,7 +174,7 @@ export async function callRouteReply(msg: Record<string, unknown>, deps: CallRou
     if (failure) return finish({ ok: false, error: failure }, target);
     return finish({ ok: true, result: result === undefined ? null : JSON.parse(JSON.stringify(result)) }, target);
   } catch (e) {
-    return finish({ ok: false, error: e instanceof Error ? e.message : String(e) }, target);
+    return finish({ ok: false, error: e instanceof Error ? e.message : String(e), failed: true }, target);
   }
 }
 

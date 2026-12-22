@@ -1,0 +1,28 @@
+# Feature report (#1044, tracer #1045)
+
+Which features are used, by whom, which fail — counted on this computer only; no off switch, nothing sent. Read with `orchestra feature report [--feature <id|name>] [--json]`.
+
+| Piece | Where |
+|---|---|
+| The 55 features and their parts (`act` / `background` / plumbing), `partOf(surface, name)` | `src/shared/feature-catalogue.ts` |
+| Store rows → report (7 / 30 / 90 days, by source, durations, gaps) | `src/shared/feature-report.ts` |
+| The store: `recordEmploi` / `recordAbandon` / `readFeatureRows` / `openFeatureStore` | `src/main/feature-store.ts` |
+| The CLI counter (source, outcome, duration) | `src/cli/feature-count.ts`, started and finished by `runCli` (`src/cli/index.ts`) |
+| The verb | `src/cli/feature-cmd.ts` (reads the file: works with the host down) |
+| The composed flow (one test per criterion) | `scripts/feature-report-flow.mjs`, `src/cli/feature-report-rig.test.ts` |
+
+## Rules a change must keep
+
+- **Every member has a part.** `feature-catalogue.test.ts` reads the host / frontend method lists, the CLI registry, the verb routes, the legacy verb parsers and the phone / Slack route files; a new one is red until the catalogue names it. A method that serves both a gesture and a refresh is `background`, and the window reports the gesture itself. A mécanisme (45–55) has no `act` part.
+- **Counted once, where the act starts.** The CLI counts in `runCli`. Neither `/call` nor the handler counts; a window / phone / Slack counter therefore sits at that entry, never in a shared handler.
+- **Nothing a caller typed is stored**: day, feature id, catalogue part name, enums, a duration bucket. `recordEmploi` drops a feature or part the catalogue does not declare.
+- **Counting never breaks a feature**: `record*` never throws; a failed write adds its day to `<ORCHESTRA_HOME>/feature-gaps.log` (once a day). The store is `<ORCHESTRA_HOME>/feature-usage.sqlite` (not `bus.sqlite`), schema versioned by `user_version` (append to `MIGRATIONS`), rows older than 365 days dropped on open.
+- `counted_since` is seeded per feature the first time a store knows it; rebuilt rows (no outcome, no duration) never move it.
+
+## CLI specifics
+
+- Source: no workspace id in the env = `human`; one = `agent`; `ORCHESTRA_BOUCLE_WS` equal to it (set by the host on a no-agent command, inherited by the verbs it runs) = `host`.
+- A generated hook script that runs `orchestra` sets `ORCHESTRA_FROM_HOOK=1` on that call: not counted. A new such script must do the same.
+- Outcome: exit 0 = ok; a refusal (usage, host said no, exit 2 / 4) = refused; a handler that threw (`failed: true` in the host's reply), an unreachable host, an unopenable bus or an unexpected error = failed. `workspace verify-landed` exit 2 and `fanout run` exit 3 are answers (ok).
+- No duration for the verbs that wait by design (`WAITS_BY_DESIGN`, every `watch`).
+- Help requests and unknown commands are not counted.

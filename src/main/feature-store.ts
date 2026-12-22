@@ -1,0 +1,175 @@
+// #1045 (spec #1044) — the feature store: `<ORCHESTRA_HOME>/feature-usage.sqlite` (its own file, not the bus), daily totals only, kept 1 year.
+// Counting never breaks a feature: nothing here throws out of a `record*`, and a write that fails is noted once a day in `feature-gaps.log`.
+// Privacy: a row holds a day, a feature id, a catalogue part name and enums — nothing a caller typed (see docs/codebase-map/feature-report.md).
+import fs from 'node:fs';
+import path from 'node:path';
+import type Database from 'better-sqlite3';
+import { loadDatabaseCtor } from './bus-binding.ts';
+import { FEATURE_CATALOGUE, FEATURE_IDS, PART_NAMES } from '../shared/feature-catalogue.ts';
+import { dayOf, daysBefore, durationBucket, EMPLOI_OUTCOMES, EMPLOI_SOURCES, type EmploiOutcome, type EmploiSource, type FeatureStoreRows } from '../shared/feature-report.ts';
+
+export const FEATURE_STORE_FILE = 'feature-usage.sqlite';
+export const FEATURE_GAPS_FILE = 'feature-gaps.log';
+export const FEATURE_RETENTION_DAYS = 365;
+const BUSY_TIMEOUT_MS = 500;
+
+export type FeatureDb = Database;
+
+/** One entry per schema version, applied in order; a later ticket appends. */
+const MIGRATIONS: readonly string[] = [
+  `CREATE TABLE daily (day TEXT NOT NULL, feature TEXT NOT NULL, part TEXT NOT NULL, source TEXT NOT NULL, outcome TEXT NOT NULL, rebuilt INTEGER NOT NULL, n INTEGER NOT NULL,
+     PRIMARY KEY (day, feature, part, source, outcome, rebuilt));
+   CREATE TABLE abandons (day TEXT NOT NULL, feature TEXT NOT NULL, part TEXT NOT NULL, source TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, feature, part, source));
+   CREATE TABLE durations (day TEXT NOT NULL, feature TEXT NOT NULL, part TEXT NOT NULL, bucket INTEGER NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, feature, part, bucket));
+   CREATE TABLE counted_since (feature TEXT PRIMARY KEY, day TEXT NOT NULL);`,
+];
+
+function construct(home: string, opts: Record<string, unknown> = {}): FeatureDb {
+  const Ctor = loadDatabaseCtor() as unknown as new (file: string, o: Record<string, unknown>) => FeatureDb;
+  const db = new Ctor(path.join(home, FEATURE_STORE_FILE), opts);
+  db.pragma(`busy_timeout = ${BUSY_TIMEOUT_MS}`);
+  return db;
+}
+
+function migrate(db: FeatureDb): void {
+  const version = (): number => Number(db.pragma('user_version', { simple: true }));
+  if (version() >= MIGRATIONS.length) return;
+  db.transaction(() => {
+    for (let v = version(); v < MIGRATIONS.length; v++) db.exec(`${MIGRATIONS[v]}; PRAGMA user_version = ${v + 1}`);
+  }).immediate();
+}
+
+/** Real counting of a feature starts the first day a store knows it — one added later gets its own date; rebuilt rows never move it. */
+function seedCountedSince(db: FeatureDb, today: string): void {
+  const known = (db.prepare('SELECT count(*) AS n FROM counted_since').get() as { n: number }).n;
+  if (known >= FEATURE_CATALOGUE.length) return;
+  const insert = db.prepare('INSERT OR IGNORE INTO counted_since (feature, day) VALUES (?, ?)');
+  db.transaction(() => FEATURE_CATALOGUE.forEach((f) => insert.run(f.id, today))).immediate();
+}
+
+function prune(db: FeatureDb, now: number): void {
+  const cutoff = daysBefore(now, FEATURE_RETENTION_DAYS);
+  for (const table of ['daily', 'abandons', 'durations']) {
+    if (db.prepare(`SELECT 1 FROM ${table} WHERE day < ? LIMIT 1`).get(cutoff)) db.prepare(`DELETE FROM ${table} WHERE day < ?`).run(cutoff);
+  }
+}
+
+/** Throws when the store cannot be opened or written — `record*` and `readFeatureRows` are the callers that must not. */
+export function openFeatureStore(home: string, opts: { now?: number } = {}): FeatureDb {
+  const now = opts.now ?? Date.now();
+  fs.mkdirSync(home, { recursive: true });
+  const db = construct(home);
+  try {
+    try {
+      db.pragma('journal_mode = WAL');
+      db.pragma('synchronous = NORMAL');
+    } catch {
+      /* a concurrent first opener holds the file: the rollback journal does as well */
+    }
+    migrate(db);
+    seedCountedSince(db, dayOf(now));
+    prune(db, now);
+    return db;
+  } catch (e) {
+    db.close();
+    throw e;
+  }
+}
+
+function gapDays(home: string): string[] {
+  try {
+    return fs.readFileSync(path.join(home, FEATURE_GAPS_FILE), 'utf8').split('\n').filter((l) => /^\d{4}-\d{2}-\d{2}$/.test(l));
+  } catch {
+    return [];
+  }
+}
+
+/** A day, never the error: its text can hold a path. */
+function recordGap(home: string, now: number): void {
+  try {
+    const today = dayOf(now);
+    const days = gapDays(home);
+    if (days.includes(today)) return;
+    const cutoff = daysBefore(now, FEATURE_RETENTION_DAYS);
+    fs.mkdirSync(home, { recursive: true });
+    fs.writeFileSync(path.join(home, FEATURE_GAPS_FILE), `${[...days.filter((d) => d >= cutoff), today].join('\n')}\n`, { mode: 0o600 });
+  } catch {
+    /* the home itself cannot be written: `readFeatureRows` reports that day when it cannot open the store */
+  }
+}
+
+function write(home: string, now: number, run: (db: FeatureDb) => void): void {
+  try {
+    const db = openFeatureStore(home, { now });
+    try {
+      db.transaction(() => run(db)).immediate();
+    } finally {
+      db.close();
+    }
+  } catch {
+    recordGap(home, now);
+  }
+}
+
+const declared = (x: { feature: string; part: string; source: EmploiSource }): boolean =>
+  FEATURE_IDS.has(x.feature) && PART_NAMES.has(x.part) && EMPLOI_SOURCES.includes(x.source);
+
+export function recordEmploi(
+  home: string,
+  x: { feature: string; part: string; source: EmploiSource; outcome?: EmploiOutcome; durationMs?: number; at?: number; rebuilt?: boolean },
+): void {
+  const now = Date.now();
+  const at = x.at ?? now;
+  if (!declared(x) || (x.outcome !== undefined && !EMPLOI_OUTCOMES.includes(x.outcome))) return;
+  const day = dayOf(at);
+  if (day < daysBefore(now, FEATURE_RETENTION_DAYS)) return;
+  const rebuilt = x.rebuilt === true;
+  write(home, now, (db) => {
+    db.prepare('INSERT INTO daily (day, feature, part, source, outcome, rebuilt, n) VALUES (?, ?, ?, ?, ?, ?, 1) ON CONFLICT DO UPDATE SET n = n + 1').run(
+      day, x.feature, x.part, x.source, rebuilt ? '' : (x.outcome ?? 'ok'), rebuilt ? 1 : 0,
+    );
+    if (!rebuilt && x.durationMs !== undefined && Number.isFinite(x.durationMs)) {
+      db.prepare('INSERT INTO durations (day, feature, part, bucket, n) VALUES (?, ?, ?, ?, 1) ON CONFLICT DO UPDATE SET n = n + 1').run(day, x.feature, x.part, durationBucket(x.durationMs));
+    }
+  });
+}
+
+export function recordAbandon(home: string, x: { feature: string; part: string; source: EmploiSource; at?: number }): void {
+  const now = Date.now();
+  if (!declared(x)) return;
+  const day = dayOf(x.at ?? now);
+  if (day < daysBefore(now, FEATURE_RETENTION_DAYS)) return;
+  write(home, now, (db) => {
+    db.prepare('INSERT INTO abandons (day, feature, part, source, n) VALUES (?, ?, ?, ?, 1) ON CONFLICT DO UPDATE SET n = n + 1').run(day, x.feature, x.part, x.source);
+  });
+}
+
+function rowsOf(db: FeatureDb, now: number): Omit<FeatureStoreRows, 'gaps'> {
+  const cutoff = daysBefore(now, FEATURE_RETENTION_DAYS);
+  const all = <T>(sql: string): T[] => db.prepare(sql).all(cutoff) as T[];
+  return {
+    daily: all<FeatureStoreRows['daily'][number]>('SELECT * FROM daily WHERE day >= ?').map((r) => ({ ...r, rebuilt: Boolean(r.rebuilt) })),
+    abandons: all<FeatureStoreRows['abandons'][number]>('SELECT * FROM abandons WHERE day >= ?'),
+    durations: all<FeatureStoreRows['durations'][number]>('SELECT * FROM durations WHERE day >= ?'),
+    countedSince: Object.fromEntries((db.prepare('SELECT feature, day FROM counted_since').all() as { feature: string; day: string }[]).map((r) => [r.feature, r.day])),
+  };
+}
+
+/** For the report. Never throws: a store that cannot be written is read as it is, and counts today as a gap. */
+export function readFeatureRows(home: string, now: number): FeatureStoreRows {
+  const gaps = gapDays(home);
+  let writable = true;
+  for (const open of [() => openFeatureStore(home, { now }), () => construct(home, { readonly: true, fileMustExist: true })]) {
+    try {
+      const db = open();
+      try {
+        return { ...rowsOf(db, now), gaps: writable ? gaps : [...gaps, dayOf(now)] };
+      } finally {
+        db.close();
+      }
+    } catch {
+      writable = false;
+    }
+  }
+  return { daily: [], abandons: [], durations: [], countedSince: {}, gaps: [...gaps, dayOf(now)], unreadable: true };
+}

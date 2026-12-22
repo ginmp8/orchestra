@@ -1,0 +1,68 @@
+// #1045 — the store's own promises to its later callers (window, phone, mécanismes, import): never throws, abandons apart, rebuilt apart and never moving countedSince.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { FEATURE_GAPS_FILE, FEATURE_STORE_FILE, openFeatureStore, readFeatureRows, recordAbandon, recordEmploi } from './feature-store.ts';
+import { FEATURE_CATALOGUE } from '../shared/feature-catalogue.ts';
+import { buildFeatureReport, dayOf } from '../shared/feature-report.ts';
+
+const DAY = 86_400_000;
+const home = () => fs.mkdtempSync(path.join(os.tmpdir(), 'feature-store-'));
+const reportOf = (h: string, id: string) => buildFeatureReport(readFeatureRows(h, Date.now()), FEATURE_CATALOGUE, Date.now()).features.find((f) => f.id === id)!;
+
+test('an abandon is counted apart from emplois and outcomes', () => {
+  const h = home();
+  recordAbandon(h, { feature: 'voice', part: 'voiceStart', source: 'human' });
+  const w = reportOf(h, 'voice').windows[7];
+  assert.deepEqual([w.abandoned, w.bySource.human.abandoned, w.ok + w.refused + w.failed], [1, 1, 0]);
+});
+
+test('windows are 7 / 30 / 90 days, by source and outcome', () => {
+  const h = home();
+  const at = (days: number, source: 'human' | 'agent', outcome: 'ok' | 'failed') => recordEmploi(h, { feature: 'bus', part: 'bus send', source, outcome, at: Date.now() - days * DAY, durationMs: 100 });
+  at(0, 'human', 'ok');
+  at(10, 'agent', 'failed');
+  at(60, 'agent', 'ok');
+  const row = reportOf(h, 'bus');
+  assert.deepEqual([7, 30, 90].map((w) => [row.windows[w as 7].ok, row.windows[w as 7].failed]), [[1, 0], [1, 1], [2, 1]]);
+  assert.equal(row.windows[90].bySource.agent.failed, 1);
+  assert.equal(row.lastUse, dayOf(Date.now()));
+});
+
+test('rebuilt rows are kept apart, carry no outcome or duration, and never move countedSince', () => {
+  const h = home();
+  openFeatureStore(h).close();
+  recordEmploi(h, { feature: 'bus', part: 'bus send', source: 'agent', rebuilt: true, at: Date.now() - 40 * DAY, outcome: 'ok', durationMs: 5 });
+  const row = reportOf(h, 'bus');
+  assert.deepEqual([row.windows[90].rebuilt, row.windows[90].ok, row.windows[90].durations.count], [1, 0, 0]);
+  assert.equal(row.countedSince, dayOf(Date.now()));
+});
+
+test('a doubled median moves the histogram median', () => {
+  const h = home();
+  for (const [feature, ms] of [['fork', 600], ['rewind', 1200]] as const) recordEmploi(h, { feature, part: feature === 'fork' ? 'agent fork' : 'agent rewind', source: 'human', durationMs: ms });
+  const [a, b] = ['fork', 'rewind'].map((id) => reportOf(h, id).windows[7].durations.medianMs!);
+  assert.ok(b / a > 1.8 && b / a < 2.2, `${a} → ${b}`);
+});
+
+test('a word the catalogue does not declare is never written', () => {
+  const h = home();
+  recordEmploi(h, { feature: 'bus', part: '/home/me/secret', source: 'agent' });
+  recordEmploi(h, { feature: 'my-branch', part: 'bus send', source: 'agent' });
+  recordAbandon(h, { feature: 'bus', part: 'secret text', source: 'human' });
+  assert.deepEqual(readFeatureRows(h, Date.now()).daily, []);
+});
+
+test('never throws: a store that cannot be opened records the day as a gap, once', () => {
+  const h = home();
+  fs.mkdirSync(path.join(h, FEATURE_STORE_FILE));
+  for (let i = 0; i < 3; i++) recordEmploi(h, { feature: 'bus', part: 'bus send', source: 'human' });
+  recordAbandon(h, { feature: 'voice', part: 'voiceStart', source: 'human' });
+  assert.equal(fs.readFileSync(path.join(h, FEATURE_GAPS_FILE), 'utf8'), `${dayOf(Date.now())}\n`);
+  assert.equal(readFeatureRows(h, Date.now()).unreadable, true);
+  const file = path.join(home(), 'a-file');
+  fs.writeFileSync(file, '');
+  assert.doesNotThrow(() => recordEmploi(file, { feature: 'bus', part: 'bus send', source: 'human' }));
+});
