@@ -1,5 +1,6 @@
 // #515 — production wiring of the `/fanoutAcceptance` route: the app's agent-spawn route and the bus behind the pure host half (shared/fanout-acceptance-host.ts).
 // Not importable under plain node --test (store / platform seam); fanout-acceptance-wiring.test.ts pins it by source, the rig drives the shared half.
+import { mechanismFired } from './feature-watch.ts';
 import { dispatchFanoutAcceptance, type AcceptanceHostDeps, type AcceptanceHostResult } from '../shared/fanout-acceptance-host.ts';
 import { ackedThrough, send, getBus } from './bus.ts';
 import { closeRunsCoordinatedBy, reopenRunsCoordinatedBy } from './bus-run-close.ts';
@@ -166,7 +167,8 @@ export function startFanoutLoopReaper(): void {
       // #788 follow-up: `gh` from the coordinator's checkout (the run's repo, `st.repo` when it names one) closes the dead loop's open PRs
       forgeOf: (run, repo) => { const cwd = store.getWorkspace(run)?.repoPath; return cwd || repo ? createLiveForge({ gh: (args) => new Promise((resolve) => execFile('gh', args, { cwd: cwd || undefined, timeout: 60_000, maxBuffer: 1 << 20 }, (err, stdout, stderr) => resolve({ code: err ? ((err as { code?: number }).code ?? 1) : 0, stdout: String(stdout), stderr: String(stderr) }))), ...(repo ? { repo } : {}) }) : null; },
       log: (l) => log.info(l),
-    }).catch((e) => log.warn('fanout: the dead-loop reaper failed', e));
+    }).then((ended) => ended.forEach(() => mechanismFired('restarts'))) // #1048: one per dead loop ended
+      .catch((e) => log.warn('fanout: the dead-loop reaper failed', e));
   };
   reaperStarted = true;
   look();

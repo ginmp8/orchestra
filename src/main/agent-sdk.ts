@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { noteErrorRow, noteTurnEnd } from './feature-watch.ts';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -669,6 +670,10 @@ function emit(wsId: string, event: AgentEvent): void {
   } else if (slog.traceEnabled()) {
     slog.trace(`emit ${event.type} ws=${wsId} seq=${(event as { seq?: number }).seq ?? '?'}`);
   }
+  // #1048: how the turn ended, for a Veille's come-back and a resume's « goes on ».
+  // A CLI that dies mid-turn reads `interrupted` like a human's Stop: only an interrupt that was asked for is one.
+  if (event.type === 'turn-end') noteTurnEnd(wsId, !event.isError ? (event.stopReason === 'interrupted' ? 'interrupted' : 'ok') : sessions.get(wsId)?.interruptRequested ? 'interrupted' : 'error');
+  else if (event.type === 'error' && !event.willRetry) noteErrorRow(wsId);
   platform.broadcast('agent:event', wsId, event);
 }
 

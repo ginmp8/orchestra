@@ -8,6 +8,7 @@
 //    OPS; the container restart runs first, FI-1.7). Only runs whose stored motive is 'memory' (epoch-matched) are ever lifted: a manual pause — or one a human took over — is never touched.
 //  • `applyMemoryPause` — the entry the host calls on a guard edge (`pause_due` / `pause_liftable`) and on every tick (a LEVEL read of the snapshot: also right after an app restart).
 
+import { mechanismFired } from './feature-watch.ts';
 import { openGate, send, type BusDb } from './bus.ts';
 import { getRun } from './bus-runs.ts';
 import { revertResumeToPaused } from './pause-reprise.ts';
@@ -201,6 +202,7 @@ export function imposeMemoryPause(deps: MemoryPauseDeps, ctx: MemoryImposeContex
       deps.log.warn(`memory-pause: imposing the Pause on run ${runId} threw — retried at the next read`, e);
     }
   }
+  if (out.some((e) => e.outcome === 'paused' || e.outcome === 'repaused')) mechanismFired('admission'); // #1048: one per episode's Pause
   return out;
 }
 

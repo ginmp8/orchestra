@@ -16,6 +16,7 @@
 //     may be idle for hours while its dev server does the work, and killing
 //     the agent beside a running server reads to the user as "my app died".
 
+import { armMechanism } from './feature-watch.ts';
 import { store } from './store';
 import { platform } from './platform';
 import { scoped } from './logger';
@@ -272,6 +273,8 @@ export async function sweepHibernation(): Promise<string[]> {
     if (!current || isBeingDeleted(ws.id)) continue;
     markHibernated(current, now);
     hibernated.push(ws.id);
+    // #1048: a session still live after the stop freed no memory.
+    armMechanism('veille', { subjects: [ws.id] }).fired(sdkSessionLive(ws.id) ? 'no-effect' : undefined);
   }
   return hibernated;
 }

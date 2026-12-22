@@ -1,6 +1,7 @@
 // #1014 — the host's half of the Avis de fin de boucle: who the launcher is (the live parent of the Boucle's workspace, nobody else), the status mail on the bus (filed in the parent's run, so the ordinary Réveil delivers it),
 // and the notice for a Boucle the human archives / deletes. Logic: src/shared/fanout-loop-end-notice.ts. Kept light on purpose: noagent.ts (called by archive / delete) imports it.
-import { send, getBus } from './bus.ts';
+import { send, getBus, ackedThrough } from './bus.ts';
+import { mechanismFired } from './feature-watch.ts';
 import { orchestraHome } from './platform/index.ts';
 import { store } from './store';
 import { coordinatorOf, runIdOf } from '../shared/run-position.ts';
@@ -20,7 +21,9 @@ export function postEndNotice({ to, sender, body }: { to: string; sender: string
   if (!ws) throw new Error(`unknown workspace ${to}`);
   const db = getBus();
   if (!db) throw new Error('the bus is not open');
-  send(db, { runId: runIdOf(ws, (id) => store.getWorkspace(id)), sender, recipient: to, kind: 'status', body });
+  const seq = send(db, { runId: runIdOf(ws, (id) => store.getWorkspace(id)), sender, recipient: to, kind: 'status', body });
+  // #1048: its effect is the parent READING it (the reader's ack).
+  mechanismFired('avisFin', { isRead: () => ackedThrough(getBus()!, to, seq) === true });
 }
 
 export const endNoticeDeps = (): EndNoticeDeps => ({ home: orchestraHome(), now: () => new Date().toISOString(), parentOf: launcherOf, post: postEndNotice, log: (l) => log.info(l) });

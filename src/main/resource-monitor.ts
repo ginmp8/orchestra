@@ -5,6 +5,7 @@
 // → advisory threshold WARNs. `sampleTick` takes an injectable `deps` so a rig
 // (scripts/verify-resource-monitor.mjs) drives the REAL path over a faked /proc + store.
 
+import { mechanismFired } from './feature-watch.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -373,6 +374,7 @@ async function reapTargets(d: ResourceMonitorDeps, targets: ReapTarget[]): Promi
     const sent = check.signalable.filter((m) => d.signal(m.pid, 'SIGTERM'));
     if (sent.length > 0) {
       reaped.add(ws);
+      mechanismFired('restarts'); // #1048: one per keeper tree reaped
       armed.push({ target, sent });
     }
   }
@@ -597,6 +599,7 @@ export async function sampleTick(d: ResourceMonitorDeps = defaultDeps): Promise<
       for (const e of r.errors) d.warn(`resources: browser pass — ${e}`);
       const byWs = new Map<string, typeof r.stopped>();
       for (const s of r.stopped) byWs.set(s.wsId, [...(byWs.get(s.wsId) ?? []), s]);
+      if (r.stopped.length > 0) mechanismFired('restarts'); // #1048: one per cleanup pass that stopped browsers
       for (const [ws, list] of byWs) {
         try {
           d.browser.notifyOwner(ws, browserStatusText(list)); // ONE bus status per owning member per pass
