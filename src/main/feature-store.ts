@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type Database from 'better-sqlite3';
 import { loadDatabaseCtor } from './bus-binding.ts';
-import { FEATURE_CATALOGUE, FEATURE_IDS, PART_NAMES } from '../shared/feature-catalogue.ts';
+import { FEATURE_CATALOGUE, FEATURE_IDS, PART_NAMES, isCounted } from '../shared/feature-catalogue.ts';
 import { dayOf, daysBefore, durationBucket, EMPLOI_OUTCOMES, EMPLOI_SOURCES, type EmploiOutcome, type EmploiSource, type FeatureStoreRows } from '../shared/feature-report.ts';
 
 export const FEATURE_STORE_FILE = 'feature-usage.sqlite';
@@ -39,13 +39,18 @@ function migrate(db: FeatureDb): void {
   }).immediate();
 }
 
-/** Real counting of a feature starts the first day a store knows it — one added later gets its own date; rebuilt rows never move it. */
+/** Real counting of a feature starts the first day a store sees a counted surface for it, or a real emploi; rebuilt rows never move it. */
 function seedCountedSince(db: FeatureDb, today: string): void {
-  const known = (db.prepare('SELECT count(*) AS n FROM counted_since').get() as { n: number }).n;
-  if (known >= FEATURE_CATALOGUE.length) return;
-  const insert = db.prepare('INSERT OR IGNORE INTO counted_since (feature, day) VALUES (?, ?)');
-  db.transaction(() => FEATURE_CATALOGUE.forEach((f) => insert.run(f.id, today))).immediate();
+  const counted = FEATURE_CATALOGUE.filter(isCounted);
+  const known = new Set((db.prepare('SELECT feature FROM counted_since').all() as { feature: string }[]).map((r) => r.feature));
+  const missing = counted.filter((f) => !known.has(f.id));
+  if (!missing.length) return;
+  db.transaction(() => missing.forEach((f) => insertCountedSince(db, f.id, today))).immediate();
 }
+
+const insertCountedSince = (db: FeatureDb, feature: string, day: string): void => {
+  db.prepare('INSERT OR IGNORE INTO counted_since (feature, day) VALUES (?, ?)').run(feature, day);
+};
 
 function prune(db: FeatureDb, now: number): void {
   const cutoff = daysBefore(now, FEATURE_RETENTION_DAYS);
@@ -120,7 +125,7 @@ export function recordEmploi(
 ): void {
   const now = Date.now();
   const at = x.at ?? now;
-  if (!declared(x) || (x.outcome !== undefined && !EMPLOI_OUTCOMES.includes(x.outcome))) return;
+  if (!declared(x) || !Number.isFinite(new Date(at).getTime()) || (x.outcome !== undefined && !EMPLOI_OUTCOMES.includes(x.outcome))) return;
   const day = dayOf(at);
   if (day < daysBefore(now, FEATURE_RETENTION_DAYS)) return;
   const rebuilt = x.rebuilt === true;
@@ -128,6 +133,7 @@ export function recordEmploi(
     db.prepare('INSERT INTO daily (day, feature, part, source, outcome, rebuilt, n) VALUES (?, ?, ?, ?, ?, ?, 1) ON CONFLICT DO UPDATE SET n = n + 1').run(
       day, x.feature, x.part, x.source, rebuilt ? '' : (x.outcome ?? 'ok'), rebuilt ? 1 : 0,
     );
+    if (!rebuilt) insertCountedSince(db, x.feature, day);
     if (!rebuilt && x.durationMs !== undefined && Number.isFinite(x.durationMs)) {
       db.prepare('INSERT INTO durations (day, feature, part, bucket, n) VALUES (?, ?, ?, ?, 1) ON CONFLICT DO UPDATE SET n = n + 1').run(day, x.feature, x.part, durationBucket(x.durationMs));
     }
@@ -136,8 +142,9 @@ export function recordEmploi(
 
 export function recordAbandon(home: string, x: { feature: string; part: string; source: EmploiSource; at?: number }): void {
   const now = Date.now();
-  if (!declared(x)) return;
-  const day = dayOf(x.at ?? now);
+  const at = x.at ?? now;
+  if (!declared(x) || !Number.isFinite(new Date(at).getTime())) return;
+  const day = dayOf(at);
   if (day < daysBefore(now, FEATURE_RETENTION_DAYS)) return;
   write(home, now, (db) => {
     db.prepare('INSERT INTO abandons (day, feature, part, source, n) VALUES (?, ?, ?, ?, 1) ON CONFLICT DO UPDATE SET n = n + 1').run(day, x.feature, x.part, x.source);

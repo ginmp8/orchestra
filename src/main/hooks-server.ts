@@ -1,4 +1,5 @@
 import { hookBodyCap } from '../shared/hook-body-cap.ts';
+import { thrownIsRefusal } from '../shared/feature-report.ts';
 import { hostSocketName } from '../shared/host-socket-name.ts';
 import { closeAllWatchStreams, startWatchStream } from './watch-host.ts';
 import { watchHostDeps } from './watch-wiring.ts';
@@ -664,7 +665,7 @@ export async function startHooksServer(): Promise<void> {
           }
         } catch (e) {
           log.error(`hook route ${route} failed`, e);
-          send(200, { ok: false, error: e instanceof Error ? e.message : 'internal error', failed: true });
+          send(200, { ok: false, error: e instanceof Error ? e.message : 'internal error', ...(thrownIsRefusal(e) ? {} : { failed: true }) });
         }
       })();
     });

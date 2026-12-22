@@ -78,6 +78,13 @@ export interface FeatureReport {
   unreadable?: boolean;
 }
 
+/** A handler that said no (the product's own plain `Error`) vs something that broke (system / child-process / programming error). */
+export function thrownIsRefusal(e: unknown): boolean {
+  if (!(e instanceof Error)) return false;
+  if (e.constructor.name.endsWith('Refusal')) return true;
+  return e.constructor === Error && (e as { code?: unknown }).code === undefined && !/\bfail(ed|s|ure)?\b|timed? ?out/i.test(e.message);
+}
+
 const tally = (): Tally => ({ ok: 0, refused: 0, failed: 0, abandoned: 0, rebuilt: 0 });
 
 function median(histogram: Record<string, number>, count: number): number | null {

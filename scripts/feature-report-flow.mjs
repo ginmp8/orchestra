@@ -93,6 +93,11 @@ await step('one_call', async () => {
   const { r, d } = await counted(() => cli(['workspace', 'create-scratch', '--json']));
   clause('one_call', r.code === 0 && callRequests === before + 1 && total(d) === 1 && d['workspace create-scratch']?.ok === 1 && d['workspace create-scratch'].feature === 'scratch-workspace', { r: r.code, d });
 });
+await step('one_settings', async () => {
+  const before = callRequests;
+  const { r, d } = await counted(() => cli(['settings', 'set', 'bloc-html', 'off']));
+  clause('one_settings', r.code === 0 && callRequests > before && total(d) === 1 && d['settings set-bloc-html']?.ok === 1 && d['settings set-bloc-html'].feature === 'bloc-html', { r, d });
+});
 await step('one_offline', async () => {
   const before = callRequests;
   const { r, d } = await counted(() => cli(['bus', 'check']));
@@ -167,6 +172,12 @@ await step('refused_parse', async () => {
   const { r, d } = await counted(() => cli(['workspace', 'archive']));
   clause('refused_parse', r.code === 2 && total(d) === 1 && d['workspace archive']?.refused === 1, { r, d });
 });
+await step('refused_thrown', async () => {
+  // the handler itself says no (a plain throw), after the route accepted the call
+  const before = callRequests;
+  const { r, d } = await counted(() => cli(['agent', 'permission-mode', ws().id, 'nonsense']));
+  clause('refused_thrown', r.code !== 0 && callRequests === before + 1 && total(d) === 1 && d['agent permission-mode']?.refused === 1, { r, d });
+});
 await step('failed_handler', async () => {
   const scratch = path.join(home, 'scratch');
   fs.renameSync(scratch, `${scratch}.kept`);
@@ -191,7 +202,9 @@ await step('never_used', async () => {
   const fork = rep.features.find((f) => f.id === 'fork');
   const zero = ['7', '30', '90'].every((w) => fork.windows[w].ok + fork.windows[w].refused + fork.windows[w].failed === 0);
   const text = (await cli(['feature', 'report'])).stdout;
-  clause('never_used', rep.features.length === 55 && zero && fork.lastUse === null && rep.features.every((f) => f.countedSince === today)
+  const veille = rep.features.find((f) => f.id === 'veille'); // nothing counts it yet: never claimed as counted
+  clause('never_used', rep.features.length === 55 && zero && fork.lastUse === null && fork.countedSince === today && veille.countedSince === null
+    && /Veille \[veille\] — 0 ok, 0 refused, 0 failed \(7\/30\/90d\), never used, not counted yet/.test(text)
     && new RegExp(`Fork \\[fork\\] — 0 ok, 0 refused, 0 failed \\(7/30/90d\\), never used, counted since ${today}`).test(text), { n: rep.features.length, countedSince: fork.countedSince });
 });
 

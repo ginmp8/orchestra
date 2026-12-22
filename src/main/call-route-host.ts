@@ -3,6 +3,7 @@
 // CLI_REGISTRY entry, validates the args against the entry, calls the existing handler table (`apiHandlers`), and journals every WRITE (c-journal).
 // Authority: any caller acts as the human — the two later refusals (self-approval, secret in argv) are added by their tickets at the `// REFUSALS` seam.
 import { registryEntryForMethod, type CliArg, type CliRegistryEntry } from '../shared/cli-registry.ts';
+import { thrownIsRefusal } from '../shared/feature-report.ts';
 import { resolveWorkspaceRef, type WorkspaceRefCandidate } from '../shared/workspace-ref.ts';
 
 export interface CallRefusalCtx { callerWs: string; target: string | null; method: string; entry: CliRegistryEntry; args: readonly unknown[] }
@@ -174,7 +175,7 @@ export async function callRouteReply(msg: Record<string, unknown>, deps: CallRou
     if (failure) return finish({ ok: false, error: failure }, target);
     return finish({ ok: true, result: result === undefined ? null : JSON.parse(JSON.stringify(result)) }, target);
   } catch (e) {
-    return finish({ ok: false, error: e instanceof Error ? e.message : String(e), failed: true }, target);
+    return finish({ ok: false, error: e instanceof Error ? e.message : String(e), ...(thrownIsRefusal(e) ? {} : { failed: true as const }) }, target);
   }
 }
 

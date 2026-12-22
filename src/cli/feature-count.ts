@@ -1,7 +1,10 @@
 // #1045 (spec #1044) — the CLI dispatch is where a command is counted, ONCE: neither `/call` nor the host handler it runs counts it.
 // `runCli` starts one counter per process and finishes it with the exit status; a verb that waits by design is recorded with no duration.
 import { performance } from 'node:perf_hooks';
+import { WAIT_TIMEOUT_EXIT_CODE } from '../shared/cli-exit-codes.ts';
 import { journalHome } from '../shared/call-journal-file.ts';
+import { registryEntryForMethod } from '../shared/cli-registry.ts';
+import { findSettingsKey } from '../shared/cli-settings-keys.ts';
 import { partOf, type PartRef } from '../shared/feature-catalogue.ts';
 import type { EmploiOutcome, EmploiSource } from '../shared/feature-report.ts';
 import { recordEmploi } from '../main/feature-store.ts';
@@ -12,7 +15,7 @@ export const HOOK_ENV = 'ORCHESTRA_FROM_HOOK';
 /** Set by the host on a no-agent command: the workspace whose own commands (and the verbs they run) are the host's. */
 export const BOUCLE_ENV = 'ORCHESTRA_BOUCLE_WS';
 
-const WAITS_BY_DESIGN: ReadonlySet<string> = new Set(['agent wait', 'bus ask', 'fanout run', 'fanout run-deferred', 'fanout plan', 'fanout contract-plan', 'fanout deliver', 'account login']);
+const WAITS_BY_DESIGN: ReadonlySet<string> = new Set(['agent wait', 'fanout run', 'fanout run-deferred', 'fanout plan', 'fanout contract-plan', 'fanout deliver', 'account login']);
 const waits = (name: string): boolean => name.startsWith('watch ') || WAITS_BY_DESIGN.has(name);
 
 export function emploiSource(env: NodeJS.ProcessEnv): EmploiSource | null {
@@ -20,6 +23,14 @@ export function emploiSource(env: NodeJS.ProcessEnv): EmploiSource | null {
   const ws = (env.ORCHESTRA_WS_ID || env.ORCHESTRA_WS_ID_IDENTITY || '').trim();
   if (!ws) return 'human';
   return env[BOUCLE_ENV] === ws ? 'host' : 'agent';
+}
+
+/** The registry verb of the host method a settings key reads / writes; only catalogue words come back, never the typed key. */
+function settingsVerb(verb: 'get' | 'set' | 'clear', typed: string | undefined): string | null {
+  const k = typed === undefined ? undefined : findSettingsKey(typed);
+  const method = !k ? null : verb === 'get' ? k.getMethod : verb === 'set' ? k.setMethod : !k.secret ? null : k.form === 'kind' ? k.setMethod : 'clearLinearKey';
+  const entry = method ? registryEntryForMethod(method) : undefined;
+  return entry ? `${entry.noun} ${entry.verb}` : null;
 }
 
 /** `<noun> <verb>` as the catalogue spells it, or null for a help request / a call that names no verb. */
@@ -32,6 +43,7 @@ export function commandName(argv: readonly string[]): string | null {
   const verb = second === undefined || second.startsWith('-') ? (noun === 'account' || noun === 'repo' ? 'list' : null) : second;
   if (verb === null || verb === 'help') return null;
   if (noun === 'browser') return 'browser *';
+  if (noun === 'settings' && (verb === 'get' || verb === 'set' || verb === 'clear')) return settingsVerb(verb, rest.find((a) => a !== '--json')) ?? `${noun} ${verb}`;
   if (noun === 'fanout' && verb === 'run' && rest.some((a) => /^--(not-before|after-closed)(=|$)/.test(a))) return 'fanout run-deferred';
   return `${noun} ${verb}`;
 }
@@ -46,6 +58,7 @@ export function noteCliOutcome(outcome: 'refused' | 'failed'): void {
 export function outcomeOf(name: string, code: number, thrown: 'none' | 'fail' | 'exit' | 'crash'): EmploiOutcome {
   if (code === 0) return 'ok';
   if (thrown === 'crash') return 'failed';
+  if (code === WAIT_TIMEOUT_EXIT_CODE && name === 'agent wait') return 'ok'; // `--timeout` expired is the wait's answer
   if (code === 2) return name === 'workspace verify-landed' ? 'ok' : 'refused'; // NOT LANDED is an answer
   if (code === 3 && name.startsWith('fanout run')) return 'ok'; // the Boucle ran; tickets parked
   if (code === 4) return 'refused'; // paused

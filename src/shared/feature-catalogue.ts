@@ -98,14 +98,14 @@ export const FEATURE_CATALOGUE: readonly Feature[] = [
   feature(21, 'handoff', 'Handoff', { cli: 'agent handoff' }),
   // ── Code
   feature(22, 'diff-review', 'Diff and review',
-    { host: 'getReviewDiff getStagedDiff applyReviewPatch sendReviewToAgent', cli: 'review stats, review diff, review staged-diff, review apply-patch, review send, workspace set-base' },
-    { host: 'getDiffStats' }),
+    { host: 'applyReviewPatch sendReviewToAgent', cli: 'review stats, review diff, review staged-diff, review apply-patch, review send, workspace set-base' },
+    { host: 'getDiffStats getReviewDiff getStagedDiff' }),
   feature(23, 'ci-checks', 'CI checks', { host: 'fixChecks', cli: 'review checks, review fix-checks' }, { host: 'findChecks' }),
   feature(24, 'switch-branch', 'Switch branch', { host: 'switchBranch', cli: 'review branches, review switch-branch' }, { host: 'listBranches' }),
   feature(25, 'repo-scripts', 'Repo scripts',
     { host: 'setRepoScripts retrySetup', frontend: 'runScriptStart runScriptStop', cli: 'repo scripts, repo set-scripts, repo setup-retry, repo setup-log' },
     { host: 'getRepoScripts readSetupLog', frontend: 'runScriptScrollback runScriptStatus' }),
-  feature(26, 'neovim', 'Neovim', { frontend: 'nvimStart' }),
+  feature(26, 'neovim', 'Neovim', {}, { frontend: 'nvimStart' }),
   feature(27, 'repo-sync', 'Repo sync',
     { host: 'syncRepoBase setRepoDefaultBranch', cli: 'repo sync, repo sync-states, repo branches, repo default-branch, watch repo-sync-state' },
     { host: 'listRepoSyncStates listRepoBranches' }),
@@ -130,7 +130,7 @@ export const FEATURE_CATALOGUE: readonly Feature[] = [
     { frontend: 'browserNavigate browserBack browserForward browserReload browserTabNew browserTabActivate browserTabClose', cli: 'browser *' },
     { frontend: 'browserShow browserHide browserSetBounds browserState' }),
   feature(35, 'browser-profiles', 'Profils navigateur', { frontend: 'browserProfileCreate browserProfileRename browserProfileDelete browserProfileAttach' }, { frontend: 'browserProfiles' }),
-  feature(36, 'design-mode', 'Design mode', { frontend: 'browserDesignArm' }, { frontend: 'browserDesignDisarm browserDesignPoll' }),
+  feature(36, 'design-mode', 'Design mode', {}, { frontend: 'browserDesignArm browserDesignDisarm browserDesignPoll' }),
   feature(37, 'linear-tickets', 'Linear tickets',
     {
       host: 'removeTicket spawnFromTicket saveLinearKey clearLinearKey',
@@ -218,6 +218,11 @@ const INDEX = new Map<string, PartRef>([
 export function partOf(surface: FeatureSurface, name: string): PartRef | undefined {
   return INDEX.get(`${surface} ${name}`);
 }
+
+/** The surfaces counted today; #1046 / #1047 add theirs. A feature with no `act` part on one of them is « not counted yet ». */
+export const COUNTED_SURFACES: ReadonlySet<FeatureSurface> = new Set(['cli']);
+
+export const isCounted = (f: Feature): boolean => f.parts.some((p) => p.kind === 'act' && COUNTED_SURFACES.has(p.surface));
 
 export const FEATURE_IDS: ReadonlySet<string> = new Set(FEATURE_CATALOGUE.map((f) => f.id));
 

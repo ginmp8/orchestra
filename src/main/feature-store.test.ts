@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { FEATURE_GAPS_FILE, FEATURE_STORE_FILE, openFeatureStore, readFeatureRows, recordAbandon, recordEmploi } from './feature-store.ts';
 import { FEATURE_CATALOGUE } from '../shared/feature-catalogue.ts';
-import { buildFeatureReport, dayOf } from '../shared/feature-report.ts';
+import { buildFeatureReport, dayOf, thrownIsRefusal } from '../shared/feature-report.ts';
 
 const DAY = 86_400_000;
 const home = () => fs.mkdtempSync(path.join(os.tmpdir(), 'feature-store-'));
@@ -65,4 +65,30 @@ test('never throws: a store that cannot be opened records the day as a gap, once
   const file = path.join(home(), 'a-file');
   fs.writeFileSync(file, '');
   assert.doesNotThrow(() => recordEmploi(file, { feature: 'bus', part: 'bus send', source: 'human' }));
+});
+
+test('a feature nothing counts yet has no countedSince until a real emploi; a rebuilt row starts nothing', () => {
+  const h = home();
+  openFeatureStore(h).close();
+  assert.equal(reportOf(h, 'voice').countedSince, null);
+  recordEmploi(h, { feature: 'voice', part: 'voiceStart', source: 'human', rebuilt: true });
+  assert.equal(reportOf(h, 'voice').countedSince, null);
+  recordEmploi(h, { feature: 'voice', part: 'voiceStart', source: 'human' });
+  assert.equal(reportOf(h, 'voice').countedSince, dayOf(Date.now()));
+});
+
+test('a bad `at` is dropped, never thrown', () => {
+  const h = home();
+  assert.doesNotThrow(() => recordEmploi(h, { feature: 'bus', part: 'bus send', source: 'agent', at: NaN }));
+  assert.doesNotThrow(() => recordAbandon(h, { feature: 'bus', part: 'bus send', source: 'agent', at: NaN }));
+  assert.equal(reportOf(h, 'bus').windows[90].ok, 0);
+});
+
+test('a thrown refusal and a breakage are told apart', () => {
+  class SeatRefusal extends Error {}
+  assert.equal(thrownIsRefusal(new Error('run en pause — orchestra run resume --run x')), true);
+  assert.equal(thrownIsRefusal(new SeatRefusal('no seat')), true);
+  assert.equal(thrownIsRefusal(Object.assign(new Error('ENOTDIR'), { code: 'ENOTDIR' })), false);
+  assert.equal(thrownIsRefusal(new TypeError('x is not a function')), false);
+  assert.equal(thrownIsRefusal(new Error('git worktree add failed: …')), false);
 });
