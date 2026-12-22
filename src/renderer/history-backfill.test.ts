@@ -192,3 +192,16 @@ test('a text still streaming live but complete on disk keeps the live row, so th
   const merged = { ...live, messages: mergeHistoryIntoLive(history.slice(0, 2), live.messages) };
   assert.deepEqual(shown(foldEvents(merged, events.slice(2)).messages), WHOLE);
 });
+
+test('merge: reasoning the live fold already shows is not repeated from disk, even with no user turn to cut at', () => {
+  const history = [
+    { id: 'h1', role: 'user', text: 'old', rewindId: 'u-old' },
+    { id: 'h2', role: 'assistant', messageId: 'm1', reasoning: 'Checking the fold.\n\n' },
+    { id: 'h3', role: 'assistant', messageId: 'm1', text: 'Done.' },
+  ];
+  const live = [
+    { id: 'l2', role: 'assistant', messageId: 'm1', reasoning: 'Checking the fold.' },
+    { id: 'l3', role: 'assistant', messageId: 'm1', text: 'Done.' },
+  ];
+  assert.deepEqual(mergeHistoryIntoLive(history, live).map((m) => m.id), ['h1', 'l2', 'l3']);
+});

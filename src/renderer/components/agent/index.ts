@@ -15,7 +15,7 @@ export { ToolCard } from './ToolCard';
 export { LocalCommandCard } from './LocalCommandCard';
 export { ToolGroup } from './ToolGroup';
 export { ToolDiff } from './ToolDiff';
-export { ThinkingIndicator } from './ThinkingIndicator';
+export { ReasoningRow } from './ReasoningRow';
 export { Collapsible } from './Collapsible';
 export { CodeBlock } from './CodeBlock';
 export { MarkdownView } from './MarkdownView';

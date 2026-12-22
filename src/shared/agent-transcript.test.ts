@@ -716,3 +716,17 @@ test('rewind history: a cut parked but not yet applied (no send since the rewind
   // A cut the (tail-windowed) text does not contain hides nothing rather than everything.
   assert.deepEqual(transcriptToEvents(jsonl, ctx(), null, 'not-in-window').filter((e) => e.type === 'user-message').length, 3);
 });
+
+test('transcript: a reasoning summary is restored with its duration; an empty thinking block shows nothing', () => {
+  const at = (s: number) => new Date(Date.UTC(2026, 11, 22, 10, 0, s)).toISOString();
+  const jsonl = lines([
+    { type: 'user', uuid: 'u1', timestamp: at(0), message: { role: 'user', content: 'Why?' } },
+    { type: 'assistant', uuid: 'a1', timestamp: at(4), message: { id: 'm1', role: 'assistant', content: [{ type: 'thinking', thinking: 'Checking.\n\n', signature: 'x' }] } },
+    { type: 'assistant', uuid: 'a2', timestamp: at(5), message: { id: 'm2', role: 'assistant', content: [{ type: 'thinking', thinking: '', signature: 'x' }] } },
+    { type: 'assistant', uuid: 'a3', timestamp: at(6), message: { id: 'm2', role: 'assistant', content: [{ type: 'text', text: 'Because.' }] } },
+  ]);
+  const s = foldEvents(emptySession('ws1'), transcriptToEvents(jsonl, ctx()));
+  assert.equal(s.messages.length, 3);
+  const m = s.messages[1];
+  assert.deepEqual([m.reasoning, m.reasoningMs, m.messageId, m.thinking], ['Checking.\n\n', 4_000, 'm1', false]);
+});

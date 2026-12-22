@@ -89,11 +89,15 @@ export function dropLiveEchoes<T extends EchoRow>(history: readonly T[], live: r
   return history.filter((m) => !(isEchoable(m) && seen.has(echoKey(m))));
 }
 
-type TurnRow = EchoRow & { id: string; rewindId?: string; messageId?: string };
+type TurnRow = EchoRow & { id: string; rewindId?: string; messageId?: string; reasoning?: string };
 
 /** Same assistant text block, live and on disk: same API message, and the live text is a piece of the disk text (all of it, its head while still streaming, or its tail when the window attached mid-block). */
 const sameTextBlock = (h: TurnRow, l: TurnRow): boolean =>
   h.role === 'assistant' && l.role === 'assistant' && !!h.messageId && h.messageId === l.messageId && !!l.text?.trim() && !!h.text?.includes(l.text.trim());
+
+/** Same reasoning block, live and on disk. Its live text can only be the disk text or its head. */
+const sameReasoning = (h: TurnRow, l: TurnRow): boolean =>
+  !!h.messageId && h.messageId === l.messageId && !!l.reasoning?.trim() && !!h.reasoning?.includes(l.reasoning.trim());
 
 /** The first history row the live fold also holds: from there on, history is the live fold's own rows read back off disk (their ids differ by design). A user turn is known by `rewindId` (the transcript
  *  uuid); a turn nobody typed (Monitor event, background task end) has no user row, so its assistant text is known by `messageId`. Tool rows need no key: their id is the tool id on both sides. */
@@ -105,6 +109,7 @@ function sharedFrom(history: readonly TurnRow[], live: readonly TurnRow[]): { cu
     if (h.role === 'user' && h.rewindId && liveTurns.has(h.rewindId)) return { cut };
     const liveRow = liveTexts.find((l) => sameTextBlock(h, l));
     if (liveRow) return { cut, liveRow };
+    if (h.reasoning && liveTexts.some((l) => sameReasoning(h, l))) return { cut };
   }
   return { cut: history.length };
 }

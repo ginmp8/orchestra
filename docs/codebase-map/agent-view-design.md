@@ -102,9 +102,9 @@ motion `--av-ease{,-out}`, type `--av-fs-*` / `--av-lh-prose` / `--av-measure` /
 
 ### The live edge (signature)
 
-While the agent works, the view breathes: the streaming/thinking message's rail
-glows (`av-breathe` on the `::before` rail, keyed off `:has(.av-cursor)` /
-`:has(.av-thinking)`), "Thinking…"/"Working…" shimmer (`av-shimmer`,
+While the agent works, the view breathes: the streaming message's rail
+glows (`av-breathe` on the `::before` rail, keyed off `:has(.av-cursor)`), the open
+reasoning row's glyph pulses, "Working…" shimmers (`av-shimmer`,
 background-clip text), the running tool card's accent-tinted border/icon, and the
 enabled interrupt dot pulses (`av-pulse`) — tool rows and tool cards carry no
 status dot of their own. Turn end goes still. Row entrance (`av-enter`) animates
@@ -388,9 +388,10 @@ Markdown
 scale, in `em`: 1.45 / 1.22 / 1.08 / 1 / 0.86 / 0.8, h5–h6 as dimmed uppercase labels). h2 has a plain hairline
 under it, h3 a 3px tick via `::before` (the h3 rule is `display:flex` to lay it out); list markers are grey.
 
-Thinking (`ThinkingIndicator.tsx`): `.av-thinking` > `.av-thinking-dots` >
-`.av-thinking-dot` ×3 + `.av-thinking-label`. (Indicator, not a text panel —
-Phase 0 finding #1: Opus redacts cleartext thinking.)
+Reasoning (`ReasoningRow.tsx`, text helpers `reasoning-util.ts`): `.av-reasoning` (`.av-reasoning-live` while the
+block is open) > `.av-reasoning-head` (glyph ✻ · title « Thinking » / « Thought 5s » · one-line summary) +
+`.av-reasoning-body` once clicked. Same 24px rhythm and glyph column as the tool lines. Chosen over an inline narration
+and a side column: branch `prototype/reasoning`.
 
 Collapsible (`Collapsible.tsx` — every tool card wraps one): `.av-collapsible`
 (`.av-open`/`.av-closed`) > `.av-collapsible-header` (button) > `.av-caret`

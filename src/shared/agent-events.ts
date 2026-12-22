@@ -450,7 +450,7 @@ function normalizeStreamEvent(ctx: NormalizeContext, ev: RawStreamEvent): AgentE
           type: 'block-start',
           index,
           kind: blockType,
-          ...(blockType === 'text' && ctx.streamMessageId ? { messageId: ctx.streamMessageId } : {}),
+          ...(blockType !== 'tool_use' && ctx.streamMessageId ? { messageId: ctx.streamMessageId } : {}),
           ...(blockType === 'tool_use' && typeof cb?.id === 'string' ? { toolUseId: cb.id } : {}),
           ...(blockType === 'tool_use' && typeof cb?.name === 'string' ? { name: cb.name } : {}),
         }),
@@ -474,24 +474,10 @@ function normalizeStreamEvent(ctx: NormalizeContext, ev: RawStreamEvent): AgentE
     } else if (d.type === 'input_json_delta' && typeof d.partial_json === 'string') {
       out.push(stamp(ctx, { type: 'tool-input-delta', index, partialJson: d.partial_json }));
     }
-    // thinking_delta text was empty on Opus 4.8 under the OLD thinking config
-    // (`{type:'enabled',budgetTokens}`) — spike b, reproduced 4x with text_delta
-    // flowing alongside as a positive control (docs/spikes/phase0-sdk-findings.md).
-    //
-    // SCOPE, re-checked 2026-08-05 against the current streaming docs: that is
-    // the documented behaviour of `thinking.display: "omitted"` ("no
-    // thinking_delta events are sent; the block opens, receives a single
-    // signature_delta, and closes") — NOT a platform invariant. The config is
-    // now `{type:'adaptive', display:'summarized'|'omitted'}`, and the docs show
-    // thinking_delta carrying real cleartext under "summarized".
-    //
-    // So the spike's observation stands for the config it tested; its
-    // generalization ("a live thinking-stream panel is not achievable") is
-    // UNVERIFIED on today's models/config. Emitting no text event is still the
-    // correct DEFAULT — an empty string must never render as a thinking bubble —
-    // but if a readable thinking stream is wanted, the thing to test is passing
-    // `display:'summarized'` and confirming non-empty deltas BEFORE building UI
-    // on it. Until then the thinking-start indicator (above) is the whole UI.
+    // Empty chunks are real (the default display sends one, summaries open with one): no event, so no empty row.
+    else if (d.type === 'thinking_delta' && typeof d.thinking === 'string' && d.thinking) {
+      out.push(stamp(ctx, { type: 'thinking-delta', index, text: d.thinking }));
+    }
     return out;
   }
 
@@ -1458,6 +1444,13 @@ function findByIndex(messages: RenderMessage[], index: number): number {
   return -1;
 }
 
+/** Past this the gap is idle time (a turn nobody typed starts from the previous turn's last line on disk), not reasoning. */
+const MAX_REASONING_MS = 10 * 60_000;
+function reasoningMs(from: number | undefined, to: number): number | undefined {
+  const ms = from === undefined ? NaN : to - from;
+  return ms > 0 && ms <= MAX_REASONING_MS ? ms : undefined;
+}
+
 /** turn-end closes blocks the stream never `block-stop`ped, else `done` stays false and the typewriter
  *  rAF loops 60/s forever (#198 T9 F4); clearing `index` stops a stray turn-2 delta absorbing into them. */
 function closeOpenBlocks(messages: RenderMessage[]): RenderMessage[] {
@@ -1524,12 +1517,8 @@ export function foldEvent(session: AgentSession, event: AgentEvent): AgentSessio
           toolUse: { toolUseId: event.toolUseId ?? '', name: event.name ?? '', inputJson: '' },
         });
       } else if (event.kind === 'thinking') {
-        // Thinking text was empty on Opus 4.8 under the old thinking config
-        // (spike b) — the message is a pure indicator, so it gets NO `text`
-        // slot, only the boolean flag. See normalizeStreamEvent's thinking note
-        // for the scope of that finding (it describes `display:'omitted'`, not
-        // every model/config) and what to test before building a text UI here.
-        messages.push({ id, role: 'assistant', index: event.index, at: event.at, thinking: true });
+        // No `text` slot: a summary, if one comes, lands in `reasoning`.
+        messages.push({ id, role: 'assistant', index: event.index, at: event.at, thinking: true, ...(event.messageId ? { messageId: event.messageId } : {}) });
       } else {
         messages.push({ id, role: 'assistant', index: event.index, at: event.at, text: '', ...(event.messageId ? { messageId: event.messageId } : {}) });
       }
@@ -1550,6 +1539,14 @@ export function foldEvent(session: AgentSession, event: AgentEvent): AgentSessio
       } else {
         messages[i] = { ...messages[i], thinking: true };
       }
+      return { ...next, messages };
+    }
+
+    case 'thinking-delta': {
+      const messages = [...next.messages];
+      const i = findByIndex(messages, event.index);
+      if (i === -1) return next; // the window attached mid-block: the disk row has the whole summary
+      messages[i] = { ...messages[i], reasoning: (messages[i].reasoning ?? '') + event.text };
       return { ...next, messages };
     }
 
@@ -1607,8 +1604,9 @@ export function foldEvent(session: AgentSession, event: AgentEvent): AgentSessio
         // Clearing `index` retires the block from findByIndex: SDK block
         // indexes reset every turn, so a closed turn-1 block must never absorb
         // a stray turn-2 delta arriving before its own block-start.
-        messages[i] = { ...messages[i], thinking: false, done: true, index: undefined };
-        return { ...next, messages };
+        const ms = messages[i].reasoning ? reasoningMs(next.lastStepAt ?? messages[i].at, event.at) : undefined;
+        messages[i] = { ...messages[i], thinking: false, done: true, index: undefined, ...(ms !== undefined ? { reasoningMs: ms } : {}) };
+        return { ...next, messages, lastStepAt: event.at };
       }
       return next;
     }
@@ -1677,7 +1675,7 @@ export function foldEvent(session: AgentSession, event: AgentEvent): AgentSessio
           },
           done: true,
         };
-        return { ...next, messages };
+        return { ...next, messages, lastStepAt: event.at };
       }
       // Result with no known tool_use (out-of-order or missed tool-use): create
       // a standalone tool message so the result still shows.
@@ -1786,6 +1784,7 @@ export function foldEvent(session: AgentSession, event: AgentEvent): AgentSessio
         messages,
         running: true,
         turnStartedAt: event.at,
+        lastStepAt: event.at,
         liveOutputChars: 0,
         statusNotice: undefined,
         liveThinkingTokens: undefined,
@@ -1856,6 +1855,7 @@ export function foldEvent(session: AgentSession, event: AgentEvent): AgentSessio
         // The turn is over — stop the live clock; the footer now reads the exact
         // duration/token usage off `lastTurn` instead of the live estimate.
         turnStartedAt: undefined,
+        lastStepAt: undefined,
         // A finished turn resolves any still-pending permission prompts (the
         // turn cannot end with a live canUseTool call outstanding) — and with
         // them every other parked answerable, which the manager sweeps on the

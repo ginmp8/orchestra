@@ -124,7 +124,7 @@ test('normalize: input_json_delta → tool-input-delta on its own index', () => 
   });
 });
 
-// ─── normalize: thinking is a boolean indicator, NOT text (spike b) ──────────
+// ─── normalize: thinking ─────────────────────────────────────────────────────
 
 test('normalize: thinking content_block_start → block-start + thinking-start', () => {
   const evs = normalizeSdkMessage(
@@ -137,7 +137,7 @@ test('normalize: thinking content_block_start → block-start + thinking-start',
   );
 });
 
-test('normalize: thinking_delta (empty text, redacted) produces NO text event', () => {
+test('normalize: an empty thinking_delta produces no event', () => {
   const evs = normalizeSdkMessage(
     {
       type: 'stream_event',
@@ -146,6 +146,15 @@ test('normalize: thinking_delta (empty text, redacted) produces NO text event', 
     ctx(),
   );
   assert.deepEqual(evs, []);
+});
+
+test('normalize: a thinking_delta with a summary → thinking-delta', () => {
+  const [ev] = normalizeSdkMessage(
+    { type: 'stream_event', event: { type: 'content_block_delta', index: 2, delta: { type: 'thinking_delta', thinking: 'Checking.' } } },
+    ctx(),
+  );
+  assert.equal(ev.type, 'thinking-delta');
+  assert.deepEqual({ index: (ev as { index: number }).index, text: (ev as { text: string }).text }, { index: 2, text: 'Checking.' });
 });
 
 test('normalize: text/tool block-start → block-start only', () => {
@@ -656,6 +665,41 @@ test('fold: session/remote-control surfaces an enable error without going active
   assert.equal(s.remoteControl?.error, 'Remote Control is disabled by your organization.');
 });
 
+// ─── fold: reasoning summary ─────────────────────────────────────────────────
+
+const thinkingBlock = (startAt: number, stopAt: number, text = 'Checking the fold.'): AgentEvent[] => [
+  { type: 'block-start', index: 0, kind: 'thinking', seq: 10, at: startAt },
+  { type: 'thinking-start', index: 0, seq: 11, at: startAt },
+  ...(text ? [{ type: 'thinking-delta', index: 0, text, seq: 12, at: stopAt } as AgentEvent] : []),
+  { type: 'block-stop', index: 0, seq: 13, at: stopAt },
+];
+
+test('fold: a summary lands in reasoning, timed from the previous step (the block opens late)', () => {
+  const s = foldEvents(emptySession('ws1'), [
+    { type: 'user-message', text: 'go', seq: 1, at: 1_000 } as AgentEvent,
+    { type: 'tool-use', toolUseId: 't1', name: 'Read', input: {}, seq: 2, at: 2_000 } as AgentEvent,
+    { type: 'tool-result', toolUseId: 't1', content: 'x', isError: false, nonExecutionKind: null, seq: 3, at: 3_000 } as AgentEvent,
+    ...thinkingBlock(5_000, 7_000),
+  ]);
+  const m = s.messages.at(-1)!;
+  assert.deepEqual([m.thinking, m.done, m.text, m.reasoning, m.reasoningMs], [false, true, undefined, 'Checking the fold.', 4_000]);
+});
+
+test('fold: no summary → no reasoning and no duration', () => {
+  const m = foldEvents(emptySession('ws1'), thinkingBlock(5_000, 7_000, '')).messages.at(-1)!;
+  assert.equal('reasoning' in m || 'reasoningMs' in m, false);
+});
+
+test('fold: idle time before a turn nobody typed is never counted as reasoning', () => {
+  const HOUR = 3_600_000;
+  const prompt = { type: 'user-message', text: 'go', seq: 1, at: 1_000 } as AgentEvent;
+  // On disk there is no turn-end between the two turns: the gap is too long to be reasoning.
+  assert.equal(foldEvents(emptySession('ws1'), [prompt, ...thinkingBlock(HOUR, HOUR + 2_000)]).messages.at(-1)!.reasoningMs, undefined);
+  // Live, turn-end resets the clock: only the block itself counts.
+  const end = { type: 'turn-end', sessionId: 'S', seq: 2, at: 2_000 } as AgentEvent;
+  assert.equal(foldEvents(emptySession('ws1'), [prompt, end, ...thinkingBlock(60_000, 62_000)]).messages.at(-1)!.reasoningMs, 2_000);
+});
+
 // ─── fold: thinking indicator ────────────────────────────────────────────────
 
 test('fold: thinking block sets and clears the boolean indicator', () => {
@@ -666,7 +710,7 @@ test('fold: thinking block sets and clears the boolean indicator', () => {
   let s = foldEvents(emptySession('ws1'), evs);
   const think = s.messages.find((m) => m.index === 0)!;
   assert.equal(think.thinking, true);
-  assert.equal(think.text, undefined, 'thinking carries NO text (redacted)');
+  assert.equal(think.text, undefined, 'reasoning never lands in text');
   // block-stop clears the indicator AND retires the block's index (closed
   // blocks must not absorb next-turn deltas at the same index).
   s = foldEvent(s, normalizeSdkMessage({ type: 'stream_event', event: { type: 'content_block_stop', index: 0 } }, { seq: 99, now: () => 1 })[0]);

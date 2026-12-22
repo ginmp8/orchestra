@@ -335,48 +335,8 @@ h6.av-md-h { font-size: 11px; }
   flex: none;
 }
 
-/* ── Thinking indicator ──────────────────────────────────────────────────── */
-.av-thinking {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2, 8px);
-  padding: 4px 0;
-  color: var(--text-dim, #8b95a7);
-  font-size: 12px;
-  font-style: italic;
-}
-.av-thinking-dots {
-  display: inline-flex;
-  gap: 3px;
-}
-.av-thinking-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--accent, #6ea8ff);
-  animation: av-thinking-pulse 1.2s ease-in-out infinite;
-}
-.av-thinking-dot:nth-child(2) {
-  animation-delay: 0.18s;
-}
-.av-thinking-dot:nth-child(3) {
-  animation-delay: 0.36s;
-}
-@keyframes av-thinking-pulse {
-  0%,
-  80%,
-  100% {
-    opacity: 0.25;
-    transform: scale(0.8);
-  }
-  40% {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
 @media (prefers-reduced-motion: reduce) {
-  .av-cursor,
-  .av-thinking-dot {
+  .av-cursor {
     animation: none;
   }
 }

@@ -36,7 +36,7 @@
 /* ── Assistant prose: no rail spine, no breathing glow (rail is already off in
  *    the theme; this belts-and-braces kills any residual glow on ::before). ──*/
 .av-view .av-message::before,
-.av-view .av-message:is(:has(.av-cursor), :has(.av-thinking))::before {
+.av-view .av-message:has(.av-cursor)::before {
   animation: none;
   box-shadow: none;
 }

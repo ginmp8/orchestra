@@ -3,7 +3,7 @@ import type { RenderMessage } from '../../../shared/types';
 import { MarkdownView } from './MarkdownView';
 import { useBlocHtmlEnabled } from './bloc-html-enabled';
 import { NoticeRow } from './NoticeRow';
-import { ThinkingIndicator } from './ThinkingIndicator';
+import { ReasoningRow } from './ReasoningRow';
 import { useTypewriter } from './useTypewriter';
 import { RewindControl } from './RewindControl';
 import { ForkControl } from './ForkControl';
@@ -20,8 +20,7 @@ interface Props {
  * Renders a single assistant/user/system/error `RenderMessage`'s `text` as
  * streaming markdown. Fenced code blocks become syntax-highlighted
  * {@link CodeBlock}s; everything else is rendered by the lightweight markdown
- * parser. A thinking spinner shows while the message's `thinking` flag is true
- * (there is no thinking text — redacted on Opus 4.8).
+ * parser. A thinking block is a {@link ReasoningRow} instead.
  *
  * Memoized on the fields that actually affect this bubble's output (`text`,
  * `thinking`, `role`, `done`) so an unrelated token delta elsewhere in the
@@ -59,7 +58,8 @@ function MessageBubbleImpl({ message }: Props) {
   // spinner settles, or a text block whose first delta hasn't landed — must
   // not paint an empty bubble/rail stub in the transcript. (Images alone are
   // enough to render, though.)
-  if (!text && !thinking && !hasImages) return null;
+  if (thinking || message.reasoning) return <ReasoningRow message={message} />;
+  if (!text && !hasImages) return null;
 
   return (
     <div
@@ -127,7 +127,6 @@ function MessageBubbleImpl({ message }: Props) {
           <span className="av-cursor" aria-hidden />
         ) : null}
       </div>
-      {thinking ? <ThinkingIndicator /> : null}
       {/* Rewind: only a USER turn carrying a rewind target can be undone. A
           ghost action row hangs BELOW the bubble (chat-app style), revealed on
           hover (CSS) so it never competes with the prose. Placed last so tab
@@ -158,6 +157,8 @@ function areEqual(a: Props, b: Props): boolean {
   return (
     x.text === y.text &&
     x.thinking === y.thinking &&
+    x.reasoning === y.reasoning &&
+    x.reasoningMs === y.reasoningMs &&
     x.role === y.role &&
     x.done === y.done &&
     x.id === y.id &&

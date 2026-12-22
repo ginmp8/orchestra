@@ -369,10 +369,10 @@
 .av-message-error .av-message-eyebrow { color: var(--av-error); }
 
 /* LIVE EDGE (signature #2): a message that is still streaming (cursor present)
-   or still thinking breathes — the rail brightens and carries a soft glow that
+   breathes — the rail brightens and carries a soft glow that
    swells and settles. */
-.av-message:is(:has(.av-cursor), :has(.av-thinking)) { --av-rail: var(--av-tool-active); }
-.av-message:is(:has(.av-cursor), :has(.av-thinking))::before {
+.av-message:has(.av-cursor) { --av-rail: var(--av-tool-active); }
+.av-message:has(.av-cursor)::before {
   opacity: 1;
   animation: av-breathe 2.2s var(--av-ease) infinite;
 }
@@ -381,7 +381,7 @@
   50% { box-shadow: 0 0 14px 1px var(--av-glow); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .av-message:is(:has(.av-cursor), :has(.av-thinking))::before { animation: none; box-shadow: 0 0 8px 0 var(--av-glow); }
+  .av-message:has(.av-cursor)::before { animation: none; box-shadow: 0 0 8px 0 var(--av-glow); }
 }
 
 /* Agent prose fills the full lane width (no reading-measure cap) — the user
@@ -493,37 +493,36 @@ h6.av-md-h {
 @media (prefers-reduced-motion: reduce) { .av-cursor { animation: none; opacity: 0.7; } }
 
 /* ============================================================================
- * THINKING — a quiet shimmering microlabel (part of the live edge)
+ * REASONING — one line in the tool-line rhythm (<ReasoningRow>): same 24px, same
+ * left edge and glyph column as .av-tool-line-head, prose font, its own ink. A
+ * click opens the summary under the title.
  * ==========================================================================*/
 
-.av-thinking {
-  display: inline-flex; align-items: center; gap: 0; padding: 3px 0 1px;
-  font-size: var(--av-fs-caption); font-style: normal;
-  letter-spacing: 0.08em; text-transform: uppercase; font-family: var(--font-mono);
-  color: var(--av-thinking);
+.av-reasoning { margin: 2px 24px; }
+.av-reasoning-head {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 24px;
+  padding: 0 8px; background: none; border: none; border-radius: 6px; box-shadow: none;
+  color: var(--av-text-faint); font-size: 12px; text-align: left;
 }
-/* The shimmer IS the motion — the legacy dots would double it. */
-.av-thinking-dots { display: none; }
-.av-thinking-label {
-  background: linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--av-thinking) 55%, transparent) 0%,
-    var(--av-thinking) 50%,
-    color-mix(in srgb, var(--av-thinking) 55%, transparent) 100%
-  );
-  background-size: 200% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: av-shimmer 2s linear infinite;
-}
+button.av-reasoning-head { cursor: pointer; transition: color 120ms var(--av-ease); }
+/* The app's base `button` rule stamps a shadow + a hover fill on every <button>. */
+button.av-reasoning-head:hover { background: none; box-shadow: none; color: var(--av-text-dim); }
+button.av-reasoning-head:active { transform: none; }
+button.av-reasoning-head:focus-visible { outline: 2px solid var(--av-focus-border); outline-offset: -2px; }
+.av-reasoning-glyph { flex: none; width: 14px; text-align: center; color: var(--av-thinking); }
+.av-reasoning-title { flex: none; color: var(--av-thinking); font-variant-numeric: tabular-nums; }
+.av-reasoning-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Under the title, past the glyph column (8 + 14 + 8). */
+.av-reasoning-body { margin: 0 0 8px 30px; max-width: var(--av-measure); color: var(--av-text-dim); }
+.av-reasoning-body :is(strong, code) { color: inherit; }
+.av-reasoning-live .av-reasoning-glyph { animation: av-reasoning-pulse 1.4s ease-in-out infinite; }
+@keyframes av-reasoning-pulse { 50% { opacity: 0.35; } }
+/* Shared with the Working readout. */
 @keyframes av-shimmer {
   from { background-position: 130% 0; }
   to { background-position: -70% 0; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .av-thinking-label { animation: none; background: none; color: var(--av-thinking); }
-}
+@media (prefers-reduced-motion: reduce) { .av-reasoning-live .av-reasoning-glyph { animation: none; } }
 
 /* ============================================================================
  * TOOL CARDS — compact machinery. Raised chip frame, icon + mono name,

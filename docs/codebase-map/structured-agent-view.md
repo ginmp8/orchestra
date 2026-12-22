@@ -1034,9 +1034,13 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   ms the current turn started, set on `user-message`/`session/init`, cleared at
   `turn-end`) and **`liveOutputChars`** (assistant output chars streamed this
   turn, reset at turn start) — the two fields that back the TurnFooter's live
-  elapsed timer + live token estimate. Blocks keyed by numeric SDK content-block `index`. **Thinking is
-  a boolean** (`thinking-start` only) — cleartext thinking is redacted on Opus 4.8
-  (verified in `docs/spikes/phase0-sdk-findings.md`). **Background tasks:** an
+  elapsed timer + live token estimate. Blocks keyed by numeric SDK content-block `index`. **Reasoning:** a
+  thinking block folds to `RenderMessage.thinking` while open, then `reasoning` (the summary, `thinking-delta`) +
+  `reasoningMs` (from `AgentSession.lastStepAt`, unknown past 10 min). The summary exists only because
+  `ensureSession` passes `settings.showThinkingSummaries: true` (measured on CLI 2.1.355: 0 characters without it);
+  that setting never turns thinking on, unlike `options.thinking`. It arrives in a burst at the END of the block, so
+  an open block has nothing to show. The CLI writes it to the transcript, so `agent-transcript.ts` restores it;
+  `history-backfill.ts` `sameReasoning` keeps a block from showing twice. Not sent to the phone. **Background tasks:** an
   `AgentTaskEvent` variant (`type:'task'`, `kind: started|progress|updated|
   notification|changed`) carries the SDK's Task-subagent lifecycle; the folded
   `BackgroundTask` (id, description, status, `AgentTaskUsage`, lastToolName,
@@ -1384,7 +1388,7 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   `agent-view-design.md`. Gates: `scripts/tool-lines-render-smoke.mjs` (in `test:render` (dropped, #265)) and
   `scripts/e2e-tool-lines.sh` (built app, own headless sway; `--expect-red` on a master build).
 - **`src/renderer/components/agent/*`** — `MessageBubble` (renders text via
-  `MarkdownView`; renders `null` when a message has no text and isn't thinking;
+  `MarkdownView`; a thinking block renders as `ReasoningRow`; `null` when a message has neither text nor reasoning;
   **streaming assistant text reveals via a typewriter** — `useTypewriter` +
   the pure `renderer/typewriter.ts` scheduler decouple bursty SDK arrival from
   display by revealing a growing prefix at a steady frame-paced, backlog-adaptive
@@ -1472,7 +1476,7 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   measured over 300 on-disk transcripts (47 carrying `tool_use_id` as a positive
   control), ZERO persist it — so `agent-transcript.ts` backfill sets the kind `null`
   and a reopened workspace correctly falls back to a plain *failed* card),
-  `ThinkingIndicator` (shimmer label), `PermissionDialog` (picks first *unanswered*
+  `ReasoningRow` (the folded « Thought 5s » line), `PermissionDialog` (picks first *unanswered*
   pending request, not `pending[0]`; on reply calls `onReplied(requestId)` so the
   store clears the entry — see below), `AskUserQuestionCard` (**pages
   multi-question requests one at a time — Back/Next/step-dots — so the dialog

@@ -133,6 +133,8 @@ interface TranscriptEnvelope {
 interface TranscriptBlock {
   type?: string;
   text?: string;
+  /** Present on `thinking` blocks: the summary, empty when none was asked for. */
+  thinking?: string;
   id?: string;
   name?: string;
   input?: unknown;
@@ -457,6 +459,12 @@ export function transcriptToEvents(
           out.push(st(ctx, { type: 'block-start', index, kind: 'text', ...mid }));
           out.push(st(ctx, { type: 'text-delta', index, text: b.text, ...mid }));
           out.push(st(ctx, { type: 'block-stop', index }));
+        } else if (b?.type === 'thinking' && typeof b.thinking === 'string' && b.thinking.trim()) {
+          // Empty on disk when no summary was asked for: nothing to show.
+          const index = blockIndex++;
+          out.push(st(ctx, { type: 'block-start', index, kind: 'thinking', ...mid }));
+          out.push(st(ctx, { type: 'thinking-delta', index, text: b.thinking }));
+          out.push(st(ctx, { type: 'block-stop', index }));
         } else if (b?.type === 'tool_use' && typeof b.id === 'string') {
           const index = blockIndex++;
           // Carry the tool id/name like the live stream's content_block_start
@@ -476,7 +484,6 @@ export function transcriptToEvents(
             }),
           );
         }
-        // thinking blocks are redacted on disk too — nothing to show.
       }
     }
   }

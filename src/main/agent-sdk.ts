@@ -1924,7 +1924,9 @@ async function ensureSessionInner(wsId: string): Promise<Session> {
       // layer, so a stale value in the user's settings.json cannot override it,
       // and `settingSources` above (which carries every Orchestra hook) is
       // unaffected. See src/shared/cross-session-inbound.ts for the measurement.
-      settings: withCrossSessionInboundPolicy(),
+      // `showThinkingSummaries` only changes what a thinking block SHOWS (empty by default since Opus 4.7), never
+      // whether the model thinks — unlike `options.thinking`, which would override the user's own setting.
+      settings: withCrossSessionInboundPolicy({ showThinkingSummaries: true }),
       canUseTool: makeCanUseTool(session) as never,
       // #21 — the other two ways the CLI blocks on a human. Without these a
       // session that hits a dialog or an MCP elicitation stalls with no UI:

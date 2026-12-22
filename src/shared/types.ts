@@ -922,10 +922,8 @@ export interface WorkspaceAccount {
 //
 // Phase 0 spike constraints baked into these types (docs/spikes/
 // phase0-sdk-findings.md — VERIFIED, they override assumptions):
-//   • Thinking text is REDACTED on Opus 4.8: `thinking_delta` events fire but
-//     carry empty text. So thinking is modelled as a BOOLEAN indicator
-//     ({@link AgentThinkingStartEvent} + {@link RenderMessage.thinking}), never
-//     a text stream. Do not add a thinking-text field.
+//   • Raw thinking is never returned; a SUMMARY is, when asked for (`showThinkingSummaries`)
+//     and only on some blocks. It folds to {@link RenderMessage.reasoning}, never to `text`.
 //   • Diffs are RECONSTRUCTED: a Write/Edit `tool_result` is plain success
 //     text, so the content/old_string/new_string lives on the `tool_use` INPUT.
 //     `toolUseId` correlates the two ({@link AgentToolUseEvent} ↔
@@ -1235,13 +1233,22 @@ export interface AgentTextDeltaEvent extends AgentEventBase {
   messageId?: string;
 }
 
-/** An assistant `thinking` content block STARTED. Thinking text is redacted on
- *  Opus 4.8 (spike b), so this is a pure indicator — there is intentionally no
- *  text field. `foldEvents` flips {@link RenderMessage.thinking} true on this
- *  and leaves it (a block-stop or turn-end settles the spinner). */
+/** An assistant `thinking` content block STARTED. `foldEvents` flips
+ *  {@link RenderMessage.thinking} true on this and leaves it (a block-stop or
+ *  turn-end settles it). The readable summary, when the model returns one,
+ *  follows as {@link AgentThinkingDeltaEvent}s. */
 export interface AgentThinkingStartEvent extends AgentEventBase {
   type: 'thinking-start';
   index: number;
+}
+
+/** One chunk of the reasoning SUMMARY (`thinking_delta`, asked for with the
+ *  `showThinkingSummaries` setting). Never empty. The API sends them in a burst
+ *  at the END of the block, not as the model thinks. */
+export interface AgentThinkingDeltaEvent extends AgentEventBase {
+  type: 'thinking-delta';
+  index: number;
+  text: string;
 }
 
 /** One incremental chunk of a tool call's INPUT JSON (`input_json_delta`).
@@ -1264,7 +1271,7 @@ export interface AgentBlockStartEvent extends AgentEventBase {
   type: 'block-start';
   index: number;
   kind: 'text' | 'thinking' | 'tool_use';
-  /** For `text` blocks: see {@link RenderMessage.messageId}. */
+  /** For `text` and `thinking` blocks: see {@link RenderMessage.messageId}. */
   messageId?: string;
   /** For `tool_use` blocks: the SDK `content_block.id` (`toolu_…`), when the
    *  stream provides it. Lets the fold mint the tool's RenderMessage with its
@@ -1852,6 +1859,7 @@ export type AgentEvent =
   | AgentInitEvent
   | AgentTextDeltaEvent
   | AgentThinkingStartEvent
+  | AgentThinkingDeltaEvent
   | AgentToolInputDeltaEvent
   | AgentBlockStartEvent
   | AgentBlockStopEvent
@@ -1931,9 +1939,12 @@ export interface RenderMessage {
    *  of as a sent prompt. Cleared when the queue update reports it dispatched.
    *  See {@link AgentUserMessageEvent.queued}. */
   queued?: boolean;
-  /** True while a thinking block is open on this message — a spinner indicator,
-   *  never rendered text (redacted on Opus 4.8). */
+  /** True while a thinking block is open on this message. */
   thinking?: boolean;
+  /** The reasoning summary of a thinking block; absent when the model sent none. */
+  reasoning?: string;
+  /** How long that reasoning took, from the previous step to the block's end. */
+  reasoningMs?: number;
   /** For a `tool` message: the tool call. `inputJson` is the raw streaming
    *  buffer (assembling); `input` is the finalized parsed input once the
    *  tool-use event lands. */
@@ -2031,6 +2042,8 @@ export interface AgentSession {
    *  stream carries no live duration, so the renderer derives elapsed from
    *  `Date.now() - turnStartedAt`. Cleared to `undefined` at `turn-end`. */
   turnStartedAt?: number;
+  /** When the last step ended (prompt, tool result, closed block) — where the next reasoning's duration starts. */
+  lastStepAt?: number;
   /** Count of assistant output characters streamed in the CURRENT turn (summed
    *  from `text-delta`s), reset to 0 when a turn starts. The SDK delivers exact
    *  token usage only at `turn-end`, so while a turn is in flight the footer

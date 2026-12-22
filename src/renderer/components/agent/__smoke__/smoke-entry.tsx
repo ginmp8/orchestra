@@ -11,7 +11,6 @@ import remarkBreaks from 'remark-breaks';
 import remend from 'remend';
 import type { RenderMessage } from '../../../../shared/types';
 import { AgentMessage } from '../AgentMessage';
-import { ThinkingIndicator } from '../ThinkingIndicator';
 import { MarkdownView } from '../MarkdownView';
 import { splitMarkdownBlocks } from '../../../../shared/markdown-blocks';
 import { RewindContext } from '../rewind-context';
@@ -53,12 +52,27 @@ check('streaming bubble shows cursor', () =>
   renderToString(<AgentMessage message={msg({ role: 'assistant', text: 'partial', done: false })} />)
 );
 
-// 3. Thinking indicator (spinner, no text).
+// 3. A thinking block: a live row while open, one folded line once settled, nothing when no summary came.
 check(
-  'thinking indicator is a spinner not text',
-  () => renderToString(<ThinkingIndicator />),
+  'open thinking block shows the live reasoning row',
+  () => renderToString(<AgentMessage message={msg({ role: 'assistant', thinking: true })} />),
   (html) => {
-    if (!html.includes('av-thinking-dot')) throw new Error('no spinner dots');
+    if (!html.includes('av-reasoning-live') || !html.includes('Thinking')) throw new Error('no live reasoning row');
+  }
+);
+check(
+  'settled reasoning is one folded line',
+  () => renderToString(<AgentMessage message={msg({ role: 'assistant', done: true, reasoning: 'Checking the `fold`.', reasoningMs: 5200 })} />),
+  (html) => {
+    if (!html.includes('Thought 5s') || !html.includes('Checking the fold.')) throw new Error('no folded line');
+    if (html.includes('av-reasoning-body')) throw new Error('must start folded');
+  }
+);
+check(
+  'settled thinking with no summary renders nothing',
+  () => renderToString(<AgentMessage message={msg({ role: 'assistant', done: true, thinking: false })} />) || 'EMPTY',
+  (html) => {
+    if (html !== 'EMPTY') throw new Error('painted an empty row');
   }
 );
 
