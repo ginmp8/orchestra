@@ -961,6 +961,19 @@ input:focus, textarea:focus, select:focus {
 .usage-bar-stack {
   display: flex;
 }
+/* The versions behind a person's bar (« opus-5-6 $18 »), wrapped under it. */
+.usage-pool-models {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px 8px;
+  margin: 1px 0 3px;
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-dim);
+}
+.usage-pool-models span {
+  white-space: nowrap;
+}
 .usage-model-seg {
   height: 100%;
   flex: none;
@@ -977,7 +990,8 @@ input:focus, textarea:focus, select:focus {
   font-size: 9px;
   color: var(--text-dim);
 }
-.usage-model-legend i {
+.usage-model-legend i,
+.usage-pool-models i {
   display: inline-block;
   width: 7px;
   height: 7px;

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
 import { loginColor } from './AccountBadge';
 import { gatewayText } from '../../shared/usage-gateway';
-import { costByFamily, MODEL_FAMILIES } from '../../shared/dario-pool';
+import { costByFamily, costByModel, MODEL_FAMILIES, shortModel } from '../../shared/dario-pool';
 import type { PoolUsage, PoolUser, UsageErrorKind, UsageWindowDetail } from '../../shared/types';
 
 // Slim progress bars showing the active workspace's account rolling usage
@@ -147,10 +147,7 @@ function MiniBar({
   );
 }
 
-// `claude-sonnet-5-5` → `sonnet-5-5`, `claude-haiku-4-5-20251001` → `haiku-4-5`, as dario's own dashboard names them.
 const usd = (v: number): string => (v > 0 && v < 1 ? '<$1' : `$${Math.round(v)}`);
-
-const shortModel = (m: string): string => m.replace(/^claude-/, '').replace(/-\d{8}$/, '');
 
 function userTitle(u: PoolUser): string {
   const head = `${u.user} — ${u.requests.toLocaleString()} requests · $${Math.round(u.cost)} API-equivalent`;
@@ -187,18 +184,31 @@ function PoolBreakdown({ pool }: { pool: PoolUsage }) {
           </div>
           {users.map((u) => {
             const parts = costByFamily(u);
+            const models = costByModel(u);
             const width = (cost: number): string => `${top > 0 ? (cost / top) * 100 : 0}%`;
             return (
-              <div key={u.user} className="usage-pool-line usage-pool-line-cost" title={userTitle(u)}>
-                <span className="usage-pool-name">{u.user.replace(/@.*$/, '')}</span>
-                <div className="usage-bar-track usage-bar-stack">
-                  {parts.length > 0 ? (
-                    parts.map((p) => <div key={p.family} className={`usage-model-seg model-${p.family}`} style={{ width: width(p.cost) }} />)
-                  ) : (
-                    <div className="usage-bar-fill" style={{ width: width(u.cost), background: 'var(--text-dim)' }} />
-                  )}
+              <div key={u.user} className="usage-pool-user" title={userTitle(u)}>
+                <div className="usage-pool-line usage-pool-line-cost">
+                  <span className="usage-pool-name">{u.user.replace(/@.*$/, '')}</span>
+                  <div className="usage-bar-track usage-bar-stack">
+                    {parts.length > 0 ? (
+                      parts.map((p) => <div key={p.family} className={`usage-model-seg model-${p.family}`} style={{ width: width(p.cost) }} />)
+                    ) : (
+                      <div className="usage-bar-fill" style={{ width: width(u.cost), background: 'var(--text-dim)' }} />
+                    )}
+                  </div>
+                  <span className="usage-row-pct usage-row-cost">{usd(u.cost)}</span>
                 </div>
-                <span className="usage-row-pct usage-row-cost">{usd(u.cost)}</span>
+                {models.length > 0 && (
+                  <div className="usage-pool-models">
+                    {models.map((m) => (
+                      <span key={m.model}>
+                        <i className={`model-${m.family}`} />
+                        {m.model} {usd(m.cost)}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
             );
           })}

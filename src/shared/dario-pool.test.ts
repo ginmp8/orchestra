@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { PoolUsage } from './accounts.ts';
-import { costByFamily, LEDGER_USER_DAYS, modelFamily, poolText, readDarioLedgerUsers, readDarioPool, readDarioUsers } from './dario-pool.ts';
+import { costByFamily, costByModel, LEDGER_USER_DAYS, modelFamily, poolText, readDarioLedgerUsers, readDarioPool, readDarioUsers } from './dario-pool.ts';
 import { gatewayText, gatingWindows } from './usage-gateway.ts';
 
 // #766 part 2 — the pool behind a Dario gateway. RECORDED-SHAPE fixtures: the field set of askalf/dario v6.25.2 `GET /accounts` (src/proxy.ts), values invented to cover each verdict; the real gateway is never called.
@@ -189,4 +189,23 @@ test('the per-person bar: cost per model family, in a fixed order, zero families
   ] };
   assert.deepEqual(costByFamily(u), [{ family: 'opus', cost: 6 }, { family: 'sonnet', cost: 2 }]);
   assert.deepEqual(costByFamily({ user: 'b', requests: 1, cost: 1 }), []); // the /analytics fallback has no models: one grey bar
+});
+
+test('the versions under the bar: 5.6 apart from 5.5, variants and snapshots summed, under $1 left out, dearest first', () => {
+  const u = { user: 'a', requests: 0, cost: 0, models: [
+    { model: 'claude-opus-5-6', requests: 1, cost: 10 },
+    { model: 'claude-opus-5-6[long]', requests: 1, cost: 8 },
+    { model: 'claude-opus-5-5', requests: 1, cost: 323 },
+    { model: 'claude-sonnet-5-6', requests: 1, cost: 31 },
+    { model: 'claude-haiku-4-5-20251001', requests: 1, cost: 5 },
+    { model: 'claude-haiku-5-5', requests: 1, cost: 0.4 },
+    { model: 'unknown', requests: 9, cost: 0 },
+  ] };
+  assert.deepEqual(costByModel(u), [
+    { model: 'opus-5-5', family: 'opus', cost: 323 },
+    { model: 'sonnet-5-6', family: 'sonnet', cost: 31 },
+    { model: 'opus-5-6', family: 'opus', cost: 18 },
+    { model: 'haiku-4-5', family: 'haiku', cost: 5 },
+  ]);
+  assert.deepEqual(costByModel({ user: 'b', requests: 1, cost: 1 }), []);
 });

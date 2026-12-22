@@ -142,6 +142,19 @@ export function costByFamily(u: PoolUser): Array<{ family: ModelFamily; cost: nu
   return MODEL_FAMILIES.filter((f) => (sums.get(f) ?? 0) > 0).map((family) => ({ family, cost: sums.get(family)! }));
 }
 
+/** `claude-haiku-4-5-20251001` → `haiku-4-5`, `claude-opus-5-6[long]` → `opus-5-6`: the version alone, as dario's dashboard names it. */
+export const shortModel = (m: string): string => m.replace(/^claude-/, '').replace(/\[[^\]]*\]$/, '').replace(/-\d{8}$/, '');
+
+/** A person's cost per model VERSION, most expensive first: context variants and date snapshots summed, under $1 left out (the row tooltip keeps them). */
+export function costByModel(u: PoolUser): Array<{ model: string; family: ModelFamily; cost: number }> {
+  const sums = new Map<string, number>();
+  for (const m of u.models ?? []) sums.set(shortModel(m.model), (sums.get(shortModel(m.model)) ?? 0) + m.cost);
+  return [...sums.entries()]
+    .filter(([, cost]) => cost >= 1)
+    .map(([model, cost]) => ({ model, family: modelFamily(model), cost }))
+    .sort((a, b) => b.cost - a.cost || a.model.localeCompare(b.model));
+}
+
 /** One line for the UI. The paid state leads and says it is billed. */
 export function poolText(p: PoolUsage): string {
   const seats = `${p.serviceable}/${p.seats} seats serviceable`;
