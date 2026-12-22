@@ -190,7 +190,7 @@ export async function attachHostdClient(opts: AttachOpts = {}): Promise<HostdCli
             if (!p) return;
             pending.delete(m.id);
             if (m.ok) p.resolve(m.result);
-            else p.reject(new Error(m.error));
+            else p.reject(m.failed === undefined ? new Error(m.error) : Object.assign(new Error(m.error), { failed: m.failed }));
           } else if (m.t === 'push') {
             for (const cb of [...pushCbs]) {
               try {

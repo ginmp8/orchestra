@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { reconcileTasks, runningScripts } from '../shared/background-scripts';
 import { pickStatsIds, type StatsPollMark } from '../shared/stats-poll';
+import { reportGesture } from './usage-gestures';
 import { scoped } from './log';
 
 /** Store-scoped renderer logger. The store is where backend data becomes UI
@@ -350,7 +351,10 @@ export const useStore = create<State>((set, get) => ({
       if (ws?.markedUnread) void get().setUnread(id, false);
     }
   },
-  setView: (v) => set({ view: v }),
+  setView: (v) => {
+    if (v === 'diff' && get().view !== 'diff') reportGesture('diff-open');
+    set({ view: v });
+  },
   __injectAgentEvent: (workspaceId, event) => enqueueAgentEvent(workspaceId, event),
   resolveAgentPermission: (workspaceId, requestId, kind = 'permission') => {
     const s = useStore.getState();
@@ -391,16 +395,20 @@ export const useStore = create<State>((set, get) => ({
   },
   // The Insights/Help panes and the Resources page are all full-pane surfaces —
   // opening any one dismisses the others so they can never stack.
-  setInsightsOpen: (open) =>
-    set(open ? { insightsOpen: true, helpOpen: false, page: 'workspaces' } : { insightsOpen: false }),
+  setInsightsOpen: (open) => {
+    if (open && !get().insightsOpen) reportGesture('insights-page');
+    set(open ? { insightsOpen: true, helpOpen: false, page: 'workspaces' } : { insightsOpen: false });
+  },
   setHelpOpen: (open) =>
     set(open ? { helpOpen: true, insightsOpen: false, page: 'workspaces' } : { helpOpen: false }),
   setBrowserSettingsOpen: (open) => set({ browserSettingsOpen: open }),
   // Any full-page surface (Resources, the read-only Bus pane) must close the
   // Insights/Help overlays, which render ABOVE the pane row — leaving one up
   // would cover the page the user just navigated to.
-  setPage: (p) =>
-    set(p !== 'workspaces' ? { page: p, insightsOpen: false, helpOpen: false } : { page: p }),
+  setPage: (p) => {
+    if (p !== 'workspaces' && get().page !== p) reportGesture(p === 'resources' ? 'resources-page' : 'bus-page');
+    set(p !== 'workspaces' ? { page: p, insightsOpen: false, helpOpen: false } : { page: p });
+  },
 
   pausePause: async (wsId, mode) => {
     const res = await window.orchestra.pausePause(wsId, mode);

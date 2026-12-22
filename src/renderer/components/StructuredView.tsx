@@ -44,6 +44,7 @@ import { AskRow } from './agent/AskRow';
 import type { HumanGateView } from '../../shared/human-gates';
 import { resolveInboxReDerive, type InboxBlock } from '../../shared/inbox-blocks';
 import { useVoiceDictation } from './agent/useVoiceDictation';
+import { followUp } from '../usage-gestures';
 import { McpPopover, McpIndicator } from './agent/McpPopover';
 import { readComposerVim, writeComposerVim, vimChipLabel, type VimMode } from '../composer-vim-pref';
 import {
@@ -1588,11 +1589,12 @@ function Composer({
         onMergeAll={() => {
           // Merge every entry but the last — the last has nothing after it.
           const q = session?.queuedPrompts ?? [];
-          for (const entry of q.slice(0, -1)) {
-            if (!entry.coalesceWithNext) {
+          q.slice(0, -1)
+            .filter((entry) => !entry.coalesceWithNext)
+            .forEach((entry, i) => {
+              if (i) followUp('agentSdkQueueCoalesce'); // one click, one emploi
               void window.orchestra.agentSdkQueueCoalesce(workspaceId, entry.id, true);
-            }
-          }
+            });
         }}
       />
       <div

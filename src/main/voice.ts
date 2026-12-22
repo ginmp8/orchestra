@@ -217,17 +217,29 @@ class VoiceSession {
    *  reason: each new utterance should paint its first ghost promptly. */
   private lastIncrDoneAt = 0;
   private lastClean = '';
+  /** #1046: the dictation under way — its transcriptions still running and whether any put text in the composer. */
+  private take = { produced: false, pending: [] as Promise<void>[] };
   private readonly tmp: string;
 
   constructor(
     private readonly wsId: string,
     private opts: VoiceStartOptions,
+    private readonly onDiscarded: () => void,
   ) {
     this.tmp = mkdtempSync(join(tmpdir(), 'orchestra-voice-'));
   }
 
   configure(opts: VoiceStartOptions): void {
     this.opts = opts;
+  }
+
+  begin(): void {
+    this.take = { produced: false, pending: [] };
+  }
+
+  private transcribeUtterance(pcm: Int16Array): void {
+    const take = this.take;
+    take.pending.push(this.finalize(pcm, take));
   }
 
   private emit(ev: VoiceEvent): void {
@@ -280,7 +292,7 @@ class VoiceSession {
       this.lastIncrDoneAt = 0;
       if (pcm.length > SAMPLE_RATE * 0.4) {
         this.emit({ type: 'endpoint' });
-        void this.finalize(pcm);
+        this.transcribeUtterance(pcm);
       } else {
         // Too short to transcribe: no `final`/`clean` will follow, so tell the
         // renderer to drop the ghost partial this utterance already painted.
@@ -293,8 +305,13 @@ class VoiceSession {
     const pcm = concat(this.chunks);
     this.chunks = [];
     this.gen++;
-    if (pcm.length > SAMPLE_RATE * 0.4) void this.finalize(pcm);
+    if (pcm.length > SAMPLE_RATE * 0.4) this.transcribeUtterance(pcm);
     this.emit({ type: 'state', text: 'stopped' });
+    // Discarded = stopped and no utterance of it ever reached the composer.
+    const take = this.take;
+    void Promise.allSettled(take.pending).then(() => {
+      if (!take.produced) this.onDiscarded();
+    });
   }
 
   dispose(): void {
@@ -302,7 +319,8 @@ class VoiceSession {
     rmSync(this.tmp, { recursive: true, force: true });
   }
 
-  private async finalize(pcm: Int16Array): Promise<void> {
+  private async finalize(pcm: Int16Array, take: { produced: boolean }): Promise<void> {
+    const opts = this.opts; // the next dictation reconfigures the session while this one is still transcribing
     const { text: final, secs } = await transcribe(this.tmp, pcm);
     if (!final) {
       // Nothing was heard. Clear the ghost the partials painted, otherwise it
@@ -310,23 +328,25 @@ class VoiceSession {
       this.emit({ type: 'partial', text: '' });
       return;
     }
-    const vocab = this.opts.vocab || DEFAULT_VOCAB;
+    const vocab = opts.vocab || DEFAULT_VOCAB;
 
-    if (this.opts.mode === 'edit') {
+    if (opts.mode === 'edit') {
       this.emit({ type: 'instruction', text: final, secs });
       const t0 = Date.now();
       try {
         const revised = await worker.ask(
           fillPrompt(EDIT_PROMPT, {
-            full: this.opts.full ?? '',
-            target: this.opts.target ?? '',
+            full: opts.full ?? '',
+            target: opts.target ?? '',
             instr: final,
             vocab,
           }),
         );
+        if (revised.trim() && opts.target) take.produced = true;
         this.emit({ type: 'revision', text: revised, secs: (Date.now() - t0) / 1000 });
         this.lastClean = revised;
       } catch (e) {
+        take.produced = true; // a failed rewrite was not discarded by the human
         this.emit({ type: 'error', text: `edit failed: ${String(e)}` });
       }
       return;
@@ -339,10 +359,12 @@ class VoiceSession {
         fillPrompt(ROUTER_PROMPT, { prev: this.lastClean || '(empty)', new: final, vocab }),
       );
       const routed = parseRouterReply(raw, final);
+      if (routed.text.trim()) take.produced = true;
       this.emit({ type: 'clean', ...routed, secs: (Date.now() - t0) / 1000 });
       if (routed.text) this.lastClean = routed.text;
     } catch (e) {
       log.warn(`router failed, appending raw: ${String(e)}`);
+      take.produced = true;
       this.emit({ type: 'clean', op: 'append', text: final, secs: 0 });
       this.lastClean = final;
     }
@@ -367,18 +389,19 @@ function concat(chunks: Int16Array[]): Int16Array {
 
 const sessions = new Map<string, VoiceSession>();
 
-export function initVoice(): void {
+export function initVoice(onDiscarded: () => void = () => {}): void {
   ipcMain.handle('voice:available', () => voiceAvailable());
 
   ipcMain.handle('voice:start', (_e, wsId: string, opts: VoiceStartOptions) => {
     if (!voiceAvailable()) return false;
     let s = sessions.get(wsId);
     if (!s) {
-      s = new VoiceSession(wsId, opts);
+      s = new VoiceSession(wsId, opts, onDiscarded);
       sessions.set(wsId, s);
     } else {
       s.configure(opts);
     }
+    s.begin();
     platform.broadcast('voice:event', wsId, { type: 'state', text: 'listening' });
     return true;
   });

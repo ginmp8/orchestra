@@ -85,6 +85,8 @@ export function useVoiceDictation(
   const micStateRef = useRef<MicState>('idle');
   micStateRef.current = micState;
   const sendingRef = useRef(false);
+  /** A start is in flight: a second tap meanwhile must not start (and count) a second dictation. */
+  const startingRef = useRef(false);
   const prerollRef = useRef<Int16Array[]>([]);
   const audioRef = useRef<{ ctx: AudioContext; stream: MediaStream } | null>(null);
   /** The last utterance committed by dictation — replace_last / default edit
@@ -209,6 +211,8 @@ export function useVoiceDictation(
         setMicState('idle');
         return;
       }
+      if (startingRef.current) return;
+      startingRef.current = true;
       void (async () => {
         const cm = cmRef.current;
         const full = cm?.getText() ?? '';
@@ -252,7 +256,9 @@ export function useVoiceDictation(
         sendingRef.current = true;
         setMicState(mode);
         setStatus(mode === 'edit' ? 'instruction ?' : 'écoute…');
-      })();
+      })().finally(() => {
+        startingRef.current = false;
+      });
     },
     [workspaceId, cmRef, ensureMic, vocabExtra],
   );

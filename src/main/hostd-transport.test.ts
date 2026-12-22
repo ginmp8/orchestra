@@ -316,6 +316,25 @@ test('#457 C4 — an attached app streams agent events live, answers a permissio
   assert.equal(seenLen, pdf.length, 'the whole PDF arrived intact');
 });
 
+test('#1046 — a thrown host call reaches the app with the daemon refused / broke verdict (the message alone cannot carry it)', async () => {
+  const d = await startDaemon({ openBus: false, socketName: 'throws.sock' });
+  cleanup.push(async () => {
+    await d.server.close();
+    fs.rmSync(d.bundle, { force: true });
+  });
+  const methods = new Map(buildHostMethods(d.captured, d.tableChannels));
+  methods.set('switchBranch', (_e, _ws: string, kind: string) => {
+    throw kind === 'system' ? Object.assign(new Error('spawn git ENOENT'), { code: 'ENOENT' }) : kind === 'bug' ? new TypeError('Cannot read properties of undefined') : new Error('workspace not found');
+  });
+  await d.server.close();
+  const server = track(await createAttachServer({ socketPath: d.socketPath, methods, hostVersion: '9.9.9', subscribe: () => () => {} }));
+  const c = track(await attachHostdClient({ socketPath: server.socketPath }));
+  for (const [kind, failed] of [['system', true], ['bug', true], ['refusal', false]] as const) {
+    const e = await c.call('switchBranch', ['w', kind]).then(() => null, (err: Error & { failed?: boolean }) => err);
+    assert.equal(e?.failed, failed, kind);
+  }
+});
+
 test('#457 C4 must-FAIL arm — a line over the cap is refused BY ID (the app gets an error, the link stays up); a cap too low would fail the PDF send', async () => {
   const d = await startDaemon({ openBus: false, socketName: 'cap.sock', lineMax: 64 * 1024 });
   cleanup.push(async () => {

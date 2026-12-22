@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Account, RepoScripts } from '../../shared/types';
+import { followUp } from '../usage-gestures';
 import { useStore } from '../store';
 
 interface Props {
@@ -35,6 +36,8 @@ export function RepoScriptsModal({ repoPath, repoName, canRemove, onRemove, onCl
   const [archive, setArchive] = useState('');
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [accountId, setAccountId] = useState('');
+  // As loaded: a Save that leaves a field alone is no use of that feature.
+  const [initialScripts, setInitialScripts] = useState('');
   const [branches, setBranches] = useState<string[]>([]);
   const [defaultBranch, setDefaultBranch] = useState('');
   const [initialDefaultBranch, setInitialDefaultBranch] = useState('');
@@ -58,6 +61,7 @@ export function RepoScriptsModal({ repoPath, repoName, canRemove, onRemove, onCl
         setSetup(scripts.setup ?? '');
         setRunScript(scripts.run ?? '');
         setArchive(scripts.archive ?? '');
+        setInitialScripts(JSON.stringify([scripts.setup ?? '', scripts.run ?? '', scripts.archive ?? ''].map((t) => t.trim())));
         setAccounts(accs);
         setBranches(branchList);
         // Current assignment from the already-loaded repo list (no extra IPC).
@@ -89,11 +93,13 @@ export function RepoScriptsModal({ repoPath, repoName, canRemove, onRemove, onCl
     setSaving(true);
     setError(null);
     try {
+      if (JSON.stringify([setup, runScript, archive].map((t) => t.trim())) === initialScripts) followUp('setRepoScripts');
       await window.orchestra.setRepoScripts(repoPath, {
         setup: setup.trim() || undefined,
         run: runScript.trim() || undefined,
         archive: archive.trim() || undefined,
       });
+      if (accountId === (repos.find((r) => r.path === repoPath)?.accountId ?? '')) followUp('setRepoAccount');
       await window.orchestra.setRepoAccount(repoPath, accountId || null);
       if (defaultBranch && defaultBranch !== initialDefaultBranch) {
         await window.orchestra.setRepoDefaultBranch(repoPath, defaultBranch);

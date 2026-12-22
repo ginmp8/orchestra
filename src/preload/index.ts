@@ -393,6 +393,7 @@ const api: OrchestraAPI = {
   voiceStart: (wsId, opts) => ipcRenderer.invoke('voice:start', wsId, opts),
   voicePcm: (wsId, pcm) => ipcRenderer.invoke('voice:pcm', wsId, pcm),
   voiceStop: (wsId) => ipcRenderer.invoke('voice:stop', wsId),
+  reportUsage: (batch) => ipcRenderer.invoke('usage:report', batch),
   onVoiceEvent: (cb) => {
     const listener = (_e: unknown, wsId: string, event: unknown) => cb(wsId, event as never);
     ipcRenderer.on('voice:event', listener);

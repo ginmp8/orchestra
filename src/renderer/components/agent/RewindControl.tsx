@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import type { AgentRewindPreview } from '../../../shared/types';
 import { describeRewindPreview } from './rewind-util';
 import { useAgentTheme } from './agent-theme';
+import { reportAbandon } from '../../usage-gestures';
 
 /** Panel width — mirrored in `.av-rewind-pop` so the anchor math matches paint. */
 const PANEL_WIDTH = 268;
@@ -55,6 +56,16 @@ export function RewindControl({ rewindId, onPreview, onConfirm, disabled }: Prop
   const rootRef = React.useRef<HTMLSpanElement | null>(null);
   const panelRef = React.useRef<HTMLDivElement | null>(null);
   const theme = useAgentTheme();
+  const applied = React.useRef(false);
+
+  // #1046: a Rewind previewed then closed without applying (Cancel, Esc, outside click, pane gone) is an abandon.
+  React.useEffect(() => {
+    if (!open) return;
+    applied.current = false;
+    return () => {
+      if (!applied.current) reportAbandon('rewind');
+    };
+  }, [open]);
 
   // Anchor to the trigger, opening downward-left, clamped to the viewport. The
   // panel is `position:fixed`, so this re-runs on scroll (capture phase — the
@@ -138,6 +149,7 @@ export function RewindControl({ rewindId, onPreview, onConfirm, disabled }: Prop
   }, [open]);
 
   const confirm = async () => {
+    applied.current = true;
     setBusy(true);
     try {
       await onConfirm(rewindId);

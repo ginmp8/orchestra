@@ -3,6 +3,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
+import { thrownIsRefusal } from '../shared/feature-report.ts';
 import {
   HOSTD_HELLO_TIMEOUT_MS,
   HOSTD_LINE_MAX,
@@ -154,7 +155,8 @@ export async function createAttachServer(opts: AttachServerOpts): Promise<Attach
         .then(() => h({ hostd: true }, ...(Array.isArray(m.args) ? m.args : [])))
         .then(
           (result) => write(sock, { t: 'res', id: m.id, ok: true, result: result === undefined ? null : result }),
-          (e: unknown) => write(sock, { t: 'res', id: m.id, ok: false, error: e instanceof Error ? e.message : String(e) }),
+          // #1046: `failed` carries the refused / broke verdict — the client rebuilds a bare Error from the message alone.
+          (e: unknown) => write(sock, { t: 'res', id: m.id, ok: false, error: e instanceof Error ? e.message : String(e), failed: (e as { failed?: unknown } | null)?.failed === true || !thrownIsRefusal(e) }),
         );
     };
 

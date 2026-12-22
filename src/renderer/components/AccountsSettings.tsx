@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { followUp } from '../usage-gestures';
 import { createPortal } from 'react-dom';
 import type { Account, AccountInherit } from '../../shared/types';
 import { artifactChecked, artifactFromChecked, formatEnvLines, parseEnvLines, sanitizeAccountEnv } from '../../shared/accounts';
@@ -257,7 +258,8 @@ export function AccountsSettings({ onClose, autoLoginId }: Props) {
 
   // Persist current edits, returning the saved list (so a Login click can save
   // first — main needs the account to exist before it can spawn its login).
-  const persist = async (): Promise<Account[] | null> => {
+  // One click is one emploi: setAccounts carries it (none when the click is Login, whose own call does).
+  const persist = async (partOfLogin = false): Promise<Account[] | null> => {
     const accounts: Account[] = rows
       .map((r) => {
         const inherit = inheritFromRow(r);
@@ -282,9 +284,16 @@ export function AccountsSettings({ onClose, autoLoginId }: Props) {
       // prune inside setAccounts (which drops keys of removed accounts) sees them.
       for (const r of rows) {
         if (r.authMode !== 'apiKey') continue;
-        if (r.apiKey.trim()) await window.orchestra.saveAccountApiKey(r.id, r.apiKey.trim());
-        if (r.baseUrl.trim()) await window.orchestra.saveAccountBaseUrl(r.id, r.baseUrl.trim());
+        if (r.apiKey.trim()) {
+          followUp('saveAccountApiKey');
+          await window.orchestra.saveAccountApiKey(r.id, r.apiKey.trim());
+        }
+        if (r.baseUrl.trim()) {
+          followUp('saveAccountBaseUrl');
+          await window.orchestra.saveAccountBaseUrl(r.id, r.baseUrl.trim());
+        }
       }
+      if (partOfLogin) followUp('setAccounts');
       const saved = await window.orchestra.setAccounts(accounts);
       const [keyIds, urlIds] = await Promise.all([
         window.orchestra.listAccountApiKeyIds().catch((): string[] => []),
@@ -323,7 +332,7 @@ export function AccountsSettings({ onClose, autoLoginId }: Props) {
     }
     setError(null);
     setSaving(true);
-    const saved = await persist();
+    const saved = await persist(true);
     setSaving(false);
     if (!saved) return;
     // Use the persisted row (its id is stable) so the login PTY targets it.

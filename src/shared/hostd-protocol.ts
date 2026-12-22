@@ -21,7 +21,7 @@ export interface HelloAckMsg { t: 'helloAck'; protocol: number; hostPid: number;
 export interface RefusedMsg { t: 'refused'; reason: 'client-attached' | 'protocol' | 'not-hello' | 'auth'; message: string; holderPid?: number }
 export interface ReqMsg { t: 'req'; id: number; m: string; args: unknown[] }
 export interface ResOk { t: 'res'; id: number; ok: true; result: unknown }
-export interface ResErr { t: 'res'; id: number; ok: false; error: string }
+export interface ResErr { t: 'res'; id: number; ok: false; error: string; failed?: boolean }
 export interface PushMsg { t: 'push'; ch: string; args: unknown[] }
 export type ClientMsg = HelloMsg | ReqMsg;
 export type HostMsg = HelloAckMsg | RefusedMsg | ResOk | ResErr | PushMsg;
