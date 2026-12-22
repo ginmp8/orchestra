@@ -56,7 +56,7 @@ const productionDeps: AcceptanceHostDeps = {
     const byRemote = repo ? store.repos.find((r) => (r.remoteUrl ?? '').replace(/\.git$/, '').toLowerCase().endsWith(`/${repo.toLowerCase()}`) || (r.remoteUrl ?? '').toLowerCase().endsWith(`:${repo.toLowerCase()}`))?.path : undefined;
     return [implementer, from, run].map((id) => (id ? store.getWorkspace(id)?.repoPath : undefined)).find(Boolean) ?? byRemote;
   },
-  // The role table does the rest: the `accept-` prefix pins the model (Opus 5.6) and freezes spawnRole='acceptor' (#465/#489).
+  // The role table does the rest: the `accept-` prefix pins the model (Opus 5.5) and freezes spawnRole='acceptor' (#465/#489).
   spawn: async (i) => {
     const r = await dispatchAgentSpawnRequest({ from: i.from, repoPath: i.repoPath, task: i.task, agent: 'claude', name: i.name });
     return { ok: r.ok, id: r.id, error: r.error };

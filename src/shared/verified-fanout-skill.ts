@@ -273,12 +273,12 @@ Code forces it; you do not spawn the writer.
 
 <!--/sw-->
 <!--sw acceptance=on verifier=on-->
-- **Register the spec**: ¤orchestra fanout state set <ticket> --spec <file|url|ledger section> --implementer <ws id> --verifier <ws id>¤. Orchestra spawns its ¤accept-¤ writer itself (Opus 5.6; brief = spec + ticket, never an implementer branch).
+- **Register the spec**: ¤orchestra fanout state set <ticket> --spec <file|url|ledger section> --implementer <ws id> --verifier <ws id>¤. Orchestra spawns its ¤accept-¤ writer itself (Opus 5.5; brief = spec + ticket, never an implementer branch).
 - **The writer freezes** (own ticket only) to ¤acceptance/<run>¤; Orchestra tells implementer and verifier the path + command (¤orchestra fanout acceptance show <ticket> --brief¤). Implementers copy them UNCHANGED.
 - **Bytes decide**: ¤orchestra fanout gate … --ticket <id> --cwd <checkout>¤ runs them (unfrozen it WAITS, then ¤pending¤ exit 3: no round consumed); ¤orchestra fanout deliver … --acceptance <receipt.json>¤ re-reads them (¤acceptance-pending¤ while unfrozen). ¤frozen-test-changed¤ / ¤frozen-test-failed¤ go to the implementer; ¤acceptance-unproven¤ / ¤acceptance-stale¤ / ¤acceptance-stale-checkout¤ mean the verifier re-gates. Yours: ¤orchestra fanout acceptance amend <ticket> --decision <url> --spec-sentence "<text>" --files <p1,p2>¤, ¤orchestra fanout acceptance waive <ticket> --decision <url> --reason "<why>"¤.
 <!--/sw-->
 <!--sw acceptance=on verifier=off-->
-- **Register the spec**: ¤orchestra fanout state set <ticket> --spec <file|url|ledger section> --implementer <ws id>¤. Orchestra spawns its ¤accept-¤ writer itself (Opus 5.6; brief = spec + ticket, never an implementer branch).
+- **Register the spec**: ¤orchestra fanout state set <ticket> --spec <file|url|ledger section> --implementer <ws id>¤. Orchestra spawns its ¤accept-¤ writer itself (Opus 5.5; brief = spec + ticket, never an implementer branch).
 - **The writer freezes** (own ticket only) to ¤acceptance/<run>¤; Orchestra tells the implementer the path + command (¤orchestra fanout acceptance show <ticket> --brief¤). Implementers copy them UNCHANGED.
 - **Bytes decide**: ¤orchestra fanout gate … --ticket <id> --cwd <checkout>¤ runs them (unfrozen it WAITS, then ¤pending¤ exit 3: no round consumed); ¤orchestra fanout deliver … --acceptance <receipt.json>¤ re-reads them (¤acceptance-pending¤ while unfrozen). ¤frozen-test-changed¤ / ¤frozen-test-failed¤ go to the implementer; ¤acceptance-unproven¤ / ¤acceptance-stale¤ / ¤acceptance-stale-checkout¤ mean the receipt is missing, old or from the wrong checkout: re-run ¤fanout gate¤ on the candidate's checkout. Yours: ¤orchestra fanout acceptance amend <ticket> --decision <url> --spec-sentence "<text>" --files <p1,p2>¤, ¤orchestra fanout acceptance waive <ticket> --decision <url> --reason "<why>"¤.
 <!--/sw-->

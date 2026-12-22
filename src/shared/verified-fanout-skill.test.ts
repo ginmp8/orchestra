@@ -174,7 +174,7 @@ export const RULE_PINS: ReadonlyArray<readonly [id: string, enforcedBy: string, 
   ['combined suite after N merges', '#467 deliver combinedSuite', /`deliver` prints `combinedSuite`/],
   ['final report = worker_done --cap', 'host capability (#160)', /ONLY on its `worker_done` \(#160\)/],
   ['no common ancestry: status/ask only; message refused', '#436/#441 CLI', /`orchestra bus message` is refused for every target/],
-  ['acceptance: code forces it — register the spec, Orchestra spawns the accept- writer (Opus 5.6 in the role table)', '#515 fanout state set --spec + the accept- role', /Code forces it; you do not spawn the writer\.[\s\S]*`orchestra fanout state set <ticket> --spec <file\|url\|ledger section> --implementer <ws id> --verifier <ws id>`\. Orchestra spawns its `accept-` writer itself \(Opus 5\.6; brief = spec \+ ticket, never an implementer branch\)/],
+  ['acceptance: code forces it — register the spec, Orchestra spawns the accept- writer (Opus 5.5 in the role table)', '#515 fanout state set --spec + the accept- role', /Code forces it; you do not spawn the writer\.[\s\S]*`orchestra fanout state set <ticket> --spec <file\|url\|ledger section> --implementer <ws id> --verifier <ws id>`\. Orchestra spawns its `accept-` writer itself \(Opus 5\.5; brief = spec \+ ticket, never an implementer branch\)/],
   ['acceptance: the writer freezes its own ticket to the shared branch; show --brief prints path + command; implementers copy unchanged', '#515 acceptance/<run>', /The writer freezes\*\* \(own ticket only\) to `acceptance\/<run>`; Orchestra tells implementer and verifier the path \+ command \(`orchestra fanout acceptance show <ticket> --brief`\)\. Implementers copy them UNCHANGED/],
   ['acceptance: gate runs them (waits when unfrozen, pending exit 3), deliver re-reads the bytes (acceptance-pending)', '#515 fanout gate --cwd / deliver --acceptance', /`orchestra fanout gate … --ticket <id> --cwd <checkout>` runs them \(unfrozen it WAITS, then `pending` exit 3: no round consumed\); `orchestra fanout deliver … --acceptance <receipt\.json>` re-reads them \(`acceptance-pending` while unfrozen\)\. `frozen-test-changed` \/ `frozen-test-failed` go to the implementer; `acceptance-unproven` \/ `acceptance-stale` \/ `acceptance-stale-checkout` mean the verifier re-gates/],
   ['acceptance: a wrong test is amended / a ticket that cannot have tests is waived — the coordinator\'s, with a ledger decision', '#510 amend + #515 waive', /`orchestra fanout acceptance amend <ticket> --decision <url> --spec-sentence "<text>" --files <p1,p2>`, `orchestra fanout acceptance waive <ticket> --decision <url> --reason "<why>"`/],
@@ -229,7 +229,7 @@ export const REFERENCE_PINS: ReadonlyArray<readonly [id: string, file: string, r
   ['delete-gate trap 0: a rebase reads a false not-landed', 'closeout-and-gates.md', /after a REBASE, `verify-landed` reads a FALSE not-landed/],
   ['delete-gate trap 2: filter generated porcelain noise', 'closeout-and-gates.md', /porcelain is never literally empty — filter the known generated noise/],
   ['delete-gate trap 1: an older build exits 0 on NOT LANDED', 'closeout-and-gates.md', /Older \*installed\*\s+builds exit 0 on NOT LANDED/],
-  ['acceptance: Orchestra spawns the writer from the role table (accept-, Opus 5.6); no spawn line of the coordinator', 'acceptance-tests.md', /Orchestra spawns it \(role `accept-` in the fleet role table, Opus 5\.6 pinned there; every other role is unchanged\)/],
+  ['acceptance: Orchestra spawns the writer from the role table (accept-, Opus 5.5); no spawn line of the coordinator', 'acceptance-tests.md', /Orchestra spawns it \(role `accept-` in the fleet role table, Opus 5\.5 pinned there; every other role is unchanged\)/],
   ['acceptance: amend reads the decision through gh and fails closed', 'acceptance-tests.md', /reads the decision through `gh` and fails closed/],
   ['acceptance: deliver\'s acceptance-stale is a re-gate (receipt for another head or set)', 'acceptance-tests.md', /`acceptance-stale` \(deliver: a receipt for another head or frozen set[^)]*\)[^\n]*re-gate/],
   ['acceptance: the writer\'s brief names the repo\'s integration harness (declared / found), boots the full app module, one execution context per test (#538)', 'acceptance-tests.md', /boot the FULL app module through it and open its OWN execution context per test[^\n]*`orchestra fanout state set --harness/],
@@ -327,18 +327,18 @@ test('size budget (#472): the rendered text stays within 32,000 B (v1 40,690 B),
 
 // ---- #510 B: the acceptance-tests section ---------------------------------------------------------------------------------------------
 
-test('#515: the skill has NO manual writer spawn line any more — Orchestra spawns the `accept-` writer, Opus 5.6 pinned in the ROLE TABLE (the superseded D4 line is gone)', () => {
+test('#515: the skill has NO manual writer spawn line any more — Orchestra spawns the `accept-` writer, Opus 5.5 pinned in the ROLE TABLE (the superseded D4 line is gone)', () => {
   assert.equal(orchestraSpans(VERIFIED_FANOUT_SKILL).some((x) => /^orchestra workspace spawn --name impl-tests-/.test(x)), false, 'no `orchestra workspace spawn --name impl-tests-…` line in SKILL.md');
   assert.equal(orchestraSpans(refText('acceptance-tests.md')).some((x) => /^orchestra workspace spawn /.test(x)), false, 'nor in the reference');
-  assert.doesNotMatch(VERIFIED_FANOUT_SKILL, /--model claude-opus-5-6/);
+  assert.doesNotMatch(VERIFIED_FANOUT_SKILL, /--model claude-opus-5-5/);
   assert.equal(roleOfName('accept-510'), 'acceptor');
-  assert.equal(resolveSpawnRoleDefaults('accept-510', {}).model, 'claude-opus-5-6');
+  assert.equal(resolveSpawnRoleDefaults('accept-510', {}).model, 'claude-opus-5-5');
   assert.ok(isValidModelArg(resolveSpawnRoleDefaults('accept-510', {}).model!));
-  assert.ok(MODEL_CHOICES.some((c) => c.value === 'claude-opus-5-6'), 'the pin is a wire id the repo knows');
+  assert.ok(MODEL_CHOICES.some((c) => c.value === 'claude-opus-5-5'), 'the pin is a wire id the repo knows');
   // must-FAIL: the old line brought back, or the section dropping the "code forces it" statement, is seen
-  const old = VERIFIED_FANOUT_SKILL.replace('Code forces it; you do not spawn the writer.', 'Spawn the writer: `orchestra workspace spawn --name impl-tests-<ticket> --model claude-opus-5-6 --task "<brief>"`.');
+  const old = VERIFIED_FANOUT_SKILL.replace('Code forces it; you do not spawn the writer.', 'Spawn the writer: `orchestra workspace spawn --name impl-tests-<ticket> --model claude-opus-5-5 --task "<brief>"`.');
   assert.notEqual(old, VERIFIED_FANOUT_SKILL);
-  assert.ok(droppedRules(old).includes('acceptance: code forces it — register the spec, Orchestra spawns the accept- writer (Opus 5.6 in the role table)'));
+  assert.ok(droppedRules(old).includes('acceptance: code forces it — register the spec, Orchestra spawns the accept- writer (Opus 5.5 in the role table)'));
 });
 
 /** The `orchestra fanout …` spans of `text` that belong to the acceptance feature (gate/deliver spans only when they carry its flags). */

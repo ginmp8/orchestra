@@ -122,7 +122,7 @@ The vague's execution state: <ORCHESTRA_HOME>/fanout/<run>/state.json (one write
            exit 0 = state matches reality, 2 = divergences reported (state claims reality does not back are never auto-corrected).
   Content key (#512): \`set --head\` / \`--built-on\` also record the git TREE of each sha (derived, read-only; unreadable ⇒ unknown ⇒ sha-keyed). \`resume\` keeps a verdict whose head
            moved to another sha with the SAME tree (it records the new head); another tree = head-moved (verdict void).
-  --spec <ref>  (#515) registers the ticket's spec: Orchestra then SPAWNS that ticket's \`accept-\` test writer itself (Opus 5.6, brief = spec + ticket only);
+  --spec <ref>  (#515) registers the ticket's spec: Orchestra then SPAWNS that ticket's \`accept-\` test writer itself (Opus 5.5, brief = spec + ticket only);
            its \`fanout acceptance freeze\` publishes the tests to branch acceptance/<run> and tells --implementer / --verifier (workspace ids) the path + command.
            \`state show\` prints each ticket's path + run command (or "pending"). A gate on an unfrozen ticket WAITS (bounded), deliver answers acceptance-pending.
   --harness <ref>  (#538) the repo's own INTEGRATION test entry (a path and/or the command that runs it, one line ≤ 300 chars): each \`accept-\` writer's brief names it and requires every

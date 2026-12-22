@@ -1,5 +1,5 @@
 // #515 — the production wiring of `/fanoutAcceptance` is pinned by source (it imports the store / Electron seam): the route is registered, the spawn goes through the AGENT spawn route
-// (name → role table → Opus 5.6), the freeze status is a bus `status` filed in the RECIPIENT's own run. The behaviour is driven in src/cli/fanout-acceptance-forced.test.ts + the rig.
+// (name → role table → Opus 5.5), the freeze status is a bus `status` filed in the RECIPIENT's own run. The behaviour is driven in src/cli/fanout-acceptance-forced.test.ts + the rig.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
