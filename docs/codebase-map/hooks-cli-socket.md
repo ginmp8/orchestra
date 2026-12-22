@@ -133,7 +133,7 @@ Scripts and the Claude Code events they fire on:
   the table and the script cannot drift). **INERT without `.orchestra/role`** (the role word,
   `writeRoleSentinel` in `src/main/role-sentinel.ts` (#683: also `.orchestra/ticket-branch` = the implementer's workspace branch; `role-guard.ts` then denies an implementer `git push` of any other ref name — `impl/X` for `impl-X`, `--all` — naming the right branch; a `-N` suffix twin and no file ⇒ allowed) ← `ws.spawnRole` (frozen at spawn, #489 — a rename cannot change it) else `roleOfName(ws.branch)` — the checked spawn name; `ws.name` is `<repo> · <branch>` and maps to no role; written at creation in
   `startBusRunAndWriteNotice`, on the 3 `renameWorkspaceBranch` writes and on every real `installOrchestraHooks`,
-  OUTSIDE the hash gate so an app update refreshes it too; a name without a role prefix removes it). Command `HOOK_ROLE_GUARD_CMD`,
+  OUTSIDE the hash gate so an app update refreshes it too; a name without a role prefix removes it; all through `refreshRoleSentinel` in `workspaces.ts`, also run on attach / detach). **A TOP-LEVEL implementer (`--detached`, or its parent gone — `isTopLevel`) gets NO sentinel (`guardedRole`, `fleet-roles.ts`)**: no coordinator exists to merge for it, so it merges and ships itself; a member of a Boucle or of any parent stays guarded, other roles are unchanged. Command `HOOK_ROLE_GUARD_CMD`,
   no `|| true`. **Denies (exit 2, stderr `[orchestra] BLOCKED (role: <r>): …`)**: `AskUserQuestion` for
   EVERY role (D6); edit-class tools judged by target path — `edit:'none'`/`'scratch'` roles
   (coordinator, verifier, reviewer, explorer, scribe) may only touch scratch

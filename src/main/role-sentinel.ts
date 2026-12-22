@@ -3,16 +3,16 @@
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { workspaceRole, type FleetRole } from '../shared/fleet-roles.ts';
+import { guardedRole, type FleetRole } from '../shared/fleet-roles.ts';
 import { ROLE_SENTINEL_FILE, TICKET_BRANCH_FILE } from '../shared/role-guard.ts';
 
-/** Write `.orchestra/role` (the role frozen at spawn, else the role word of the `--name` prefix), or remove it when neither carries a role. Idempotent (no
+/** Write `.orchestra/role` (the role frozen at spawn, else the role word of the `--name` prefix), or remove it when neither carries a role or the workspace is a top-level implementer (`guardedRole`). Idempotent (no
  *  write when unchanged). Best-effort: a failure leaves the guard inert and never blocks a spawn. Returns the role now in force. */
-export async function writeRoleSentinel(worktreePath: string, name: string | undefined | null, spawnRole?: FleetRole | null): Promise<string | null> {
+export async function writeRoleSentinel(worktreePath: string, name: string | undefined | null, spawnRole: FleetRole | null | undefined, topLevel: boolean): Promise<string | null> {
   const file = path.join(worktreePath, '.orchestra', ROLE_SENTINEL_FILE);
   const branchFile = path.join(worktreePath, '.orchestra', TICKET_BRANCH_FILE);
   try {
-    const role = workspaceRole({ branch: name, spawnRole }); // #489: the role frozen at spawn wins over whatever the name is now
+    const role = guardedRole({ branch: name, spawnRole }, topLevel); // #489: the role frozen at spawn wins over whatever the name is now
     if (!role) {
       await rm(file, { force: true });
       await rm(branchFile, { force: true });

@@ -42,12 +42,13 @@ test('#446: an install evicts a legacy `|| true` orchestrator-guard entry from a
 test('the sentinel is refreshed on a rename (3 sites) and on every real install (outside the hash gate) and at creation', () => {
   const w = codeOf('src/main/workspaces.ts');
   const inst = w.slice(w.indexOf('export async function installOrchestraHooks('));
-  assert.ok(inst.indexOf('writeRoleSentinel(worktreePath') > 0 && inst.indexOf('writeRoleSentinel(worktreePath') < inst.indexOf("const stamp = path.join(dir, '.hooks-version')"), 'before the stamp short-circuit');
-  assert.equal((w.match(/writeRoleSentinel\(updated\.worktreePath, updated\.branch, updated\.spawnRole\)/g) ?? []).length, 3, 'rename re-writes the role (#489: from the record\'s frozen spawnRole first)');
-  assert.ok(/writeRoleSentinel\(worktreePath, roleWs\.branch, roleWs\.spawnRole\)/.test(w), 'every session start: same anchor');
+  assert.ok(inst.indexOf('refreshRoleSentinel(roleWs)') > 0 && inst.indexOf('refreshRoleSentinel(roleWs)') < inst.indexOf("const stamp = path.join(dir, '.hooks-version')"), 'before the stamp short-circuit');
+  assert.equal((w.match(/refreshRoleSentinel\(updated\)/g) ?? []).length, 5, '3 renames + detach + attach re-write the role');
+  assert.ok(/refreshRoleSentinel\(roleWs\)/.test(w), 'every session start: same anchor');
   assert.ok(/initialNaming\(\{ namedBy: naming\?\.namedBy, \.\.\.\(naming\?\.exactName \? \{ spawnName: branch \} : \{\}\) \}\)/.test(w), '#489: only the agent spawn route freezes a role');
   assert.ok(!/writeRoleSentinel\([^)]*\.name\)/.test(w), 'never from ws.name');
-  assert.ok(/writeRoleSentinel\(ws\.worktreePath, ws\.branch, ws\.spawnRole\)/.test(w), 'at creation (startBusRunAndWriteNotice), from the BRANCH — ws.name is "<repo> · <branch>" and maps to no role');
+  assert.ok(/refreshRoleSentinel\(ws\)/.test(w), 'at creation (startBusRunAndWriteNotice)');
+  assert.ok(/writeRoleSentinel\(ws\.worktreePath, ws\.branch, ws\.spawnRole, isTopLevel\(ws, /.test(w), 'from the BRANCH and the position in the tree — ws.name is "<repo> · <branch>" and maps to no role');
 });
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'role-sentinel-'));
@@ -56,19 +57,19 @@ after(() => fs.rmSync(root, { recursive: true, force: true }));
 test('writeRoleSentinel: role word from the --name prefix, removed when the name has none, idempotent', async () => {
   const wt = path.join(root, 'wt');
   const file = path.join(wt, '.orchestra', 'role');
-  assert.equal(await writeRoleSentinel(wt, 'impl-role-guard-468'), 'implementer');
+  assert.equal(await writeRoleSentinel(wt, 'impl-role-guard-468', undefined, false), 'implementer');
   assert.equal(fs.readFileSync(file, 'utf8').trim(), 'implementer');
   const ino = fs.statSync(file).ino;
-  assert.equal(await writeRoleSentinel(wt, 'impl-other'), 'implementer');
+  assert.equal(await writeRoleSentinel(wt, 'impl-other', undefined, false), 'implementer');
   assert.equal(fs.statSync(file).ino, ino, 'unchanged role: no rewrite');
-  assert.equal(await writeRoleSentinel(wt, 'ops-verified-fanout-v2'), 'coordinator');
+  assert.equal(await writeRoleSentinel(wt, 'ops-verified-fanout-v2', undefined, false), 'coordinator');
   assert.equal(fs.readFileSync(file, 'utf8').trim(), 'coordinator');
-  assert.equal(await writeRoleSentinel(wt, 'scribe-x'), 'scribe');
+  assert.equal(await writeRoleSentinel(wt, 'scribe-x', undefined, false), 'scribe');
   // a name WITHOUT a role prefix (human session, LEAD, plain agent) removes the file ⇒ the guard is inert again
-  assert.equal(await writeRoleSentinel(wt, 'fix-the-thing'), null);
+  assert.equal(await writeRoleSentinel(wt, 'fix-the-thing', undefined, false), null);
   assert.ok(!fs.existsSync(file));
-  assert.equal(await writeRoleSentinel(wt, undefined), null);
-  assert.equal(await writeRoleSentinel(wt, 'implementer-lookalike'), null, 'prefix is `impl-`, not a substring');
+  assert.equal(await writeRoleSentinel(wt, undefined, undefined, false), null);
+  assert.equal(await writeRoleSentinel(wt, 'implementer-lookalike', undefined, false), null, 'prefix is `impl-`, not a substring');
 });
 
 // #446 BEHAVIOUR: the orchestrator guard's INSTALLED command (read from workspaces.ts, not copied) now lets its exit 2 through.
@@ -96,14 +97,27 @@ test('#446: the installed orchestrator-guard command denies with exit 2; the old
 test('#489: the role frozen at spawn survives any rename — sentinel keeps it; a record without one still follows its name', async () => {
   const wt = path.join(root, 'wt489');
   const file = path.join(wt, '.orchestra', 'role');
-  assert.equal(await writeRoleSentinel(wt, 'impl-manual-return-button-4454', 'implementer'), 'implementer');
+  assert.equal(await writeRoleSentinel(wt, 'impl-manual-return-button-4454', 'implementer', false), 'implementer');
   // a self-rename / parent rename / out-of-band `git branch -m` to an unprefixed name, then the session-start refresh:
-  assert.equal(await writeRoleSentinel(wt, 'nmc-4455-carrier-return-state', 'implementer'), 'implementer');
+  assert.equal(await writeRoleSentinel(wt, 'nmc-4455-carrier-return-state', 'implementer', false), 'implementer');
   assert.equal(fs.readFileSync(file, 'utf8').trim(), 'implementer', 'guard still armed');
   // even a rename to ANOTHER role's prefix cannot change it
-  assert.equal(await writeRoleSentinel(wt, 'ops-whatever', 'implementer'), 'implementer');
+  assert.equal(await writeRoleSentinel(wt, 'ops-whatever', 'implementer', false), 'implementer');
   // control (the other direction): no frozen role ⇒ today's name-derived rule (human-created / pre-#489 record)
-  assert.equal(await writeRoleSentinel(wt, 'nmc-4455-carrier-return-state'), null);
+  assert.equal(await writeRoleSentinel(wt, 'nmc-4455-carrier-return-state', undefined, false), null);
   assert.ok(!fs.existsSync(file), 'no anchor + no prefix ⇒ guard inert');
-  assert.equal(await writeRoleSentinel(wt, 'impl-x'), 'implementer');
+  assert.equal(await writeRoleSentinel(wt, 'impl-x', undefined, false), 'implementer');
+});
+
+test('a top-level implementer is not guarded (nobody above it merges); attached it is; other roles keep theirs', async () => {
+  const wt = path.join(root, 'wt-solo');
+  const file = (f: string) => path.join(wt, '.orchestra', f);
+  assert.equal(await writeRoleSentinel(wt, 'impl-solo', 'implementer', false), 'implementer');
+  assert.ok(fs.existsSync(file('role')) && fs.existsSync(file('ticket-branch')));
+  assert.equal(await writeRoleSentinel(wt, 'impl-solo', 'implementer', true), null, 'detached: the guard goes');
+  assert.ok(!fs.existsSync(file('role')) && !fs.existsSync(file('ticket-branch')), 'the push rule goes with it');
+  assert.equal(await writeRoleSentinel(wt, 'impl-solo', undefined, true), null, 'a name-derived role too');
+  assert.equal(await writeRoleSentinel(wt, 'impl-solo', 'implementer', false), 'implementer', 're-attached: guarded again');
+  assert.equal(await writeRoleSentinel(wt, 'ops-x', undefined, true), 'coordinator');
+  assert.equal(await writeRoleSentinel(wt, 'review-x', undefined, true), 'reviewer');
 });

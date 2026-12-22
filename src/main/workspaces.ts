@@ -173,7 +173,7 @@ import { forgetHibernationActivity } from './hibernation-activity.ts';
 import { destroyPanel as destroyBrowserPanel } from './browser-panel';
 import type { Account, AgentImage, BrowserProfileId, CreateWorkspaceInput, RepoEntry, Workspace, WorkspaceStatus } from '../shared/types';
 import { isScratchLike } from '../shared/types';
-import { coordinates, coordinatorOf, coordinatorRoleOf, coordinatorSentinelWanted, isCoordinatorKind, memberRunOf, roleOf, runIdOf, type RolePosition, COORDINATOR_HOOK_GATE, COORDINATOR_SENTINEL_FILE } from '../shared/run-position';
+import { coordinates, coordinatorOf, coordinatorRoleOf, coordinatorSentinelWanted, isCoordinatorKind, isTopLevel, memberRunOf, roleOf, runIdOf, type RolePosition, COORDINATOR_HOOK_GATE, COORDINATOR_SENTINEL_FILE } from '../shared/run-position';
 import { parseBtrfsDuSizes, parseDuSizes, type WorktreeSizes } from '../shared/worktree-sizes';
 
 const ORCHESTRA_ROOT = path.join(os.homedir(), '.orchestra', 'worktrees');
@@ -1200,7 +1200,7 @@ export async function renameWorkspaceBranch(
       ...formerBranchPatch(ws, ws.branch, newBranch, opts.namedByParent),
     };
     await store.upsertWorkspace(updated);
-    await writeRoleSentinel(updated.worktreePath, updated.branch, updated.spawnRole); // #468: a parent rename re-writes the role
+    await refreshRoleSentinel(updated); // #468: a parent rename re-writes the role
     platform.broadcast('workspace:update', updated);
     return updated;
   }
@@ -1214,7 +1214,7 @@ export async function renameWorkspaceBranch(
     if (pinAdvancesGate(ws, opts)) {
       const updated = { ...ws, branch: liveBranch, ...gateFields, ...formerBranchPatch(ws, ws.branch, liveBranch, opts.namedByParent) };
       await store.upsertWorkspace(updated);
-      await writeRoleSentinel(updated.worktreePath, updated.branch, updated.spawnRole); // #468: a parent rename re-writes the role
+      await refreshRoleSentinel(updated); // #468: a parent rename re-writes the role
       platform.broadcast('workspace:update', updated);
       return updated;
     }
@@ -1232,7 +1232,7 @@ export async function renameWorkspaceBranch(
     ...formerBranchPatch(ws, ws.branch, newBranch, opts.namedByParent),
   };
   await store.upsertWorkspace(updated);
-  await writeRoleSentinel(updated.worktreePath, updated.branch, updated.spawnRole); // #468: a parent rename re-writes the role
+  await refreshRoleSentinel(updated); // #468: a parent rename re-writes the role
   platform.broadcast('workspace:update', updated);
   return updated;
 }
@@ -2103,6 +2103,7 @@ export async function dispatchAttachRequest(input: {
     const updated: Workspace = { ...ws, parentId: undefined };
     await store.upsertWorkspace(updated);
     platform.broadcast('workspace:update', updated);
+    if (ws.host?.kind !== 'sandbox') await refreshRoleSentinel(updated); // before the restart: the guard follows the new position
     log.info(`detached ${ws.branch} (${id}) from its parent`);
     const { restarted, markedStale, hostResolved } = await reconcileRunAfterReparent(oldAnchors, { noRestart });
     return { ok: true, id, parentId: null, branch: ws.branch, restarted, markedStale, hostResolved };
@@ -2138,6 +2139,7 @@ export async function dispatchAttachRequest(input: {
   await store.upsertWorkspace(updated);
   platform.broadcast('workspace:update', updated);
   if (ownedByLinkOnly && !coordinatorSentinelWanted(updated, false) && ws.host?.kind !== 'sandbox') await unmarkOrchestratorWorktree(ws.worktreePath); // #440-fu: ownership lost → the hook gate's cache goes with it
+  if (ws.host?.kind !== 'sandbox') await refreshRoleSentinel(updated); // before the restart: a member is guarded again
   log.info(`attached ${ws.branch} (${id}) under ${parent.branch} (${rawParent})`);
   await ensureWorkspaceGitIdentity(updated); // #513: idempotent — a member attached after the fact carries the owner's identity too; never throws
   await ensureParentOwnsRun(updated); // #434: the new parent owns a run now (ownsRun + sentinel), not only at the child's next session start
@@ -4628,6 +4630,11 @@ const busRunAnchorDeps = {
   warn: (m: string, e?: unknown) => log.warn(m, e),
 };
 
+/** #468: write the role guard's sentinel from the record — the BRANCH (ws.name is "<repo> · <branch>"), the frozen role, and the position in the tree. */
+async function refreshRoleSentinel(ws: Workspace): Promise<void> {
+  await writeRoleSentinel(ws.worktreePath, ws.branch, ws.spawnRole, isTopLevel(ws, (id) => store.getWorkspace(id)));
+}
+
 /**
  * #134 — start (and freeze) the bus run at `ws`'s anchor AND write the frozen
  * switch notice into its worktree. THE ONE place both effects happen, called
@@ -4653,7 +4660,7 @@ async function startBusRunAndWriteNotice(ws: Workspace, remote = false): Promise
   const anchor = resolveAnchorInfo(ws);
   maybeStartRunAtAnchor(busRunAnchorDeps, anchor);
   if (!remote) await writeBusSwitchState(ws.worktreePath, anchor.anchorId);
-  if (!remote) await writeRoleSentinel(ws.worktreePath, ws.branch, ws.spawnRole); // #468 (branch = the checked spawn name; ws.name is "<repo> · <branch>")
+  if (!remote) await refreshRoleSentinel(ws); // #468 (branch = the checked spawn name; ws.name is "<repo> · <branch>")
 }
 
 /** #434 — the first spawn of an agent makes its PARENT the owner of a run: `ownsRun` is recorded (persisted) and the standing-role
@@ -4871,7 +4878,7 @@ export async function installOrchestraHooks(
     // to the scripts or hook commands changes the hash and forces one rewrite.
     // The role sentinel follows the workspace's CURRENT name, so it sits OUTSIDE the hash gate (every session start refreshes it).
     const roleWs = store.workspaces.find((w) => w.worktreePath === worktreePath);
-    if (roleWs && roleWs.host?.kind !== 'sandbox') await writeRoleSentinel(worktreePath, roleWs.branch, roleWs.spawnRole);
+    if (roleWs && roleWs.host?.kind !== 'sandbox') await refreshRoleSentinel(roleWs);
     const stamp = path.join(dir, '.hooks-version');
     // #554 (ledger D2): the verified-fanout skill is rendered from the switches frozen on the run's fanout state; the stamp carries a non-default set so a flip re-renders once.
     const fanoutSwitches = roleWs ? switchesForRun(orchestraHome(), resolveWaveRunId(roleWs)) : { ...DEFAULT_SWITCHES };

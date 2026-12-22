@@ -81,6 +81,12 @@ export function workspaceRole(ws: { branch?: string | null; spawnRole?: FleetRol
   return ws.spawnRole ?? roleOfName(ws.branch);
 }
 
+/** The role the GUARD enforces: none for a top-level implementer — no coordinator above it exists to merge, so it delivers its own work. */
+export function guardedRole(ws: { branch?: string | null; spawnRole?: FleetRole | null }, topLevel: boolean): FleetRole | null {
+  const role = workspaceRole(ws);
+  return role === 'implementer' && topLevel ? null : role;
+}
+
 /** The spec of a role: the built-in table, with `overrides` (a {@link parseRoleConfig} result) applied on top. */
 export function roleSpec(role: FleetRole, overrides?: RoleConfig): RoleSpec {
   const base = DEFAULT_TABLE[role];
