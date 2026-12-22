@@ -2477,8 +2477,8 @@ const ARMS = [
         ctx.clause(`${c.tag}/composer-send-started-a-session`, !!start && !!sent.pre?.includes(`AVR-EFFORT-${c.tag}`), `composer text pre=${J(oneLine(sent.pre, 40))}; a claude process with cwd=${real} ${start ? `started (pid ${start.pid})` : 'was NOT started within 40 s'}`);
         if (!start) { ctx.clause(`${c.tag}/live-session-argv-effort`, false, 'no session start to read the argv of'); continue; }
         seen.add(start.pid);
-        const i = start.argv.indexOf('--effort');
-        const got = i >= 0 ? start.argv[i + 1] ?? '' : null;
+        const i = start.argv.findIndex((a) => a === '--effort' || a.startsWith('--effort=')); // one argument since SDK 0.3.295
+        const got = i < 0 ? null : start.argv[i].startsWith('--effort=') ? start.argv[i].slice('--effort='.length) : start.argv[i + 1] ?? '';
         ctx.clause(`${c.tag}/live-session-argv-effort`, got === c.want, `live claude argv (${start.argv.length} args) --effort=${J(got)} expected=${J(c.want)}${c.want === null ? ' (no flag at all: the inert control proves the assertion can read "absent")' : ''}`);
       }
       await app.cdp.eval(`window.orchestra.setEffortDefaults({ workspace: 'default', spawned: 'default' })`);

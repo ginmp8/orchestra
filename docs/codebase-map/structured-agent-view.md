@@ -2072,6 +2072,17 @@ Consequences:
   log shows the request's traffic (e.g. a `count_tokens` burst) and no `/v1/messages`. A restart within
   `RESTART_STALL_MS` of that prompt is refused ("The agent is working").
 
+## The SDK pin (0.3.355)
+
+`package.json` pins `@anthropic-ai/claude-agent-sdk`; the sessions run the user's own `claude`, so the pin only sets the wire
+client. Bumping it, check:
+- **Takeover**: after an update the new SDK reattaches to CLIs the old one started (keeper). Measured 0.3.241 → 0.3.355 on CLI
+  2.1.355: same session, memory kept, `getSettings` / `applyFlagSettings` / `setModel` / interrupt answered.
+- **Undeclared methods** we call (`getSettings`, `enableRemoteControl`, `mcpAuthenticate`, `request`):
+  `src/main/sdk-undeclared-methods.test.ts` fails when one is gone.
+- **argv shape**: since 0.3.295 every option is ONE argument (`--effort=low`) — a rig reading a live argv must accept both.
+- `settingsDelivery: 'argv'` is pinned: the future default `'initialize'` makes a CLI older than 2.1.327 exit at startup.
+
 ## Context gauge sourcing (issue #15)
 
 The gauge has THREE possible sources, normalized to one shape by the pure

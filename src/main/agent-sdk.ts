@@ -1968,6 +1968,8 @@ async function ensureSessionInner(wsId: string): Promise<Session> {
       // whether the model thinks — unlike `options.thinking`, which would override the user's own setting.
       // `fastMode` is asked for only when the human turned it on: an SDK session never runs fast without that opt-in.
       settings: withCrossSessionInboundPolicy({ showThinkingSummaries: true, ...(ws.sdkFastMode ? { fastMode: true } : {}) }),
+      // Pinned: a later SDK defaults to 'initialize', and a CLI older than 2.1.327 exits at startup on it.
+      settingsDelivery: 'argv',
       canUseTool: makeCanUseTool(session) as never,
       // #21 — the other two ways the CLI blocks on a human. Without these a
       // session that hits a dialog or an MCP elicitation stalls with no UI:
