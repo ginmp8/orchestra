@@ -79,6 +79,9 @@ Intra-word `_` / `*` (`snake_case`, `a*b*c`), a span that never closes and `2 * 
 
 **Clip** (`clipMrkdwn`, on the CONVERTED text, SLACK_REPLY_CLIP = 3000): whitespace boundary within 200 chars, never inside a surrogate pair, a `<url|text>` link (an open `<` goes — every `<` left is ours), half an entity (`&am`) or a partial fence line; a fence the cut leaves open is CLOSED (`` ``` `` + the « … suite dans Orchestra » line after it) and so is an open code span. Tests: `slack-core.test.ts` (the 2026-12-10 reply as a fixture, a sweep of every cut offset 2850–3010 for fence / link / entity).
 
+## Feature report: demandes counted (#1047)
+`createSlackRoutes` (`featureHome` dep, `orchestraHome` in `slack-host.ts`) counts each owner demande at `/slack/start`, `/slack/send`, `/slack/answer` as one emploi of the feature used AND one of Bot Slack (`src/main/feature-remote.ts`). A repo-step refusal never reaches `/slack/start`: `bot.ts` reports it on `/slack/refused`. `hello`, `health`, `settings`, `repos`, `lookup` count nothing. Test: `src/slack-bot/slack-feature-count.test.ts`.
+
 ## Choosing the repo (#816)
 
 The default repo (Settings) is used unless the mention starts with `in <repo>,` / `in <repo>:` (ONE word, a registered repo name, case-insensitive; "in the morning, …" stays prose).

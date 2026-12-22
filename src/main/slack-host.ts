@@ -207,7 +207,8 @@ function getRoutes(): SlackRoutes {
       noteClientsChanged(); // #458: Slack connected = a client that can answer a parked request
     },
     onDemande: (at) => demandeListener?.(at),
-    answerFromSlack: (i) => (answerPort ? answerPort(i) : { handled: getQuestions().answerFromSlack(i).handled }),
+    answerFromSlack: (i) => (answerPort ? answerPort(i) : getQuestions().answerFromSlack(i)),
+    featureHome: orchestraHome, // #1047
     info: (l) => log.info(l),
   });
   return routes;

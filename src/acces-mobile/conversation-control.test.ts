@@ -237,7 +237,7 @@ test('rewind: a partial rewind says the files stayed; a typed draft is never ove
   assert.equal(p.q('rw-note')!.textContent, 'Conversation rembobinée. Fichiers laissés tels quels — No file checkpoint found');
 });
 
-test('rewind must-FAIL: a refusal keeps the panel open with the reason (control: Annuler closes it, nothing sent)', async () => {
+test('rewind must-FAIL: a refusal keeps the panel open with the reason (control: Annuler closes it, no rewind sent)', async () => {
   const p = run(conv(false, [USER('u1', 'first', 'r1')]));
   await p.settle();
   p.q('msg-rw')!.click();
@@ -246,12 +246,12 @@ test('rewind must-FAIL: a refusal keeps the panel open with the reason (control:
   assert.equal(p.q('rw-files')!.textContent, 'Aucun fichier à restaurer.');
   p.q('rw-cancel')!.click();
   assert.equal(p.q('rw-pop'), null, 'control: cancelled');
-  assert.equal(p.reqs.length, 1, 'cancel sends nothing');
+  assert.deepEqual(p.reqs.slice(1).map((r) => r.url), ['/api/rewind-cancel?id=w1&rewind=r1'], 'cancel only tells main the preview was dropped (#1047)');
   p.q('msg-rw')!.click();
-  p.reqs[1].answer(200, { ok: true, preview: { canRewind: true, filesChanged: [] } });
+  p.reqs[2].answer(200, { ok: true, preview: { canRewind: true, filesChanged: [] } });
   await p.settle();
   p.q('rw-go')!.click();
-  p.reqs[2].answer(200, { ok: false, error: 'L’agent travaille : arrête-le avant de revenir en arrière.' });
+  p.reqs[3].answer(200, { ok: false, error: 'L’agent travaille : arrête-le avant de revenir en arrière.' });
   await p.settle();
   assert.equal(p.q('rw-pop')!.dataset.state, 'error');
   assert.equal(p.q('rw-err')!.textContent, 'L’agent travaille : arrête-le avant de revenir en arrière.');

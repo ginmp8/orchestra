@@ -135,7 +135,7 @@ test('#376: a launch that created NOTHING is retryable under the same id; one th
   const first = await r.launcher.launch({ repoPath: REPO, prompt: 'x', requestId: rid(1) });
   assert.deepEqual(first, { ok: false, code: 'create-failed', error: 'fatal: not a git repository' });
   const retry = await r.launcher.launch({ repoPath: REPO, prompt: 'x', requestId: rid(1) });
-  assert.deepEqual(retry, { ok: false, code: 'start-failed', id: 'kept-1', branch: 'b', error: 'no auth' }, 'the failed creation was NOT remembered: the retry really ran');
+  assert.deepEqual(retry, { ok: false, code: 'start-failed', id: 'kept-1', branch: 'b', error: 'no auth', failed: true }, 'the failed creation was NOT remembered: the retry really ran');
   const again = await r.launcher.launch({ repoPath: REPO, prompt: 'x', requestId: rid(1) });
   assert.deepEqual(again, retry, 'a kept workspace is remembered: a third tap does not create a duplicate');
   assert.equal(r.spawned.length, 2);

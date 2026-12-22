@@ -300,7 +300,7 @@ export const CONVERSATION_JS = `(function () {
       }
       asks.appendChild(box);
     });
-    if (c.running && rw.id && !rw.busy) rw = { id: null }; // a turn started: the confirmation would be refused anyway
+    if (c.running && rw.id && !rw.busy) dropRewind(); // a turn started: the confirmation would be refused anyway
     var running = root.querySelector('.conv-running'); running.hidden = !c.running;
     if (!c.running) { stopping = false; running.querySelector('.conv-stop-msg').textContent = ''; }
     var stopBtn = running.querySelector('.conv-stop'); stopBtn.disabled = stopping; stopBtn.textContent = stopping ? 'Arrêt…' : '■ Arrêter';
@@ -419,6 +419,12 @@ export const CONVERSATION_JS = `(function () {
   // ---- rewind: undo a user turn and everything after it, restore the files it touched, its text back in the field ----
   var rw = { id: null }; // { id, preview, busy, error } — survives the re-renders every stream announcement causes
   var composerTa = null, rwNote = null;
+  // A previewed rewind walked away from is told to main: it counts an abandon (#1047). Never the one being applied.
+  function dropRewind() {
+    var p = rw;
+    rw = { id: null };
+    if (p.id && !p.busy) fetch('/api/rewind-cancel?id=' + encodeURIComponent(p.ws) + '&rewind=' + encodeURIComponent(p.id), { method: 'POST', headers: auth(), keepalive: true }).then(null, function () {});
+  }
   function rwPost(path, rewindId) {
     return fetch('/api/' + path + '?id=' + encodeURIComponent(current) + '&rewind=' + encodeURIComponent(rewindId), { method: 'POST', headers: auth() })
       .then(function (r) {
@@ -437,7 +443,7 @@ export const CONVERSATION_JS = `(function () {
   }
   function openRewind(rewindId) {
     var id = current;
-    rw = { id: rewindId, preview: null, busy: false, error: '' };
+    rw = { id: rewindId, ws: id, preview: null, busy: false, error: '' };
     if (rwNote) rwNote.textContent = '';
     if (lastConv) render(lastConv);
     rwPost('rewind-preview', rewindId)
@@ -457,7 +463,7 @@ export const CONVERSATION_JS = `(function () {
     if (rw.error) box.appendChild(el('p', 'rw-err', rw.error));
     var act = el('div', 'rw-act');
     var no = el('button', 'rw-cancel', 'Annuler'); no.type = 'button'; no.disabled = rw.busy;
-    no.addEventListener('click', function () { rw = { id: null }; if (lastConv) render(lastConv); });
+    no.addEventListener('click', function () { dropRewind(); if (lastConv) render(lastConv); });
     var go = el('button', 'rw-go', rw.busy ? 'Retour…' : 'Revenir ici'); go.type = 'button'; go.disabled = rw.busy;
     go.addEventListener('click', function () { confirmRewind(rewindId); });
     act.appendChild(no); act.appendChild(go); box.appendChild(act);
@@ -618,7 +624,7 @@ export const CONVERSATION_JS = `(function () {
 
   function open(id, row, othersWaiting, below) {
     blocReset(); // a conversation opened over another (no close() between) must not keep the first one's frames
-    current = id; meta = row || { name: id }; version = -1; rw = { id: null }; stopping = false; ar = { open: false }; arBelow = below > 0 ? below : 0;
+    current = id; meta = row || { name: id }; version = -1; dropRewind(); stopping = false; ar = { open: false }; arBelow = below > 0 ? below : 0;
     root = document.getElementById('conv');
     root.textContent = '';
     var head = el('div', 'ch');
@@ -657,7 +663,7 @@ export const CONVERSATION_JS = `(function () {
     fetch('/api/seen?id=' + encodeURIComponent(id), { method: 'POST', headers: auth() }).catch(function () {});
     fetchConv();
   }
-  function close() { blocReset(); current = null; lastConv = null; version = -1; rw = { id: null }; stopping = false; ar = { open: false }; arBelow = 0; composerTa = null; rwNote = null; if (root) { root.hidden = true; root.textContent = ''; } }
+  function close() { blocReset(); current = null; lastConv = null; version = -1; dropRewind(); stopping = false; ar = { open: false }; arBelow = 0; composerTa = null; rwNote = null; if (root) { root.hidden = true; root.textContent = ''; } }
 
   window.OrchestraConversation = { open: open, close: close, onStream: onStream, connect: connect };
 })();
