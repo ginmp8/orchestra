@@ -1,16 +1,25 @@
 // #1045 (spec #1044) — `orchestra feature report [--feature <name>] [--json]`. Reads the store file itself, so it answers with the host down.
 import { FEATURE_CATALOGUE } from '../shared/feature-catalogue.ts';
-import { buildFeatureReport, EMPLOI_SOURCES, REPORT_WINDOWS, type FeatureReport, type FeatureReportRow, type PartReport, type Windows } from '../shared/feature-report.ts';
+import { EMPLOI_SOURCES, REPORT_WINDOWS, type PartReport, type Windows } from '../shared/feature-report.ts';
+import { buildJudgedReport, VERDICTS, type JudgedReport, type JudgedRow, type Verdict } from '../shared/feature-verdicts.ts';
 import { readFeatureRows } from '../main/feature-store.ts';
 
-export const FEATURE_USAGE = `usage: orchestra feature report [--feature <name>] [--json]
+export const FEATURE_USAGE = `usage: orchestra feature report [--feature <name>] [--verdict <name>] [--json]
 
 Each feature's emplois (one deliberate use: a gesture or a command) over the last
 7, 30 and 90 days as ok / refused / failed, by source (human, agent, host), with
 its last use, the day counting of it started, and the days with a gap (something
 could not be written). Counted on this machine only; no argument or text is kept.
   --feature <name>  one feature (its id or name) and its parts
-  --json            the report object`;
+  --verdict <name>  only the features with that verdict
+  --json            the report object
+Verdicts, first match wins, each printed with its rule; nothing is removed for you:
+  safety-net        a filet de sécurité: never judged
+  improve           over 20 % of 10+ emplois refused or failed (mécanisme: of 10+
+                    firings without effect), or a 30-day median above 1 s and doubled
+  too-early         counted for less than 90 days, or a gap in them
+  remove-candidate  no emploi (no firing) in 90 days
+  ok                none of these`;
 
 export interface FeatureCmdDeps {
   home: string;
@@ -39,11 +48,13 @@ function windowLines(windows: Windows, indent: string): string[] {
 }
 
 const used = (x: { windows: Windows; lastUse: string | null }): boolean => x.lastUse !== null || x.windows[90].abandoned > 0;
-const since = (row: FeatureReportRow): string => (row.countedSince ? `counted since ${row.countedSince}` : 'not counted yet');
+const since = (row: JudgedRow): string => (row.countedSince ? `counted since ${row.countedSince}` : 'not counted yet');
 
-function featureLines(row: FeatureReportRow): string[] {
-  if (!used(row)) return [`${row.name} [${row.id}] — 0 ok, 0 refused, 0 failed (7/30/90d), never used, ${since(row)}`];
-  return [`${row.name} [${row.id}] — ${since(row)}, last use ${row.lastUse ?? 'never'}`, ...windowLines(row.windows, '  ')];
+const verdictLine = (row: JudgedRow): string => `  verdict: ${row.verdict} — ${row.rule}`;
+
+function featureLines(row: JudgedRow): string[] {
+  if (!used(row)) return [`${row.name} [${row.id}] — 0 ok, 0 refused, 0 failed (7/30/90d), never used, ${since(row)}`, verdictLine(row)];
+  return [`${row.name} [${row.id}] — ${since(row)}, last use ${row.lastUse ?? 'never'}`, verdictLine(row), ...windowLines(row.windows, '  ')];
 }
 
 function partLines(part: PartReport): string[] {
@@ -51,7 +62,7 @@ function partLines(part: PartReport): string[] {
   return [`    ${part.part} — last use ${part.lastUse ?? 'never'}`, ...windowLines(part.windows, '      ')];
 }
 
-function render(report: FeatureReport, withParts: boolean): string {
+function render(report: JudgedReport, withParts: boolean): string {
   const lines: string[] = ['ok/refused/failed by source. An emploi is one deliberate use.'];
   if (report.unreadable) lines.push('THE FEATURE STORE CANNOT BE READ: the figures below are missing, not zero.');
   lines.push(`gaps (something was not written): ${report.gaps.length ? report.gaps.join(', ') : 'none'}`);
@@ -73,12 +84,16 @@ export function runFeatureCommand(argv: readonly string[], deps: FeatureCmdDeps)
   if (verb !== 'report') return refusal(FEATURE_USAGE);
   let json = false;
   let wanted: string | undefined;
+  let verdict: string | undefined;
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i];
     if (a === '--json') json = true;
     else if (a === '--feature' || a.startsWith('--feature=')) {
       wanted = a === '--feature' ? rest[++i] : a.slice('--feature='.length);
       if (!wanted) return refusal('orchestra feature report: --feature needs a name');
+    } else if (a === '--verdict' || a.startsWith('--verdict=')) {
+      verdict = a === '--verdict' ? rest[++i] : a.slice('--verdict='.length);
+      if (!VERDICTS.includes(verdict as Verdict)) return refusal(`orchestra feature report: --verdict needs one of: ${VERDICTS.join(', ')}`);
     } else return refusal(`orchestra feature report: unknown argument "${a}"\n${FEATURE_USAGE}`);
   }
   let catalogue = FEATURE_CATALOGUE;
@@ -88,6 +103,7 @@ export function runFeatureCommand(argv: readonly string[], deps: FeatureCmdDeps)
     if (!catalogue.length) return refusal(`orchestra feature report: no feature "${wanted}" — one of: ${FEATURE_CATALOGUE.map((f) => f.id).join(', ')}`);
   }
   const now = deps.now();
-  const report = buildFeatureReport(readFeatureRows(deps.home, now), catalogue, now);
+  const judged = buildJudgedReport(readFeatureRows(deps.home, now), catalogue, now);
+  const report = verdict === undefined ? judged : { ...judged, features: judged.features.filter((f) => f.verdict === verdict) };
   return { exit: 0, stdout: json ? `${JSON.stringify(report)}\n` : render(report, wanted !== undefined), stderr: '' };
 }

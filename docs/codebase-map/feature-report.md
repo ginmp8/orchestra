@@ -1,11 +1,13 @@
 # Feature report (#1044, tracer #1045)
 
-Which features are used, by whom, which fail — counted on this computer only; no off switch, nothing sent. Read with `orchestra feature report [--feature <id|name>] [--json]`.
+Which features are used, by whom, which fail — counted on this computer only; no off switch, nothing sent. Read with `orchestra feature report [--feature <id|name>] [--verdict <name>] [--json]`.
 
 | Piece | Where |
 |---|---|
 | The 55 features and their parts (`act` / `background` / plumbing), `partOf(surface, name)` | `src/shared/feature-catalogue.ts` |
 | Store rows → report (7 / 30 / 90 days, by source, durations, gaps) | `src/shared/feature-report.ts` |
+| Verdicts (#1049): `judgeFeature` (the rules) and `buildJudgedReport` (report rows → facts) | `src/shared/feature-verdicts.ts` |
+| The verdict flow (one test per criterion, days shifted by a clock preload) | `scripts/feature-verdicts-flow.mjs`, `src/cli/feature-verdicts-rig.test.ts` |
 | The store: `recordEmploi` / `recordAbandon` / `readFeatureRows` / `openFeatureStore` | `src/main/feature-store.ts` |
 | The CLI counter (source, outcome, duration) | `src/cli/feature-count.ts`, started and finished by `runCli` (`src/cli/index.ts`) |
 | The verb | `src/cli/feature-cmd.ts` (reads the file: works with the host down) |
@@ -30,3 +32,12 @@ Which features are used, by whom, which fail — counted on this computer only; 
 - `settings get|set|clear <key>` counts as the registry verb of the key's method (`settings set bloc-html` → `settings set-bloc-html`); `settings list` is plumbing.
 - No duration for the verbs that wait by design (`WAITS_BY_DESIGN`, every `watch`).
 - Help requests and unknown commands are not counted.
+
+## Verdicts (#1049)
+
+First match: `safety-net`, `improve`, `too-early`, `remove-candidate`, `ok`; each row carries `verdict` + `rule`.
+
+- `improve`: refused + failed strictly over 20 % of 10+ emplois in 90 days (mécanisme: no-effect over effect + no-effect, pending / unknown left out), or a 30-day median above 1 s and doubled against the 30 days before. « Doubled » compares histogram buckets (4 apart): the bucket medians are rounded, and resolve no finer than about ±10 %.
+- The 30 days before = the same `buildFeatureReport` as of `now - 30d`; a change that stops bounding its windows by `now` breaks the rule.
+- `too-early`: under 90 days since `countedSince` (null = never counted), a gap day inside the 90, or an unreadable store.
+- A rebuilt emploi in the window blocks `remove-candidate` but never enters the clock or the rate; abandons count for neither.
