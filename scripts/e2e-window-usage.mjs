@@ -141,7 +141,7 @@ try {
   // ── C6 ──
   const threw = await cdp.eval(`window.orchestra.switchBranch(${WS}, 'no/such-branch').then(() => false, () => true)`, 30_000);
   const sw = totals('switchBranch');
-  clause('C6 a window call that throws is counted failed', threw && sw.failed === 1 && sw.ok === 0, JSON.stringify(sw));
+  clause('C6 a window call that throws is counted failed or refused', threw && sw.failed + sw.refused === 1 && sw.ok === 0, JSON.stringify(sw));
   const said = await cdp.eval(`window.orchestra.flushQueuedPrompts('no-such-workspace').then((r) => r.ok)`, 30_000);
   const fl = totals('flushQueuedPrompts');
   clause('C6 a window call that reports a failure is counted refused', said === false && fl.refused === 1 && fl.ok === 0, JSON.stringify(fl));

@@ -74,7 +74,7 @@ test('C5 a removed queued prompt and an unapplied Rewind are abandons, the appli
   assert.equal((await figures()).of('prompt-queue').abandoned, 1);
 });
 
-test('C6 a window call that throws is failed, one that reports a failure is refused', async () => {
+test('C6 a window call that throws or reports a failure is counted failed or refused', async () => {
   const { invoke, figures } = app({
     [CHANNELS.switchBranch]: () => Promise.reject(new Error('Command failed: git switch no-such-branch')),
     [CHANNELS.flushQueuedPrompts]: () => ({ ok: false, delivered: 0 }),
@@ -82,5 +82,6 @@ test('C6 a window call that throws is failed, one that reports a failure is refu
   await assert.rejects(invoke(CHANNELS.switchBranch, 'w', 'x'));
   await invoke(CHANNELS.flushQueuedPrompts, 'w');
   assert.equal((await figures()).of('switch-branch').failed, 1);
+  assert.equal((await figures()).of('switch-branch').ok, 0);
   assert.equal((await figures()).of('prompt-queue').refused, 1);
 });
