@@ -3855,6 +3855,12 @@ async function interruptCancellingQueued(session: Session): Promise<void> {
   await session.q.interrupt();
 }
 
+/** #1046: the human's queued prompts that Interrupt / Clear would throw away unrun — read BEFORE calling either. */
+export function sdkQueuedHumanPrompts(wsId: string): number {
+  const session = sessions.get(wsId);
+  return session ? session.queue.filter((m) => m.uuid && session.humanTurns.has(m.uuid)).length : 0;
+}
+
 export async function sdkInterrupt(wsId: string): Promise<void> {
   const session = sessions.get(wsId);
   if (!session) {

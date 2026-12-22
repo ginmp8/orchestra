@@ -85,3 +85,9 @@ test('C6 a window call that throws or reports a failure is counted failed or ref
   assert.equal((await figures()).of('switch-branch').ok, 0);
   assert.equal((await figures()).of('prompt-queue').refused, 1);
 });
+
+test('C5 queued prompts thrown away by Interrupt are prompt-queue abandons', async () => {
+  const { invoke, figures } = app({ [CHANNELS.agentSdkInterrupt]: () => ({ droppedPrompts: 2 }) });
+  await invoke(CHANNELS.agentSdkInterrupt, 'w');
+  assert.equal((await figures()).of('prompt-queue').abandoned, 2);
+});

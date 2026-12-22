@@ -425,7 +425,7 @@ export interface OrchestraAPI {
   agentSdkStatus: (wsId: string) => Promise<void>;
   /** Interrupt the in-flight turn of a workspace's SDK session. Surfaces to the
    *  UI as a `turn-end`/`error` event (the SDK iterator throws, spike d). */
-  agentSdkInterrupt: (wsId: string) => Promise<void>;
+  agentSdkInterrupt: (wsId: string) => Promise<{ droppedPrompts: number }>;
   /** Cancel a prompt parked behind the in-flight turn. Resolves false when the
    *  id already drained (a benign race, not an error). */
   agentSdkQueueRemove: (wsId: string, id: string) => Promise<boolean>;
@@ -439,7 +439,7 @@ export interface OrchestraAPI {
   /** Clear the structured conversation (composer /clear): stop the live SDK
    *  session, drop the resume id, and broadcast `session/clear` so every
    *  client resets its folded transcript. */
-  agentSdkClear: (wsId: string) => Promise<void>;
+  agentSdkClear: (wsId: string) => Promise<{ droppedPrompts: number }>;
   /** Rewind the conversation to before a previous user message: restore the
    *  files that turn touched, truncate the session back to its predecessor, and
    *  broadcast `session/rewind` so clients drop the discarded messages.

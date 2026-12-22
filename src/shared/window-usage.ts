@@ -83,7 +83,13 @@ const FALSE_IS_REFUSED: ReadonlySet<string> = new Set([
   'openSelfTuneReport',
 ]);
 
-/** The outcome a RESOLVED window call reports (a throw is `refused` or `failed` by #1045's `thrownIsRefusal`). */
+/** A thrown call: the daemon's verdict where it sent one (a forwarded error keeps its message only), else #1045's `thrownIsRefusal`. */
+export function outcomeOfThrow(e: unknown): UsageOutcome {
+  const failed = (e as { failed?: unknown } | null)?.failed;
+  return (typeof failed === 'boolean' ? failed : !thrownIsRefusal(e)) ? 'failed' : 'refused';
+}
+
+/** The outcome a RESOLVED window call reports. */
 export function outcomeOfResult(member: string, result: unknown): UsageOutcome {
   if (result === false) return FALSE_IS_REFUSED.has(member) ? 'refused' : 'ok';
   if (member === 'relanceVague') return result === 'sent' || result === 'pending' ? 'ok' : result === 'failed' ? 'failed' : 'refused';
@@ -147,10 +153,13 @@ export function createWindowUsage(deps: WindowUsageDeps, now: () => number = Dat
       try {
         result = await run();
       } catch (e) {
-        count(member, args, thrownIsRefusal(e) ? 'refused' : 'failed', at, pending > 0);
+        count(member, args, outcomeOfThrow(e), at, pending > 0);
         throw e;
       }
       count(member, args, outcomeOfResult(member, result), at, pending > 0);
+      // Interrupt / clear throw away the queued prompts with no removal call: one abandon per prompt.
+      const dropped = (result as { droppedPrompts?: unknown } | null | undefined)?.droppedPrompts;
+      if (typeof dropped === 'number') for (let i = 0; i < Math.min(dropped, USAGE_REPORT_MAX); i++) abandoned('host', 'agentSdkQueueRemove', at);
       return result;
     },
     report(batch) {

@@ -121,6 +121,16 @@ try {
   await shot('c5-queue');
   clause('C5 a queued prompt removed is one abandon', totals().abandoned === 2, `${JSON.stringify(removed)}; abandons ${totals().abandoned}`);
 
+  await send('RIGHOLD fifth');
+  await sleep(1000);
+  await send('sixth RIGDROP');
+  await send('seventh RIGDROP');
+  await waitFor(async () => (await cdp.eval(`document.querySelectorAll('.av-view.active .av-queue-row').length`)) === 2, 30_000, 'two prompts in the queue tray');
+  await click('.av-view.active .av-controls-interrupt');
+  await idleAgent();
+  await settle();
+  clause('C5 queued prompts thrown away by Interrupt are one abandon each', totals().abandoned === 4, `abandons ${totals().abandoned}`);
+
   // ── C5 (Rewind) ──
   const rewindTotals = () => totals('agentSdkRewind');
   await click('.av-view.active .av-rewind-btn');

@@ -11362,8 +11362,11 @@
     "src/main/hostd-methods.ts",
     "src/main/hostd-server.ts",
     "src/main/index.ts",
+    "src/shared/feature-catalogue.ts",
+    "src/shared/feature-report.ts",
     "src/shared/host-api-split.ts",
     "src/shared/hostd-protocol.ts",
+    "src/shared/window-usage.ts",
     "src/main/hostd-focus.test.ts"
    ],
    "parallel": true,
@@ -18237,8 +18240,11 @@
     "src/shared/disk-space.ts",
     "src/shared/docker-labels.ts",
     "src/shared/effort-defaults.ts",
+    "src/shared/feature-catalogue.ts",
+    "src/shared/feature-report.ts",
     "src/shared/fleet-roles.ts",
     "src/shared/handoff.ts",
+    "src/shared/host-api-split.ts",
     "src/shared/hostd-handshake.ts",
     "src/shared/hostd-protocol.ts",
     "src/shared/keeper-room.ts",
@@ -18250,6 +18256,7 @@
     "src/shared/resources.ts",
     "src/shared/session-identity.ts",
     "src/shared/types.ts",
+    "src/shared/window-usage.ts",
     "src/main/browser-forward.test.ts"
    ],
    "group": 11

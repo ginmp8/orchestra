@@ -119,6 +119,7 @@ import {
   sdkRunBash,
   sdkStatus,
   sdkInterrupt,
+  sdkQueuedHumanPrompts,
   sdkQueueRemove,
   sdkQueueList,
   sdkBackgroundTaskDetails,
@@ -640,7 +641,7 @@ export const apiHandlers: ApiHandlerTable = {
   // conversation, re-pins it, auto-resumes if it was running.
   migrateWorkspaceAccount: async (id, accountId) => {
     const res = await dispatchMigrateAccountRequest({ id, accountId });
-    if (!res.ok) throw new Error(res.error ?? 'migrate failed');
+    if (!res.ok) throw Object.assign(new Error(res.error ?? 'migrate failed'), 'failed' in res ? { failed: res.failed } : {}); // #1046: a breakage stays `failed`
     void refreshAccountsNow();
     return res;
   },
@@ -918,7 +919,9 @@ export const apiHandlers: ApiHandlerTable = {
   },
 
   agentSdkInterrupt: async (wsId) => {
+    const droppedPrompts = sdkQueuedHumanPrompts(wsId);
     await sdkInterrupt(wsId);
+    return { droppedPrompts };
   },
 
   // Queue-tray mutations. Each returns false when the id is unknown — the entry
@@ -933,7 +936,9 @@ export const apiHandlers: ApiHandlerTable = {
   agentSdkQueueCoalesce: async (wsId, id, on) => sdkQueueSetCoalesce(wsId, id, on),
 
   agentSdkClear: async (wsId) => {
+    const droppedPrompts = sdkQueuedHumanPrompts(wsId);
     await sdkClear(wsId);
+    return { droppedPrompts };
   },
 
   agentSdkRewind: async (wsId, rewindId, prevRewindId) =>

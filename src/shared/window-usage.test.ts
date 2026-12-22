@@ -124,3 +124,19 @@ test('a second removal of the same queued prompt is not a second abandon', async
   await usage.call('removeQueuedPrompt', () => ({}), ['w', 'p2']);
   assert.equal(abandons.length, 2);
 });
+
+test('queued prompts dropped by interrupt / clear are one abandon each', async () => {
+  const { usage, abandons } = rig();
+  await usage.call('agentSdkInterrupt', () => ({ droppedPrompts: 2 }));
+  await usage.call('agentSdkClear', () => ({ droppedPrompts: 1 }));
+  await usage.call('agentSdkInterrupt', () => ({ droppedPrompts: 0 }));
+  assert.equal(abandons.length, 3);
+});
+
+test('a forwarded error is classified by the daemon verdict, not by its message', async () => {
+  const { usage, emplois } = rig();
+  const forwarded = (message: string, failed: boolean) => () => Promise.reject(Object.assign(new Error(message), { failed }));
+  await assert.rejects(usage.call('switchBranch', forwarded('spawn git ENOENT', true)));
+  await assert.rejects(usage.call('switchBranch', forwarded('the branch failed the naming rule', false)));
+  assert.deepEqual(emplois, ['switchBranch:failed', 'switchBranch:refused']);
+});
