@@ -138,6 +138,8 @@ import { runMemberVerb, runSubagentModelRefusedVerb, type MemberPing } from './f
 import { fanoutCoordinatorOf, inboxAdmits, isLoopRun, journalMemberRefusal, memberSendRefusal, type FanoutNode } from '../shared/fanout-member.ts';
 import { runOpenPoint } from './fanout-open-point.ts';
 import { runNounCommand } from './settings-cmd.ts';
+import { noteCliOutcome, startEmploi } from './feature-count.ts';
+import { runFeatureCommand } from './feature-cmd.ts';
 
 // Standalone Node.js CLI client for the Orchestra Electron app. It speaks plain
 // HTTP POST over the app's Unix socket using Node's `http.request` with the
@@ -190,7 +192,7 @@ async function request(
   opts: { timeoutMs?: number } = {},
 ): Promise<OrchestraResponse> {
   try {
-    return await requestOnce(route, body, opts);
+    return await noted(route, requestOnce(route, body, opts));
   } catch (e) {
     if (!(e instanceof Error) || !(e as Error & { hostUnreachable?: boolean }).hostUnreachable) throw e;
     let started: string;
@@ -200,7 +202,20 @@ async function request(
       throw new Error(`${e.message}\n${startErr instanceof Error ? startErr.message : String(startErr)}`);
     }
     if (started === 'none') throw e;
-    return requestOnce(route, body, opts);
+    return noted(route, requestOnce(route, body, opts));
+  }
+}
+
+/** #1045: what the host answered decides `refused` vs `failed` for a command that then ends non-zero (the identity lookup says nothing about it). */
+async function noted(route: string, reply: Promise<OrchestraResponse>): Promise<OrchestraResponse> {
+  if (route === '/identity') return reply;
+  try {
+    const r = await reply;
+    if (r.ok === false) noteCliOutcome(r.failed === true ? 'failed' : 'refused');
+    return r;
+  } catch (e) {
+    noteCliOutcome('failed');
+    throw e;
   }
 }
 
@@ -757,6 +772,7 @@ async function openBusForVerb(): Promise<{
       file,
     };
   } catch (err) {
+    noteCliOutcome('failed');
     fail(describeBusOpenFailure(err, file));
   }
 }
@@ -2982,6 +2998,14 @@ async function main(rawArgv: string[]): Promise<void> {
       return;
     }
 
+    case 'feature': { // #1045: reads the store file itself — answers with the host down
+      const r = runFeatureCommand(args, { home: journalHome(), now: () => Date.now() });
+      if (r.stdout) process.stdout.write(r.stdout);
+      if (r.stderr) process.stderr.write(r.stderr);
+      if (r.exit !== 0) throw new CliExit(r.exit);
+      return;
+    }
+
     case 'migrate-account': {
       const id = args[0];
       // `--default` (or a bare `-`) clears the pin → default login. Otherwise the
@@ -3027,10 +3051,13 @@ async function main(rawArgv: string[]): Promise<void> {
  * place and the shipped AppImage and a raw `node cli.js` behave identically.
  */
 export async function runCli(argv: string[]): Promise<void> {
+  const emploi = startEmploi(argv); // #1045: a command is counted here and nowhere else
   try {
     await main(argv);
+    emploi.finish(0, 'none');
     await exitAfterFlush(0);
   } catch (err: unknown) {
+    emploi.finish(err instanceof CliExit ? err.code : 1, err instanceof CliExit ? 'exit' : err instanceof CliFailure ? 'fail' : 'crash');
     // A CliFailure has ALREADY printed its message and set status 1 — it is the
     // sentinel `fail()` throws so a refusal stops the command even where
     // `process.exit` does not terminate synchronously (see fail's docblock).

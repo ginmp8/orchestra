@@ -4190,7 +4190,7 @@ const FIELDGUIDE_INSTRUCTION_SCRIPT = `#!/usr/bin/env bash
 # guide on SessionStart. Safe no-op outside orchestra / no parent / no guide.
 [ -n "\${ORCHESTRA_WS_ID:-}" ] || exit 0
 command -v orchestra >/dev/null 2>&1 || exit 0
-parent="\$(orchestra workspace whoami 2>/dev/null | awk '\$1=="parent"{print \$2}')"
+parent="\$(ORCHESTRA_FROM_HOOK=1 orchestra workspace whoami 2>/dev/null | awk '\$1=="parent"{print \$2}')"
 case "\$parent" in ""|none) exit 0 ;; esac
 guide="\$(dirname "\${ORCHESTRA_EVENTS_DIR:-\$HOME/.orchestra/events}")/fieldguide/\$parent.md"
 [ -s "\$guide" ] || exit 0
