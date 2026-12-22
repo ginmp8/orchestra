@@ -190,7 +190,7 @@ export const PLUMBING_PARTS: readonly { surface: FeatureSurface; name: string }[
       [
         'workspace list, workspace whoami, workspace peers, workspace seen, workspace unread, workspace reorder, workspace set-active, workspace reload-skills',
         'repo list, repo reorder, agent status, agent restart',
-        'app update, app relaunch, app env, log path, log level, log write, log calls, feature report',
+        'app update, app relaunch, app env, log path, log level, log write, log calls, feature report, feature import',
         'hostd print-unit, hostd install, hostd uninstall, hostd start, hostd stop, hostd restart, hostd status, hostd run',
         'fanout subagent-model-refused, fanout seat-help, fanout park-help, fanout loop-help',
         'watch app-update, watch workspace-update, watch workspace-removed, watch workspaces-removed, watch workspaces-delete-progress, watch workspace-focus, watch agent-finished, watch agent-needs-input, watch agent-tool, watch agent-context, watch agent-event, watch repos-update',

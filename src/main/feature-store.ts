@@ -22,6 +22,8 @@ const MIGRATIONS: readonly string[] = [
    CREATE TABLE abandons (day TEXT NOT NULL, feature TEXT NOT NULL, part TEXT NOT NULL, source TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, feature, part, source));
    CREATE TABLE durations (day TEXT NOT NULL, feature TEXT NOT NULL, part TEXT NOT NULL, bucket INTEGER NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, feature, part, bucket));
    CREATE TABLE counted_since (feature TEXT PRIMARY KEY, day TEXT NOT NULL);`,
+  // #1050: the tool calls `feature import` already rebuilt (opaque transcript ids) — daily totals cannot tell.
+  `CREATE TABLE imported_runs (key TEXT PRIMARY KEY)`,
 ];
 
 function construct(home: string, opts: Record<string, unknown> = {}): FeatureDb {
