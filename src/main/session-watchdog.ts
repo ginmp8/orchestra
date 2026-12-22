@@ -69,6 +69,7 @@
 // and must not act N times when N windows are open. So this runs main-side,
 // single-writer, on one timer.
 
+import { mechanismFired } from './feature-watch.ts';
 import { store } from './store';
 import { log } from './logger';
 import { platform } from './platform';
@@ -348,6 +349,7 @@ export async function recycleSession(
   trigger: 'watchdog-boot' | 'watchdog-stall' = 'watchdog-stall',
 ): Promise<void> {
   log.warn(`session-watchdog: recycling wedged session ${wsId} — ${reason} (issue #90)`);
+  mechanismFired('restarts'); // #1048
   // Visible, not silent: the neutral auto-restart row names why (2026-09-23).
   await sdkMarkAutoRestart(wsId, trigger).catch((e) =>
     log.warn(`session-watchdog: could not mark auto-restart for ${wsId}`, e),

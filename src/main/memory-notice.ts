@@ -4,6 +4,7 @@
 //   • the app log line already exists (keeper-client `deliverMemRecord`).
 // Deps are INJECTED (index.ts wires the real store/bus/agent-sdk) so the strip-types test runner and the #320 rig drive THIS code, not a copy.
 
+import { mechanismFired } from './feature-watch.ts';
 import type { Workspace } from '../shared/types.ts';
 import { isSoftRecord, memBusBody, type MemKillRecord, type MemNoticeRecord, type MemSoftRecord } from '../shared/memory-scope.ts';
 import { addMemNotice, memNoticeEntryOf, type MemNoticeEntry } from '../shared/mem-notice.ts';
@@ -40,6 +41,7 @@ function noticeRow(deps: MemNoticeDeps, wsId: string, rec: MemNoticeRecord): voi
     if (!ws) return;
     const list = addMemNotice(ws.sdkMemNotices, entry);
     if (!list) return; // already stored AND emitted by an earlier delivery of this record
+    if (!isSoftRecord(rec)) mechanismFired(rec.container ? 'dockerLimits' : 'plafond'); // #1048
     await deps.patchWorkspace(wsId, { sdkMemNotices: list });
     deps.emitLive(wsId, entry);
   });

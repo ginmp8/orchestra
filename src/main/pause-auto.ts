@@ -9,6 +9,7 @@
 //    coordinators first, workers only via their OPS). Manual pauses are never selected.
 //  • `afterAccountChange` — migration / re-login: force a fresh reading of the account(s) the paused runs wait on and re-evaluate AT ONCE.
 
+import { mechanismFired } from './feature-watch.ts';
 import { openGate, send, type BusDb } from './bus.ts';
 import { getRun } from './bus-runs.ts';
 import { pausedCarrierForWorkspace, runSubtreeIds } from './bus-pause.ts';
@@ -475,6 +476,7 @@ function evaluateOne(deps: PauseAutoDeps, db: BusDb, run: AutoPausedRun): AutoEv
   }
   if (outcome === 'resuming' || outcome === 'already-resuming') {
     deps.noteReprise(run.runId, now);
+    if (outcome === 'resuming') mechanismFired('reprise', { subjects: run.reason.wsIds, accounts: run.reason.accountIds }); // #1048
     // #74's marker of a trigger is dropped once ITS `reprise` row is sent (`clearRepriseDeliveredMarkers`, next tick head) — until then #74 stays the safety net.
     const via = [...new Set(verdicts.map((v) => (v.ok ? v.via : '?')))].join('+');
     deps.log.info(`pause-auto: LIFT run ${run.runId} — quota is back via ${via} (${via.includes('reset-grace') ? 'the reset time + grace passed' : 'a fresh usage reading'}); Reprise started (${outcome}; triggers ${run.reason.wsIds.join(',')}; streak ${streak + 1})`);

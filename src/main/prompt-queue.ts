@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { armMechanism } from './feature-watch';
 import { platform } from './platform';
 import { log } from './logger';
 import { store } from './store';
@@ -289,6 +290,7 @@ async function resumeUsageLimited(now: number, only?: string): Promise<void> {
       // Clearing the pause marker is what hands it over — without this the
       // queue would flush AND this driver would keep re-deciding every tick.
       await clearStopReason(ws.id).catch(() => {});
+      handedOver.set(ws.id, (ws.queuedPrompts ?? []).map((p) => p.id)); // #1048: counted when the queue really delivers THESE
       continue;
     }
 
@@ -311,6 +313,7 @@ async function resumeUsageLimited(now: number, only?: string): Promise<void> {
     // fails to start.
     await clearStopReason(ws.id).catch(() => {});
     let woke = false;
+    const firing = armMechanism('quotaResume', limitWatch(ws)); // #1048
     try {
       // GENERIC nudge — never the interrupted input. The killed turn may have
       // half-executed, so replaying it would re-run side effects (#57 family).
@@ -319,6 +322,7 @@ async function resumeUsageLimited(now: number, only?: string): Promise<void> {
       log.warn(`usage-limit auto-resume failed for ${ws.id}`, e);
     }
     if (woke) {
+      firing.fired();
       log.info(
         `usage-limit auto-resume: nudged ${ws.id}` +
           `${isCoordinatorWorkspace(ws) ? ' (coordinator)' : ''}`,
@@ -330,12 +334,18 @@ async function resumeUsageLimited(now: number, only?: string): Promise<void> {
     // back, which is the only thing that tells a human this session is stuck.
     // Re-marked with its ORIGINAL reset time: the limit did not move, and
     // fabricating a new one would push the retry further out each attempt.
+    firing.drop();
     log.warn(`usage-limit auto-resume: could not wake ${ws.id} — re-marking so a later tick retries`);
     await markStoppedOnUsageLimit(ws.id, ws.usageLimitResetsAt ?? null, { remark: true }).catch((e) =>
       log.warn(`usage-limit auto-resume: re-mark failed for ${ws.id}`, e),
     );
   }
 }
+
+/** #1048: sessions whose quota-limit resume is their queued prompts → those prompts' ids (a manual send takes them away). */
+const handedOver = new Map<string, string[]>();
+/** #1048: « the same limit » = this session's, or its account's. */
+const limitWatch = (ws: { id: string; accountId?: string }) => ({ subjects: [ws.id], accounts: [resolveWorkspaceAccountId(ws.accountId, new Set(store.accounts.map((a) => a.id)))] });
 
 async function tick(): Promise<void> {
   const now = Date.now();
@@ -349,13 +359,18 @@ async function tick(): Promise<void> {
     const usage = usageForWorkspace(ws);
     const newestQueuedAt = Math.max(...queue.map((p) => p.queuedAt));
     if (canAutoFlushQueue(newestQueuedAt, usage, now)) {
+      const isResume = queue.some((p) => handedOver.get(ws.id)?.includes(p.id));
+      if (!isResume) handedOver.delete(ws.id);
+      const firing = isResume ? armMechanism('quotaResume', limitWatch(ws)) : null; // #1048
       const res = await flushQueuedPrompts(ws.id).catch((e) => {
         log.warn(`prompt-queue auto-flush failed for ${ws.id}`, e);
         return null;
       });
       if (res?.ok && res.delivered > 0) {
+        firing?.fired();
+        handedOver.delete(ws.id);
         log.info(`prompt-queue: delivered ${res.delivered} queued prompt(s) to ${ws.id}`);
-      }
+      } else firing?.drop();
       continue;
     }
     // Still limited (or the cached reading predates the queue): once the
