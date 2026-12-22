@@ -3,6 +3,7 @@
 // session-key registry and the thread is the one the fil lié table links to `id` — a workspace without a fil lié gets a refusal.
 // The Slack call itself is made by the Slack process (tokens never live here); `readThread` is the seam #813's host registers.
 
+import { brokeFlag } from '../shared/feature-report.ts';
 import { readThreadWindow, renderReadWindow, clampLimit, isSlackTs, type SlackThreadMessage } from '../shared/slack-thread-prompt.ts';
 
 export type SlackReadReply = { ok: true; text: string } | { ok: false; code: 'unregistered' | 'superseded' | 'unknown-workspace' | 'no-fil-lie' | 'unavailable' | 'bad-request'; error: string };
@@ -39,7 +40,7 @@ export async function slackReadReply(msg: Record<string, unknown>, deps: SlackRe
   try {
     messages = await deps.readThread(filLie);
   } catch (e) {
-    return { ok: false, code: 'unavailable', error: `Slack could not be read: ${e instanceof Error ? e.message : String(e)}` };
+    return { ok: false, code: 'unavailable', error: `Slack could not be read: ${e instanceof Error ? e.message : String(e)}`, ...brokeFlag(e) };
   }
   const win = readThreadWindow({ messages, ownerId: owner, ...(msg.before !== undefined ? { before: msg.before as string } : {}), limit: clampLimit(msg.limit as number | undefined) });
   return { ok: true, text: renderReadWindow(win) };
