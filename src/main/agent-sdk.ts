@@ -5658,7 +5658,7 @@ export async function sdkStop(wsId: string, opts?: { hibernate?: boolean }): Pro
     });
   }
   // NOTE: for a session that HAS produced a result and answered interrupt, no
-  // killKeeper — the SDK's graceful close ends stdin, which the bridge forwards
+  // killKeeper — the SDK's graceful close ends stdin (mid-turn: once the turn has unwound), which the bridge forwards
   // as a stdinEnd frame; the keeper then EOF→SIGTERM→SIGKILL escalates on its
   // own clock. That preserves the CLI's clean shutdown (transcript flush) where
   // an immediate SIGTERM would race it.
@@ -5681,12 +5681,15 @@ export async function sdkClear(wsId: string): Promise<void> {
   const paused = sandboxPausedMessage(store.getWorkspace(wsId));
   if (paused) throw new Error(paused);
   const session = sessions.get(wsId);
-  // #327: a member WITH a kernel scope also loses what the old conversation left in it (the old keeper, its detached jobs, the unit); a member without one is cleared exactly as before.
+  // #327: a member WITH a kernel scope also loses what the old conversation left in it (the old keeper, its detached jobs, the unit).
   const scoped = memberHasScope(wsId);
-  const keeperBefore = scoped ? readTrackedKeeperPid(wsId) : null;
+  const keeperBefore = readTrackedKeeperPid(wsId);
   if (session) {
     session.cleared = true;
     await sdkStop(wsId);
+    // Since SDK 0.3.355 a stop mid-turn ends stdin only once the turn has unwound (~1.5 s measured): a send in that window
+    // attached to the old CLI and kept the cleared conversation.
+    if (!scoped) await killKeeperIf(wsId, keeperBefore, 'clear');
   }
   const announce = async (): Promise<void> => {
     await persistWorkspacePatch(wsId, { sdkSessionId: '' });

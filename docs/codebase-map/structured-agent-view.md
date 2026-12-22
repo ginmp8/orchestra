@@ -2082,6 +2082,9 @@ client. Bumping it, check:
   `src/main/sdk-undeclared-methods.test.ts` fails when one is gone.
 - **argv shape**: since 0.3.295 every option is ONE argument (`--effort=low`) — a rig reading a live argv must accept both.
 - `settingsDelivery: 'argv'` is pinned: the future default `'initialize'` makes a CLI older than 2.1.327 exit at startup.
+- **Late stdin end**: a stop mid-turn ends stdin only once the turn has unwound. `sdkClear` therefore kills the old keeper
+  itself; without it, a send right after `/clear` reattached to the old CLI (measured with a TERM-ignoring PreToolUse hook:
+  the cleared conversation came back in 1 of 3 rounds, 0 of 8 with the kill).
 
 ## Context gauge sourcing (issue #15)
 

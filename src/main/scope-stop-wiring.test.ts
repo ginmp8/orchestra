@@ -68,16 +68,16 @@ test('account migration: only for a member that HAD a session; the old keeper is
   assert.doesNotMatch(fn, /\bkillKeeper\(/, 'master did not kill the keeper at a migration: only a scoped member now');
 });
 
-test('clear: a member WITHOUT a scope is cleared exactly as before (persist, announce — nothing else); WITH one the announce runs FIRST under the keeper lock, then the old keeper and the scope', () => {
+test('clear: a live session WITHOUT a scope has its old keeper killed before the announce (SDK 0.3.355 ends stdin late); WITH one the announce runs FIRST under the keeper lock, then the old keeper and the scope', () => {
   const fn = slice(sdk, 'export async function sdkClear(');
   const scoped = fn.indexOf('const scoped = memberHasScope(wsId);');
   const stop = fn.indexOf('await sdkStop(wsId)');
   assert.ok(scoped > 0 && scoped < stop, 'whether the member is scoped is decided BEFORE anything is stopped');
-  assert.match(fn, /\n  const keeperBefore = scoped \? readTrackedKeeperPid\(wsId\) : null;\n/);
-  assert.match(fn, /\n  if \(session\) \{\n    session\.cleared = true;\n    await sdkStop\(wsId\);\n  \}\n/, 'the original in-memory-session branch is unchanged');
+  assert.match(fn, /\n  const keeperBefore = readTrackedKeeperPid\(wsId\);\n/);
+  assert.match(fn, /\n  if \(session\) \{\n    session\.cleared = true;\n    await sdkStop\(wsId\);\n(?:    \/\/[^\n]*\n)*    if \(!scoped\) await killKeeperIf\(wsId, keeperBefore, 'clear'\);\n  \}\n/, 'the old CLI is gone before a send can reattach to it');
   const announce = fn.slice(fn.indexOf('const announce = async'), fn.indexOf('if (!scoped) return announce();'));
   assert.ok(announce.indexOf("sdkSessionId: ''") > 0 && announce.indexOf("type: 'session/clear'") > announce.indexOf("sdkSessionId: ''"), 'announce = persist the cleared id, THEN session/clear (master\'s order)');
-  assert.match(fn, /\n  if \(!scoped\) return announce\(\);\n/, 'no scope ⇒ exactly master');
+  assert.match(fn, /\n  if \(!scoped\) return announce\(\);\n/, 'no scope ⇒ no scope stop');
   assert.match(fn, /\n  await clearScopedMember\(wsId, keeperBefore, announce\);$/, 'the last statement: the scoped clear is awaited');
   assert.doesNotMatch(fn, /\bkillKeeper\(|stopMemberScopeFor\(|withKeeperLock\(/, 'every new stop lives behind the scope-gated host entry');
 });
