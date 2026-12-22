@@ -75,6 +75,12 @@ export function gatewayText(status: Pick<AccountUsageStatus, 'gateway' | 'refusa
   return head + (status.refusal ? ' — refused (429)' : '');
 }
 
+/** The panel row's head: the seats left when their list shows under it; the full {@link gatewayText} as soon as something is wrong (paid fallback, refusal) or there is no list. */
+export function gatewayHeadText(status: Pick<AccountUsageStatus, 'gateway' | 'refusal' | 'pool'>): string {
+  const p = status.pool;
+  return p?.seatList && !p.paid && !status.refusal ? `${p.serviceable} of ${p.seats} seats free` : gatewayText(status);
+}
+
 const NONE = { utilization: 0, resetsAt: '' };
 
 /** The windows the limit gates (queue flush, banner, auto-resume, fleet Pause) read for an account — NEVER `status.data` directly.

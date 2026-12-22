@@ -942,37 +942,87 @@ input:focus, textarea:focus, select:focus {
   letter-spacing: 0.04em;
   color: var(--text-dim);
 }
-/* Gateway pool breakdown: one line per seat / per user, name · track · percent. */
+/* Gateway pool breakdown: one line per seat with room left / per person, name · track · figure. */
 .usage-pool {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-}
-.usage-pool-line {
-  display: grid;
-  grid-template-columns: 64px 1fr 30px;
-  align-items: center;
-  gap: 6px;
-}
-/* Per-person spend: a wider right column for « $131 », the bar cut by model family. */
-.usage-pool-line-cost {
-  grid-template-columns: 64px 1fr 36px;
-}
-.usage-bar-stack {
-  display: flex;
-}
-/* The versions behind a person's bar (« opus-5-6 $18 »), wrapped under it. */
-.usage-pool-models {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1px 8px;
-  margin: 1px 0 3px;
-  font-size: 9px;
+  gap: 2px;
+  font-size: 11px;
+  line-height: 16px;
   font-variant-numeric: tabular-nums;
   color: var(--text-dim);
 }
-.usage-pool-models span {
+.usage-pool-line {
+  display: grid;
+  grid-template-columns: 76px 1fr 36px;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+.usage-pool .usage-row-pct {
+  font-size: inherit;
+}
+.usage-pool-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
+}
+.usage-pool-full {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.usage-pool-full b {
+  font-weight: 400;
+  color: var(--red);
+}
+/* Wraps in a narrow sidebar: the legend then drops under the title. */
+.usage-pool-sub {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 10px;
+  margin-top: 8px;
+}
+.usage-pool-user,
+.usage-pool-user:hover,
+.usage-pool-user:disabled {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  opacity: 1;
+}
+.usage-pool-user:disabled {
+  cursor: default;
+}
+.usage-pool-user:enabled {
+  cursor: pointer;
+}
+.usage-pool-user:enabled:hover,
+.usage-pool-user:enabled:hover .usage-row-pct,
+.usage-pool-user[aria-expanded='true'],
+.usage-pool-user[aria-expanded='true'] .usage-row-pct {
+  color: var(--text);
+}
+.usage-bar-stack {
+  display: flex;
+  height: 4px;
+  border-radius: 2px;
+  overflow: hidden;
+}
+/* The versions behind a person's bar (« opus-5-6 $18 »), aligned on the bar. */
+.usage-pool-models {
+  padding: 1px 0 5px 84px;
+  font-size: 10px;
+  line-height: 15px;
+}
+.usage-pool-models div {
+  display: flex;
+  justify-content: space-between;
 }
 .usage-model-seg {
   height: 100%;
@@ -986,33 +1036,17 @@ input:focus, textarea:focus, select:focus {
 .usage-model-legend {
   display: flex;
   gap: 9px;
-  margin-top: 3px;
-  font-size: 9px;
-  color: var(--text-dim);
+  margin-left: auto;
+  font-size: 10px;
 }
 .usage-model-legend i,
 .usage-pool-models i {
   display: inline-block;
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 2px;
-  margin-right: 3px;
-  vertical-align: -1px;
-}
-.usage-pool-name {
-  font-size: 10px;
-  color: var(--text-dim);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.usage-pool-sub {
-  margin-top: 5px;
-  font-size: 9px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--text-dim);
-  opacity: 0.7;
+  margin-right: 4px;
+  vertical-align: 1px;
 }
 .usage-row-pct {
   font-size: 10px;

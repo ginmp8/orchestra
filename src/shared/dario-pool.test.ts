@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { PoolUsage } from './accounts.ts';
 import { costByFamily, costByModel, LEDGER_USER_DAYS, modelFamily, poolText, readDarioLedgerUsers, readDarioPool, readDarioUsers } from './dario-pool.ts';
-import { gatewayText, gatingWindows } from './usage-gateway.ts';
+import { gatewayText, gatewayHeadText, gatingWindows } from './usage-gateway.ts';
 
 // #766 part 2 — the pool behind a Dario gateway. RECORDED-SHAPE fixtures: the field set of askalf/dario v6.25.2 `GET /accounts` (src/proxy.ts), values invented to cover each verdict; the real gateway is never called.
 // `serviceable` / `paidFallback.serviceablePaid` (named in #766) are NOT in that source: pinned both ways below.
@@ -208,4 +208,12 @@ test('the versions under the bar: 5.6 apart from 5.5, variants and snapshots sum
     { model: 'haiku-4-5', family: 'haiku', cost: 5 },
   ]);
   assert.deepEqual(costByModel({ user: 'b', requests: 1, cost: 1 }), []);
+});
+
+test('the panel head: seats left while the pool serves; paid or refused keeps the full warning', () => {
+  const pool = { seats: 9, serviceable: 3, overLimit: 6, best: null, paid: false, seatList: [] };
+  assert.equal(gatewayHeadText({ pool }), '3 of 9 seats free');
+  assert.match(gatewayHeadText({ pool: { ...pool, paid: true } }), /paid fallback — billed/);
+  assert.match(gatewayHeadText({ pool, refusal: { resetsAtMs: null } }), /refused \(429\)/);
+  assert.equal(gatewayHeadText({ pool: { ...pool, seatList: undefined } }), gatewayText({ pool }));
 });

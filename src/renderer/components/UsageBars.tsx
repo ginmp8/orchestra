@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
 import { loginColor } from './AccountBadge';
-import { gatewayText } from '../../shared/usage-gateway';
+import { gatewayHeadText, gatewayText } from '../../shared/usage-gateway';
 import { costByFamily, costByModel, MODEL_FAMILIES, shortModel } from '../../shared/dario-pool';
 import type { PoolUsage, PoolUser, UsageErrorKind, UsageWindowDetail } from '../../shared/types';
 
@@ -147,7 +147,7 @@ function MiniBar({
   );
 }
 
-const usd = (v: number): string => (v > 0 && v < 1 ? '<$1' : `$${Math.round(v)}`);
+const usd = (v: number): string => (v > 0 && v < 1 ? '<$1' : v >= 1000 ? `$${(v / 1000).toFixed(1)}k` : `$${Math.round(v)}`);
 
 function userTitle(u: PoolUser): string {
   const head = `${u.user} — ${u.requests.toLocaleString()} requests · $${Math.round(u.cost)} API-equivalent`;
@@ -155,7 +155,50 @@ function userTitle(u: PoolUser): string {
   return [head, ...models].join('\n');
 }
 
-// Behind a Dario gateway: every seat's 7-day window, then each person's spend, the bar cut by model family (#766 follow-up).
+// One person's spend: the bar cut by model family; a click opens the cost per model version.
+function PoolUserRow({ user: u, top }: { user: PoolUser; top: number }) {
+  const [open, setOpen] = useState(false);
+  const parts = costByFamily(u);
+  const models = costByModel(u);
+  const width = (cost: number): string => `${top > 0 ? (cost / top) * 100 : 0}%`;
+  return (
+    <div>
+      <button
+        type="button"
+        className="usage-pool-line usage-pool-user"
+        title={userTitle(u)}
+        disabled={models.length === 0}
+        aria-expanded={models.length > 0 ? open : undefined}
+        onClick={() => setOpen(!open)}
+      >
+        <span className="usage-pool-name">{u.user.replace(/@.*$/, '')}</span>
+        <span className="usage-bar-stack">
+          {parts.length > 0 ? (
+            parts.map((p) => <span key={p.family} className={`usage-model-seg model-${p.family}`} style={{ width: width(p.cost) }} />)
+          ) : (
+            <span className="usage-model-seg model-other" style={{ width: width(u.cost) }} />
+          )}
+        </span>
+        <span className="usage-row-pct">{usd(u.cost)}</span>
+      </button>
+      {open && (
+        <div className="usage-pool-models">
+          {models.map((m) => (
+            <div key={m.model}>
+              <span>
+                <i className={`model-${m.family}`} />
+                {m.model}
+              </span>
+              <span>{usd(m.cost)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Behind a Dario gateway: a bar per seat that still has room, the full ones on one line, then each person's spend (#766 follow-up).
 function PoolBreakdown({ pool }: { pool: PoolUsage }) {
   const users = pool.users ?? [];
   const total = users.reduce((t, u) => t + u.cost, 0);
@@ -163,65 +206,44 @@ function PoolBreakdown({ pool }: { pool: PoolUsage }) {
   const requests = users.reduce((t, u) => t + u.requests, 0);
   const seen = new Set(users.flatMap((u) => costByFamily(u).map((p) => p.family)));
   const families = MODEL_FAMILIES.filter((f) => seen.has(f));
+  const seats = pool.seatList ?? [];
+  const full = seats.filter((s) => s.atLimit).map((s) => s.alias);
   return (
     <div className="usage-pool">
-      {pool.seatList?.map((s) => {
+      {seats.filter((s) => !s.atLimit).map((s) => {
         const pct = clampPct(s.sevenDay);
         return (
-          <div key={s.alias} className="usage-pool-line" title={s.atLimit ? `${s.alias} — at its limit` : undefined}>
+          <div key={s.alias} className="usage-pool-line">
             <span className="usage-pool-name">{s.alias}</span>
             <div className="usage-bar-track">
-              <div className="usage-bar-fill" style={{ width: `${pct}%`, background: s.atLimit ? 'var(--red)' : severityVar(pct) }} />
+              <div className="usage-bar-fill" style={{ width: `${pct}%`, background: severityVar(pct) }} />
             </div>
             <span className="usage-row-pct">{pct}%</span>
           </div>
         );
       })}
+      {full.length > 0 && (
+        <div className="usage-pool-full" title={`At their limit: ${full.join(', ')}`}>
+          <b>{full.length} full</b> {full.join(', ')}
+        </div>
+      )}
       {users.length > 0 && (
         <>
           <div className="usage-pool-sub">
-            {pool.usersDays ? `users · last ${pool.usersDays} days · $${Math.round(total)}` : `users · last ${requests.toLocaleString()} requests`}
-          </div>
-          {users.map((u) => {
-            const parts = costByFamily(u);
-            const models = costByModel(u);
-            const width = (cost: number): string => `${top > 0 ? (cost / top) * 100 : 0}%`;
-            return (
-              <div key={u.user} className="usage-pool-user" title={userTitle(u)}>
-                <div className="usage-pool-line usage-pool-line-cost">
-                  <span className="usage-pool-name">{u.user.replace(/@.*$/, '')}</span>
-                  <div className="usage-bar-track usage-bar-stack">
-                    {parts.length > 0 ? (
-                      parts.map((p) => <div key={p.family} className={`usage-model-seg model-${p.family}`} style={{ width: width(p.cost) }} />)
-                    ) : (
-                      <div className="usage-bar-fill" style={{ width: width(u.cost), background: 'var(--text-dim)' }} />
-                    )}
-                  </div>
-                  <span className="usage-row-pct usage-row-cost">{usd(u.cost)}</span>
-                </div>
-                {models.length > 0 && (
-                  <div className="usage-pool-models">
-                    {models.map((m) => (
-                      <span key={m.model}>
-                        <i className={`model-${m.family}`} />
-                        {m.model} {usd(m.cost)}
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-          {families.length > 0 && (
-            <div className="usage-model-legend">
+            <span>{pool.usersDays ? `Last ${pool.usersDays} days` : `Last ${requests.toLocaleString()} requests`}</span>
+            <span className="usage-model-legend">
               {families.map((f) => (
                 <span key={f}>
                   <i className={`model-${f}`} />
                   {f}
                 </span>
               ))}
-            </div>
-          )}
+            </span>
+            <span>{usd(total)}</span>
+          </div>
+          {users.map((u) => (
+            <PoolUserRow key={u.user} user={u} top={top} />
+          ))}
         </>
       )}
     </div>
@@ -244,7 +266,7 @@ type RowState =
       fetchedAt: number;
     }
   | { kind: 'pending' }
-  | { kind: 'gateway'; text: string; fetchedAt: number; pool: PoolUsage | null }
+  | { kind: 'gateway'; text: string; title: string; fetchedAt: number; pool: PoolUsage | null }
   | { kind: 'error'; errorKind: UsageErrorKind | null };
 
 interface UsageRow {
@@ -272,8 +294,8 @@ function UsageRowView({ row, now }: { row: UsageRow; now: number }) {
         )}
         {row.state.kind === 'gateway' && (
           <>
-            <span className="usage-bars-row-status">{row.state.text}</span>
-            <span className="usage-bars-row-updated">{formatUpdatedAgo(row.state.fetchedAt, now)}</span>
+            <span className="usage-bars-row-status" title={`${row.state.title} · ${formatUpdatedAgo(row.state.fetchedAt, now)}`}>{row.state.text}</span>
+            {!row.state.pool?.seatList && <span className="usage-bars-row-updated">{formatUpdatedAgo(row.state.fetchedAt, now)}</span>}
           </>
         )}
         {row.state.kind === 'error' && (
@@ -413,7 +435,7 @@ export function UsageBars() {
       rows.push({ key: a.id, label: a.label, isActive, hotness: -1, state: { kind: 'pending' } });
     } else if (u.gateway) {
       // #766: a gateway forwards one upstream's quota — no bars, the route instead.
-      rows.push({ key: a.id, label: a.label, isActive, hotness: -1, state: { kind: 'gateway', text: gatewayText(u), fetchedAt: u.fetchedAt, pool: u.pool ?? null } });
+      rows.push({ key: a.id, label: a.label, isActive, hotness: -1, state: { kind: 'gateway', text: gatewayHeadText(u), title: gatewayText(u), fetchedAt: u.fetchedAt, pool: u.pool ?? null } });
     } else if (!u.data) {
       // No cached usage to show → a hard error (no dir / scope / login). An
       // expired token keeps its last-good data, so it renders as an 'ok' row
