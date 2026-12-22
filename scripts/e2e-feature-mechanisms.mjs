@@ -189,6 +189,17 @@ const arms = {
     return { marker: store.getWorkspace('q1')?.lastStopReason ?? null, sent: sent.length };
   },
   quota_goes_on: () => arms.quota('success'),
+  // the same resume when the member had a prompt queued: the queue delivers it (on a fresh usage reading), and THAT is the resume
+  async quota_queued() {
+    fs.writeFileSync(path.join(root, 'orchestra', 'usage.json'), JSON.stringify({ fiveHour: { utilization: 1, resetsAt: null }, sevenDay: { utilization: 1, resetsAt: null }, fetchedAt: Date.now() + 60_000 }));
+    await addWs('q1', { sdkSessionId: 's1048', queuedPrompts: [{ id: 'p', text: 'carry on', queuedAt: Date.now() - 7_200_000 }] });
+    const pq = await import(`${REPO}/src/main/prompt-queue.ts`);
+    await activity.markStoppedOnUsageLimit('q1', Date.now() - 60_000);
+    cliHooks = true;
+    await pq.__tickForTests();
+    await until(() => figures('quota-limit-resume').effect === 1);
+    return { sent: sent.length, left: store.getWorkspace('q1')?.queuedPrompts?.length ?? 0 };
+  },
   quota_same_limit: () => arms.quota('limit'),
 
   async reprise(comeBack) {
@@ -218,9 +229,11 @@ const arms = {
     await addWs('b1', { parentId: 'p1', noAgent: true });
     const db = openBus();
     startRun(db, 'p1');
-    const notice = await import(`${REPO}/src/shared/fanout-loop-end-notice.ts`);
-    const host = await import(`${REPO}/src/main/fanout-end-notice-host.ts`);
-    const outcome = notice.sendEndNotice(host.endNoticeDeps(), 'b1', { kind: 'exit', exit: 0, reason: '' });
+    // the route the Boucle's own loop takes when it stops: its `end` request to the host, vouched by its session key
+    const identity = await import(`${REPO}/src/main/session-identity-host.ts`);
+    identity.registerSessionKey('b1', 'key-of-b1');
+    const wiring = await import(`${REPO}/src/main/fanout-acceptance-wiring.ts`);
+    const ended = await wiring.dispatchFanoutAcceptanceRequest({ op: 'end', run: 'b1', from: 'b1', key: 'key-of-b1', exit: 0, reason: '' });
     sweep();
     const unread = figures('avis-de-fin-de-boucle');
     const lot = busMod.check(db, 'p1', 'p1');
@@ -228,7 +241,7 @@ const arms = {
     const taken = figures('avis-de-fin-de-boucle');
     busMod.ack(db, 'p1', 'p1', lot.delivery.id);
     sweep();
-    return { outcome, unread, taken };
+    return { ended: ended.ok, error: undefined, unread, taken };
   },
 
   async relance() {

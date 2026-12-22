@@ -7,7 +7,7 @@ import { closeRunsCoordinatedBy, reopenRunsCoordinatedBy } from './bus-run-close
 import { LOOP_REAP_EVERY_MS, reapDeadLoops } from '../shared/fanout-loop-reaper.ts';
 import { createLiveForge } from '../shared/fanout-loop-live-forge.ts';
 import { log } from './logger';
-import { endNoticeDeps, launcherOf } from './fanout-end-notice-host.ts';
+import { endNoticeDeps, launcherOf, postEndNotice } from './fanout-end-notice-host.ts';
 import { noticeOf } from '../shared/fanout-acceptance-host.ts';
 import { orchestraHome } from './platform/index.ts';
 import { store } from './store';
@@ -150,6 +150,7 @@ const productionDeps: AcceptanceHostDeps = {
     send(db, { runId: resolveWaveRunId(ws), sender, recipient: to, kind: 'status', body });
   },
   parentOf: launcherOf, // #1014: the Avis de fin de boucle goes to the Boucle's live parent, nobody else
+  postNotice: postEndNotice, // #1048
 };
 
 /** #788 — a loop that was killed never ran its own release: at app start and every 10 min the host ends the runs whose loop stopped beating for 10 min (not paused, not ended) — archives their members, closes them on the bus, journals it. */

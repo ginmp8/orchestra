@@ -81,6 +81,8 @@ export interface AcceptanceHostDeps {
   parentOf?: (run: string) => string | null;
   /** Post a bus status to `to` (in ITS run); throws when it cannot. */
   post: (i: { to: string; sender: string; body: string }) => void;
+  /** #1048: the Avis de fin de boucle's own delivery (counted); absent = `post`. */
+  postNotice?: (i: { to: string; sender: string; body: string }) => void;
 }
 
 export type AcceptanceHostResult =
@@ -102,9 +104,9 @@ export type AcceptanceHostResult =
   | { ok: false; error: string };
 
 /** #1014 — the Avis de fin de boucle of THIS host (null = not wired); the reaper in the app builds the same one. */
-export function noticeOf(deps: Pick<AcceptanceHostDeps, 'home' | 'now' | 'parentOf' | 'post'>): ((run: string, how: EndHow) => NoticeOutcome) | undefined {
+export function noticeOf(deps: Pick<AcceptanceHostDeps, 'home' | 'now' | 'parentOf' | 'post' | 'postNotice'>): ((run: string, how: EndHow) => NoticeOutcome) | undefined {
   const parentOf = deps.parentOf;
-  return parentOf ? (run, how) => sendEndNotice({ home: deps.home, now: deps.now, parentOf, post: deps.post }, run, how) : undefined;
+  return parentOf ? (run, how) => sendEndNotice({ home: deps.home, now: deps.now, parentOf, post: deps.postNotice ?? deps.post }, run, how) : undefined;
 }
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined);

@@ -81,12 +81,15 @@ test('criterion 4 — a resume that hits the same limit at once does not have it
   assert.deepEqual(runArm('quota_same_limit').rows['quota-limit-resume'], fig(0, 1, 0, 0));
   assert.deepEqual(runArm('reprise_same_limit').rows['reprise-automatique'], fig(0, 1, 0, 0));
   assert.deepEqual(runArm('quota_goes_on').rows['quota-limit-resume'], fig(1, 0, 0, 0), 'control');
+  const queued = runArm('quota_queued');
+  assert.deepEqual([queued.sent, queued.left], [1, 0]);
+  assert.deepEqual(queued.rows['quota-limit-resume'], fig(1, 0, 0, 0), 'a resume through the queued prompt counts once');
   assert.deepEqual(runArm('reprise_goes_on').rows['reprise-automatique'], fig(1, 0, 0, 0), 'control');
 });
 
 test('criterion 5 — an Avis de fin de boucle has its effect only once the parent has read it', () => {
   const r = runArm('avis');
-  assert.equal(r.outcome, 'sent');
+  assert.equal(r.ended, true);
   assert.deepEqual(r.unread, fig(0, 0, 1, 0));
   assert.deepEqual(r.taken, fig(0, 0, 1, 0), 'a lot taken and not acked is not read');
   assert.deepEqual(r.rows['avis-de-fin-de-boucle'], fig(1, 0, 0, 0));

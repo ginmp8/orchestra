@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { armMechanism, mechanismFired } from './feature-watch';
+import { armMechanism } from './feature-watch';
 import { platform } from './platform';
 import { log } from './logger';
 import { store } from './store';
@@ -290,7 +290,7 @@ async function resumeUsageLimited(now: number, only?: string): Promise<void> {
       // Clearing the pause marker is what hands it over — without this the
       // queue would flush AND this driver would keep re-deciding every tick.
       await clearStopReason(ws.id).catch(() => {});
-      mechanismFired('quotaResume', limitWatch(ws)); // #1048: the queued prompts are how this session resumes
+      handedOver.add(ws.id); // #1048: counted when the queue really delivers
       continue;
     }
 
@@ -342,6 +342,8 @@ async function resumeUsageLimited(now: number, only?: string): Promise<void> {
   }
 }
 
+/** #1048: sessions whose quota-limit resume is their queued prompts, not yet delivered. */
+const handedOver = new Set<string>();
 /** #1048: « the same limit » = this session's, or its account's. */
 const limitWatch = (ws: { id: string; accountId?: string }) => ({ subjects: [ws.id], accounts: [resolveWorkspaceAccountId(ws.accountId, new Set(store.accounts.map((a) => a.id)))] });
 
@@ -357,13 +359,16 @@ async function tick(): Promise<void> {
     const usage = usageForWorkspace(ws);
     const newestQueuedAt = Math.max(...queue.map((p) => p.queuedAt));
     if (canAutoFlushQueue(newestQueuedAt, usage, now)) {
+      const firing = handedOver.has(ws.id) ? armMechanism('quotaResume', limitWatch(ws)) : null; // #1048
       const res = await flushQueuedPrompts(ws.id).catch((e) => {
         log.warn(`prompt-queue auto-flush failed for ${ws.id}`, e);
         return null;
       });
       if (res?.ok && res.delivered > 0) {
+        firing?.fired();
+        handedOver.delete(ws.id);
         log.info(`prompt-queue: delivered ${res.delivered} queued prompt(s) to ${ws.id}`);
-      }
+      } else firing?.drop();
       continue;
     }
     // Still limited (or the cached reading predates the queue): once the

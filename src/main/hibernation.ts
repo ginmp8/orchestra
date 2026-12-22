@@ -266,6 +266,7 @@ export async function sweepHibernation(): Promise<string[]> {
     // A wake can land mid-teardown (the stop is async): don't stamp a chip on a woken workspace.
     if ((wakeEpoch.get(ws.id) ?? 0) !== epochBefore) {
       hlog.info(`${ws.name} (${ws.id}) woken during hibernate teardown — not marking hibernated`);
+      armMechanism('veille', { subjects: [ws.id] }).fired(); // #1048: it was stopped all the same
       continue;
     }
     // Fresh record, not the pre-await `ws`: any writer during the <=5 s interrupt await would be clobbered.
