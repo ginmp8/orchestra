@@ -4,6 +4,7 @@
 import { validRewindId } from '../shared/acces-mobile-conversation.ts';
 import { previousRewindId, rewindPrefillText } from '../shared/rewind-target.ts';
 import type { AgentRewindPreview, AgentSessionRewindEvent, RenderMessage } from '../shared/types.ts';
+import { brokeFlag } from '../shared/feature-report.ts';
 
 export interface MobileControlDeps {
   /** The workspace id when it exists and is not archived, else undefined. */
@@ -19,7 +20,7 @@ export interface MobileControlDeps {
   archive: (id: string) => Promise<void>;
 }
 
-export type MobileControlResult = { ok: false; error: string } | { ok: true; preview?: AgentRewindPreview; text?: string; filesError?: string };
+export type MobileControlResult = { ok: false; error: string; failed?: true } | { ok: true; preview?: AgentRewindPreview; text?: string; filesError?: string };
 
 export const REWIND_GONE = 'Ce message n’est plus dans la conversation.';
 export const REWIND_RUNNING = 'L’agent travaille : arrête-le avant de revenir en arrière.';
@@ -58,7 +59,7 @@ export function createMobileControls(deps: MobileControlDeps) {
       const ev = await deps.rewind(t.id, t.rewindId, previousRewindId(t.msgs, t.rewindId));
       return { ok: true, text, ...(ev.filesError ? { filesError: ev.filesError } : {}) };
     } catch (e) {
-      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+      return { ok: false, error: e instanceof Error ? e.message : String(e), ...brokeFlag(e) };
     }
   }
 
@@ -69,7 +70,7 @@ export function createMobileControls(deps: MobileControlDeps) {
       await deps.archive(id);
       return { ok: true };
     } catch (e) {
-      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+      return { ok: false, error: e instanceof Error ? e.message : String(e), ...brokeFlag(e) };
     }
   }
 

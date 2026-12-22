@@ -9,6 +9,7 @@
 import { createHash } from 'node:crypto';
 import { MOBILE_LAUNCH_REPEAT_WINDOW_MS, parseMobileLaunch } from '../shared/acces-mobile-launch.ts';
 import type { AgentImage } from '../shared/types.ts';
+import { brokeFlag } from '../shared/feature-report.ts';
 
 /** What the human-click spawn path (dispatchSpawnRequest) tells back — the fields this module reads. */
 export interface MobileSpawnResult {
@@ -18,6 +19,8 @@ export interface MobileSpawnResult {
   error?: string;
   note?: string;
   startError?: string;
+  /** `brokeFlag`: something broke (absent = the product refused). */
+  failed?: true;
 }
 
 export interface MobileLauncherDeps {
@@ -35,7 +38,7 @@ export interface MobileLauncherDeps {
 /** `code` is what the phone words in French; `error` is the raw detail (logs, tests). `id` on a failure = the workspace was KEPT. */
 export type MobileLaunchOutcome =
   | { ok: true; id: string; branch?: string; note?: string }
-  | { ok: false; code: 'bad-request' | 'unknown-repo' | 'request-reused' | 'create-failed' | 'start-failed'; error: string; id?: string; branch?: string };
+  | { ok: false; code: 'bad-request' | 'unknown-repo' | 'request-reused' | 'create-failed' | 'start-failed'; error: string; id?: string; branch?: string; failed?: true };
 
 /** The files' identity in a launch's fingerprint: the same id carrying other files is another launch (`request-reused`). */
 function attachmentsDigest(images: AgentImage[] | undefined): string {
@@ -66,7 +69,7 @@ export function createMobileLauncher(deps: MobileLauncherDeps): { launch(raw: un
     try {
       res = await deps.spawn({ repoPath, task: prompt, ...(images ? { images } : {}) });
     } catch (e) {
-      return { ok: false, code: 'create-failed', error: e instanceof Error ? e.message : String(e) };
+      return { ok: false, code: 'create-failed', error: e instanceof Error ? e.message : String(e), ...brokeFlag(e) };
     }
     if (res.id) {
       try {
@@ -79,8 +82,9 @@ export function createMobileLauncher(deps: MobileLauncherDeps): { launch(raw: un
       deps.info?.(`mobile launch: workspace ${res.id} created in ${repoPath.split('/').pop()} (${prompt.length} chars${images ? `, ${images.length} attachment(s)` : ''})`);
       return { ok: true, id: res.id, ...(res.branch ? { branch: res.branch } : {}), ...(res.note ? { note: res.note } : {}) };
     }
-    if (res.id) return { ok: false, code: 'start-failed', id: res.id, ...(res.branch ? { branch: res.branch } : {}), error: res.startError ?? res.error ?? 'the agent failed to start' };
-    return { ok: false, code: 'create-failed', error: res.error ?? 'could not create the workspace' };
+    // A workspace that exists but did not start is a failure; nothing created is a refusal unless the spawn says it broke.
+    if (res.id) return { ok: false, code: 'start-failed', id: res.id, ...(res.branch ? { branch: res.branch } : {}), error: res.startError ?? res.error ?? 'the agent failed to start', failed: true };
+    return { ok: false, code: 'create-failed', error: res.error ?? 'could not create the workspace', ...(res.failed ? { failed: true as const } : {}) };
   }
 
   return {

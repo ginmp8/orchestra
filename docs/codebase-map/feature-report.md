@@ -10,6 +10,7 @@ Which features are used, by whom, which fail — counted on this computer only; 
 | The CLI counter (source, outcome, duration) | `src/cli/feature-count.ts`, started and finished by `runCli` (`src/cli/index.ts`) |
 | The window counter (app process only) | `src/shared/window-usage.ts`, `src/main/window-usage-host.ts`; details in `renderer-ipc-ui.md` § Window usage counting |
 | The verb | `src/cli/feature-cmd.ts` (reads the file: works with the host down) |
+| `feature import` (#1050): the run, the transcripts, one line of one, the shell words | `src/cli/feature-import.ts`, `src/cli/feature-transcripts.ts`, `src/shared/feature-import.ts`, `src/shared/shell-commands.ts`; one test per criterion `src/cli/feature-import-rig.test.ts` |
 | The composed flow (one test per criterion) | `scripts/feature-report-flow.mjs`, `src/cli/feature-report-rig.test.ts` |
 
 ## Rules a change must keep
@@ -31,3 +32,20 @@ Which features are used, by whom, which fail — counted on this computer only; 
 - `settings get|set|clear <key>` counts as the registry verb of the key's method (`settings set bloc-html` → `settings set-bloc-html`); `settings list` is plumbing.
 - No duration for the verbs that wait by design (`WAITS_BY_DESIGN`, every `watch`).
 - Help requests and unknown commands are not counted.
+
+## Phone and Slack specifics (#1047)
+
+- Counter: `src/main/feature-remote.ts`, at the entry (`mobileRpcHandlers.call`, `createSlackRoutes`). An `act` part counts one emploi of its feature AND one of `mobile-access` / `slack-bot`, source human.
+- Outcome: `{ok:false}` = refused, or failed when it carries `failed` (`brokeFlag`); a throw follows `thrownIsRefusal`. A workspace created but not started is failed.
+- Rewind abandon (phone): the page sends `/api/rewind-cancel`, another preview replaces the pending one, or 30 min pass. A Slack demande refused at the repo step is reported on `/slack/refused`.
+- A refusal the phone server makes itself (400 / 413 / 415 / 429) is counted refused through `/mobile/refused` (operation name only). Tests: `src/main/feature-remote-phone.test.ts`, `src/slack-bot/slack-feature-count.test.ts`.
+
+
+## Import of past agent commands (#1050)
+
+- Read: `<configDir>/projects/**/*.jsonl` of the default login dir, `$CLAUDE_CONFIG_DIR` and every account in the app's `store.json`; `Bash` / `Monitor` tool calls only. Nothing exists for the window, phone or Slack.
+- A run is a command word `orchestra` in the shell's sense: a quoted string (`ssh '…'`, `bash -c '…'`) or a heredoc body is never one, `$(…)` and backticks are.
+- Named like a live one: old names are rewritten (`todaysArgv`, from `VERB_ROUTES`), then `commandName` + `partOf`; only `act` parts.
+- Source `agent`, `rebuilt`, no outcome or duration (a call the human denied counts too). A day `>= countedSince(feature)` is never imported.
+- Once per tool call id (`imported_runs`, a feature-store migration): forks, migrations and later imports add nothing. Ids and rows are written in ONE transaction (`recordRebuiltEmplois`): all or nothing.
+- One line that is not JSON = a torn transcript: nothing of that file is imported, it is counted as skipped and a later import reads it again.

@@ -75,7 +75,7 @@ export const FEATURE_CATALOGUE: readonly Feature[] = [
     { host: 'agentSdkSend agentSdkClear agentSdkCompact', cli: 'agent send, agent clear, agent compact, agent history, agent wait', phone: '/mobile/send', slack: '/slack/send' },
     { host: 'agentSdkHistory agentSkills', phone: '/mobile/conversation /mobile/skills', cli: 'agent skills' }),
   feature(10, 'interrupt', 'Interrupt', { host: 'agentSdkInterrupt', cli: 'agent interrupt', phone: '/mobile/interrupt' }),
-  feature(11, 'rewind', 'Rewind', { host: 'agentSdkRewind', cli: 'agent rewind, agent rewind-preview', phone: '/mobile/rewind' }, { host: 'agentSdkRewindPreview', phone: '/mobile/rewind-preview' }),
+  feature(11, 'rewind', 'Rewind', { host: 'agentSdkRewind', cli: 'agent rewind, agent rewind-preview', phone: '/mobile/rewind' }, { host: 'agentSdkRewindPreview', phone: '/mobile/rewind-preview /mobile/rewind-cancel' }),
   feature(12, 'fork', 'Fork', { host: 'agentSdkFork', cli: 'agent fork' }),
   feature(13, 'prompt-queue', 'Prompt queue',
     { host: 'queuePrompt removeQueuedPrompt flushQueuedPrompts agentSdkQueueRemove agentSdkQueueEdit agentSdkQueueMove agentSdkQueueCoalesce', cli: 'agent queue-add, agent queue-drop, agent queue-flush, agent queue-list, agent queue-remove, agent queue-edit, agent queue-move, agent queue-coalesce' },
@@ -159,10 +159,10 @@ export const FEATURE_CATALOGUE: readonly Feature[] = [
     }),
   feature(42, 'mobile-access', 'Accès mobile',
     { host: 'setAccesMobile regenerateAccesMobileToken', cli: 'settings acces-mobile, settings set-acces-mobile, settings regenerate-acces-mobile-token', phone: '/mobile/relaunch' },
-    { host: 'accesMobile', phone: '/mobile/workspaces /mobile/stream' }),
+    { host: 'accesMobile', phone: '/mobile/workspaces /mobile/stream /mobile/refused' }),
   feature(43, 'slack-bot', 'Bot Slack',
     { host: 'setSlackBot setSlackBotToken', cli: 'slack read, slack reply, slack edit, settings slack-bot, settings set-slack-bot, settings set-slack-bot-token' },
-    { host: 'slackBot', slack: '/slack/hello /slack/settings /slack/health /slack/lookup /slack/response /slack/replied' }),
+    { host: 'slackBot', slack: '/slack/hello /slack/settings /slack/health /slack/lookup /slack/response /slack/replied /slack/refused' }),
   feature(44, 'claude-code-update', 'Claude Code update',
     { host: 'runClaudeCodeUpdate ackClaudeCodeUpdate', cli: 'app claude-update, app claude-update-run, app claude-update-ack, watch claude-code-update' },
     { host: 'claudeCodeUpdateState' }),
@@ -191,7 +191,7 @@ export const PLUMBING_PARTS: readonly { surface: FeatureSurface; name: string }[
       [
         'workspace list, workspace whoami, workspace peers, workspace seen, workspace unread, workspace reorder, workspace set-active, workspace reload-skills',
         'repo list, repo reorder, agent status, agent restart',
-        'app update, app relaunch, app env, log path, log level, log write, log calls, feature report',
+        'app update, app relaunch, app env, log path, log level, log write, log calls, feature report, feature import',
         'hostd print-unit, hostd install, hostd uninstall, hostd start, hostd stop, hostd restart, hostd status, hostd run',
         'fanout subagent-model-refused, fanout seat-help, fanout park-help, fanout loop-help',
         'watch app-update, watch workspace-update, watch workspace-removed, watch workspaces-removed, watch workspaces-delete-progress, watch workspace-focus, watch agent-finished, watch agent-needs-input, watch agent-tool, watch agent-context, watch agent-event, watch repos-update',
@@ -220,8 +220,8 @@ export function partOf(surface: FeatureSurface, name: string): PartRef | undefin
   return INDEX.get(`${surface} ${name}`);
 }
 
-/** The surfaces counted today; #1047 adds its own. A feature with nothing counted on one of them is « not counted yet ». */
-export const COUNTED_SURFACES: ReadonlySet<FeatureSurface> = new Set(['cli', 'host', 'frontend']);
+/** The surfaces counted today. A feature with nothing counted on one of them is « not counted yet ». */
+export const COUNTED_SURFACES: ReadonlySet<FeatureSurface> = new Set(['cli', 'host', 'frontend', 'phone', 'slack']);
 
 // A window gesture counts even where its method is `background` (neovim, design mode): unused must read 0.
 const GESTURE_PARTS: ReadonlySet<string> = new Set(Object.values(WINDOW_GESTURES).map((g) => `${g.surface} ${g.name}`));
