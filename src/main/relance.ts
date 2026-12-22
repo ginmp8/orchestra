@@ -122,9 +122,9 @@ async function runSweep(deps: RelanceDeps): Promise<string[]> {
           tracks.set(m.wsId, track); // backing off after a failure / too soon after the last Relance: the ends are kept and grouped into the next one
           continue;
         }
+        const firing = armMechanism('relance', { subjects: [m.wsId] }); // #1048
         // Mark BEFORE the await (a second pass cannot see these ends again); put them back below if the turn did not go out.
         tracks.set(m.wsId, { ...track, pending: [] });
-        const firing = armMechanism('relance', { subjects: [m.wsId] }); // #1048
         const delivery: Promise<RelanceDelivery> = (async () => deps.deliver(m.wsId, buildReliquatsEndedRelance(v.ended, v.running)))().catch((e: unknown) => {
           log.warn(`relance: delivery to ${m.wsId} threw`, e);
           return 'failed' as const;
