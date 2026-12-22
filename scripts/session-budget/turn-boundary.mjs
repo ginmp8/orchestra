@@ -35,7 +35,7 @@ if (process.argv.includes('--matrix')) {
   // #317 measurement, not a gate: which control requests hold the next prompt when the network is slow?
   // HOLDS = turn 2 waited ≥ BOUND; INERT = the request itself was slow (≥ BOUND) and turn 2 did not wait;
   // UNSLOWED = the request finished fast, so this world never tested it (no verdict).
-  for (const m of ['turn-end-context-read', 'turn-end-supported-models', 'turn-end-reload-plugins', 'turn-end-mcp-status', 'turn-end-mcp-reconnect', 'turn-end-mcp-toggle']) {
+  for (const m of ['turn-end-context-read', 'turn-end-supported-models', 'turn-end-get-settings', 'turn-end-reload-plugins', 'turn-end-mcp-status', 'turn-end-mcp-reconnect', 'turn-end-mcp-toggle']) {
     const r = await runSessionArm({ repo, arm: `matrix-${m}`, mutant: m, secondTurn, timeoutMs: 90_000 + DELAY * 3 });
     const st = r.report?.secondTurn;
     if (r.error || st?.sendToModelRequestMs == null) { bad++; console.log(`${m}: BROKEN ${r.error ?? JSON.stringify(st)}`); continue; }

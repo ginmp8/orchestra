@@ -1907,9 +1907,9 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   `defaultEffortFor(model)` (`medium` for the current models, `high` / `xhigh` for the older ones listed there).
   `init` carries no effort, so `refreshAppliedEffort` (agent-sdk.ts) reads the CLI's undeclared `getSettings()`
   (`applied.effort`; local, 0.3–10 ms, 3 s cap, silent on a CLI without it) at the first init, after a model / effort
-  switch and after any built-in slash command, and emits `session/update {effort}`. A typed `/effort` thus moves the
-  slider, and re-pins `ws.sdkEffort` when one was pinned (`pinAfterSlashCommand` — never on a mere difference, which
-  can be an organization cap).
+  switch and after any built-in slash command, and emits `session/update {effort}` (re-emitted at every init, for a window
+  opened under a living daemon). A typed `/effort` (`isEffortCommand` on the turn's input) thus moves the slider, and
+  re-pins `ws.sdkEffort` when one was pinned. `null` = the model takes no effort (Haiku 4.5): no slider (`shownEffort`).
   `sdkSetEffort(wsId, effort)` (agent-sdk.ts) persists + live-applies via the
   SDK's `applyFlagSettings({effortLevel})` (accepts `'max'`, which CC's own
   settings file can't persist — Orchestra's store can, and `ensureSession`
@@ -1922,7 +1922,7 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   → `sdkSetFastMode` persists `ws.sdkFastMode` and sends `applyFlagSettings({fastMode})`; a start passes it in `settings`.
   `/fast` is refused in an SDK session, so this is the only way in. What is really served comes back per turn on init
   (`fast_mode_state` / `_disabled_reason` → `AgentSession.fastModeState` / `fastModeReason`) and words the tooltip
-  (`fastModeTitle`). Never on by default: it is billed higher.
+  (`fastModeTitle`). Never on by default (billed higher), and a model switch turns it off: the opt-in is for one model.
 - **`model-util.ts`** (`components/agent/`, + tests in `agent-components.test.ts`) —
   pure, React-free model-switcher data/logic so `node --test` can exercise it.
   **The switcher's list is DYNAMIC**: `AgentControls` fetches the live runtime
@@ -1995,7 +1995,7 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   `session?.model ?? wsModel` never falls through `''`, so those placeholders
   used to mask a freshly-picked `ws.model`/mode (selection looked like a no-op —
   the v0.5.153 bug, fixed v0.5.154, e2e-proven via `__injectAgentEvent`).
-- New IPC: `agentSdkSetEffort` (`agent:sdkSetEffort`), `agentSdkHistory` (`agent:sdkHistory`), `agentSdkDefaultModel`
+- New IPC: `agentSdkSetEffort` (`agent:sdkSetEffort`), `agentSdkSetFastMode` (`agent:sdkSetFastMode`), `agentSdkHistory` (`agent:sdkHistory`), `agentSdkDefaultModel`
   (`agent:sdkDefaultModel`), `agentSkills` (`agent:skills`),
   `agentSdkOpenTaskTranscript` (`agent:sdkOpenTaskTranscript`) — opens a finished
   task's `output_file` transcript with the OS handler (`platform.openPath`, guarded
@@ -2008,7 +2008,7 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
 - **`session/update` event** — `sdkSetModel`/`sdkSetPermissionMode` emit it so the
   folded `session.model`/`permissionMode` (otherwise set only once by `session/init`)
   reflect a live switch; without it the AvMenu trigger snapped back to the init value
-  on a running session.
+  on a running session. `refreshAppliedEffort` uses it for `session.effort`.
 - **CSS** — three cascade layers imported in `main.tsx`: `agent-view-defaults.css` (A3
   structural) → `agent-view-structure.css` (A2 layout) → `agent-view-theme.css` (A5 design
   system, wins). Reference: `agent-view-design.md`.
@@ -2060,6 +2060,7 @@ Measured on the real session path, fake API, every network channel slowed 20 s a
 | `getContextUsage()` | 39.9 s (57 `count_tokens`) | HOLDS — removed (#176 boot, #317 turn end) |
 | `reconnectMcpServer()` / `toggleMcpServer()` | 19.9 s (= the server's init) | HOLDS — user-initiated only (McpPopover) |
 | `supportedModels()` / `mcpServerStatus()` / `reloadPlugins()` | < 0.1 s | UNSLOWED: answered locally in 1-32 ms, so this world never tested them |
+| `getSettings()` (CLI 2.1.355) | < 0.1 s | UNSLOWED: 1 ms, no network request at all — allowed automatically (`refreshAppliedEffort`) |
 
 Consequences:
 - **Never send one automatically** (turn end, boot, timer, watcher) unless it is proven local and fast.

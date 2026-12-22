@@ -18,7 +18,7 @@ import type {
 } from '../../../shared/types';
 import { AvMenu, type AvMenuItem } from './AvMenu';
 import { EffortSlider } from './EffortSlider';
-import { defaultEffortFor } from './effort-util';
+import { shownEffort } from './effort-util';
 import {
   type ModelChoice,
   choiceCovers,
@@ -254,6 +254,7 @@ export function AgentControls({
         ];
 
   const concreteModel = covering?.resolvedModel ?? model;
+  const effort = shownEffort({ pin: wsEffort, live: inited ? session?.effort : undefined, model: concreteModel });
   const fastOn = wsFastMode === true;
 
   return (
@@ -278,10 +279,12 @@ export function AgentControls({
           onOpen={() => setModelsEpoch((n) => n + 1)}
           onSelect={(v) => void window.orchestra.agentSdkSetModel(workspaceId, v || undefined)}
         />
-        <EffortSlider
-          value={wsEffort ?? (inited ? session?.effort : undefined) ?? defaultEffortFor(concreteModel)}
-          onChange={(level) => void window.orchestra.agentSdkSetEffort(workspaceId, level)}
-        />
+        {effort && (
+          <EffortSlider
+            value={effort}
+            onChange={(level) => void window.orchestra.agentSdkSetEffort(workspaceId, level)}
+          />
+        )}
         {modelSupportsFastMode(choices, model) && (
           <button
             type="button"

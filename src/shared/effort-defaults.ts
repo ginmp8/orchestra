@@ -57,12 +57,7 @@ export function parseEffortArg(raw: string | undefined): AgentEffortLevel | null
   return v && EFFORT_LEVELS.includes(v as AgentEffortLevel) ? (v as AgentEffortLevel) : null;
 }
 
-/** After a built-in slash command ran: the level to re-pin, or null. A typed `/effort` moved the applied level, so a pinned
- *  workspace must follow it; an applied level that merely DIFFERS from the pin (an organization cap) must not rewrite it. */
-export function pinAfterSlashCommand(o: {
-  pin: AgentEffortLevel | undefined;
-  before: AgentEffortLevel | undefined;
-  after: AgentEffortLevel | undefined;
-}): AgentEffortLevel | null {
-  return o.pin && o.before && o.after && o.after !== o.before && o.after !== o.pin ? o.after : null;
+/** Whether a prompt is the built-in `/effort <level>` command. */
+export function isEffortCommand(prompt: string | undefined): boolean {
+  return /^\s*\/effort\s+\S/.test(prompt ?? '');
 }

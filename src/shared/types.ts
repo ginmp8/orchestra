@@ -950,7 +950,7 @@ export type AgentPermissionMode =
 
 /** Reasoning-effort level for a structured session — how hard the model thinks
  *  per turn, mirroring Claude Code's effort setting (the SDK's `EffortLevel`).
- *  `high` is the model default; `max` is session-scoped in Claude Code's own
+ *  Each model has its own default; `max` is session-scoped in Claude Code's own
  *  settings but Orchestra persists it in ITS store (ws.sdkEffort) and re-applies
  *  it via `query()` `options.effort`, which accepts it. Unsupported levels are
  *  silently downgraded per model by the CLI (sdk.d.ts), so the UI can always
@@ -2011,8 +2011,8 @@ export interface AgentSession {
   model: string;
   /** Live permission mode. */
   permissionMode: AgentPermissionMode;
-  /** Effort the live CLI applies, read from it (never guessed); absent until read. */
-  effort?: AgentEffortLevel;
+  /** Effort the live CLI applies, read from it; absent until read, null = the model takes none. */
+  effort?: AgentEffortLevel | null;
   /** Fast mode as of the last init (one per turn). */
   fastModeState?: AgentFastModeState;
   fastModeReason?: string;

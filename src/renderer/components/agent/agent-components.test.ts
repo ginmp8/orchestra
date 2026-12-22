@@ -42,6 +42,7 @@ import {
   EFFORT_LABELS,
   DEFAULT_EFFORT,
   defaultEffortFor,
+  shownEffort,
   effortIndex,
   effortFraction,
   effortAtFraction,
@@ -482,6 +483,14 @@ test('defaultEffortFor: each model shows ITS default (get_settings applied.effor
   assert.equal(defaultEffortFor('opus[1m]'), 'medium');
   assert.equal(defaultEffortFor('claude-opus-6'), 'medium');
   assert.equal(defaultEffortFor(''), 'medium');
+});
+
+test('shownEffort: pin, else the live level, else the model default; nothing for a model without effort', () => {
+  assert.equal(shownEffort({ pin: 'max', live: 'high', model: 'claude-opus-5-6' }), 'max');
+  assert.equal(shownEffort({ live: 'low', model: 'claude-opus-5-6' }), 'low');
+  assert.equal(shownEffort({ model: 'claude-opus-5' }), 'high');
+  assert.equal(shownEffort({ pin: 'high', live: null, model: 'claude-haiku-4-5' }), null);
+  assert.equal(shownEffort({ pin: 'high', model: 'claude-haiku-4-5' }), null);
 });
 
 test('fast mode is offered only for a model whose live row says so', () => {

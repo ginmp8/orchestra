@@ -16,16 +16,24 @@ export { EFFORT_LEVELS };
 export const DEFAULT_EFFORT: AgentEffortLevel = 'medium';
 
 /** Older models whose own default is not {@link DEFAULT_EFFORT} — read from `get_settings` (`applied.effort`), CLI 2.1.355. */
-const OLDER_DEFAULTS: [RegExp, AgentEffortLevel][] = [
+const OLDER_DEFAULTS: [RegExp, AgentEffortLevel | null][] = [
+  [/^claude-haiku-4-5$/, null],
   [/^claude-opus-4-7$/, 'xhigh'],
   [/^claude-(opus|sonnet)-(4-\d+|5)$/, 'high'],
   [/^claude-fable-5(-1)?$/, 'high'],
 ];
 
-/** The effort a model runs at when nothing is chosen. */
-export function defaultEffortFor(model: string): AgentEffortLevel {
+/** The effort a model runs at when nothing is chosen; null = it takes none. */
+export function defaultEffortFor(model: string): AgentEffortLevel | null {
   const key = modelKey(model);
-  return OLDER_DEFAULTS.find(([re]) => re.test(key))?.[1] ?? DEFAULT_EFFORT;
+  const older = OLDER_DEFAULTS.find(([re]) => re.test(key));
+  return older ? older[1] : DEFAULT_EFFORT;
+}
+
+/** The level the slider shows, or null when the model takes none (no slider): the pin, else what the CLI applies, else the default. */
+export function shownEffort(o: { pin?: AgentEffortLevel; live?: AgentEffortLevel | null; model: string }): AgentEffortLevel | null {
+  const natural = o.live !== undefined ? o.live : defaultEffortFor(o.model);
+  return natural === null ? null : (o.pin ?? natural);
 }
 
 export const EFFORT_LABELS: Record<AgentEffortLevel, string> = {

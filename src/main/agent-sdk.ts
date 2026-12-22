@@ -71,7 +71,7 @@ import {
   type ReloadResult,
 } from '../shared/reload-skills';
 import { withCrossSessionInboundPolicy } from '../shared/cross-session-inbound';
-import { EFFORT_LEVELS, pinAfterSlashCommand } from '../shared/effort-defaults';
+import { EFFORT_LEVELS, isEffortCommand } from '../shared/effort-defaults';
 import { coalesceWakeOrderInto, wakeOrderRuns } from '../shared/bus-wake.ts';
 import { rollbackWakeForWithdrawnTurn } from './bus-wake';
 import { syncAccountInheritance } from './account-inherit';
@@ -484,9 +484,10 @@ interface Session {
   capabilities?: string[];
   /** `session/init`'s `slash_commands`, latched like `capabilities` — the phone's `/` menu reads it (sdkSlashCommands). */
   slashCommands?: string[];
-  /** Last effort read from the CLI ({@link refreshAppliedEffort}). */
-  appliedEffort?: AgentEffortLevel;
-  effortRead?: boolean;
+  /** Last effort read from the CLI ({@link refreshAppliedEffort}); null = the model takes none. */
+  appliedEffort?: AgentEffortLevel | null;
+  /** Reads started, so an overtaken one is dropped. */
+  effortReads?: number;
   /** `claude_code_version` from the latest `system/init`. The process keeps the
    *  binary it was spawned from (keeper survives app restarts), so this can lag
    *  the `claude` on PATH — see {@link sdkListModels}. */
@@ -787,18 +788,20 @@ function emitFrom(session: Session, msg: SdkMessage): AgentEvent[] {
       session.capabilities = ev.capabilities ?? [];
       if (ev.slashCommands) session.slashCommands = ev.slashCommands; // the phone's `/` menu (sdkSlashCommands)
       emitMemoryWarning(session, ev);
-      if (!session.effortRead) void refreshAppliedEffort(session);
+      // Re-told every turn: a window opened since (daemon alive) rebuilt its session without it.
+      if (session.effortReads) emitAppliedEffort(session);
+      else void refreshAppliedEffort(session);
     }
   }
-  // A built-in slash command (`/effort`, `/model`) can move the effort behind Orchestra's back.
-  if (msg.type === 'assistant' && typeof msg.local_command_source === 'string') void refreshAppliedEffort(session, true);
+  // A typed `/effort` or `/model` moves the effort behind Orchestra's back.
+  if (msg.type === 'assistant' && typeof msg.local_command_source === 'string') void refreshAppliedEffort(session, isEffortCommand(session.lastTurnInput));
   return emitted;
 }
 
-/** Read the effort the CLI really applies (`get_settings`: local, 0.3–10 ms on CLI 2.1.355) and show it. Covers what the store cannot
- *  know: the model's default, the user's settings file, an organization cap, a typed `/effort`. Silent on a CLI without it. */
-async function refreshAppliedEffort(session: Session, afterSlashCommand = false): Promise<void> {
-  session.effortRead = true;
+/** Read the effort the CLI really applies (`get_settings`, answered locally — matrix row in structured-agent-view.md § Control
+ *  requests) and show it. `typed` = a typed `/effort` just ran: a pinned workspace follows it. Silent on a CLI without it. */
+async function refreshAppliedEffort(session: Session, typed = false): Promise<void> {
+  const read = (session.effortReads = (session.effortReads ?? 0) + 1);
   const q = session.q as unknown as { getSettings?: () => Promise<{ applied?: { effort?: unknown } }> };
   if (typeof q.getSettings !== 'function') return;
   let raw: unknown;
@@ -813,14 +816,16 @@ async function refreshAppliedEffort(session: Session, afterSlashCommand = false)
     return;
   }
   if (raw === undefined || sessions.get(session.wsId) !== session) return;
-  const after = EFFORT_LEVELS.find((l) => l === raw);
-  const before = session.appliedEffort;
-  session.appliedEffort = after;
-  if (afterSlashCommand) {
-    const pin = pinAfterSlashCommand({ pin: store.getWorkspace(session.wsId)?.sdkEffort, before, after });
-    if (pin) await persistWorkspacePatch(session.wsId, { sdkEffort: pin });
-  }
-  if (after !== before) emit(session.wsId, stamp(session.ctx, { type: 'session/update', effort: after ?? null }));
+  const applied = EFFORT_LEVELS.find((l) => l === raw) ?? null;
+  const pin = store.getWorkspace(session.wsId)?.sdkEffort;
+  if (typed && pin && applied && applied !== pin) await persistWorkspacePatch(session.wsId, { sdkEffort: applied });
+  if (read !== session.effortReads) return; // a later read answers for the newer state
+  session.appliedEffort = applied;
+  emitAppliedEffort(session);
+}
+
+function emitAppliedEffort(session: Session): void {
+  if (session.appliedEffort !== undefined) emit(session.wsId, stamp(session.ctx, { type: 'session/update', effort: session.appliedEffort }));
 }
 
 /** Emit the oversized-memory warning the CLI shows in its startup banner but
@@ -2023,7 +2028,7 @@ async function ensureSessionInner(wsId: string): Promise<Session> {
       model: resolveLaunchModel(ws.model, store.getModelDefaults()),
       // Start on the workspace's chosen reasoning effort (the deck bar's Effort
       // slider, persisted like the model). Undefined falls back to the model's
-      // own default (`high`). `options.effort` accepts 'max' (unlike the
+      // own default. `options.effort` accepts 'max' (unlike the
       // persisted Settings.effortLevel, which is why Orchestra stores the choice
       // in ITS OWN store). `sdkSetEffort` switches it live.
       ...(ws.sdkEffort ? { effort: ws.sdkEffort } : {}),
@@ -2427,6 +2432,16 @@ export async function sdkListModels(wsId: string): Promise<AgentModelInfo[]> {
   return session ? sessionModels(wsId, session) : [];
 }
 
+function toModelInfo(m: AgentModelInfo): AgentModelInfo {
+  return {
+    value: m.value,
+    resolvedModel: m.resolvedModel,
+    displayName: m.displayName,
+    description: m.description,
+    ...(m.supportsFastMode ? { supportsFastMode: true } : {}),
+  };
+}
+
 async function sessionModels(wsId: string, session: Session): Promise<AgentModelInfo[]> {
   try {
     const models = await Promise.race([
@@ -2437,13 +2452,7 @@ async function sessionModels(wsId: string, session: Session): Promise<AgentModel
         setTimeout(() => reject(new Error('supportedModels timed out')), 3000),
       ),
     ]);
-    return models.map((m) => ({
-      value: m.value,
-      resolvedModel: m.resolvedModel,
-      displayName: m.displayName,
-      description: m.description,
-      ...(m.supportsFastMode ? { supportsFastMode: true } : {}),
-    }));
+    return models.map(toModelInfo);
   } catch (err) {
     log.warn(
       `agent-sdk: supportedModels failed for ${wsId}: ${err instanceof Error ? err.message : String(err)}`,
@@ -2490,13 +2499,7 @@ async function probeRuntimeModels(ws: Workspace, bin: string): Promise<AgentMode
         setTimeout(() => reject(new Error('model probe timed out')), 15_000),
       ),
     ]);
-    return models.map((m) => ({
-      value: m.value,
-      resolvedModel: m.resolvedModel,
-      displayName: m.displayName,
-      description: m.description,
-      ...(m.supportsFastMode ? { supportsFastMode: true } : {}),
-    }));
+    return models.map(toModelInfo);
   } finally {
     abort.abort();
   }
@@ -4437,7 +4440,9 @@ function livePromptIds(wsId: string): Set<string> {
  *  sticks and the choice applies when the session (re)starts, AND switches a
  *  live session immediately if one exists. Works before the first message. */
 export async function sdkSetModel(wsId: string, model: string | undefined): Promise<void> {
-  await persistWorkspacePatch(wsId, { model });
+  // Fast mode is an opt-in for ONE model: switching away ends it, or it would bill again, unseen, on the way back.
+  const wasFast = store.getWorkspace(wsId)?.sdkFastMode === true;
+  await persistWorkspacePatch(wsId, { model, sdkFastMode: undefined });
   const session = sessions.get(wsId);
   if (!session) return; // choice is persisted; it applies on next start
   // The live CLI may predate `claude update` (e.g. a 2.1.278 session rejects
@@ -4468,6 +4473,7 @@ export async function sdkSetModel(wsId: string, model: string | undefined): Prom
   emit(wsId, stamp(session.ctx, { type: 'session/update', model: model ?? '' }));
   try {
     await session.q.setModel(model);
+    if (wasFast) await sdkSetFastMode(wsId, false);
     void refreshAppliedEffort(session); // the new model may have another default
   } catch (err) {
     log.warn(`agent-sdk: setModel failed for ${wsId}`, err);

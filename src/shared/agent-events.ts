@@ -1738,7 +1738,7 @@ export function foldEvent(session: AgentSession, event: AgentEvent): AgentSessio
         ...next,
         ...(event.model !== undefined ? { model: event.model } : {}),
         ...(event.permissionMode !== undefined ? { permissionMode: event.permissionMode } : {}),
-        ...(event.effort !== undefined ? { effort: event.effort ?? undefined } : {}),
+        ...(event.effort !== undefined ? { effort: event.effort } : {}),
       };
 
     case 'session/context':

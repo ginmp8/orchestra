@@ -1330,7 +1330,7 @@ button.av-reasoning-head:focus-visible { outline: 2px solid var(--av-focus-borde
 /* Fast mode: shown only on a model that has it; lit when on. */
 .av-fast-toggle:not(.av-fast-toggle-on) { color: var(--av-text-faint); }
 .av-fast-toggle-on { color: var(--av-text); }
-.av-fast-toggle-on .av-menu-trigger-icon { color: #f0b429; }
+.av-fast-toggle-on .av-menu-trigger-icon { color: var(--av-warn); }
 .av-effort-panel {
   position: fixed; z-index: 1000;
   display: flex; flex-direction: column; gap: 6px;

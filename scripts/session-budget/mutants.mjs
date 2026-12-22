@@ -237,6 +237,7 @@ export const MUTANTS = {
   // #317 matrix: every network-capable control request, fired at the same turn-end spot — which ones hold the next prompt?
   ...Object.fromEntries([
     ['turn-end-supported-models', 'supportedModels()'],
+    ['turn-end-get-settings', 'getSettings()'],
     ['turn-end-reload-plugins', 'reloadPlugins()'],
     ['turn-end-mcp-status', 'mcpServerStatus()'],
     ['turn-end-mcp-reconnect', "reconnectMcpServer('fixsrv1')"],

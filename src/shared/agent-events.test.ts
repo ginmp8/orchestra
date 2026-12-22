@@ -1137,7 +1137,7 @@ test('fold: error message is terminal (done: true — no streaming cursor)', () 
   assert.equal(err.done, true);
 });
 
-test('fold: session/update effort sets the live effort, null clears it, and it survives the per-turn init', () => {
+test('fold: session/update effort sets the live effort (null = the model takes none), and it survives the per-turn init', () => {
   const init = { at: 1, type: 'session/init', sessionId: 's', model: 'claude-opus-5-6', cwd: '/w', permissionMode: 'default', tools: [] } as const;
   let s = foldEvent(emptySession('ws'), { seq: 1, ...init });
   assert.equal(s.effort, undefined);
@@ -1145,7 +1145,7 @@ test('fold: session/update effort sets the live effort, null clears it, and it s
   s = foldEvent(s, { seq: 3, ...init });
   assert.equal(s.effort, 'medium');
   s = foldEvent(s, { seq: 4, at: 1, type: 'session/update', effort: null });
-  assert.equal(s.effort, undefined);
+  assert.equal(s.effort, null);
 });
 
 test('init carries the fast mode state and reason; a later init without a reason drops the old one', () => {
