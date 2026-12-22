@@ -6,6 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
+import { classifyUserText } from './agent-events.ts';
 import {
   countConsumedKeys,
   filterUnconsumedPrompts,
@@ -245,4 +246,21 @@ test('RULING: a recovered peer entry keeps the sender needed to RETAG it', () =>
   const stored = [{ id: 's1', key: 'k', text: 'body', peer: { from: 'ws-ops', name: 'ops' } }];
   const got = normalizePendingPrompts(stored);
   assert.deepEqual(got[0].peer, { from: 'ws-ops', name: 'ops' });
+});
+
+test('a slash command typed by its short name is recognised under the full name the transcript records', () => {
+  // The CLI resolves `/implement` to its plugin's skill and writes THAT name; the prompt was re-sent at every app start.
+  const raw =
+    '<command-message>my-plugin:implement</command-message>\n<command-name>/my-plugin:implement</command-name>\n<command-args>all the rest</command-args>';
+  const shown = classifyUserText(raw);
+  assert.equal(shown.kind, 'command');
+  const pending = normalizePendingPrompts(['/implement all the rest']);
+  assert.deepEqual(filterUnconsumedPrompts(pending, countConsumedKeys([shown as { text: string }])), []);
+});
+
+test('a slash command that did NOT run stays recoverable: other name, other args, or plain text', () => {
+  const pending = normalizePendingPrompts(['/implement all the rest']);
+  for (const text of ['/my-plugin:review all the rest', '/my-plugin:implement the first', 'implement all the rest', 'my-plugin:implement all the rest']) {
+    assert.equal(filterUnconsumedPrompts(pending, countConsumedKeys([{ text }])).length, 1, text);
+  }
 });

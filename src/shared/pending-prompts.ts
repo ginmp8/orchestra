@@ -103,7 +103,8 @@ function identityBody(text: string): string {
   body = body
     .replace(/\n\nReply with: orchestra (?:(?:bus )?send [\s\S]*?|message \S+ "<reply>")\s*$/, '')
     .replace(/\n\nReply via the orchestra socket:[\s\S]*$/, '');
-  return body.trim().replace(/\s+/g, ' ');
+  // `/implement` is recorded as `/<plugin>:implement`: the CLI writes the RESOLVED name, so the qualifier is not identity.
+  return body.trim().replace(/^\/(?:[\w./-]+:)+(?=[\w-])/, '/').replace(/\s+/g, ' ');
 }
 
 /** The stable identity of a prompt, computed from its normalized body.

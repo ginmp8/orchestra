@@ -197,7 +197,8 @@ completion, relaunch reattach + transcript, explicit-stop kill).
     "same message queued 3 times" (measured: 421-char envelope → 255-char
     rendered body). `pendingPromptKey` normalizes BOTH sides to the inner body
     so the match survives that rewrite; legacy `string[]` stores migrate via
-    `normalizePendingPrompts`.
+    `normalizePendingPrompts`. The key also drops a slash command's qualifier: `/implement` typed is recorded as
+    `/<plugin>:implement`, and without that the prompt was re-sent at every app start that found its turn unfinished.
     ⚠️ **`key` is a TRANSCRIPT-MATCHING key, not an identity — entries also
     carry a per-send `id`, and consumption is counted as a MULTISET**
     (`countConsumedKeys` + `filterUnconsumedPrompts`). Because the key is
