@@ -286,6 +286,10 @@ Workspace list with orchestrator nesting, drag-reorder, archive, delete.
   scratch session nests indented under it (it has a live parent, so it's not a
   forest root and repo sections never see it). Both section count badges show
   root count, not total rows.
+- **Repos with no agent row** fold into one « N other repos » line under the sections (`components/EmptyReposFold.tsx`,
+  `splitEmptyRepos` in `sidebar-tree.ts`; variants kept on branch `prototype/empty-repos`): opened rows carry GitHub / gear /
+  `+` (right-click = base branch) and « N nested » = agents of that repo shown under a parent in another section. Open
+  state in localStorage `orchestra.emptyReposOpen`; adding a repo opens it. No row in ANY repo ⇒ every repo keeps its section.
 - **Subtree collapse** (orchestrator + scratch sections + repo sections): any row with spawned
   children gets a **right-aligned** chevron (`.ws-chevron`, `ChevronIcon`); folding is driven by the selection
   (see "Selection drives folding" above — the old persisted `orchestra.collapsedOrchestrators` set is no longer

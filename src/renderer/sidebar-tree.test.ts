@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildParentOf, hiddenDotKind, isFolded, repoColor, rollupStatus, rollupTitle } from './sidebar-tree.ts';
+import { buildParentOf, hiddenDotKind, isFolded, repoColor, rollupStatus, rollupTitle, splitEmptyRepos } from './sidebar-tree.ts';
 
 // lead ─┬─ ops ─┬─ w1
 //       │       └─ w2
@@ -77,4 +77,11 @@ test('repoColor: registered repos get distinct colours by position; an unknown p
   const seven = Array.from({ length: 7 }, (_, i) => `/r/${i}`);
   assert.equal(new Set(seven.map((p) => repoColor(p, seven))).size, 7);
   assert.equal(repoColor('/not/registered', repos), repoColor('/not/registered', repos));
+});
+
+test('splitEmptyRepos: rowless repos leave the sections, order kept; with no row anywhere nothing is folded', () => {
+  const rows: Record<string, number> = { a: 2, b: 0, c: 1, d: 0 };
+  assert.deepEqual(splitEmptyRepos(['a', 'b', 'c', 'd'], (p) => rows[p]), { shown: ['a', 'c'], empty: ['b', 'd'] });
+  assert.deepEqual(splitEmptyRepos(['b', 'd'], (p) => rows[p]), { shown: ['b', 'd'], empty: [] });
+  assert.deepEqual(splitEmptyRepos([], () => 0), { shown: [], empty: [] });
 });

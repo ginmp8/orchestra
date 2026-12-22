@@ -78,3 +78,11 @@ export function repoColor(repoPath: string, registered: readonly string[]): stri
   for (let k = 0; k < repoPath.length; k++) h = Math.imul(h ^ repoPath.charCodeAt(k), 16777619);
   return REPO_COLORS[(h >>> 0) % REPO_COLORS.length];
 }
+
+/** Sidebar sections vs. the "N other repos" fold: a repo with no row of its own goes in the fold. When NO repo has
+ *  a row (fresh install, everything archived) all keep their section, so the `+` stays in plain sight. */
+export function splitEmptyRepos(order: readonly string[], rowCount: (repoPath: string) => number): { shown: string[]; empty: string[] } {
+  const shown = order.filter((p) => rowCount(p) > 0);
+  if (shown.length === 0) return { shown: [...order], empty: [] };
+  return { shown, empty: order.filter((p) => rowCount(p) === 0) };
+}

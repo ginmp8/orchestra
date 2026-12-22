@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SelectionFrame } from './SelectionFrame';
+import { EmptyReposFold } from './EmptyReposFold';
+import { GearIcon, GitHubIcon } from './icons';
 import { SidebarAppearanceSettings } from './SidebarAppearanceSettings';
 import { densityVars, useSidebarDensity } from '../sidebar-density';
-import { buildParentOf, hiddenDotKind, isFolded as isRowFolded, repoColor, rollupStatus, rollupTitle } from '../sidebar-tree';
+import { buildParentOf, hiddenDotKind, isFolded as isRowFolded, repoColor, rollupStatus, rollupTitle, splitEmptyRepos } from '../sidebar-tree';
 import { useStore } from '../store';
 import type {
   ChecksForBranch,
@@ -390,29 +392,6 @@ function RestoreIcon() {
   );
 }
 
-function GearIcon() {
-  // Lucide `settings` — same stroke vocabulary as the merge / restart / PR
-  // icons elsewhere in the app, so it visually belongs to that family.
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      width="13"
-      height="13"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.6}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      shapeRendering="geometricPrecision"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2Z" />
-      <circle cx="12" cy="12" r="3" />
-    </svg>
-  );
-}
-
 function UsersIcon() {
   // Lucide `users` — accounts. Same stroke family as the gear/setup icons.
   return (
@@ -581,17 +560,6 @@ export function TicketRow({
         </div>
       </div>
     </div>
-  );
-}
-
-function GitHubIcon() {
-  return (
-    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">
-      <path
-        fill="currentColor"
-        d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"
-      />
-    </svg>
   );
 }
 
@@ -833,6 +801,28 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
       return new Set();
     }
   });
+  // The "N other repos" fold (repos with no agent row), persisted; opens by itself when a repo is added, or the new
+  // repo would vanish into the fold.
+  const [emptyReposOpen, setEmptyReposOpenState] = useState(() => {
+    try {
+      return localStorage.getItem('orchestra.emptyReposOpen') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const setEmptyReposOpen = (open: boolean) => {
+    setEmptyReposOpenState(open);
+    try {
+      localStorage.setItem('orchestra.emptyReposOpen', open ? '1' : '0');
+    } catch {
+      /* persistence is best-effort */
+    }
+  };
+  const repoCountSeen = useRef(repos.length);
+  useEffect(() => {
+    if (repoCountSeen.current > 0 && repos.length > repoCountSeen.current) setEmptyReposOpenState(true);
+    repoCountSeen.current = repos.length;
+  }, [repos.length]);
   // Optional-setup status (e.g. Linear API key missing) plus the set of items
   // the user has dismissed. Dismissals persist so a notice the user waved away
   // stays gone across launches — until they fix it (an item that flips to `ok`
@@ -1461,10 +1451,9 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
       ...associatedOrchestratorRoots,
     ];
     const activeGroups = groupRootsByRepo(repoRoots, forest);
-    // Show every registered repo as a section, plus any orphan repoPaths that
-    // still have workspaces (e.g. the repo entry was removed but workspaces
-    // remain). This way a repo header stays visible — with a 0 count and an
-    // active "+" button — even after every workspace in it is archived.
+    // Every registered repo, plus any orphan repoPaths that still have
+    // workspaces (e.g. the repo entry was removed but workspaces remain). A repo
+    // with no row stays reachable, with its "+", in the "N other repos" fold.
     const repoOrder: string[] = [
       ...repos.map((r) => r.path),
       ...Array.from(activeGroups.keys()).filter((p) => !repos.some((r) => r.path === p)),
@@ -1502,6 +1491,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
     (foldedRows.has(id) ? ' ws-folded' : '') +
     (selTreeHasKids && forest.rootOf.get(id)?.id === selRoot ? ' ws-in-selected-tree' : '');
   const repoPaths = repos.map((r) => r.path);
+  const { shown: shownRepos, empty: emptyRepoPaths } = splitEmptyRepos(repoOrder, (p) => activeGroups.get(p)?.length ?? 0);
   const renderSpawnTreeRows = (
     trees: { root: Workspace; rows: TreeRow[] }[],
     variant: 'orchestrator' | 'scratch', // run-position: non-run — section variant
@@ -2048,7 +2038,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
             {renderSpawnTreeRows(scratchTrees, 'scratch')}
           </div>
         )}
-        {repoOrder.map((repoPath) => {
+        {shownRepos.map((repoPath) => {
           const items = activeGroups.get(repoPath) ?? [];
           // Only registered repos can be reordered — orphan repoPaths (entry
           // removed but workspaces remain) always trail and aren't draggable.
@@ -2652,6 +2642,20 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
           />
         )}
 
+        <EmptyReposFold
+          repos={emptyRepoPaths.map((path) => ({
+            path,
+            name: repoLabel(path),
+            color: repoColor(path, repoPaths),
+            remoteUrl: repoRemoteUrl(path),
+            nested: workspaces.filter((w) => !w.archived && w.repoPath === path).length,
+          }))}
+          open={emptyReposOpen}
+          onToggle={() => setEmptyReposOpen(!emptyReposOpen)}
+          onAdd={onAddToRepo}
+          onPickBase={(repoPath, x, y) => setBasePicker({ repoPath, x, y })}
+          onConfigure={setScriptsRepoPath}
+        />
         {archived.length > 0 && (
           <div className="archived-section">
             <button
