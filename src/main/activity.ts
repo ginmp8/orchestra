@@ -1,4 +1,6 @@
 import fs from 'node:fs/promises';
+import { resolveWorkspaceAccountId } from '../shared/accounts.ts';
+import { noteAction, noteLimitHit, noteTurnStart } from './feature-watch.ts';
 import path from 'node:path';
 import { platform } from './platform';
 import { log, scoped } from './logger';
@@ -484,6 +486,7 @@ export async function markStoppedOnUsageLimit(
   // the renderer re-renders every workspace row on each one.
   if (!res?.changed) platform.broadcast('workspace:update', next);
   // #256: a REAL limit stop (not #74's own failed-wake re-mark) is what auto-pauses the member's run. A throwing observer never breaks the mark.
+  if (!opts.remark) noteLimitHit(id, resolveWorkspaceAccountId(current.accountId, new Set(store.accounts.map((a) => a.id)))); // #1048
   if (!opts.remark) {
     try {
       usageLimitStopObserver?.(id);
@@ -922,6 +925,7 @@ export function setTurnStartObserver(fn: ((wsId: string) => void) | null): void 
 }
 /** A turn started that the app did not start (the CLI's own cron/loop/task-notification, or a submit hook). */
 export function notifyTurnStart(wsId: string): void {
+  noteTurnStart(wsId); // #1048
   turnStartObserver?.(wsId);
 }
 
@@ -982,6 +986,7 @@ export function applyAgentEvent(
       void setStatus(id, 'running', null, true);
       break;
     case 'pretool':
+      noteAction(id); // #1048: a tool call = the agent acted
       emitTool(id, tool ?? null);
       void setStatus(id, 'running', null, true);
       // Liveness v2 (#127): a tool call just STARTED. Record it (name + start

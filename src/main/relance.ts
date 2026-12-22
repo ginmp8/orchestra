@@ -7,6 +7,7 @@
 
 import { log } from './logger.ts';
 import { wasStoppedByHost } from './relance-stopped.ts';
+import { armMechanism } from './feature-watch.ts';
 import {
   buildReliquatsEndedRelance,
   decideRelance,
@@ -121,6 +122,7 @@ async function runSweep(deps: RelanceDeps): Promise<string[]> {
           tracks.set(m.wsId, track); // backing off after a failure / too soon after the last Relance: the ends are kept and grouped into the next one
           continue;
         }
+        const firing = armMechanism('relance', { subjects: [m.wsId] }); // #1048
         // Mark BEFORE the await (a second pass cannot see these ends again); put them back below if the turn did not go out.
         tracks.set(m.wsId, { ...track, pending: [] });
         const delivery: Promise<RelanceDelivery> = (async () => deps.deliver(m.wsId, buildReliquatsEndedRelance(v.ended, v.running)))().catch((e: unknown) => {
@@ -129,6 +131,7 @@ async function runSweep(deps: RelanceDeps): Promise<string[]> {
         });
         const settle = (result: RelanceDelivery): void => {
           if (result === 'sent') {
+            firing.fired();
             counters.fired++;
             heldLogged.delete(m.wsId);
             fired.push(m.wsId);
@@ -137,6 +140,7 @@ async function runSweep(deps: RelanceDeps): Promise<string[]> {
             return;
           }
           // the turn did not go out: put the ends back (what the track gained meanwhile is kept)
+          firing.drop();
           const cur = tracks.get(m.wsId);
           tracks.set(m.wsId, { ...(cur ?? track), pending: [...v.ended, ...(cur?.pending ?? [])] });
           if (result === 'held') {

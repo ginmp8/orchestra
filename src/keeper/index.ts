@@ -53,6 +53,7 @@ import { watchDockerOoms, type DockerOomWatch } from './docker-oom.ts';
 import { dockerOomRecord } from '../shared/docker-oom.ts';
 import { dockerLimitsFor, dockerLimitsLine, type DockerLimitOverrides } from '../shared/docker-limits.ts';
 import { createDockerRelay, superviseDockerRelay, type DockerRelay, type RelaySupervisor } from './docker-relay.ts';
+import { appendKeeperFiring } from './feature-firing.ts';
 import { createHoldGate, type HoldGate } from './docker-hold.ts';
 import { createFleetLine, createReleaseLease, type LeaseIo } from './release-lease.ts';
 import { admissionLeaseFile } from '../shared/docker-hold.ts';
@@ -591,7 +592,9 @@ async function withDockerRelay(runId: string, env: Record<string, string | undef
     const gate = holdState ? createKeeperHoldGate(holdState) : null;
     const limits = dockerLimitsFor({ capHardBytes, hostTotalBytes: os.totalmem(), cpus: os.availableParallelism(), env: process.env, overrides: limitOverrides });
     klog(dockerLimitsLine(limits));
-    const r = createDockerRelay({ sockPath: relaySock, upstream: up.socketPath, ws: wsId, run: runId, log: klog, ...(gate ? { hold: gate } : {}), limits, budgetLockDir: path.join(path.dirname(relaySock), 'docker-budget.lock') });
+    // pidPath is always in <home>/keepers (a long socket path is not)
+    const onFiring = (kind: 'dockerLimits' | 'admission'): void => appendKeeperFiring(path.join(path.dirname(pidPath), 'feature-firings.jsonl'), kind, klog);
+    const r = createDockerRelay({ onFiring, sockPath: relaySock, upstream: up.socketPath, ws: wsId, run: runId, log: klog, ...(gate ? { hold: gate } : {}), limits, budgetLockDir: path.join(path.dirname(relaySock), 'docker-budget.lock') });
     if (!(await r.start())) {
       r.stop();
       gate?.stop();

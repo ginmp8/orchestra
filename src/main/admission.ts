@@ -5,6 +5,7 @@
 // an app restart a held child stays stopped with its brief owed and `orchestra restart <id>` retries it (persisting the queue = follow-up).
 // A WAKE (#287) is held per SITE (sweep / flush / resume / message / recovery): one retry per site per member, run under a one-shot permit.
 
+import { mechanismFired } from './feature-watch.ts';
 import { scoped } from './logger.ts';
 import { sampleMemoryGuardNow, subscribeMemoryGuard } from './memory-guard.ts';
 import { formatGb, isAdmissionHolding, type MemoryGuardSnapshot } from '../shared/memory-guard.ts';
@@ -382,6 +383,7 @@ export function createAdmission(deps: AdmissionDeps): Admission {
       } else {
         entry = { wsId: a.wsId, kind: a.kind, seq: ++seq, since: deps.now(), coordinator: a.coordinator, run: a.run, stillOwed: a.stillOwed, retryLater: a.retryLater, report: a.report };
         queue.set(a.wsId, entry);
+        mechanismFired('admission'); // #1048: one per start newly held
         deps.warn(`HELD ${a.kind} of ${a.wsId}${a.coordinator ? ' (coordinator)' : ''} — ${mem(snap)}, Admission ${holding ? 'held' : 'releasing in order'}; ${queue.size} held start(s)`);
       }
       arm();

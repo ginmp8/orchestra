@@ -31,6 +31,7 @@
 // sweep re-reads durable state, so a bus that comes back is not a bus that
 // dropped anything.
 
+import { armMechanism } from './feature-watch.ts';
 import path from 'node:path';
 import {
   getBus,
@@ -929,15 +930,18 @@ export async function sweepBusWake(): Promise<void> {
         namedRuns.length > 0 ? namedRuns : [entry?.runId ?? p.reader];
       const order = buildWakeOrder(orderRuns, p.wakeSummary && p.wakeSummary.unackedCount > 0 ? p.wakeSummary : null); // #774 rule 3
       let delivered = false;
+      const firing = armMechanism('reveil', { subjects: [action.reader] }); // #1048
       try {
         delivered = await deliverWake(action.reader, order);
       } catch (e) {
         log.warn(`bus-wake: wake threw for ${action.reader}`, e);
       }
       if (delivered) {
+        firing.fired();
         counters.fired++;
         log.info(`bus-wake: woke ${action.reader} through seq ${action.throughSeq}`);
       } else {
+        firing.drop();
         // A FALSE return is a failure, not a quiet success. `sdkStartAndDeliver`
         // returns false when the SDK module never registered or the start failed
         // — both look identical to "nothing happened" from outside, which is why

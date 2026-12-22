@@ -35,6 +35,8 @@ export interface DockerRelayOptions {
   limits?: DockerLimits;
   /** #695: a directory the keepers of this host take (mkdir) around a budget check + create, so two members' parallel creates both see each other's container (the host-wide budget). Absent = in-process serialisation only. */
   budgetLockDir?: string;
+  /** #1048: a filet fired — a create was refused for budget (`dockerLimits`), or a call waited under the Admission hold (`admission`). */
+  onFiring?: (kind: 'dockerLimits' | 'admission') => void;
 }
 
 /** A call that WAITED under the hold: how long, why, and whether it was released because the state stopped being authoritative. */
@@ -325,6 +327,7 @@ export function createDockerRelay(opts: DockerRelayOptions): DockerRelay {
       const refusal = inUse === null ? null : budgetRefusal(limits, opts.ws, { memoryBytes, nanoCpus: cpuReserve ?? nanoCpus ?? 0n }, inUse);
       if (refusal) {
         log(`docker relay: ${opts.ws} create REFUSED — ${refusal.scope} ${refusal.resource} budget, in use ${refusal.resource === 'memory' ? gib(refusal.inUse) : `${+(refusal.inUse / 1e9).toFixed(2)} CPU`} (${inUse!.length} labelled container(s)); ${refusal.message}`);
+        opts.onFiring?.('dockerLimits');
         refuse(res, 403, refusal.message);
         return done();
       }
@@ -398,6 +401,7 @@ export function createDockerRelay(opts: DockerRelayOptions): DockerRelay {
       res.off('close', onGone);
       if (!r || ac.signal.aborted || res.destroyed) return; // the client left (or the keeper is stopping): its call is never sent
       const held = r.waitedMs > 0 && r.reason ? { waitedMs: r.waitedMs, reason: r.reason, ...(r.flushed ? { flushed: true } : {}) } : undefined;
+      if (held) opts.onFiring?.('admission');
       if (created) await sendCreate(req, res, created, held);
       else forward(req, res, requestHeaders(req), undefined, held);
     } catch (e) {

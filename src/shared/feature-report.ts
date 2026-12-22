@@ -23,9 +23,38 @@ export interface FeatureStoreRows {
   abandons: { day: string; feature: string; part: string; source: EmploiSource; n: number }[];
   durations: { day: string; feature: string; part: string; bucket: number; n: number }[];
   countedSince: Record<string, string>;
+  /** #1048: the mécanismes' firings; `pending` already excludes those nothing can observe any more. */
+  firings: FiringRow[];
   gaps: string[];
   /** The store could not be opened at all: the figures are missing, not zero. */
   unreadable?: boolean;
+}
+
+export type FiringState = 'effect' | 'no-effect' | 'unknown' | 'pending';
+export interface FiringRow {
+  day: string;
+  feature: string;
+  effect: FiringState;
+  n: number;
+}
+
+/** #1048: `pending` (window open) and `unknown` (cannot be observed) stand apart, out of any rate. */
+export interface MechanismFigures {
+  firings: number;
+  effect: number;
+  noEffect: number;
+  pending: number;
+  unknown: number;
+}
+
+export function mechanismFiguresOf(firings: readonly FiringRow[], since: string, today: string): MechanismFigures {
+  const out: MechanismFigures = { firings: 0, effect: 0, noEffect: 0, pending: 0, unknown: 0 };
+  for (const r of firings) {
+    if (r.day < since || r.day > today) continue;
+    out.firings += r.n;
+    out[r.effect === 'no-effect' ? 'noEffect' : r.effect] += r.n;
+  }
+  return out;
 }
 
 export interface Tally {
@@ -69,6 +98,8 @@ export interface FeatureReportRow {
   lastUse: string | null;
   windows: Windows;
   parts: PartReport[];
+  /** #1048: mécanismes only — firings and effects per window. */
+  figures?: Record<ReportWindow, MechanismFigures>;
 }
 
 export interface FeatureReport {
@@ -131,6 +162,9 @@ function slice(rows: FeatureStoreRows, keep: (r: { feature: string; part: string
   return { daily: rows.daily.filter(keep), abandons: rows.abandons.filter(keep), durations: rows.durations.filter(keep) };
 }
 
+const mechanismWindows = (firings: readonly FiringRow[], now: number): Record<ReportWindow, MechanismFigures> =>
+  Object.fromEntries(REPORT_WINDOWS.map((w) => [w, mechanismFiguresOf(firings, daysBefore(now, w - 1), dayOf(now))])) as Record<ReportWindow, MechanismFigures>;
+
 export function buildFeatureReport(rows: FeatureStoreRows, catalogue: readonly Feature[], now: number): FeatureReport {
   const features = catalogue.map((f): FeatureReportRow => {
     const own = slice(rows, (r) => r.feature === f.id);
@@ -152,6 +186,7 @@ export function buildFeatureReport(rows: FeatureStoreRows, catalogue: readonly F
       countedSince: rows.countedSince[f.id] ?? null,
       ...figures(own, now),
       parts,
+      ...(f.mechanism ? { figures: mechanismWindows(rows.firings.filter((r) => r.feature === f.id), now) } : {}),
     };
   });
   return { features, gaps: [...new Set(rows.gaps)].sort(), ...(rows.unreadable ? { unreadable: true } : {}) };

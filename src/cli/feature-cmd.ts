@@ -49,7 +49,17 @@ function windowLines(windows: Windows, indent: string): string[] {
 const used = (x: { windows: Windows; lastUse: string | null }): boolean => x.lastUse !== null || x.windows[90].abandoned > 0;
 const since = (row: FeatureReportRow): string => (row.countedSince ? `counted since ${row.countedSince}` : 'not counted yet');
 
+/** #1048: a mécanisme shows firings, effects, pending and unknown apart; a filet de sécurité its firings only. */
+function mechanismLines(row: FeatureReportRow): string[] {
+  return REPORT_WINDOWS.map((w) => {
+    const f = row.figures![w];
+    const head = `  ${`${w}d`.padStart(3)}: ${f.firings} firing(s)`;
+    return row.safetyNet ? head : `${head} — effect ${f.effect}, no effect ${f.noEffect}, pending ${f.pending}, unknown ${f.unknown}`;
+  });
+}
+
 function featureLines(row: FeatureReportRow): string[] {
+  if (row.figures && (row.figures[90].firings > 0 || (row.countedSince && !used(row)))) return [`${row.name} [${row.id}] — ${since(row)}`, ...mechanismLines(row)];
   if (!used(row)) return [`${row.name} [${row.id}] — 0 ok, 0 refused, 0 failed (7/30/90d), never used, ${since(row)}`];
   return [`${row.name} [${row.id}] — ${since(row)}, last use ${row.lastUse ?? 'never'}`, ...windowLines(row.windows, '  ')];
 }
