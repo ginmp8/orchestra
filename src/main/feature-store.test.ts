@@ -70,11 +70,11 @@ test('never throws: a store that cannot be opened records the day as a gap, once
 test('a feature nothing counts yet has no countedSince until a real emploi; a rebuilt row starts nothing', () => {
   const h = home();
   openFeatureStore(h).close();
-  assert.equal(reportOf(h, 'voice').countedSince, null);
-  recordEmploi(h, { feature: 'voice', part: 'voiceStart', source: 'human', rebuilt: true });
-  assert.equal(reportOf(h, 'voice').countedSince, null);
-  recordEmploi(h, { feature: 'voice', part: 'voiceStart', source: 'human' });
-  assert.equal(reportOf(h, 'voice').countedSince, dayOf(Date.now()));
+  assert.equal(reportOf(h, 'veille').countedSince, null);
+  recordEmploi(h, { feature: 'veille', part: 'restartAgent', source: 'human', rebuilt: true });
+  assert.equal(reportOf(h, 'veille').countedSince, null);
+  recordEmploi(h, { feature: 'veille', part: 'restartAgent', source: 'human' });
+  assert.equal(reportOf(h, 'veille').countedSince, dayOf(Date.now()));
 });
 
 test('a bad `at` is dropped, never thrown', () => {

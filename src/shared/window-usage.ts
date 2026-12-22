@@ -1,4 +1,5 @@
 // #1046 (spec #1044) — what the window counts. Pure: the catalogue and the store come in as `WindowUsageDeps` (src/main/window-usage-host.ts binds the real ones).
+import { thrownIsRefusal } from './feature-report.ts';
 import { FRONTEND_ONLY_API_METHODS, HOST_API_METHODS, isHostMethod } from './host-api-split.ts';
 
 export type UsageOutcome = 'ok' | 'refused' | 'failed';
@@ -82,14 +83,14 @@ const FALSE_IS_REFUSED: ReadonlySet<string> = new Set([
   'openSelfTuneReport',
 ]);
 
-/** The outcome a RESOLVED window call reports (a throw is `failed`, decided by the caller). */
+/** The outcome a RESOLVED window call reports (a throw is `refused` or `failed` by #1045's `thrownIsRefusal`). */
 export function outcomeOfResult(member: string, result: unknown): UsageOutcome {
   if (result === false) return FALSE_IS_REFUSED.has(member) ? 'refused' : 'ok';
   if (member === 'relanceVague') return result === 'sent' || result === 'pending' ? 'ok' : result === 'failed' ? 'failed' : 'refused';
   if (member === 'answerBlocNavigation') return result === 'stale' ? 'refused' : 'ok';
   if (!result || typeof result !== 'object') return 'ok';
   const r = result as { ok?: unknown; error?: unknown; outcome?: unknown; explain?: unknown; result?: unknown; kind?: unknown };
-  if (r.ok === false) return 'refused';
+  if (r.ok === false) return (r as { failed?: unknown }).failed === true ? 'failed' : 'refused';
   if (member === 'pausePause' || member === 'pauseResume') return r.outcome === 'bus-unavailable' ? 'failed' : r.explain ? 'refused' : 'ok';
   if (member === 'pauseRelease') {
     const raw = r.result as { error?: unknown } | null | undefined;
@@ -146,7 +147,7 @@ export function createWindowUsage(deps: WindowUsageDeps, now: () => number = Dat
       try {
         result = await run();
       } catch (e) {
-        count(member, args, 'failed', at, pending > 0);
+        count(member, args, thrownIsRefusal(e) ? 'refused' : 'failed', at, pending > 0);
         throw e;
       }
       count(member, args, outcomeOfResult(member, result), at, pending > 0);

@@ -608,7 +608,7 @@ A no-agent workspace's sidebar row shows its Boucle's PHASE instead of a bare `i
 
 The APP process counts; the daemon counts nothing it forwards (one act = one count).
 
-- `src/shared/window-usage.ts` — the rules: `instrumentIpc` wraps `ipcMain.handle`, so every later registration (table, registrars, daemon forwarders) is counted when the catalogue says `act`; outcome from the result (`outcomeOfResult`) or the throw; `WINDOW_GESTURES` / `WINDOW_ABANDONS` = the only names a window report may carry.
+- `src/shared/window-usage.ts` — the rules: `instrumentIpc` wraps `ipcMain.handle`, so every later registration (table, registrars, daemon forwarders) is counted when the catalogue says `act`; outcome from the result (`outcomeOfResult`) or the throw (`thrownIsRefusal`; a forwarded error keeps its message only); `WINDOW_GESTURES` / `WINDOW_ABANDONS` = the only names a window report may carry.
 - `src/main/window-usage-host.ts` binds catalogue + store; installed first thing in `registerFrontend()` (`src/main/index.ts`).
 - Gestures with no counted call: `reportGesture` (`src/renderer/usage-gestures.ts`, batched 2 s) from `store.ts` (pages, Insights, diff), `App.tsx` (jump palette, browser, file pane), `BrowserPanel.tsx` (design mode). A gesture whose call is `act` is ignored.
 - One click, several calls (Merge all, plan approval, account Save / Login, repo Save with unchanged fields, a CLI-asked login terminal): `followUp(member)` before the extra call — its success is not an emploi.

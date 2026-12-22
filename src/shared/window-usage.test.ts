@@ -27,9 +27,10 @@ test('the call result and throw pass through, and are counted by what they repor
   const { usage, emplois } = rig();
   assert.equal(await usage.call('createWorkspace', () => 7), 7);
   await assert.rejects(usage.call('switchBranch', () => Promise.reject(new Error('nope'))), /nope/);
+  await assert.rejects(usage.call('switchBranch', () => Promise.reject(new Error('Command failed: git switch x'))), /switch/);
   await usage.call('flushQueuedPrompts', () => ({ ok: false, delivered: 0 }));
   await usage.call('voiceStart', () => false);
-  assert.deepEqual(emplois, ['createWorkspace:ok', 'switchBranch:failed', 'flushQueuedPrompts:refused', 'voiceStart:refused']);
+  assert.deepEqual(emplois, ['createWorkspace:ok', 'switchBranch:refused', 'switchBranch:failed', 'flushQueuedPrompts:refused', 'voiceStart:refused']);
 });
 
 test('outcomes of the typed failure shapes', () => {
@@ -113,7 +114,7 @@ test('a follow-up call of an act already counted adds no emploi, unless it fails
   await usage.call('agentSdkQueueCoalesce', () => true);
   await usage.call('agentSdkQueueCoalesce', () => true);
   await assert.rejects(usage.call('saveAccountApiKey', () => Promise.reject(new Error('x'))));
-  assert.deepEqual(emplois, ['agentSdkQueueCoalesce:ok', 'saveAccountApiKey:failed']);
+  assert.deepEqual(emplois, ['agentSdkQueueCoalesce:ok', 'saveAccountApiKey:refused']);
 });
 
 test('a second removal of the same queued prompt is not a second abandon', async () => {

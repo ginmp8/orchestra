@@ -2,6 +2,7 @@
 // `act` = a deliberate use, counted; `background` = never counted (a method that serves both a gesture and a refresh is background); `plumbing` = no feature, left out of the report.
 // feature-catalogue.test.ts fails when a method, a verb or an operation belongs to none. See docs/codebase-map/feature-report.md.
 
+import { WINDOW_GESTURES } from './window-usage.ts';
 export type FeatureSurface = 'host' | 'frontend' | 'cli' | 'phone' | 'slack';
 export type PartKind = 'act' | 'background';
 
@@ -184,7 +185,7 @@ export const FEATURE_CATALOGUE: readonly Feature[] = [
 export const PLUMBING_PARTS: readonly { surface: FeatureSurface; name: string }[] = (
   [
     ['host', 'listWorkspaces setActiveWorkspace markSeen setUnread reorderWorkspaces reorderRepos listRepos logPath logLevel log getEnvStatus appUpdateState relaunchInstalled restartAgent agentSdkStatus'],
-    ['frontend', 'openExternal getAppVersion revealLogs ptyWrite ptyResize'],
+    ['frontend', 'openExternal getAppVersion revealLogs ptyWrite ptyResize reportUsage'],
     [
       'cli',
       [
@@ -219,10 +220,13 @@ export function partOf(surface: FeatureSurface, name: string): PartRef | undefin
   return INDEX.get(`${surface} ${name}`);
 }
 
-/** The surfaces counted today; #1046 / #1047 add theirs. A feature with no `act` part on one of them is « not counted yet ». */
-export const COUNTED_SURFACES: ReadonlySet<FeatureSurface> = new Set(['cli']);
+/** The surfaces counted today; #1047 adds its own. A feature with nothing counted on one of them is « not counted yet ». */
+export const COUNTED_SURFACES: ReadonlySet<FeatureSurface> = new Set(['cli', 'host', 'frontend']);
 
-export const isCounted = (f: Feature): boolean => f.parts.some((p) => p.kind === 'act' && COUNTED_SURFACES.has(p.surface));
+// A window gesture counts even where its method is `background` (neovim, design mode): unused must read 0.
+const GESTURE_PARTS: ReadonlySet<string> = new Set(Object.values(WINDOW_GESTURES).map((g) => `${g.surface} ${g.name}`));
+
+export const isCounted = (f: Feature): boolean => f.parts.some((p) => COUNTED_SURFACES.has(p.surface) && (p.kind === 'act' || GESTURE_PARTS.has(`${p.surface} ${p.name}`)));
 
 export const FEATURE_IDS: ReadonlySet<string> = new Set(FEATURE_CATALOGUE.map((f) => f.id));
 

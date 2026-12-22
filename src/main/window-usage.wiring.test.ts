@@ -76,7 +76,7 @@ test('C5 a removed queued prompt and an unapplied Rewind are abandons, the appli
 
 test('C6 a window call that throws is failed, one that reports a failure is refused', async () => {
   const { invoke, figures } = app({
-    [CHANNELS.switchBranch]: () => Promise.reject(new Error('no such branch')),
+    [CHANNELS.switchBranch]: () => Promise.reject(new Error('Command failed: git switch no-such-branch')),
     [CHANNELS.flushQueuedPrompts]: () => ({ ok: false, delivered: 0 }),
   });
   await assert.rejects(invoke(CHANNELS.switchBranch, 'w', 'x'));
