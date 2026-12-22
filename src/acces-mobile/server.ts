@@ -96,9 +96,9 @@ export const MAX_STREAMS = 8;
 /** At most this many sends / answers / launches waiting on main at once (each may wait 45 s on a cold session start) — #338 review m1, #375. */
 export const MAX_WRITES_IN_FLIGHT = 4;
 /** The only paths a POST may reach. Every other method / path pair is a 405. */
-const POST_PATHS = new Set(['/api/seen', '/api/send', '/api/answer', '/api/permission', '/api/launch', '/api/interrupt', '/api/rewind-preview', '/api/rewind', '/api/archive', '/api/relaunch', '/api/bloc']);
+const POST_PATHS = new Set(['/api/seen', '/api/send', '/api/answer', '/api/permission', '/api/launch', '/api/interrupt', '/api/rewind-preview', '/api/rewind', '/api/rewind-cancel', '/api/archive', '/api/relaunch', '/api/bloc']);
 /** Main routes bounded by MAX_WRITES_IN_FLIGHT (they act on an agent session — a rewind preview may wake one). */
-const WRITE_ROUTES = new Set(['/mobile/send', '/mobile/answer', '/mobile/permission', '/mobile/launch', '/mobile/interrupt', '/mobile/rewind-preview', '/mobile/rewind', '/mobile/archive', '/mobile/relaunch']);
+const WRITE_ROUTES = new Set(['/mobile/send', '/mobile/answer', '/mobile/permission', '/mobile/launch', '/mobile/interrupt', '/mobile/rewind-preview', '/mobile/rewind', '/mobile/rewind-cancel', '/mobile/archive', '/mobile/relaunch']);
 
 /** Constant-time compare on fixed-length digests (lengths never leak, unequal lengths never throw). */
 export function tokenMatches(presented: string, expected: string): boolean {
@@ -368,13 +368,14 @@ export function createAccesMobileServer(opts: AccesMobileServerOptions): http.Se
       const id = wsId();
       return id ? relay('/mobile/archive', { id }, 30_000) : refuse(400, 'bad-id');
     }
-    if ((pathOnly === '/api/rewind' || pathOnly === '/api/rewind-preview') && method === 'POST') {
+    if ((pathOnly === '/api/rewind' || pathOnly === '/api/rewind-preview' || pathOnly === '/api/rewind-cancel') && method === 'POST') {
       // Rewind to a user turn (the desktop bubble's ↺): the target is checked against the conversation in main. No body. A rewind restores
       // files, stops the session and waits its keeper out: give it time.
       const id = wsId();
       const rewindId = query.get('rewind');
       if (!id) return refuse(400, 'bad-id');
       if (!validRewindId(rewindId)) return refuse(400, 'bad-rewind-id');
+      if (pathOnly === '/api/rewind-cancel') return relay('/mobile/rewind-cancel', { id, rewindId }, 15_000); // #1047: previewed, not applied
       return pathOnly === '/api/rewind' ? relay('/mobile/rewind', { id, rewindId }, 60_000) : relay('/mobile/rewind-preview', { id, rewindId }, 30_000);
     }
     if (pathOnly === '/api/bloc' && method === 'POST') {

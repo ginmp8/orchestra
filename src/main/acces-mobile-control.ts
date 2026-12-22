@@ -4,6 +4,7 @@
 import { validRewindId } from '../shared/acces-mobile-conversation.ts';
 import { previousRewindId, rewindPrefillText } from '../shared/rewind-target.ts';
 import type { AgentRewindPreview, AgentSessionRewindEvent, RenderMessage } from '../shared/types.ts';
+import { asFailed } from '../shared/feature-outcome.ts';
 
 export interface MobileControlDeps {
   /** The workspace id when it exists and is not archived, else undefined. */
@@ -58,7 +59,7 @@ export function createMobileControls(deps: MobileControlDeps) {
       const ev = await deps.rewind(t.id, t.rewindId, previousRewindId(t.msgs, t.rewindId));
       return { ok: true, text, ...(ev.filesError ? { filesError: ev.filesError } : {}) };
     } catch (e) {
-      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+      return asFailed({ ok: false as const, error: e instanceof Error ? e.message : String(e) });
     }
   }
 
@@ -69,7 +70,7 @@ export function createMobileControls(deps: MobileControlDeps) {
       await deps.archive(id);
       return { ok: true };
     } catch (e) {
-      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+      return asFailed({ ok: false as const, error: e instanceof Error ? e.message : String(e) });
     }
   }
 

@@ -19,6 +19,9 @@ import { noteClientsChanged } from './host-clients';
 import { createMobileControls } from './acces-mobile-control';
 import { isBlocHtmlEnabled } from './bloc-html-setting';
 import type { RpcHandlers } from '../shared/acces-mobile-rpc';
+import { createPhoneCounter } from './feature-remote';
+import { asFailed } from '../shared/feature-outcome';
+import { orchestraHome } from './platform';
 
 function liveWorkspace(id: unknown) {
   const ws = validWorkspaceId(id) ? store.getWorkspace(id) : undefined;
@@ -63,8 +66,10 @@ const controls = createMobileControls({
   },
 });
 
-export const mobileRpcHandlers: RpcHandlers = {
-  async call(route, msg) {
+/** #1047: every operation the phone asks for is counted here, at its entry (feature-remote.ts). */
+const countPhone = createPhoneCounter(orchestraHome);
+
+async function dispatch(route: string, msg: Record<string, unknown>): Promise<unknown> {
     switch (route) {
       case '/mobile/workspaces':
         // Every non-archived workspace, every account.
@@ -123,7 +128,7 @@ export const mobileRpcHandlers: RpcHandlers = {
           await sdkSend(ws.id, text, atts.images.length ? atts.images : undefined, undefined, undefined, false, false, 'human');
           return { ok: true };
         } catch (e) {
-          return { ok: false, error: e instanceof Error ? e.message : String(e) };
+          return asFailed({ ok: false, error: e instanceof Error ? e.message : String(e) });
         }
       }
       case '/mobile/answer': {
@@ -156,13 +161,19 @@ export const mobileRpcHandlers: RpcHandlers = {
       case '/mobile/rewind':
         // The desktop bubble's ↺ — the SAME sdkRewind; target, mid-turn refusal and fallback cut decided in acces-mobile-control.ts.
         return controls.rewind(msg);
+      case '/mobile/rewind-cancel':
+        // #1047: the previewed rewind was not applied — the counter above records the abandon; nothing else happens.
+        return { ok: true };
       case '/mobile/archive':
         // The sidebar's archive — the SAME calls (acces-mobile-control.ts): an orchestrator takes its subtree, the worktree is kept.
         return controls.archive(msg);
       default:
         return { ok: false, error: 'unknown route' };
     }
-  },
+}
+
+export const mobileRpcHandlers: RpcHandlers = {
+  call: (route, msg) => countPhone(route, msg, () => dispatch(route, msg)),
   stream(route, push) {
     // Change announcements for the server to relay to the phone.
     if (route !== '/mobile/stream') return null;

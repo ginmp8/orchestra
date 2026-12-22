@@ -9,6 +9,7 @@
 import { createHash } from 'node:crypto';
 import { MOBILE_LAUNCH_REPEAT_WINDOW_MS, parseMobileLaunch } from '../shared/acces-mobile-launch.ts';
 import type { AgentImage } from '../shared/types.ts';
+import { asFailed } from '../shared/feature-outcome.ts';
 
 /** What the human-click spawn path (dispatchSpawnRequest) tells back — the fields this module reads. */
 export interface MobileSpawnResult {
@@ -66,7 +67,7 @@ export function createMobileLauncher(deps: MobileLauncherDeps): { launch(raw: un
     try {
       res = await deps.spawn({ repoPath, task: prompt, ...(images ? { images } : {}) });
     } catch (e) {
-      return { ok: false, code: 'create-failed', error: e instanceof Error ? e.message : String(e) };
+      return asFailed({ ok: false, code: 'create-failed', error: e instanceof Error ? e.message : String(e) });
     }
     if (res.id) {
       try {
@@ -79,8 +80,8 @@ export function createMobileLauncher(deps: MobileLauncherDeps): { launch(raw: un
       deps.info?.(`mobile launch: workspace ${res.id} created in ${repoPath.split('/').pop()} (${prompt.length} chars${images ? `, ${images.length} attachment(s)` : ''})`);
       return { ok: true, id: res.id, ...(res.branch ? { branch: res.branch } : {}), ...(res.note ? { note: res.note } : {}) };
     }
-    if (res.id) return { ok: false, code: 'start-failed', id: res.id, ...(res.branch ? { branch: res.branch } : {}), error: res.startError ?? res.error ?? 'the agent failed to start' };
-    return { ok: false, code: 'create-failed', error: res.error ?? 'could not create the workspace' };
+    if (res.id) return asFailed({ ok: false, code: 'start-failed', id: res.id, ...(res.branch ? { branch: res.branch } : {}), error: res.startError ?? res.error ?? 'the agent failed to start' });
+    return asFailed({ ok: false, code: 'create-failed', error: res.error ?? 'could not create the workspace' });
   }
 
   return {

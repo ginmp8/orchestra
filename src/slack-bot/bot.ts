@@ -93,6 +93,9 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
     let res: { ok?: boolean; error?: string };
     if (decision.kind === 'start') {
       // #816: the repo step — the Settings default unless the mention names a registered repo; a refusal is ONE thread reply and no start at all.
+      // #1047: a demande that never reaches `/slack/start` is still a refused (or failed) one — main is told.
+      let asked = false;
+      let broke = false;
       try {
         const out = await routeStartDemande(
           { key: decision.key, ts: decision.ts, text: decision.prompt },
@@ -108,6 +111,7 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
               if (!r.ok) d.log(`chat.postMessage: ${r.error ?? 'failed'}`);
             },
             start: async (req) => {
+              asked = true;
               const r = (await d.rpc.call('/slack/start', { ...req, user: ev.user }, SPAWN_TIMEOUT_MS)) as { ok?: boolean; id?: string; error?: string };
               return r?.ok && typeof r.id === 'string' ? { ok: true, id: r.id } : { ok: false, error: String(r?.error ?? 'unknown') };
             },
@@ -115,8 +119,10 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
         );
         res = out.kind === 'started' ? { ok: true } : { ok: false, error: out.kind === 'refused' ? out.decision.kind : out.error };
       } catch (e) {
+        broke = true;
         res = { ok: false, error: e instanceof Error ? e.message : String(e) };
       }
+      if (!asked) await d.rpc.call('/slack/refused', { user: ev.user, failed: broke }).catch(() => {});
     } else {
       try {
         res = (await d.rpc.call('/slack/send', { key: decision.key, prompt: decision.prompt, ts: decision.ts, user: ev.user }, SPAWN_TIMEOUT_MS)) as { ok?: boolean; error?: string };

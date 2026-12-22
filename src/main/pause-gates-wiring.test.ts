@@ -49,7 +49,8 @@ test('ENUMERATION: the ONLY sites that pass origin `human` are the composer, tra
     if (!f.endsWith('.ts') || f.endsWith('.test.ts')) continue;
     // strip comments so prose about 'human' cannot count
     // `openedBy: 'human'` is the browser-tab opener tag (#391), not a pause origin: only an `origin`-style pass counts here
-    const src = read(f).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/.*$/gm, '').replace(/\bopenedBy:\s*'human'/g, 'openedBy: TAB_OPENER');
+    const src = read(f).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/.*$/gm, '').replace(/\bopenedBy:\s*'human'/g, 'openedBy: TAB_OPENER')
+      .replace(/\bsource:\s*'human'( \| 'agent' \| 'host')?/g, 'source: REPORT_SOURCE'); // `source` is the feature report's tag (#1044), not a pause origin
     const n = [...src.matchAll(/'human'/g)].length;
     if (n > 0) found[f] = n;
   }

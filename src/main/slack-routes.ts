@@ -9,6 +9,8 @@ import { checkSlackStartRepo, type SlackRepoRow } from '../shared/slack-repo.ts'
 import { findFilLieByWorkspace, pendingDemandes, recordFilLie, resolveFilLie, setFilLieReply, setPendingDemandes, recordAgentPostedTs, setStoredAgentPosts, storedAgentPosts, wasPostedByAgent } from './slack-fil-lie.ts';
 import { configureContinueFilLie, continueFilLie, type ThreadItem, type WorkspaceState } from './slack-continue.ts';
 import type { RpcHandlers } from '../shared/acces-mobile-rpc.ts';
+import { countRemote, recordRemoteEmploi } from './feature-remote.ts';
+import { asFailed } from '../shared/feature-outcome.ts';
 
 const SLACK_TS = /^\d{1,12}\.\d{1,9}$/;
 export const SLACK_PROMPT_MAX = 32_000;
@@ -65,7 +67,9 @@ export interface SlackRoutesDeps {
   /** An OWNER event reached `/slack/start`, `/slack/send` or `/slack/answer` (after the owner gate): « last demande » for Settings (#817). */
   onDemande?: (at: number) => void;
   /** #818: offer an owner's thread message to a pending question. `handled: true` = it answered one (nothing else runs). Absent ⇒ never handled. */
-  answerFromSlack?: (input: { key: string; workspaceId: string; user: string; text: string; ts: string }) => Promise<{ handled: boolean }> | { handled: boolean };
+  answerFromSlack?: (input: { key: string; workspaceId: string; user: string; text: string; ts: string }) => Promise<{ handled: boolean; outcome?: string }> | { handled: boolean; outcome?: string };
+  /** #1047: ORCHESTRA_HOME of the feature store — each owner demande is counted here, at its Slack entry. */
+  featureHome: () => string;
   info?: (line: string) => void;
   now?: () => number;
 }
@@ -184,7 +188,7 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
     if (recreating) starting.add(c.key); // a re-created workspace's first turn may end before the fil lié is re-pointed: keep it (earlyTurnEnds)
     try {
       const r = await continueFilLie(c.key, prompt, c.ts);
-      if (!r.ok) return { ok: false, error: r.error };
+      if (!r.ok) return asFailed({ ok: false, error: r.error });
       if (r.how === 'recreated') {
         const early = earlyTurnEnds.get(r.workspaceId);
         earlyTurnEnds.delete(r.workspaceId);
@@ -193,6 +197,33 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
       return { ok: true };
     } finally {
       if (recreating) starting.delete(c.key);
+    }
+  }
+
+  /** `/slack/start` past the owner gate: the first demande of a thread. */
+  async function startFilLie(body: Record<string, unknown>): Promise<{ ok: boolean; id?: string; error?: string; code?: string }> {
+    const c = parseCommon(body);
+    if ('error' in c) return { ok: false, error: c.error };
+    const repoPath = typeof body.repoPath === 'string' ? body.repoPath : '';
+    const repoCheck = checkSlackStartRepo(repoPath, deps.repos());
+    if (!repoCheck.ok) return repoCheck;
+    if (resolveFilLie(c.key)) return { ok: false, error: 'already linked' };
+    if (starting.has(c.key)) return { ok: false, error: 'already starting' };
+    deps.onDemande?.(now());
+    starting.add(c.key);
+    try {
+      const task = deps.threadPrompt ? await deps.threadPrompt({ key: c.key, ts: c.ts, prompt: c.prompt }) : c.prompt;
+      const res = await deps.spawn({ repoPath, task });
+      if (!res.ok || !res.id) return asFailed({ ok: false, error: res.startError ?? res.error ?? 'spawn failed' });
+      recordFilLie(c.key, res.id);
+      pending.set(res.id, [{ ts: c.ts, at: now() }]);
+      info(`demande slack: workspace ${res.id} started for thread ${c.key}`);
+      const early = earlyTurnEnds.get(res.id);
+      earlyTurnEnds.delete(res.id);
+      if (early && now() - early.at < EARLY_TURN_END_MS) turnEnded(res.id, early.ev);
+      return { ok: true, id: res.id };
+    } finally {
+      starting.delete(c.key);
     }
   }
 
@@ -257,50 +288,56 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
         case '/slack/start': {
           const gate = ownerGate(body);
           if (!gate.ok) return gate;
-          const c = parseCommon(body);
-          if ('error' in c) return { ok: false, error: c.error };
-          const repoPath = typeof body.repoPath === 'string' ? body.repoPath : '';
-          const repoCheck = checkSlackStartRepo(repoPath, deps.repos());
-          if (!repoCheck.ok) return repoCheck;
-          if (resolveFilLie(c.key)) return { ok: false, error: 'already linked' };
-          if (starting.has(c.key)) return { ok: false, error: 'already starting' };
-          deps.onDemande?.(now());
-          starting.add(c.key);
-          try {
-            const task = deps.threadPrompt ? await deps.threadPrompt({ key: c.key, ts: c.ts, prompt: c.prompt }) : c.prompt;
-            const res = await deps.spawn({ repoPath, task });
-            if (!res.ok || !res.id) return { ok: false, error: res.startError ?? res.error ?? 'spawn failed' };
-            recordFilLie(c.key, res.id);
-            pending.set(res.id, [{ ts: c.ts, at: now() }]);
-            info(`demande slack: workspace ${res.id} started for thread ${c.key}`);
-            const early = earlyTurnEnds.get(res.id);
-            earlyTurnEnds.delete(res.id);
-            if (early && now() - early.at < EARLY_TURN_END_MS) turnEnded(res.id, early.ev);
-            return { ok: true, id: res.id };
-          } finally {
-            starting.delete(c.key);
-          }
+          return countRemote(deps.featureHome, 'slack', '/slack/start', () => startFilLie(body));
         }
-        case '/slack/send':
-          return sendInto(body, true);
+        case '/slack/refused': {
+          // #1047: the process refused the owner's demande at the repo step — no `/slack/start` ever comes, so it is counted here.
+          const gate = ownerGate(body);
+          if (!gate.ok) return gate;
+          recordRemoteEmploi(deps.featureHome, 'slack', '/slack/start', body.failed === true ? 'failed' : 'refused');
+          return { ok: true };
+        }
+        case '/slack/send': {
+          const gate = ownerGate(body);
+          if (!gate.ok) return gate;
+          return countRemote(deps.featureHome, 'slack', '/slack/send', () => sendInto(body, true));
+        }
         case '/slack/answer': {
           // An owner's non-mention message in a bound fil lié: a pending question may take it; else a DM is an ordinary demande, a thread message is context only.
           const gate = ownerGate(body);
           if (!gate.ok) return gate;
+          // #1047: only a message meant to run something is a demande — refused here, it is a refused send.
+          const refuse = (error: string): { ok: false; error: string } => {
+            if (body.fallbackSend === true) recordRemoteEmploi(deps.featureHome, 'slack', '/slack/send', 'refused');
+            return { ok: false, error };
+          };
           const c = parseCommon({ ...body, prompt: body.text });
-          if ('error' in c) return { ok: false, error: c.error };
+          if ('error' in c) return refuse(c.error);
           const fl = resolveFilLie(c.key);
-          if (!fl) return { ok: false, error: 'not linked' };
+          if (!fl) return refuse('not linked');
+          let stale = false;
           // #817: « last demande » moves only when the message was answered or sent — thread chatter that ran nothing is not a demande.
           if (deps.answerFromSlack) {
-            const r = await deps.answerFromSlack({ key: c.key, workspaceId: fl.workspaceId, user: String(body.user), text: c.prompt, ts: c.ts });
+            let r: { handled: boolean; outcome?: string };
+            try {
+              r = await deps.answerFromSlack({ key: c.key, workspaceId: fl.workspaceId, user: String(body.user), text: c.prompt, ts: c.ts });
+            } catch (e) {
+              recordRemoteEmploi(deps.featureHome, 'slack', '/slack/answer', 'failed');
+              throw e;
+            }
+            stale = r.outcome === 'stale';
             if (r.handled) {
+              // An unreadable reply or a late one to a settled question changes nothing: refused.
+              recordRemoteEmploi(deps.featureHome, 'slack', '/slack/answer', r.outcome === 'unclear' || r.outcome === 'already-answered' ? 'refused' : 'ok');
               deps.onDemande?.(now());
               return { ok: true, handled: true };
             }
           }
-          if (body.fallbackSend !== true) return { ok: true, handled: false };
-          const sent = await sendInto({ ...body, prompt: c.prompt }, false);
+          if (body.fallbackSend !== true) {
+            if (stale) recordRemoteEmploi(deps.featureHome, 'slack', '/slack/answer', 'refused'); // the question died: the answer did nothing
+            return { ok: true, handled: false };
+          }
+          const sent = await countRemote(deps.featureHome, 'slack', '/slack/send', () => sendInto({ ...body, prompt: c.prompt }, false));
           if (sent.ok) deps.onDemande?.(now());
           return { ...sent, handled: false };
         }
