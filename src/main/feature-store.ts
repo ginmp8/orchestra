@@ -22,6 +22,8 @@ const MIGRATIONS: readonly string[] = [
    CREATE TABLE abandons (day TEXT NOT NULL, feature TEXT NOT NULL, part TEXT NOT NULL, source TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, feature, part, source));
    CREATE TABLE durations (day TEXT NOT NULL, feature TEXT NOT NULL, part TEXT NOT NULL, bucket INTEGER NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, feature, part, bucket));
    CREATE TABLE counted_since (feature TEXT PRIMARY KEY, day TEXT NOT NULL);`,
+  // #1050: the tool calls `feature import` already rebuilt (opaque transcript ids) — daily totals cannot tell.
+  `CREATE TABLE imported_runs (key TEXT PRIMARY KEY)`,
 ];
 
 function construct(home: string, opts: Record<string, unknown> = {}): FeatureDb {
@@ -130,14 +132,34 @@ export function recordEmploi(
   if (day < daysBefore(now, FEATURE_RETENTION_DAYS)) return;
   const rebuilt = x.rebuilt === true;
   write(home, now, (db) => {
-    db.prepare('INSERT INTO daily (day, feature, part, source, outcome, rebuilt, n) VALUES (?, ?, ?, ?, ?, ?, 1) ON CONFLICT DO UPDATE SET n = n + 1').run(
-      day, x.feature, x.part, x.source, rebuilt ? '' : (x.outcome ?? 'ok'), rebuilt ? 1 : 0,
-    );
+    addDaily(db, day, x, rebuilt);
     if (!rebuilt) insertCountedSince(db, x.feature, day);
     if (!rebuilt && x.durationMs !== undefined && Number.isFinite(x.durationMs)) {
       db.prepare('INSERT INTO durations (day, feature, part, bucket, n) VALUES (?, ?, ?, ?, 1) ON CONFLICT DO UPDATE SET n = n + 1').run(day, x.feature, x.part, durationBucket(x.durationMs));
     }
   });
+}
+
+/** A rebuilt row has no outcome. */
+const addDaily = (db: FeatureDb, day: string, x: { feature: string; part: string; source: EmploiSource; outcome?: EmploiOutcome }, rebuilt: boolean): void => {
+  db.prepare('INSERT INTO daily (day, feature, part, source, outcome, rebuilt, n) VALUES (?, ?, ?, ?, ?, ?, 1) ON CONFLICT DO UPDATE SET n = n + 1').run(
+    day, x.feature, x.part, x.source, rebuilt ? '' : (x.outcome ?? 'ok'), rebuilt ? 1 : 0,
+  );
+};
+
+/** #1050: rebuilt agent emplois, each tool call once. One transaction for the call's id AND its row: all or nothing, and it THROWS. Returns how many were new. */
+export function recordRebuiltEmplois(db: FeatureDb, rows: readonly { key: string; feature: string; part: string; at: number }[]): number {
+  const claim = db.prepare('INSERT OR IGNORE INTO imported_runs (key) VALUES (?)');
+  return db.transaction(() => {
+    let added = 0;
+    for (const r of rows) {
+      const x = { feature: r.feature, part: r.part, source: 'agent' as const };
+      if (!declared(x) || !claim.run(r.key).changes) continue;
+      addDaily(db, dayOf(r.at), x, true);
+      added++;
+    }
+    return added;
+  }).immediate();
 }
 
 export function recordAbandon(home: string, x: { feature: string; part: string; source: EmploiSource; at?: number }): void {

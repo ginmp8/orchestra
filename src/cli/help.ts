@@ -69,7 +69,7 @@ reference still finds it.
   {
     name: 'feature',
     group: 'Feature report',
-    summary: 'Which features are used, by whom, and which fail (`feature report`)',
+    summary: 'Which features are used, by whom, and which fail (`feature report`, `feature import`)',
     detail: FEATURE_USAGE,
   },
   // ── Browser ───────────────────────────────────────────────────────────

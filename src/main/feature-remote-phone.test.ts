@@ -5,7 +5,9 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { counted, fakeApp, startPhoneHost, type PhoneHost } from './feature-remote-testkit.ts';
 import { CONVERSATION_JS } from '../acces-mobile/conversation.ts';
-import { runFeatureCommand } from '../cli/feature-cmd.ts';
+import { buildFeatureReport } from '../shared/feature-report.ts';
+import { FEATURE_CATALOGUE } from '../shared/feature-catalogue.ts';
+import { readFeatureRows } from './feature-store.ts';
 import { createRewindAbandons } from './feature-remote.ts';
 import os from 'node:os';
 import fs from 'node:fs';
@@ -21,12 +23,12 @@ test('criterion 1: a message sent from the phone is one emploi of « send a mess
     assert.deepEqual(res.body, { ok: true });
     assert.deepEqual(h.fake.sent, [{ id: 'w1', text: 'Bonjour' }]);
     assert.deepEqual(await counted(h.home), ['emploi Accès mobile human ok', 'emploi Send a message human ok']);
-    // …and `orchestra feature report` shows it under both features.
-    const report = JSON.parse(runFeatureCommand(['report', '--json'], { home: h.home, now: () => Date.now() }).stdout) as { features: { id: string; countedSince: string | null; windows: Record<string, { ok: number; bySource: { human: { ok: number } } }> }[] };
+    // …and the report `orchestra feature report` prints shows it under both features.
+    const report = buildFeatureReport(readFeatureRows(h.home, Date.now()), FEATURE_CATALOGUE, Date.now());
     for (const id of ['send-message', 'mobile-access']) {
       const f = report.features.find((x) => x.id === id)!;
-      assert.equal(f.windows['7'].ok, 1, id);
-      assert.equal(f.windows['7'].bySource.human.ok, 1, id);
+      assert.equal(f.windows[7].ok, 1, id);
+      assert.equal(f.windows[7].bySource.human.ok, 1, id);
       assert.ok(f.countedSince, id);
     }
   } finally {
