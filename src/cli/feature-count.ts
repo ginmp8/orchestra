@@ -18,6 +18,8 @@ export const BOUCLE_ENV = 'ORCHESTRA_BOUCLE_WS';
 
 const WAITS_BY_DESIGN: ReadonlySet<string> = new Set(['agent wait', 'fanout run', 'fanout run-deferred', 'fanout plan', 'fanout contract-plan', 'fanout deliver', 'account login']);
 const waits = (name: string): boolean => name.startsWith('watch ') || WAITS_BY_DESIGN.has(name);
+/** Every browser command is the one part `browser *`: only its command word (after `--json`) tells that it waits. */
+const browserWaits = (argv: readonly string[]): boolean => argv[0] === 'browser' && argv.slice(1).find((a) => a !== '--json') === 'wait';
 
 export function emploiSource(env: NodeJS.ProcessEnv): EmploiSource | null {
   if (env[HOOK_ENV]) return null;
@@ -88,7 +90,7 @@ export function startEmploi(argv: readonly string[], env: NodeJS.ProcessEnv = pr
   const ref: PartRef | undefined = name === null ? undefined : partOf('cli', name);
   if (name === null || source === null || ref?.kind !== 'act') return NOT_COUNTED;
   const startedAt = performance.now();
-  const timed = !waits(name);
+  const timed = !waits(name) && !browserWaits(argv);
   let done = false;
   const record = (outcome: EmploiOutcome): void => {
     if (done) return;
