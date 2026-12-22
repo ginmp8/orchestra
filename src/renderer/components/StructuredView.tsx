@@ -28,6 +28,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../store';
+import { BackgroundScriptsStrip } from './BackgroundScripts';
 import { buildRenderItems, type RenderItem } from '../../shared/agent-render-items';
 import { transcriptVars, useTranscriptDensity } from '../transcript-density';
 import { createMeasurePassGuard } from '../../shared/measure-pass-guard';
@@ -355,6 +356,7 @@ export function StructuredView({ workspaceId, isActive }: Props) {
       {!noAgent && (
         <>
           <UsageWarningStrip warning={session?.usageWarning} />
+          <BackgroundScriptsStrip session={session} workspaceId={workspaceId} isActive={isActive} />
           {/* The model/mode controls are passed INTO the composer, which renders
               them as the caption line under its card (#1009). */}
           <Composer

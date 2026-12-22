@@ -62,6 +62,7 @@ import { PauseMenuHost } from './pause/PauseMenu';
 import { pauseDimClass } from '../../shared/pause-ui-view';
 import { vagueDimClass } from '../../shared/vague-human';
 import { VagueFoldHint, VagueRowBadge, VagueRowNote } from './VagueMark';
+import { BackgroundScriptsCount } from './BackgroundScripts';
 import { BouclePhaseNote } from './BouclePhase';
 import { SANDBOX_PAUSED_TICKET } from '../../shared/sandbox-pause';
 import { withExLabel } from '../../shared/former-branch';
@@ -1708,7 +1709,8 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                     nothing on the ordinary row. */}
                 <QueueStallBadge w={w} />
                 <BootStallBadge workspaceId={w.id} />
-                <WorkspaceContextBadge workspaceId={w.id} />
+                <BackgroundScriptsCount wsId={w.id} />
+                      <WorkspaceContextBadge workspaceId={w.id} />
                 {/* Login is omitted when it just repeats the parent's — see
                     WorkspaceRowAccountBadge. Root rows always show theirs. */}
                 <WorkspaceRowAccountBadge workspaceId={w.id} parentId={w.parentId} />
@@ -2437,6 +2439,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                           never drift apart. */}
                       <QueueStallBadge w={w} />
                       <BootStallBadge workspaceId={w.id} />
+                      <BackgroundScriptsCount wsId={w.id} />
                       <WorkspaceContextBadge workspaceId={w.id} />
                       <WorkspaceRowAccountBadge workspaceId={w.id} parentId={w.parentId} />
                       <span className="ws-pills">

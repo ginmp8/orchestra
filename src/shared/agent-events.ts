@@ -248,12 +248,13 @@ export interface SdkMessage {
   description?: string;
   task_type?: string;
   subagent_type?: string;
+  is_backgrounded?: boolean;
   last_tool_name?: string;
   summary?: string;
   output_file?: string;
   status?: string; // 'completed' | 'failed' | 'stopped' (task_notification)
   /** task_updated patch (wire-safe subset that changed). */
-  patch?: { status?: string; description?: string; end_time?: number };
+  patch?: { status?: string; description?: string; end_time?: number; is_backgrounded?: boolean };
   /** background_tasks_changed: the full live set (replace-semantics). */
   tasks?: { task_id: string; task_type?: string; description?: string }[];
 }
@@ -347,6 +348,7 @@ function normalizeTaskSystem(ctx: NormalizeContext, msg: SdkMessage): AgentEvent
           taskType: msg.task_type,
           subagentType: msg.subagent_type,
           description: msg.description ?? '',
+          ...(msg.is_backgrounded !== undefined ? { backgrounded: msg.is_backgrounded } : {}),
         }),
       ];
     case 'task_progress':
@@ -370,6 +372,7 @@ function normalizeTaskSystem(ctx: NormalizeContext, msg: SdkMessage): AgentEvent
           kind: 'updated',
           taskId: msg.task_id,
           description: msg.patch?.description,
+          ...(msg.patch?.is_backgrounded !== undefined ? { backgrounded: msg.patch.is_backgrounded } : {}),
           // A running/completed/failed/killed/paused patch status; the fold maps
           // it onto our narrower AgentTaskStatus. Only terminal states here set
           // an end.
@@ -395,6 +398,7 @@ function normalizeTaskSystem(ctx: NormalizeContext, msg: SdkMessage): AgentEvent
           type: 'task',
           kind: 'changed',
           liveIds: Array.isArray(msg.tasks) ? msg.tasks.map((t) => t.task_id) : [],
+          liveTasks: Array.isArray(msg.tasks) ? msg.tasks.map((t) => ({ id: t.task_id, taskType: t.task_type, description: t.description })) : [],
         }),
       ];
     default:
@@ -2001,8 +2005,9 @@ export function foldEvent(session: AgentSession, event: AgentEvent): AgentSessio
  *                      still marked `running` but absent from `liveIds` is
  *                      finalized to `stopped`, so a missed finish bookend can't
  *                      wedge a permanently-spinning card (sdk.d.ts calls this a
- *                      "level signal"). It never creates a card (the payload
- *                      carries ids only) nor resurrects a finished one.
+ *                      "level signal"). A live task never seen here gets its card from
+ *                      `liveTasks` (a reattach sends no `started`); a bare id creates
+ *                      nothing, and a finished card is never resurrected.
  *
  *  All merges preserve first-seen insertion order (object key order), which the
  *  panel relies on for a stable card list. */
@@ -2021,6 +2026,13 @@ export function foldTaskEvent(
       } else {
         out[id] = task;
       }
+    }
+    for (const t of event.liveTasks ?? []) {
+      const seen = out[t.id];
+      if (!seen) out[t.id] = { id: t.id, description: t.description ?? '', status: 'running', startedAt: event.at, ...(t.taskType ? { taskType: t.taskType } : {}) };
+      else if (seen.foreground && seen.status === 'running') out[t.id] = { ...seen, foreground: false };
+      else continue;
+      mutated = true;
     }
     return mutated ? out : tasks;
   }
@@ -2047,6 +2059,7 @@ export function foldTaskEvent(
     ...(event.lastToolName !== undefined ? { lastToolName: event.lastToolName } : {}),
     ...(event.summary !== undefined ? { summary: event.summary } : {}),
     ...(event.outputFile !== undefined ? { outputFile: event.outputFile } : {}),
+    ...(event.backgrounded !== undefined ? { foreground: !event.backgrounded } : {}),
   };
 
   // A terminal status (from `notification` or a terminal `updated` patch)
@@ -2060,9 +2073,9 @@ export function foldTaskEvent(
 }
 
 /** Main-side liveness variant of {@link foldTaskEvent}: a `changed` LEVEL snapshot also seeds a
- *  `running` entry for each live id never seen, because a keeper reattach gets the snapshot, not
- *  the `started` edge (and a background Bash emits no `task_progress`). The panel fold keeps its
- *  no-create rule; an existing entry (even a finished one) is never replaced, so nothing resurrects. */
+ *  `running` entry for each bare live id never seen, because a keeper reattach gets the snapshot, not
+ *  the `started` edge (and a background Bash emits no `task_progress`). The panel fold creates
+ *  from `liveTasks` only; an existing entry (even a finished one) is never replaced, so nothing resurrects. */
 export function foldTaskEventForLiveness(
   tasks: Record<string, BackgroundTask>,
   event: AgentTaskEvent,

@@ -62,6 +62,7 @@ import { notePauseHumanTurn, pauseRefusalById } from './pause-gate.ts';
 import { isPauseRefusal, type PauseOrigin } from '../shared/bus-pause.ts';
 import { newSessionDebugLogPath, sweepSessionDebugLogs } from './session-debug-log-fs';
 import { forkBranchName } from '../shared/fork-session';
+import { withScriptDetails } from './background-task-detail';
 import { transcriptToEvents, HISTORY_SEQ_BASE, rewindCutFromTranscript } from '../shared/agent-transcript';
 import { scopeSessionsToWorktree, type SessionCandidate } from '../shared/session-discovery';
 import {
@@ -2755,6 +2756,13 @@ export function sdkQueueList(wsId: string): Array<{ id: string; text: string; co
 export function sdkBackgroundTaskList(wsId: string): BackgroundTask[] {
   const s = sessions.get(wsId);
   return s && !s.stopping ? Object.values(s.bgTasks) : [];
+}
+
+/** The same list, each running script completed off disk (command, real start, output tail). */
+export async function sdkBackgroundTaskDetails(wsId: string): Promise<BackgroundTask[]> {
+  const tasks = sdkBackgroundTaskList(wsId);
+  const ws = tasks.length > 0 ? store.getWorkspace(wsId) : undefined;
+  return withScriptDetails(tasks, ws?.sdkSessionId ? path.join(transcriptDir(ws), `${ws.sdkSessionId}.jsonl`) : null);
 }
 
 /** Move a parked prompt one slot earlier (-1) or later (+1) in delivery order. */

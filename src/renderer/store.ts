@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { reconcileTasks, runningScripts } from '../shared/background-scripts';
 import { pickStatsIds, type StatsPollMark } from '../shared/stats-poll';
 import { scoped } from './log';
 
@@ -992,6 +993,26 @@ window.orchestra.onInboxUpdate((wsId, count) => {
 window.orchestra.onHumanGatesUpdate((gates) => {
   useStore.setState({ humanGates: gates });
 });
+/** Read a workspace's background tasks from the host and bring the window's in line. The window forgets them on every reload (a daemon restart reloads it) and the CLI only re-announces them on a change. */
+export async function syncBackgroundTasks(workspaceId: string): Promise<void> {
+  const askedAt = Date.now();
+  const host = await window.orchestra.agentSdkTaskList(workspaceId).catch(() => null);
+  if (!host) return; // the host did not answer: keep what we show
+  useStore.setState((s) => {
+    const prev = s.agentSessions[workspaceId];
+    if (!prev && host.length === 0) return s;
+    const session = prev ?? emptySession(workspaceId);
+    const tasks = reconcileTasks(session.tasks, host, askedAt);
+    return tasks === session.tasks ? s : { agentSessions: { ...s.agentSessions, [workspaceId]: { ...session, tasks } } };
+  });
+}
+// Rows whose pane is closed: one read each at load, then a slow check of those showing a script (its session may have ended).
+useStore.subscribe((s, prev) => {
+  if (s.loaded && !prev.loaded) for (const w of s.workspaces) if (!w.archived && !w.noAgent) void syncBackgroundTasks(w.id);
+});
+setInterval(() => {
+  for (const [id, session] of Object.entries(useStore.getState().agentSessions)) if (runningScripts(session.tasks).length > 0) void syncBackgroundTasks(id);
+}, 30_000);
 // The fleet Pause overview changed (#257) — a pause / confirm / escalation / Bilan row / release written by the CLI, the host sweep or this UI. Main rebuilds the whole overview
 // from the bus and pushes it; replace wholesale (never merge): the sidebar badges, the controls and the Bus page all read this one slice.
 window.orchestra.onPauseOverviewUpdate((overview) => {

@@ -85,8 +85,10 @@ function taskKindLabel(task: BackgroundTask): string {
   const t = task.taskType ?? (task.subagentType ? 'subagent' : undefined);
   switch (t) {
     case 'subagent':
+    case 'local_agent':
       return 'Agent';
     case 'shell':
+    case 'local_bash':
       return 'Shell';
     case 'monitor':
       return 'Monitor';

@@ -1,0 +1,14 @@
+/* Background scripts: the strip above the composer and the count on a sidebar row. */
+.bg-scripts-count { display: inline-flex; align-items: center; gap: 4px; flex: none; font-size: 11px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.bg-scripts-count > span, .bg-script-prompt { font: 600 11px/1 var(--av-mono, ui-monospace, monospace); color: var(--green); flex: none; }
+.bg-scripts { flex: none; margin: 0 20px 8px; max-height: 40vh; overflow-y: auto; border: 1px solid var(--av-hairline-strong); border-radius: 10px; background: var(--av-surface-raised); }
+.bg-script + .bg-script { border-top: 1px solid var(--av-hairline); }
+.bg-script-line { display: flex; align-items: center; gap: 12px; padding: 6px 10px; }
+.bg-script-main { display: flex; align-items: center; gap: 9px; flex: 1; min-width: 0; padding: 0; border: 0; background: none; box-shadow: none; color: var(--av-text); font-size: 12.5px; text-align: left; cursor: pointer; }
+.bg-script-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bg-script-last { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--av-text-dim); }
+.bg-script-num { flex: none; font-size: 11px; color: var(--av-text-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bg-script-stop { flex: none; padding: 2px 8px; border: 1px solid var(--av-hairline-strong); border-radius: 6px; background: transparent; box-shadow: none; color: var(--av-text-dim); font-size: 11px; cursor: pointer; }
+.bg-script-stop:hover:not(:disabled) { color: var(--av-error); border-color: var(--av-error); }
+.bg-script-output { display: flex; flex-direction: column-reverse; /* opens and stays on the newest line */ margin: 0 10px 10px; max-height: 220px; overflow-y: auto; padding: 8px 10px; border-radius: 8px; background: var(--av-surface-sunken); color: var(--av-text-dim); font: 11.5px/1.6 var(--av-mono, ui-monospace, monospace); white-space: pre-wrap; overflow-wrap: anywhere; }
+.bg-script-command { color: var(--av-text); }

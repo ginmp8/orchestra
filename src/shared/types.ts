@@ -1793,6 +1793,10 @@ export interface AgentTaskEvent extends AgentEventBase {
    *  this to reconcile the running set so a missed start/finish bookend can't
    *  wedge a stale "running" card. Only present on `kind: 'changed'`. */
   liveIds?: string[];
+  /** `changed`: what the CLI says of each live task — enough to CREATE a card whose `started` edge this client never saw (window reload, keeper reattach). */
+  liveTasks?: Array<{ id: string; taskType?: string; description?: string }>;
+  /** `started` / `updated`: false = a tool call blocks on the task (it is not background work). */
+  backgrounded?: boolean;
 }
 
 /** Emitted when a **rewind** completes (see `sdkRewind`, src/main/agent-sdk.ts):
@@ -2123,6 +2127,12 @@ export interface BackgroundTask {
   startedAt: number;
   /** Epoch ms the task reached a terminal state, for the frozen elapsed. */
   endedAt?: number;
+  /** The spawning tool call blocks on it: not background work. */
+  foreground?: boolean;
+  /** A script's command, last output lines and their time — read off disk by the host (background-task-detail.ts), never carried by an event. */
+  command?: string;
+  outputTail?: string;
+  lastOutputAt?: number;
 }
 
 // ---------------------------------------------------------------------------

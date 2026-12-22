@@ -1062,7 +1062,8 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   `notification` finalizes (status + duration + `output_file` transcript path), and
   `changed` reconciles the running set (any still-`running` task absent from the live
   ids is finalized to `stopped`, so a missed finish bookend can't wedge a stuck card;
-  it never resurrects a finished task nor creates one). Out-of-order tolerant (a
+  it never resurrects a finished task; a live task never seen gets its card from the payload's
+  `liveTasks` — a keeper reattach sends no `started` — while a bare id creates nothing). Out-of-order tolerant (a
   `progress` before its `started` backfills). **User prompts are echoed as a `user-message` event** emitted by `sdkSend`
   (agent-sdk.ts) — the SDK stream never repeats plain user text (its `user` messages
   only carry `tool_result` blocks), so without this event a sent prompt would never
@@ -1347,6 +1348,17 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
     (enumerated). Live state comes only from the organic `background_tasks_changed`
     level signal. The control is deliberately NOT gated on `session.tasks` being
     non-empty: foreground work has no card yet, which is the case it exists for.
+- **Background scripts strip** — `src/renderer/components/BackgroundScripts.tsx` (+ `background-scripts.css`):
+  a running Bash `run_in_background` / Monitor shows as a strip above the composer (name, last output line,
+  age, « Arrêter »; a click unfolds command + output) and as `›_ N` on the sidebar row, both sidebar render paths.
+  Subagents and FOREGROUND Bash (`is_backgrounded: false`) are left out (`runningScripts`, `src/shared/background-scripts.ts`).
+  The window loses its tasks on every reload (a daemon restart reloads it): `syncBackgroundTasks` (`store.ts`) reads
+  `agentSdkTaskList` for each row at load, every 3 s for the pane on screen, every 30 s for the other rows showing a script;
+  `reconcileTasks` REMOVES (never `stopped`) a task the host lost, so a later reattach can show it again.
+  The host completes its list off disk (`src/main/background-task-detail.ts`): command + real start from the
+  transcript's `toolUseResult.backgroundTaskId` (a reattach stamps its own time), output tail from the CLI's `tasks/<id>.output`
+  — empty for a script that writes to its own file. Rig (built app, real CLI, fake API, daemon kill):
+  `pnpm run test:background-scripts`.
 - **`src/shared/background-task-actions.ts`** (+ `.test.ts`, 19 tests) — the pure
   decision logic behind those actions, testable without a renderer.
   `stopButtonState(task, requested)` → `'stoppable' | 'stopping' | 'settled'`,

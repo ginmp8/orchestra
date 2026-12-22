@@ -121,7 +121,7 @@ import {
   sdkInterrupt,
   sdkQueueRemove,
   sdkQueueList,
-  sdkBackgroundTaskList,
+  sdkBackgroundTaskDetails,
   sdkQueueEdit,
   sdkQueueMove,
   sdkQueueSetCoalesce,
@@ -1033,7 +1033,7 @@ export const apiHandlers: ApiHandlerTable = {
 
   // #896 — CLI-driven reads/compact. Compact is the composer's literal `/compact` (a mid-turn one queues behind the turn; refused in a paused run).
   agentSdkQueueList: async (wsId) => sdkQueueList(wsId),
-  agentSdkTaskList: async (wsId) => sdkBackgroundTaskList(wsId),
+  agentSdkTaskList: async (wsId) => sdkBackgroundTaskDetails(wsId),
   agentSdkCompact: async (wsId, instructions) => {
     const focus = (instructions ?? '').trim();
     const busy = store.getWorkspace(wsId)?.status === 'running' || sdkQueueList(wsId).length > 0;

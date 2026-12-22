@@ -21,6 +21,7 @@ import './agent-view-theme.css';
 // (gradients / backdrop-filters / gradient buttons) that don't route through the
 // theme's --av-glow/--av-highlight tokens. Imported last so it wins the cascade.
 import './agent-view-flat.css';
+import './background-scripts.css';
 import '../shared/ipc';
 import { installRendererCrashHandlers, initRendererLog, log } from './log';
 import { ErrorBoundary } from './components/ErrorBoundary';
