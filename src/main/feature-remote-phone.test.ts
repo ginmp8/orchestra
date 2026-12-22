@@ -19,7 +19,7 @@ test('criterion 1: a message sent from the phone is one emploi of « send a mess
     const res = await h.request('POST', '/api/send?id=w1', { text: 'Bonjour' });
     assert.deepEqual(res.body, { ok: true });
     assert.deepEqual(h.fake.sent, [{ id: 'w1', text: 'Bonjour' }]);
-    assert.deepEqual(await counted(h.home), ['emploi Accès mobile human ok', 'emploi send a message human ok']);
+    assert.deepEqual(await counted(h.home), ['emploi Accès mobile human ok', 'emploi Send a message human ok']);
   } finally {
     h.close();
   }
@@ -205,18 +205,18 @@ test('criterion 5 (phone): a refused operation and a failed one are counted as s
   const h = await startPhoneHost(fake);
   try {
     assert.equal((await h.request('POST', '/api/send?id=gone', { text: 'x' })).body.ok, false);
-    assert.deepEqual(await counted(h.home), ['emploi Accès mobile human refused', 'emploi send a message human refused']);
+    assert.deepEqual(await counted(h.home), ['emploi Accès mobile human refused', 'emploi Send a message human refused']);
     fake.send = () => {
       throw new Error('the session would not start');
     };
     assert.equal((await h.request('POST', '/api/send?id=w1', { text: 'x' })).body.ok, false);
-    assert.deepEqual((await counted(h.home)).filter((l) => l.endsWith('failed')), ['emploi Accès mobile human failed', 'emploi send a message human failed']);
+    assert.deepEqual((await counted(h.home)).filter((l) => l.endsWith('failed')), ['emploi Accès mobile human failed', 'emploi Send a message human failed']);
     fake.answer = () => ({ ok: false, error: 'already answered' });
     await h.request('POST', '/api/answer?id=w1&request=req-1', { answers: { q: ['a'] } });
-    assert.ok((await counted(h.home)).includes('emploi answer questions and permissions human refused'));
+    assert.ok((await counted(h.home)).includes('emploi Answer questions and permissions human refused'));
     fake.spawn = () => ({ ok: false, error: 'no Compte' });
     await h.request('POST', '/api/launch', { repoPath: '/r', prompt: 'go', requestId: 'req-launch-000000001' });
-    assert.ok((await counted(h.home)).includes('emploi create a workspace human failed'));
+    assert.ok((await counted(h.home)).includes('emploi Create a workspace human failed'));
   } finally {
     h.close();
   }
@@ -228,7 +228,7 @@ test('a launch repeated under the same request id is one emploi', { timeout: 30_
     const launch = { repoPath: '/r', prompt: 'go', requestId: 'req-launch-000000002' };
     assert.equal((await h.request('POST', '/api/launch', launch)).body.ok, true);
     assert.equal((await h.request('POST', '/api/launch', launch)).body.ok, true);
-    assert.deepEqual(await counted(h.home), ['emploi Accès mobile human ok', 'emploi create a workspace human ok']);
+    assert.deepEqual(await counted(h.home), ['emploi Accès mobile human ok', 'emploi Create a workspace human ok']);
   } finally {
     h.close();
   }

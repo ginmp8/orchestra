@@ -18,14 +18,14 @@ const f = (id: string, name: string, parts: FeaturePart[]): Feature => ({ id, na
 const act = (surface: FeaturePart['surface'], name: string): FeaturePart => ({ surface, name, kind: 'act' });
 
 export const FEATURE_CATALOGUE: readonly Feature[] = [
-  f('create-a-workspace', 'create a workspace', [act('phone', '/mobile/launch'), act('slack', '/slack/start')]),
-  f('archive-delete', 'archive / delete', [act('phone', '/mobile/archive')]),
-  f('send-a-message', 'send a message', [act('phone', '/mobile/send'), act('slack', '/slack/send')]),
-  f('interrupt', 'interrupt', [act('phone', '/mobile/interrupt')]),
+  f('create-workspace', 'Create a workspace', [act('phone', '/mobile/launch'), act('slack', '/slack/start')]),
+  f('archive-delete', 'Archive / delete', [act('phone', '/mobile/archive')]),
+  f('send-message', 'Send a message', [act('phone', '/mobile/send'), act('slack', '/slack/send')]),
+  f('interrupt', 'Interrupt', [act('phone', '/mobile/interrupt')]),
   f('rewind', 'Rewind', [act('phone', '/mobile/rewind')]),
-  f('answer', 'answer questions and permissions', [act('phone', '/mobile/answer'), act('phone', '/mobile/permission'), act('slack', '/slack/answer')]),
-  f('acces-mobile', 'Accès mobile', [act('phone', '/mobile/relaunch')]),
-  f('bot-slack', 'Bot Slack', []),
+  f('answer-requests', 'Answer questions and permissions', [act('phone', '/mobile/answer'), act('phone', '/mobile/permission'), act('slack', '/slack/answer')]),
+  f('mobile-access', 'Accès mobile', [act('phone', '/mobile/relaunch')]),
+  f('slack-bot', 'Bot Slack', []),
 ];
 
 export function partOf(surface: FeaturePart['surface'], name: string): { feature: string; part: string; kind: 'act' | 'background' | 'plumbing' } | undefined {

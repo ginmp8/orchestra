@@ -91,7 +91,7 @@ async function harness(opts: { settings?: Partial<SlackBotSettings> } = {}) {
   };
 }
 
-const DEMANDE = ['emploi Bot Slack human ok', 'emploi create a workspace human ok'];
+const DEMANDE = ['emploi Bot Slack human ok', 'emploi Create a workspace human ok'];
 
 test('criterion 2: a demande Slack is one emploi of Bot Slack and one of the feature it uses, source human', { timeout: 40_000 }, async () => {
   const h = await harness();
@@ -103,7 +103,7 @@ test('criterion 2: a demande Slack is one emploi of Bot Slack and one of the fea
     await h.mention('1700000002.000100', 'and then this', { threadTs: '1700000001.000100' });
     await h.fake.waitFor(() => h.sends.length === 1);
     await settle();
-    assert.deepEqual(await counted(h.home), [...DEMANDE, 'emploi Bot Slack human ok', 'emploi send a message human ok'].sort());
+    assert.deepEqual(await counted(h.home), [...DEMANDE, 'emploi Bot Slack human ok', 'emploi Send a message human ok'].sort());
   } finally {
     await h.stop();
   }
@@ -122,7 +122,7 @@ test('criterion 2: an owner’s answer to the agent’s question is an emploi of
       input: { questions: [{ question: 'Which?', header: 'Pick', options: [{ label: 'A', description: 'a' }, { label: 'B', description: 'b' }], multiSelect: false }] },
     } as unknown as AgentEvent);
     await h.routes.handlers.call('/slack/answer', { key: filLieKey({ team: 'T0TEAM', channel: CHAN, threadTs: '1700000001.000100' }), text: '1', ts: '1700000002.000100', user: OWNER, fallbackSend: false });
-    assert.deepEqual(await counted(h.home), [...DEMANDE, 'emploi Bot Slack human ok', 'emploi answer questions and permissions human ok'].sort());
+    assert.deepEqual(await counted(h.home), [...DEMANDE, 'emploi Bot Slack human ok', 'emploi Answer questions and permissions human ok'].sort());
   } finally {
     await h.stop();
   }
@@ -151,7 +151,7 @@ test('criterion 5 (Slack): a demande whose start fails is failed; a later send t
     h.app.spawn = () => ({ ok: false, error: 'spawn broke' });
     await h.mention('1700000001.000100', 'fix the thing');
     await h.fake.waitFor(() => h.fake.reactionsOn(CHAN, '1700000001.000100').join() === 'x', 8000, '❌');
-    assert.deepEqual(await counted(h.home), ['emploi Bot Slack human failed', 'emploi create a workspace human failed']);
+    assert.deepEqual(await counted(h.home), ['emploi Bot Slack human failed', 'emploi Create a workspace human failed']);
     h.app.spawn = () => ({ ok: true, id: 'ws-1' });
     await h.mention('1700000002.000100', 'again');
     await h.fake.waitFor(() => h.spawns() === 2);
@@ -161,7 +161,7 @@ test('criterion 5 (Slack): a demande whose start fails is failed; a later send t
     };
     await h.mention('1700000003.000100', 'more', { threadTs: '1700000002.000100' });
     await h.fake.waitFor(() => h.fake.reactionsOn(CHAN, '1700000003.000100').join() === 'x', 8000, '❌');
-    assert.deepEqual((await counted(h.home)).filter((l) => l.includes('send a message')), ['emploi send a message human failed']);
+    assert.deepEqual((await counted(h.home)).filter((l) => l.includes('Send a message')), ['emploi Send a message human failed']);
   } finally {
     await h.stop();
   }
@@ -174,7 +174,7 @@ test('criterion 5 (Slack): a demande refused before any start (repo with no Comp
     await h.fake.waitFor(() => h.fake.reactionsOn(CHAN, '1700000001.000100').join() === 'x', 8000, '❌');
     await settle();
     assert.equal(h.spawns(), 0);
-    assert.deepEqual(await counted(h.home), ['emploi Bot Slack human refused', 'emploi create a workspace human refused']);
+    assert.deepEqual(await counted(h.home), ['emploi Bot Slack human refused', 'emploi Create a workspace human refused']);
   } finally {
     await h.stop();
   }
