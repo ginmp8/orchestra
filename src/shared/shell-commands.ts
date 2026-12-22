@@ -10,11 +10,19 @@ interface Heredoc { delim: string; quoted: boolean; stripTabs: boolean }
 export function shellCommands(source: string): string[][] {
   const out: string[][] = [];
   let i = 0;
+  let tick = false; // the innermost list is a backtick one: the next backtick closes it, it opens nothing
 
   const at = (s: string): boolean => source.startsWith(s, i);
 
   /** A list of commands up to `end` (`)` or a backtick; undefined = end of input). Consumes `end`. */
   function list(end?: ')' | '`'): void {
+    const outer = tick;
+    tick = end === '`';
+    commands(end);
+    tick = outer;
+  }
+
+  function commands(end?: ')' | '`'): void {
     let words: string[] = [];
     let heredocs: Heredoc[] = [];
     let depth = 0; // ( … ) subshells opened in this list
@@ -29,6 +37,7 @@ export function shellCommands(source: string): string[][] {
       if (BLANK.has(c)) { i++; continue; }
       if (c === '\\' && source[i + 1] === '\n') { i += 2; continue; }
       if (c === '#') { while (i < source.length && source[i] !== '\n') i++; continue; }
+      if (at('((') && (!words.length || words[words.length - 1] === 'for')) { arithmetic(); continue; } // its `<<` is a shift
       if (at('<<<')) { i += 3; skipBlanks(); word(); continue; }
       if (at('<<')) {
         i += 2;
@@ -56,7 +65,7 @@ export function shellCommands(source: string): string[][] {
           else if (cases === 0 && end === ')') { flush(); return; }
         } else if (c === '(') depth++;
         flush();
-        if (c === '\n') { for (const h of heredocs) body(h); heredocs = []; }
+        if (c === '\n') { for (const h of heredocs) body(h, end === ')'); heredocs = []; }
         continue;
       }
       const w = word();
@@ -77,7 +86,12 @@ export function shellCommands(source: string): string[][] {
     while (i < source.length) {
       const c = source[i];
       if (BLANK.has(c) || OPERATOR.has(c) || c === '<' || c === '>') break;
-      if (c === '`') break;
+      if (c === '`') {
+        if (tick) break;
+        i++;
+        list('`');
+        continue;
+      }
       if (c === '\\') {
         if (source[i + 1] !== '\n') w += source[i + 1] ?? '';
         i += 2;
@@ -95,7 +109,6 @@ export function shellCommands(source: string): string[][] {
       w += c;
       i++;
     }
-    if (source[i] === '`') { i++; list('`'); }
     return w;
   }
 
@@ -110,7 +123,7 @@ export function shellCommands(source: string): string[][] {
     while (i < source.length && source[i] !== '"') {
       if (source[i] === '\\') { w += source[i + 1] ?? ''; i += 2; continue; }
       if (source[i] === '$') { w += dollar(); continue; }
-      if (source[i] === '`') { i++; list('`'); continue; }
+      if (source[i] === '`' && !tick) { i++; list('`'); continue; }
       w += source[i++];
     }
     i++;
@@ -119,14 +132,7 @@ export function shellCommands(source: string): string[][] {
 
   /** `$(…)` runs commands; `$((…))`, `${…}` and `$NAME` do not. */
   function dollar(): string {
-    if (at('$((')) {
-      let n = 0;
-      for (i += 1; i < source.length; i++) {
-        if (source[i] === '(') n++;
-        else if (source[i] === ')' && --n === 0) { i++; break; }
-      }
-      return '';
-    }
+    if (at('$((')) { i++; arithmetic(); return ''; }
     if (at('$(')) { i += 2; list(')'); return ''; }
     if (at('${')) {
       const e = close('}', i + 2);
@@ -138,12 +144,24 @@ export function shellCommands(source: string): string[][] {
     return '$';
   }
 
+  /** `((…))`, from its first parenthesis. */
+  function arithmetic(): void {
+    let n = 0;
+    for (; i < source.length; i++) {
+      if (source[i] === '(') n++;
+      else if (source[i] === ')' && --n === 0) { i++; break; }
+    }
+  }
+
   /** A heredoc body is data; an unquoted delimiter still runs the substitutions written in it. */
-  function body(h: Heredoc): void {
+  function body(h: Heredoc, inSubstitution: boolean): void {
     while (i < source.length) {
       const nl = close('\n', i);
       const line = source.slice(i, nl);
-      if ((h.stripTabs ? line.replace(/^\t+/, '') : line) === h.delim) { i = nl + 1; return; }
+      const text = h.stripTabs ? line.replace(/^\t+/, '') : line;
+      if (text === h.delim) { i = nl + 1; return; }
+      // `EOF)`: bash ends the body there too, and the parenthesis closes the substitution
+      if (inSubstitution && text.startsWith(`${h.delim})`)) { i += line.length - text.length + h.delim.length; return; }
       if (!h.quoted) {
         while (i < source.length && source[i] !== '\n') {
           if (source[i] === '\\') i += 2;

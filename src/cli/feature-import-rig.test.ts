@@ -177,6 +177,20 @@ test('6. rebuilt figures are shown apart from counted ones in the text report an
   assert.match(apart, /\b2 rebuilt\b/, sevenDays);
 });
 
+test('4b. an import that cannot write imports nothing, and the next one imports everything', () => {
+  const s = scratch();
+  s.write('.claude', 'a.jsonl', [line({ id: '1', ago: 2, command: 'orchestra bus check' })]);
+  const db = openFeatureStore(s.home);
+  db.exec("CREATE TRIGGER full BEFORE INSERT ON daily BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+  const r = s.cli(['feature', 'import']);
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /nothing was imported/);
+  db.exec('DROP TRIGGER full');
+  db.close();
+  assert.equal(s.import().imported, 1);
+  assert.deepEqual(rebuilt(s.report()), { 'bus/bus check': [1, 1, 1] });
+});
+
 test('7. a torn or unreadable transcript is skipped and its count reported', () => {
   const s = scratch();
   const good = line({ id: 'good', ago: 2, command: 'orchestra bus check' });

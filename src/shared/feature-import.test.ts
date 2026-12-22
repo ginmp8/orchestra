@@ -28,6 +28,15 @@ test('quoted text, heredoc bodies, comments and lookups run nothing', () => {
   assert.deepEqual(ran('cat <<EOF\nnow $(orchestra f1)\nEOF\norchestra f2'), ['f1', 'f2']);
 });
 
+test('a backtick closes its own substitution, a shift is no heredoc, `EOF)` ends a body', () => {
+  assert.deepEqual(ran('msg="run `orchestra bus check`; orchestra spawn"'), ['bus check']);
+  assert.deepEqual(ran('gh pr create --body "uses `date`; then\norchestra spawn"'), []);
+  assert.deepEqual(ran('echo "v=`orchestra g1`" && orchestra g2').sort(), ['g1', 'g2']);
+  assert.deepEqual(ran('a=`orchestra h1`; b=`orchestra h2`'), ['h1', 'h2']);
+  assert.deepEqual(ran('(( n = 1 << 4 ))\nfor (( i=0; i<<1; i++ )); do orchestra i1; done\norchestra i2'), ['i1', 'i2']);
+  assert.deepEqual(ran('x=$(cat <<EOF\nhi\nEOF)\norchestra j1'), ['j1']);
+});
+
 test('every old top-level name becomes a grammar spelling', () => {
   assert.deepEqual(todaysArgv(['check', '--run', 'r']), ['bus', 'check', '--run', 'r']);
   assert.deepEqual(todaysArgv(['spawn', '--task', 't']), ['workspace', 'spawn', '--task', 't']);
