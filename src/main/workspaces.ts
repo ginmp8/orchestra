@@ -1,4 +1,5 @@
 import { GRAMMAR_NOTICE } from '../shared/cli-verb-routes.ts';
+import { brokeFlag } from '../shared/feature-report.ts';
 import path from 'node:path';
 import { erroredInfoOf } from './turn-error-retry';
 import os from 'node:os';
@@ -1295,7 +1296,7 @@ export async function dispatchRenameRequest(
     else if (pin.namedByParent) await writeRenameProgress(ws.worktreePath, MAX_AUTO_RENAMES);
     return { ok: true, branch: updated.branch };
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : 'rename failed' };
+    return { ok: false, error: e instanceof Error ? e.message : 'rename failed', ...brokeFlag(e) };
   }
 }
 
@@ -1666,7 +1667,7 @@ export async function dispatchSpawnRequest(
   } catch (e) {
     const msg = e instanceof Error ? e.message : 'spawn failed';
     // A throw AFTER the workspace was persisted (the start threw instead of answering ok:false) leaves the same KEPT child: say so (#375 pre-review).
-    return created ? keptFailure(created.id, created.branch, msg) : { ok: false, error: msg };
+    return { ...(created ? keptFailure(created.id, created.branch, msg) : { ok: false as const, error: msg }), ...brokeFlag(e) };
   }
 }
 
@@ -1692,7 +1693,7 @@ export async function dispatchAgentSpawnRequest(
   try {
     roleDefaults = resolveSpawnRoleDefaults(checked.name, { model: rest.model, effort: rest.effort }, loadRoleConfig());
   } catch (e) {
-    return { ok: false, error: `refusing to spawn: ${e instanceof Error ? e.message : String(e)}. Nothing was created.` };
+    return { ok: false, error: `refusing to spawn: ${e instanceof Error ? e.message : String(e)}. Nothing was created.`, ...brokeFlag(e) };
   }
   return dispatchSpawnRequest({ ...rest, ...roleDefaults, defaultKind: 'spawned', branch: checked.name, namedBy: input.from, exactName: true });
 }
@@ -1757,7 +1758,7 @@ export async function dispatchAddRepoRequest(input: { path?: string }): Promise<
     const repo = await addRepoByPath(raw);
     return { ok: true, repo };
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : 'add repo failed' };
+    return { ok: false, error: e instanceof Error ? e.message : 'add repo failed', ...brokeFlag(e) };
   }
 }
 
@@ -1793,7 +1794,7 @@ export async function dispatchDeleteWorkspaceRequest(input: {
     await deleteWorkspace(id, { removeNamedVolumes: input.removeVolumes === true, onDockerReport: (r) => (docker = r) });
     return { ok: true, id, branch, ...(docker ? { docker } : {}) };
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : 'delete failed' };
+    return { ok: false, error: e instanceof Error ? e.message : 'delete failed', ...brokeFlag(e) };
   }
 }
 
@@ -2326,7 +2327,7 @@ export async function dispatchAdoptRepoRequest(input: {
       hostResolved,
     };
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : 'adopt failed' };
+    return { ok: false, error: e instanceof Error ? e.message : 'adopt failed', ...brokeFlag(e) };
   }
 }
 
@@ -2434,7 +2435,7 @@ export async function dispatchSetRepoAssociationRequest(input: {
     log.info(`associated orchestrator ${ws.branch} (${id}) with repo ${raw}`);
     return { ok: true, id, branch: ws.branch, repoAssociation: raw };
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : 'set repo association failed' };
+    return { ok: false, error: e instanceof Error ? e.message : 'set repo association failed', ...brokeFlag(e) };
   }
 }
 
@@ -2503,7 +2504,7 @@ export async function dispatchVerifyLandedRequest(input: {
     const commits = await listUnmergedCommits(ws.repoPath, target, ws.branch);
     return { ok: true, id, branch: ws.branch, target, unmerged: commits.length, commits };
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : 'verify failed' };
+    return { ok: false, error: e instanceof Error ? e.message : 'verify failed', ...brokeFlag(e) };
   }
 }
 
@@ -2702,7 +2703,7 @@ export async function dispatchMigrateAccountRequest(input: {
 
     return { ok: true, id, branch: ws.branch, accountId: targetAccountId ?? null, ...(moveReport.warnings.length ? { warnings: moveReport.warnings } : {}) };
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : 'migrate failed' };
+    return { ok: false, error: e instanceof Error ? e.message : 'migrate failed', ...brokeFlag(e) };
   } finally {
     migrationsInFlight.delete(id);
   }
@@ -4190,7 +4191,7 @@ const FIELDGUIDE_INSTRUCTION_SCRIPT = `#!/usr/bin/env bash
 # guide on SessionStart. Safe no-op outside orchestra / no parent / no guide.
 [ -n "\${ORCHESTRA_WS_ID:-}" ] || exit 0
 command -v orchestra >/dev/null 2>&1 || exit 0
-parent="\$(orchestra workspace whoami 2>/dev/null | awk '\$1=="parent"{print \$2}')"
+parent="\$(ORCHESTRA_FROM_HOOK=1 orchestra workspace whoami 2>/dev/null | awk '\$1=="parent"{print \$2}')"
 case "\$parent" in ""|none) exit 0 ;; esac
 guide="\$(dirname "\${ORCHESTRA_EVENTS_DIR:-\$HOME/.orchestra/events}")/fieldguide/\$parent.md"
 [ -s "\$guide" ] || exit 0

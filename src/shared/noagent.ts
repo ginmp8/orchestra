@@ -4,7 +4,7 @@
 import { childEnv } from './child-env.ts';
 
 /** The env a no-agent command is NEVER allowed to inherit from the app's own env (an app started from an agent shell would hand over ITS identity). */
-const IDENTITY_ENV = ['ORCHESTRA_EVENTS_DIR', 'ORCHESTRA_SOCK', 'ORCHESTRA_WS_ID', 'ORCHESTRA_WS_ID_IDENTITY', 'ORCHESTRA_SESSION_KEY', 'ORCHESTRA_RUN_ID'] as const;
+const IDENTITY_ENV = ['ORCHESTRA_EVENTS_DIR', 'ORCHESTRA_SOCK', 'ORCHESTRA_WS_ID', 'ORCHESTRA_WS_ID_IDENTITY', 'ORCHESTRA_SESSION_KEY', 'ORCHESTRA_RUN_ID', 'ORCHESTRA_BOUCLE_WS'] as const;
 
 /** Refusal names (`[name] …`). */
 export const NOAGENT_REFUSALS = ['noagent-no-display', 'noagent-not-noagent', 'noagent-no-command', 'noagent-bad-command'] as const;
@@ -40,7 +40,7 @@ export function noDisplayRefusal(env: Record<string, string | undefined>, platfo
 export function noAgentCommandEnv(i: { base: Record<string, string | undefined>; scriptEnv: Record<string, string>; sock: string; wsId: string; key: string; runId: string }): Record<string, string> {
   const env = childEnv(i.base);
   for (const k of IDENTITY_ENV) delete env[k];
-  return { ...env, ...i.scriptEnv, ORCHESTRA_SOCK: i.sock, ORCHESTRA_WS_ID: i.wsId, ORCHESTRA_SESSION_KEY: i.key, ORCHESTRA_RUN_ID: i.runId };
+  return { ...env, ...i.scriptEnv, ORCHESTRA_SOCK: i.sock, ORCHESTRA_WS_ID: i.wsId, ORCHESTRA_SESSION_KEY: i.key, ORCHESTRA_RUN_ID: i.runId, ORCHESTRA_BOUCLE_WS: i.wsId }; // #1045: its own commands count as the host's
 }
 
 /** What the host keeps per no-agent command to know, across an app restart, that it is the SAME process (pid reuse never counts). */

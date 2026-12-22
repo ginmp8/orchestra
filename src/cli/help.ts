@@ -9,6 +9,7 @@ import { ACCEPTANCE_USAGE } from './fanout-acceptance.ts';
 import { CLOSEOUT_USAGE } from './fanout-closeout.ts';
 import { CHECK_USAGE } from './fanout-check.ts';
 import { HOSTD_USAGE } from './hostd-cmd.ts';
+import { FEATURE_USAGE } from './feature-cmd.ts';
 import { ROUTE_NOUNS, VERB_ROUTES, isRoutedVerb } from '../shared/cli-verb-routes.ts';
 import { renderGrammarOverview, renderNounsLine } from '../shared/cli-grammar.ts';
 import { CLI_REGISTRY, type CliRegistryEntry } from '../shared/cli-registry.ts';
@@ -28,6 +29,7 @@ const GROUPS = [
   'Emergency messaging',
   'Structure',
   'Tickets',
+  'Feature report',
   'Browser',
   'Slack',
   'Accounts',
@@ -62,6 +64,13 @@ A renamed workspace shows its previous name as 'ex-<previous>' (an 'ex' column
 beside the branch; absent while no peer was renamed) — an old ledger or message
 reference still finds it.
   --stats   also show each peer's committed diff vs its base`,
+  },
+  // ── Feature report ────────────────────────────────────────────────────
+  {
+    name: 'feature',
+    group: 'Feature report',
+    summary: 'Which features are used, by whom, and which fail (`feature report`)',
+    detail: FEATURE_USAGE,
   },
   // ── Browser ───────────────────────────────────────────────────────────
   {

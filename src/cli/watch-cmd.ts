@@ -53,7 +53,8 @@ export function openWatchStream(body: Record<string, unknown>, env: NodeJS.Proce
             res.on('end', () => {
               try {
                 const j = JSON.parse(data) as { error?: string };
-                reject(new Error(j.error ?? `watch refused (HTTP ${res.statusCode})`));
+                // `refused` = the host said no in its own words (#1045 counts it apart from a broken stream).
+                reject(Object.assign(new Error(j.error ?? `watch refused (HTTP ${res.statusCode})`), { refused: (j as { failed?: boolean }).failed !== true }));
               } catch {
                 reject(new Error(`watch refused (HTTP ${res.statusCode}): ${data.slice(0, 200)}`));
               }
@@ -99,6 +100,8 @@ export interface WatchCmdIo {
   out: (s: string) => void;
   err: (s: string) => void;
   open?: (body: Record<string, unknown>) => Promise<WatchStream>;
+  /** #1045: the command ends non-zero because it was REFUSED (usage, host said no), not because something broke. */
+  refused?: () => void;
   /** The caller's session identity (the host vouches it); absent for a human's shell. */
   identity?: () => { id?: string; key?: string };
 }
@@ -116,20 +119,29 @@ function takeFlag(args: string[], name: string): string | undefined | null {
   return v === undefined || v.startsWith('--') ? null : v;
 }
 
+/** A usage refusal: print, mark, exit 1. */
+const usage = (io: WatchCmdIo, message: string): number => (io.refused?.(), io.err(message), 1);
+/** The stream could not be opened: the host's own refusal is marked, a transport failure is not. */
+const unopened = (io: WatchCmdIo, e: unknown): number => {
+  if ((e as { refused?: boolean }).refused) io.refused?.();
+  io.err(`${e instanceof Error ? e.message : String(e)}\n`);
+  return 1;
+};
+
 /** `watch`: prints one NDJSON line per push; resolves with the exit code when the stream ends or `stop` aborts it. */
 export async function runWatch(argv: string[], io: WatchCmdIo, stop?: AbortSignal): Promise<number> {
   const args = [...argv];
   const ws = takeFlag(args, '--ws');
-  if (ws === null) return (io.err('orchestra watch: --ws needs a workspace\n'), 1);
+  if (ws === null) return usage(io, 'orchestra watch: --ws needs a workspace\n');
   const json = args.includes('--json');
   const words = args.filter((a) => a !== '--json');
   const bad = words.find((a) => a.startsWith('--'));
-  if (bad) return (io.err(`orchestra watch: unknown option ${bad}\n`), 1);
+  if (bad) return usage(io, `orchestra watch: unknown option ${bad}\n`);
   let stream: WatchStream;
   try {
     stream = await (io.open ?? openWatchStream)({ ...(io.identity ?? envIdentity)(), subscriptions: words, ...(ws ? { ws } : {}) });
   } catch (e) {
-    return (io.err(`${e instanceof Error ? e.message : String(e)}\n`), 1);
+    return unopened(io, e);
   }
   void json; // the stream IS NDJSON: --json is accepted, never needed
   if (stop?.aborted) return (stream.close(), 0); // Ctrl-C during the connect
@@ -155,21 +167,21 @@ export async function runAgentWait(argv: string[], io: WatchCmdIo): Promise<numb
   const forRaw = takeFlag(args, '--for');
   const timeoutRaw = takeFlag(args, '--timeout');
   const bad = args.find((a) => a.startsWith('--'));
-  if (bad) return (io.err(`orchestra agent wait: unknown option ${bad}\n${AGENT_USAGE}\n`), 1);
+  if (bad) return usage(io, `orchestra agent wait: unknown option ${bad}\n${AGENT_USAGE}\n`);
   const target = args[0];
-  if (!target || args.length > 1) return (io.err(`orchestra agent wait: needs exactly one target workspace (never defaults to yourself)\n${AGENT_USAGE}\n`), 1);
-  if (!forRaw || !isWaitState(forRaw)) return (io.err(`orchestra agent wait: --for must be one of ${WAIT_STATES.join(', ')}\n${AGENT_USAGE}\n`), 1);
+  if (!target || args.length > 1) return usage(io, `orchestra agent wait: needs exactly one target workspace (never defaults to yourself)\n${AGENT_USAGE}\n`);
+  if (!forRaw || !isWaitState(forRaw)) return usage(io, `orchestra agent wait: --for must be one of ${WAIT_STATES.join(', ')}\n${AGENT_USAGE}\n`);
   const want: WaitState = forRaw;
   let timeoutMs: number | null = null;
   if (timeoutRaw !== undefined) {
     timeoutMs = timeoutRaw === null ? null : parseDuration(timeoutRaw);
-    if (timeoutMs === null) return (io.err(`orchestra agent wait: --timeout must be a positive duration (500ms, 30s, 5m, 1h)\n`), 1);
+    if (timeoutMs === null) return usage(io, `orchestra agent wait: --timeout must be a positive duration (500ms, 30s, 5m, 1h)\n`);
   }
   let stream: WatchStream;
   try {
     stream = await (io.open ?? openWatchStream)({ ...(io.identity ?? envIdentity)(), subscriptions: [...WAIT_SUBSCRIPTIONS], ws: target });
   } catch (e) {
-    return (io.err(`${e instanceof Error ? e.message : String(e)}\n`), 1);
+    return unopened(io, e);
   }
   let timedOut = false;
   const timer = timeoutMs === null ? null : setTimeout(() => ((timedOut = true), stream.close()), timeoutMs);
@@ -187,7 +199,7 @@ export async function runAgentWait(argv: string[], io: WatchCmdIo): Promise<numb
         continue;
       }
       if (lineReaches(want, l as unknown as WatchLine)) return (finish(), reached(io, json, wsId, want, false));
-      if (lineRemoved(l as unknown as WatchLine)) return (finish(), io.err(`orchestra agent wait: ${wsId} was removed before it was ${want}\n`), 1);
+      if (lineRemoved(l as unknown as WatchLine)) return (finish(), io.refused?.(), io.err(`orchestra agent wait: ${wsId} was removed before it was ${want}\n`), 1);
     }
   } catch (e) {
     if (!timedOut) return (finish(), io.err(`orchestra agent wait: the stream broke: ${e instanceof Error ? e.message : String(e)}\n`), 1);
