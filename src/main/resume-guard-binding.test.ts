@@ -236,8 +236,8 @@ test('#179: sdkRestart replaces the raw turnGate refusal with decideRestartGuard
 });
 
 test('F3: recoverPendingPrompts COALESCES concurrent calls (no double opening-prompt delivery)', () => {
-  // reviewer-restart F3: sdkRestart's 'fresh' path, the watchdog's recycleSession,
-  // and the structured-view open path all call recoverPendingPrompts; two racing
+  // reviewer-restart F3: sdkRestart's 'fresh' path and the watchdog's recycleSession
+  // both call recoverPendingPrompts; two racing
   // callers each read ws.sdkPendingPrompts then drain it, so both could resend the
   // same opening prompt (a TOCTOU double-delivery). The exported entry must
   // coalesce onto ONE in-flight run (same idiom as `ensuring`), so a second caller

@@ -290,7 +290,7 @@ rigs that strip `ORCHESTRA_*` set `off` (else one root per scratch home). Linux 
   brief reaches the CLI **once**. That dedupe is opt-in (`dedupeOpeningBrief`: only spawn / Restart's own `sdkStartAndDeliverResult(…,
   { openingBrief: true })`), so a user's identical message is never swallowed. An INTENTIONAL end of a session that never delivered the brief
   (stop, Restart, boot-wedge recycle, hibernate) KEEPS its pending-prompt copy — Restart-fresh (`recoverPendingPrompts`) and
-  `recycleSession` re-read it to redeliver; only a crash drops it. The view-open recovery (`recoverPendingPromptsInner`) sends that copy
+  `recycleSession` re-read it to redeliver; only a crash drops it. That recovery (`recoverPendingPromptsInner`) sends the copy
   with the same dedupe when its text is `lastTask` (r4), so it and a racing wake's claim are ONE delivery. `session.owedBrief` is dropped when the CLI speaks before any claim (a keeper reattach). Start
   errors that predate a session are cleared at its first non-error output (`clearStaleStartErrors`); the bus-wake roster skips a kept
   child that `startKeepsFailing` — owed + a failed start, or the SAME error `START_FAIL_STREAK` (3) times in a row within
@@ -382,8 +382,8 @@ to run; the reader keeps its pending lot → delivered after release, `orchestra
 wake-roster.ts) · **parked-prompt flush** (`flushQueuedPrompts`, prompt-queue.ts: timer flush only — "Send now"/`force` passes — held BEFORE the queue is cleared) · **usage-limit
 auto-resume** (`resumeUsageLimited(now, only?)`: held before the budget, the marker clear and the re-mark; the release re-runs THIS member only) · **peer message to a stopped member**
 (`dispatchMessageRequest`: parked in the inbox, honest `delivery:'inbox'`; the queue wakes the member with a content-free prompt and the inbox HOOK drains the block at session start —
-nothing re-releases it; a failed park withdraws only the `'message'` site, `dropWakeSite`) · **view-open recovery** (`agentSdkHistory`, api-handlers.ts: pending prompts resent to a
-sleeping member). A held-SPAWN child is no longer started by a bus message (it used to bypass the hold). NOT gated: watchdog `recycleSession`, Reprise starts
+nothing re-releases it; a failed park withdraws only the `'message'` site, `dropWakeSite`). Opening a view starts nothing (it never re-sends a prompt).
+A held-SPAWN child is no longer started by a bus message (it used to bypass the hold). NOT gated: watchdog `recycleSession`, Reprise starts
 (replace a running session / human or Pause lift), `--detached` spawns. **Keeper-resident members are never held** (review F1): after an app relaunch a member's CLI can live on in its
 detached keeper while the in-memory session is absent (reattach is lazy) — its wake only REATTACHES (no new process). `keeperResident` (admission-wake.ts: `probeKeeper` running AND
 `everStarted !== false` AND not `shuttingDown` — the never-started / dying cases are killed + respawned by the attach path, i.e. a real START, so they ARE held) is consulted only when the wake

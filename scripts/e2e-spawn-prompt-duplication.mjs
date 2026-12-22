@@ -30,6 +30,8 @@
 //                    is the must-FAIL-if-broken arm — it proves the rig can
 //                    observe a recovery, so `deliveries === 1` in arm 1 is a
 //                    real finding and not a rig that never recovers anything.
+//   open_after_quit / open_while_live — what OPENING A PANE does since the view-open re-send was removed: an entry of a
+//                    previous app run is forgotten, NEVER sent; one this run still holds stays (a wedged start needs it).
 //   control_ran    — the prompt is in the transcript AND no session holds it
 //                    (it ran, then the app quit): no resend, insurance cleared.
 //                    Proves the pass still distinguishes "already done" from
@@ -60,6 +62,8 @@ const ARMS = {
   exactly_once: { liveSession: true, completeTurns: true, transcriptHasIt: false, expectDeliveries: 1, expectPendingAfter: 0 },
   control_quit: { liveSession: false, completeTurns: true, transcriptHasIt: false, expectDeliveries: 1, expectPendingAfter: 0 },
   control_ran:  { liveSession: false, completeTurns: true, transcriptHasIt: true,  expectDeliveries: 0, expectPendingAfter: 0 },
+  open_after_quit: { viewOpen: true, liveSession: false, completeTurns: true, transcriptHasIt: false, expectDeliveries: 0, expectPendingAfter: 0 },
+  open_while_live: { viewOpen: true, liveSession: true, completeTurns: false, transcriptHasIt: false, expectDeliveries: 1, expectPendingAfter: 1 },
   // SLOW INIT: no turn ever completes, so the brief stays queued. Deliveries
   // cannot discriminate here (a parked duplicate is never yielded), so this arm
   // asserts on the INSURANCE instead: the entry must SURVIVE the recovery pass,
@@ -179,13 +183,14 @@ const briefBubbles = () =>
 const deliveriesAfterSend = briefBubbles();
 const pendingAfterSend = (store.getWorkspace(WS_ID)?.sdkPendingPrompts ?? []).length;
 
-// ── Step 2: the pane mounts -> agentSdkHistory -> recoverPendingPrompts ────
+// ── Step 2: a restart's recovery (recoverPendingPrompts), or a pane opening (forgetPreviousRunPrompts) ────
 // `history` is EMPTY: the CLI has not written the user line yet (slow init).
 // In control_ran the transcript DOES carry it, as it would after the turn ran.
 const history = arm.transcriptHasIt
   ? [{ type: 'user-message', seq: 1, at: Date.now(), text: BRIEF }]
   : [];
-await sdk.recoverPendingPrompts(WS_ID, history);
+if (arm.viewOpen) await sdk.forgetPreviousRunPrompts(WS_ID);
+else await sdk.recoverPendingPrompts(WS_ID, history);
 await new Promise((r) => setTimeout(r, 400));
 
 clearInterval(keepalive);

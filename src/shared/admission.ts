@@ -6,7 +6,7 @@
 // and a turn sent to an already-running member are never a held start. Held starts are released coordinators first, then in arrival
 // order, ONE at a time, each release preceded by a fresh reading (`mayReleaseOneStart`). Kinds held here: spawn (its brief stays owed),
 // restart, and (#287) WAKE — every automatic start of a SLEEPING fleet member (bus réveil, parked-prompt flush, usage-limit auto-resume,
-// a peer message to a stopped member, a view-open recovery): its durable pending state is untouched, the site skips it, the queue releases it.
+// a peer message to a stopped member): its durable pending state is untouched, the site skips it, the queue releases it.
 
 import type { MemoryGuardSnapshot } from './memory-guard.ts';
 

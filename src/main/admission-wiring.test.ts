@@ -228,8 +228,9 @@ test('#287 peer message: a stopped fleet target is parked in the inbox (honest `
   assert.doesNotMatch(ws, /releaseAllInboxBlocks|HELD_MESSAGE_DRAIN_GRACE_MS/, 'no re-release of the parked block: the inbox hook drains it, a 2nd delivery would duplicate it');
 });
 
-test('#287 recovery: the VIEW-OPEN recovery holds when it would resend pending prompts to a sleeping fleet member; the recycle/restart callers are NOT gated (they replace a running session — net 0)', () => {
-  assert.match(api, /if \(w && \(w\.sdkPendingPrompts \?\? \[\]\)\.length > 0 && \(await wakeHeldForMemory\(w, recoverNow, \{ site: 'recovery', reenters: false \}\)\)\) return;/);
+test('#287 recovery: opening a view never re-sends a prompt, so it starts no process and needs no hold; the recycle/restart callers are NOT gated (they replace a running session — net 0)', () => {
+  assert.match(api, /await sdkAttachIfDetached\(wsId\);\n\s*await forgetPreviousRunPrompts\(wsId\);/);
+  assert.doesNotMatch(api, /recoverPendingPrompts/);
   const sdk = read('src/main/agent-sdk.ts');
   assert.doesNotMatch(sdk, /admission/i, 'agent-sdk.ts (the B5 / D1.6 serialized seam) is untouched');
   assert.doesNotMatch(read('src/main/session-watchdog.ts'), /admission/i);

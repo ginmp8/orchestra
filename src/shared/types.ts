@@ -182,13 +182,10 @@ export interface Workspace {
    *  the next session start. */
   sdkRewindCut?: string;
   /** Prompts SENT to the structured session whose turn has not completed yet
-   *  (appended by sdkSend, cleared at turn-end). Insurance against the
-   *  quit-right-after-send wedge: if the app quits before the CLI actually
-   *  RUNS the turn (session init orphaned → keeper's initGrace kills the CLI),
-   *  the prompt would otherwise vanish — it lived only in the CLI's internal
-   *  queue and the quit app's memory. On the next structured-view open,
-   *  `recoverPendingPrompts` (agent-sdk.ts) re-sends any entry the on-disk
-   *  transcript does not contain.
+   *  (appended by sdkSend, cleared at turn-end). When a wedged session is
+   *  RESTARTED, `recoverPendingPrompts` (agent-sdk.ts) re-sends any entry the
+   *  on-disk transcript does not contain. Opening a pane never re-sends:
+   *  it forgets a previous run's entries (`forgetPreviousRunPrompts`).
    *
    *  ENTRIES CARRY A STABLE KEY, NOT BARE TEXT (issue #57). Consumption used to
    *  be decided by text-matching these strings against the backfilled

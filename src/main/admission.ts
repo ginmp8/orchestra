@@ -68,7 +68,7 @@ export interface WakeGateArgs {
   /** No live session / PTY: this wake would START a process. A wake of a LIVE member is a plain turn — never held. */
   sleeping: boolean;
   coordinator: boolean;
-  /** Which wake site this is ('sweep' | 'flush' | 'resume' | 'message' | 'recovery'): ONE retry per site per member is kept, so two sites holding the same
+  /** Which wake site this is ('sweep' | 'flush' | 'resume' | 'message'): ONE retry per site per member is kept, so two sites holding the same
    *  member never overwrite each other (pre-review r1 M2). */
   site: string;
   /** Run the site's NORMAL path again (it re-enters `holdWake`, which then consumes the permit and lets it through). Must resolve when the

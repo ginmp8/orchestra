@@ -149,7 +149,7 @@ import {
   sdkListModels,
   sdkStopMany,
   sdkAttachIfDetached,
-  recoverPendingPrompts,
+  forgetPreviousRunPrompts,
 } from './agent-sdk';
 import { log, revealLogs, getLogFile, getLogLevel, scoped } from './logger';
 import * as browserPanel from './browser-panel';
@@ -168,7 +168,6 @@ import { getVagueDelays, setVagueDelays } from './vague-delays-setting.ts';
 import { accesMobileView, regenerateAccesMobileToken, setAccesMobileSettings } from './acces-mobile-host.ts';
 import { setSlackBotSettings, setSlackBotToken, slackBotSettingsView } from './slack-host.ts';
 import { markWorkspaceSeen } from './mark-seen.ts';
-import { wakeHeldForMemory } from './admission-wake';
 import { normalizeEffortDefaults, EFFORT_LEVELS } from '../shared/effort-defaults.ts';
 import { sandboxPausedMessage } from '../shared/sandbox-pause.ts';
 import { decideRename } from '../shared/naming-policy.ts';
@@ -988,20 +987,14 @@ export const apiHandlers: ApiHandlerTable = {
     // Opening a structured view is the LAZY reattach point: if this
     // workspace's CLI outlived a previous app run in a detached keeper
     // (keeper-client.ts), rebuild the session around it now so the in-flight
-    // turn streams live again. Then replay any prompt that was sent before a
-    // quit but never ran (recoverPendingPrompts) — SEQUENCED after the attach
-    // so the resend can't race the attach's session start. Fire-and-forget —
+    // turn streams live again. A prompt of a previous run is never re-sent, only
+    // forgotten. Fire-and-forget —
     // the backfill result below paints the on-disk transcript either way, and
     // attach/replay events layer on top.
     void (async () => {
       await sdkAttachIfDetached(wsId);
-      // #287 Admission: a recovery that would RESEND pending prompts to a SLEEPING FLEET member STARTS its process — under low memory it WAITS (the pending prompts
-      // stay durable in `sdkPendingPrompts`; the queue re-runs the recovery when the member's turn comes). Attaching to a CLI that already runs is not a start.
-      const recoverNow = async (): Promise<void> => recoverPendingPrompts(wsId, await sdkHistory(wsId));
-      const w = store.getWorkspace(wsId);
-      if (w && (w.sdkPendingPrompts ?? []).length > 0 && (await wakeHeldForMemory(w, recoverNow, { site: 'recovery', reenters: false }))) return;
-      await recoverPendingPrompts(wsId, events);
-    })().catch((err) => log.warn(`agent:sdkHistory attach/recover failed for ${wsId}`, err));
+      await forgetPreviousRunPrompts(wsId);
+    })().catch((err) => log.warn(`agent:sdkHistory attach failed for ${wsId}`, err));
     return events;
   },
 

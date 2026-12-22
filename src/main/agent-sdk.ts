@@ -3049,12 +3049,9 @@ export async function sdkSend(
   // carry (context prefix included). Bounded — this is a dedupe window, not a log.
   session.recentEchoes.push(sendText);
   if (session.recentEchoes.length > 8) session.recentEchoes.shift();
-  // Insurance for the quit-right-after-send window: until this turn COMPLETES
-  // (cleared in consume() at the result), the raw prompt is persisted on the
-  // workspace. If the app quits before the CLI ever runs the turn (session
-  // init orphaned → the keeper's initGrace kills the CLI), the prompt would
-  // otherwise exist nowhere — recoverPendingPrompts re-sends it on the next
-  // structured-view open. Raw `text`, not sendText: a replay must not carry a
+  // Insurance for a wedged start: until this turn COMPLETES (cleared in
+  // consume() at the result), the raw prompt is persisted on the workspace, so
+  // a restart of the wedged session (recoverPendingPrompts) can re-send it. Raw `text`, not sendText: a replay must not carry a
   // stale local-command context prefix.
   //
   // The entry carries a STABLE KEY (issue #57): consumption is decided by
@@ -3082,6 +3079,7 @@ export async function sdkSend(
       text,
       ...(peerOrigin ? { peer: { from: peerOrigin.from, name: peerOrigin.name } } : {}),
     };
+    sentThisRun.add(entry.id);
     await appendPendingPrompt(wsId, entry);
   }
   session.pump?.();
@@ -3201,7 +3199,7 @@ function dequeueUnstartedTurn(wsId: string, uuid: string): void {
   rollbackWakeForWithdrawnTurn(wsId, withdrawnText);
   // Drop the crash-recovery insurance for this turn as well, exactly as a tray
   // cancel does. The caller is about to park this message in the durable inbox;
-  // leaving it in `sdkPendingPrompts` too would replay it on the next open —
+  // leaving it in `sdkPendingPrompts` too would replay it at a restart —
   // a THIRD copy of a message we just decided not to deliver once.
   void dropPendingPrompt(wsId, withdrawnText);
   emitQueueUpdate(session);
@@ -3419,10 +3417,9 @@ export async function sdkAttachIfDetached(wsId: string): Promise<boolean> {
   if (probe.everStarted === false) {
     // The CLI never ran a turn — it's still in (likely orphaned) session init,
     // which a dead client wedges for ~60s (docs/spikes/keeper-findings.md
-    // follow-up). Attaching would only inherit the wedge: kill it and let the
-    // pending-prompt recovery start a FRESH session that runs immediately.
-    // AWAITED — the recovery's respawn follows right behind, and racing a
-    // dying keeper bridged a fresh query onto the SIGTERM'd child in testing.
+    // follow-up). Attaching would only inherit the wedge: kill it, the next send
+    // starts a FRESH session. AWAITED — a send racing a dying keeper bridged a
+    // fresh query onto the SIGTERM'd child in testing.
     log.info(`agent-sdk: keeper for ${wsId} holds a never-started CLI — killing instead of attaching`);
     await killKeeper(wsId);
     return false;
@@ -3437,24 +3434,35 @@ export async function sdkAttachIfDetached(wsId: string): Promise<boolean> {
   }
 }
 
-/** Re-send prompts that were sent before a quit but never actually RAN.
+/** Entries sent by THIS process: only an older one is a leftover of a previous app run. */
+const sentThisRun = new Set<string>();
+
+/** Opening a pane never re-sends a prompt: the leftovers of a previous run are forgotten (they would keep the workspace
+ *  « active » and come back at a later restart). A turn still running in a reattached CLI already has its prompt. */
+export async function forgetPreviousRunPrompts(wsId: string): Promise<void> {
+  await mutatePendingPrompts(wsId, (pending) => {
+    const keep = pending.filter((p) => sentThisRun.has(p.id));
+    if (keep.length === pending.length) return null;
+    log.info(`agent-sdk: forgot ${pending.length - keep.length} prompt(s) of a previous run for ${wsId}`);
+    return keep;
+  });
+}
+
+/** Re-send prompts whose turn never RAN, for a RESTART of a wedged / stalled session only (sdkRestart, the watchdog's
+ *  recycle) — opening a pane never re-sends (`forgetPreviousRunPrompts`).
  *
  *  `ws.sdkPendingPrompts` holds every prompt whose turn hasn't completed (set
- *  in sdkSend, cleared at the result in consume()). On structured-view open,
- *  any entry the on-disk transcript does NOT contain as user text was lost in
- *  the quit-right-after-send window (the CLI queued it during init and the
- *  keeper's initGrace reaped that CLI) — re-send it so the user's message
+ *  in sdkSend, cleared at the result in consume()). Any entry the on-disk
+ *  transcript does NOT contain as user text is re-sent so the user's message
  *  reappears, with the normal echo restoring the bubble, the Working
  *  indicator, and the status dot. Entries the transcript DOES contain simply
  *  clear (the turn ran — possibly to completion while the app was closed).
- *  Runs AFTER sdkAttachIfDetached so a resend can never race the attach's
- *  session start.
  *
  *  Entries the LIVE session still holds are skipped (issue #112) — see
  *  `partitionLivePrompts`. */
 /** In-flight recoverPendingPrompts promises, keyed by wsId (reviewer-restart F3).
- *  Two callers can race the same recovery — the structured-view open path, the
- *  watchdog's recycleSession, and (new) sdkRestart's never-started 'fresh' path.
+ *  Two callers can race the same recovery — the watchdog's recycleSession and
+ *  sdkRestart's never-started 'fresh' path.
  *  Each reads `ws.sdkPendingPrompts` (line below) then drains it via
  *  `keepOnlyPendingPrompts`; if both read BEFORE either drain persists, both
  *  resend the same opening prompt (a TOCTOU double-delivery). Coalesce concurrent

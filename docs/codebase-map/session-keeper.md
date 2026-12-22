@@ -179,9 +179,12 @@ completion, relaunch reattach + transcript, explicit-stop kill).
     the same. `killKeeper` resolves only once the keeper PROCESS is dead.
   - **`ws.sdkPendingPrompts`** (types.ts): every sent prompt persists until
     its turn's `result` (set in `sdkSend`, cleared in `consume()`).
-    `recoverPendingPrompts` (agent-sdk.ts, called from the `agentSdkHistory`
-    handler AFTER `sdkAttachIfDetached` so the resend can't race the attach)
-    re-sends any entry the on-disk transcript lacks — the normal echo
+    **Opening a pane NEVER re-sends**: the `agentSdkHistory` handler calls `forgetPreviousRunPrompts`, which drops the
+    entries of a previous run. The old view-open re-send misfired 4 times out of 4 in 13 days of logs (renamed slash
+    command; prompt further back than the 4 MB `sdkHistory` reads). Accepted cost: a prompt sent just before a quit,
+    before the CLI took it, is lost.
+    `recoverPendingPrompts` (agent-sdk.ts) now serves only a RESTART of a wedged / stalled session (`sdkRestart`, the
+    watchdog's `recycleSession`): it re-sends any entry the on-disk transcript lacks — the normal echo
     restores the bubble, `running`, and the status dot. Entries the
     transcript covers just clear (the turn ran, possibly detached).
     ⚠️ **Consumption is decided by IDENTITY, not by text (issue #57 fault a).**
@@ -198,7 +201,7 @@ completion, relaunch reattach + transcript, explicit-stop kill).
     rendered body). `pendingPromptKey` normalizes BOTH sides to the inner body
     so the match survives that rewrite; legacy `string[]` stores migrate via
     `normalizePendingPrompts`. The key also drops a slash command's qualifier: `/implement` typed is recorded as
-    `/<plugin>:implement`, and without that the prompt was re-sent at every app start that found its turn unfinished.
+    `/<plugin>:implement`, and without that a restart re-sends a prompt that ran.
     ⚠️ **`key` is a TRANSCRIPT-MATCHING key, not an identity — entries also
     carry a per-send `id`, and consumption is counted as a MULTISET**
     (`countConsumedKeys` + `filterUnconsumedPrompts`). Because the key is
@@ -579,8 +582,8 @@ The discriminator is transcript-exists (not the live `firstMessageSeen`, which i
 unavailable at ensureSession time). Redelivery of the opening prompt on a
 fresh-start always routes through `recoverPendingPrompts` (the #174 seam) — never
 a parallel path. `recoverPendingPrompts` is a thin COALESCING wrapper over
-`recoverPendingPromptsInner` (reviewer-restart F3): the open path, the watchdog's
-`recycleSession`, and the never-started restart can race the same recovery, so an
+`recoverPendingPromptsInner` (reviewer-restart F3): the watchdog's
+`recycleSession` and the never-started restart can race the same recovery, so an
 in-flight `Map<wsId, Promise>` dedups them (same idiom as `ensuring`) — no double
 opening-prompt delivery. Guards: `shared/resume-guard.test.ts` (decision, both
 arms + the remote composition) + `main/resume-guard-binding.test.ts` (each seam is

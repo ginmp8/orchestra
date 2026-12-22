@@ -32,7 +32,7 @@ export async function wakeHeldForMemory(
   ws: Workspace,
   retry: () => Promise<unknown>,
   opts: {
-    /** 'flush' | 'resume' | 'message' | 'recovery' — one retry per site per member is kept (the bus sweep registers as 'sweep' itself). */
+    /** 'flush' | 'resume' | 'message' — one retry per site per member is kept (the bus sweep registers as 'sweep' itself). */
     site: string;
     stillOwed?: () => boolean;
     /** The retry re-enters `wakeHeldForMemory` (consumes the permit): default true. false for a retry that starts the member directly. */
