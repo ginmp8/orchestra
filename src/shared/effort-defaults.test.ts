@@ -6,6 +6,7 @@ import {
   effortForNewWorkspace,
   normalizeEffortDefaults,
   parseEffortArg,
+  pinAfterSlashCommand,
 } from './effort-defaults.ts';
 
 const D = { workspace: 'xhigh', spawned: 'low' } as const;
@@ -44,4 +45,15 @@ test('parseEffortArg refuses unknown values (the spawn is refused, never silentl
   for (const v of ['extreme', 'default', 'hi', '1']) assert.equal(parseEffortArg(v), null);
   assert.equal(parseEffortArg(''), null);
   assert.equal(parseEffortArg(undefined), null);
+});
+
+test('pinAfterSlashCommand: a typed /effort moves the pin; nothing else does', () => {
+  assert.equal(pinAfterSlashCommand({ pin: 'high', before: 'high', after: 'low' }), 'low');
+  // Not pinned: the slider follows the live value, the workspace stays unpinned.
+  assert.equal(pinAfterSlashCommand({ pin: undefined, before: 'medium', after: 'low' }), null);
+  // Another command (/cost) under an organization cap: applied differs from the pin but did not move.
+  assert.equal(pinAfterSlashCommand({ pin: 'max', before: 'high', after: 'high' }), null);
+  // Nothing read before: no evidence that the command changed it.
+  assert.equal(pinAfterSlashCommand({ pin: 'high', before: undefined, after: 'low' }), null);
+  assert.equal(pinAfterSlashCommand({ pin: 'high', before: 'high', after: undefined }), null);
 });

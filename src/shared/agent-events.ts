@@ -158,6 +158,8 @@ export interface SdkMessage {
   /** system/init: protocol capabilities the CLI supports, for feature-detecting
    *  control requests (e.g. `interrupt_cancel_queued_v1`). */
   capabilities?: string[];
+  fast_mode_state?: string;
+  fast_mode_disabled_reason?: string;
   /** system/init: version of the CLI process answering (e.g. `2.1.280`). */
   claude_code_version?: string;
   // stream_event:
@@ -591,6 +593,9 @@ export function normalizeSdkMessage(msg: SdkMessage, ctx: NormalizeContext): Age
               : {}),
             ...(Array.isArray(msg.capabilities)
               ? { capabilities: msg.capabilities.filter((c): c is string => typeof c === 'string') }
+              : {}),
+            ...(msg.fast_mode_state === 'on' || msg.fast_mode_state === 'off' || msg.fast_mode_state === 'cooldown'
+              ? { fastModeState: msg.fast_mode_state, ...(msg.fast_mode_disabled_reason ? { fastModeReason: msg.fast_mode_disabled_reason } : {}) }
               : {}),
           }),
         ];
@@ -1497,6 +1502,7 @@ export function foldEvent(session: AgentSession, event: AgentEvent): AgentSessio
         liveOutputChars: next.running ? next.liveOutputChars : 0,
         ...(event.slashCommands !== undefined ? { slashCommands: event.slashCommands } : {}),
         ...(event.mcpServers !== undefined ? { mcpServers: event.mcpServers } : {}),
+        ...(event.fastModeState !== undefined ? { fastModeState: event.fastModeState, fastModeReason: event.fastModeReason } : {}),
       };
 
     case 'block-start': {
@@ -1732,6 +1738,7 @@ export function foldEvent(session: AgentSession, event: AgentEvent): AgentSessio
         ...next,
         ...(event.model !== undefined ? { model: event.model } : {}),
         ...(event.permissionMode !== undefined ? { permissionMode: event.permissionMode } : {}),
+        ...(event.effort !== undefined ? { effort: event.effort ?? undefined } : {}),
       };
 
     case 'session/context':

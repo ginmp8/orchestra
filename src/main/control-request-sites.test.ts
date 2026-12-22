@@ -26,6 +26,8 @@ const ALLOWED: Record<string, string[]> = {
   sdkBackgroundForegroundTasks: ['backgroundTasks'],
   sdkSetModel: ['setModel'],
   sdkSetEffort: ['applyFlagSettings'],
+  sdkSetFastMode: ['applyFlagSettings'],
+  refreshAppliedEffort: ['getSettings'], // automatic (first init, after a slash command) — measured local, 0.3–10 ms
   sdkSetPermissionMode: ['setPermissionMode'],
   sdkReloadSkills: ['reloadSkills'],
   sdkReloadPlugins: ['reloadPlugins'],
@@ -43,7 +45,7 @@ function controlMethods(): Set<string> {
   const dts = fs.readFileSync(path.join(REPO, 'node_modules/@anthropic-ai/claude-agent-sdk/sdk.d.ts'), 'utf8');
   const body = /^export (?:declare )?interface Query [^{]*\{([\s\S]*?)^\}/m.exec(dts)?.[1] ?? '';
   const names = [...body.matchAll(/^\s+([a-zA-Z]+)\(/gm)].map((m) => m[1]);
-  return new Set([...names, 'enableRemoteControl']);
+  return new Set([...names, 'enableRemoteControl', 'getSettings']);
 }
 
 function sourceFiles(dir: string): string[] {

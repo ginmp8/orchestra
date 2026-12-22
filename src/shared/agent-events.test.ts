@@ -1137,6 +1137,27 @@ test('fold: error message is terminal (done: true — no streaming cursor)', () 
   assert.equal(err.done, true);
 });
 
+test('fold: session/update effort sets the live effort, null clears it, and it survives the per-turn init', () => {
+  const init = { at: 1, type: 'session/init', sessionId: 's', model: 'claude-opus-5-6', cwd: '/w', permissionMode: 'default', tools: [] } as const;
+  let s = foldEvent(emptySession('ws'), { seq: 1, ...init });
+  assert.equal(s.effort, undefined);
+  s = foldEvent(s, { seq: 2, at: 1, type: 'session/update', effort: 'medium' });
+  s = foldEvent(s, { seq: 3, ...init });
+  assert.equal(s.effort, 'medium');
+  s = foldEvent(s, { seq: 4, at: 1, type: 'session/update', effort: null });
+  assert.equal(s.effort, undefined);
+});
+
+test('init carries the fast mode state and reason; a later init without a reason drops the old one', () => {
+  const raw = (extra: object) => ({ type: 'system', subtype: 'init', session_id: 's', model: 'claude-fable-5-2', cwd: '/w', permissionMode: 'default', tools: [], ...extra }) as SdkMessage;
+  const c = ctx();
+  const fold = (s: ReturnType<typeof emptySession>, extra: object) => normalizeSdkMessage(raw(extra), c).reduce((acc, e) => foldEvent(acc, e), s);
+  let s = fold(emptySession('ws'), { fast_mode_state: 'off', fast_mode_disabled_reason: 'extra_usage_disabled' });
+  assert.deepEqual([s.fastModeState, s.fastModeReason], ['off', 'extra_usage_disabled']);
+  s = fold(s, { fast_mode_state: 'on' });
+  assert.deepEqual([s.fastModeState, s.fastModeReason], ['on', undefined]);
+});
+
 // ─── session/update reflects a live model/mode switch ────────────────────────
 
 test('fold: session/update overrides the init model without touching messages', () => {

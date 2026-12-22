@@ -97,6 +97,7 @@ export const HOST_API_METHODS: readonly string[] = [
   'agentSdkAnswerableReply',
   'agentSdkSetModel',
   'agentSdkSetEffort',
+  'agentSdkSetFastMode',
   'agentSdkSetPermissionMode',
   'agentSdkSetRemoteControl',
   'agentSdkMcpStatus',

@@ -6,14 +6,27 @@
 
 import type { AgentEffortLevel } from '../../../shared/types';
 import { EFFORT_LEVELS } from '../../../shared/effort-defaults.ts';
+import { modelKey } from './model-util.ts';
 
 /** Slider stops, left (fastest) → right (smartest). Defined in shared so the
  *  defaults dropdown offers the same list. */
 export { EFFORT_LEVELS };
 
-/** The model default when the workspace has no explicit choice (sdk.d.ts:
- *  "`'high'` — Deep reasoning (default)"). */
-export const DEFAULT_EFFORT: AgentEffortLevel = 'high';
+/** The default effort of the current models. */
+export const DEFAULT_EFFORT: AgentEffortLevel = 'medium';
+
+/** Older models whose own default is not {@link DEFAULT_EFFORT} — read from `get_settings` (`applied.effort`), CLI 2.1.355. */
+const OLDER_DEFAULTS: [RegExp, AgentEffortLevel][] = [
+  [/^claude-opus-4-7$/, 'xhigh'],
+  [/^claude-(opus|sonnet)-(4-\d+|5)$/, 'high'],
+  [/^claude-fable-5(-1)?$/, 'high'],
+];
+
+/** The effort a model runs at when nothing is chosen. */
+export function defaultEffortFor(model: string): AgentEffortLevel {
+  const key = modelKey(model);
+  return OLDER_DEFAULTS.find(([re]) => re.test(key))?.[1] ?? DEFAULT_EFFORT;
+}
 
 export const EFFORT_LABELS: Record<AgentEffortLevel, string> = {
   low: 'Low',
@@ -27,7 +40,7 @@ export const EFFORT_LABELS: Record<AgentEffortLevel, string> = {
 export const EFFORT_DESCRIPTIONS: Record<AgentEffortLevel, string> = {
   low: 'Minimal thinking — fastest responses',
   medium: 'Moderate thinking',
-  high: 'Deep reasoning — the default',
+  high: 'Deep reasoning',
   xhigh: 'Deeper reasoning than high',
   max: 'Maximum effort on capable models',
 };

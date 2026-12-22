@@ -135,6 +135,7 @@ import {
   sdkStopTask,
   sdkBackgroundForegroundTasks,
   sdkSetEffort,
+  sdkSetFastMode,
   sdkSetPermissionMode,
   sdkSetRemoteControl,
   sdkMcpStatus,
@@ -358,6 +359,7 @@ export const METHOD_IPC_CHANNELS: Record<keyof ApiHandlerTable, string> = {
   agentSdkAnswerableReply: 'agent:sdkAnswerableReply',
   agentSdkSetModel: 'agent:sdkSetModel',
   agentSdkSetEffort: 'agent:sdkSetEffort',
+  agentSdkSetFastMode: 'agent:sdkSetFastMode',
   agentSdkSetPermissionMode: 'agent:sdkSetPermissionMode',
   agentSdkSetRemoteControl: 'agent:sdkSetRemoteControl',
   agentSdkMcpStatus: 'agent:sdkMcpStatus',
@@ -955,6 +957,11 @@ export const apiHandlers: ApiHandlerTable = {
   agentSdkSetEffort: async (wsId, effort) => {
     if (!EFFORT_LEVELS.includes(effort)) throw new Error(`effort must be one of ${EFFORT_LEVELS.join(' | ')} (got ${String(effort)})`); // #896: a CLI arg is free-form
     await sdkSetEffort(wsId, effort);
+  },
+
+  agentSdkSetFastMode: async (wsId, on) => {
+    if (typeof on !== 'boolean') throw new Error(`fast-mode must be true | false (got ${String(on)})`);
+    await sdkSetFastMode(wsId, on);
   },
 
   agentSdkSetPermissionMode: async (wsId, mode) => {

@@ -2,7 +2,7 @@
 // (no React) so `node --test` can exercise them — AgentControls.tsx imports these
 // and pairs each id with an icon/tint for the AvMenu cards.
 
-import type { AgentModelInfo } from '../../../shared/types';
+import type { AgentFastModeState, AgentModelInfo } from '../../../shared/types';
 
 /** A model the switcher offers as a card, minus the React icon. AgentControls
  *  zips these with icons/tints when building the AvMenu items. */
@@ -14,6 +14,7 @@ export interface ModelChoice {
    *  runtime list (e.g. alias `opus` → `claude-opus-5`). Lets the switcher
    *  match a persisted/live full id against the alias card covering it. */
   resolvedModel?: string;
+  supportsFastMode?: boolean;
 }
 
 /** Model choices offered in the switcher, newest/most-capable first. The live
@@ -21,15 +22,18 @@ export interface ModelChoice {
  *  e.g. the account default resolves to a context-suffixed variant like
  *  `claude-opus-5[1m]`. Ids are the canonical aliases (never date-suffixed). */
 export const MODEL_CHOICES: ModelChoice[] = [
-  { value: 'claude-fable-5-1', label: 'Fable 5.1', description: 'Most capable — hardest work' },
+  { value: 'claude-fable-5-2', label: 'Fable 5.2', description: 'Most capable — hardest work' },
+  { value: 'claude-fable-5-1', label: 'Fable 5.1', description: 'Previous Fable release' },
   { value: 'claude-fable-5', label: 'Fable 5', description: 'Previous Fable release' },
   { value: 'claude-opus-5-6', label: 'Opus 5.6', description: 'Newest Opus' },
   { value: 'claude-opus-5-5', label: 'Opus 5.5', description: 'Previous Opus release' },
   { value: 'claude-opus-5', label: 'Opus 5', description: 'Highly capable — deep work' },
   { value: 'claude-opus-4-8', label: 'Opus 4.8', description: 'Previous Opus release' },
   { value: 'claude-sonnet-5-6', label: 'Sonnet 5.6', description: 'Newest Sonnet — balanced speed and depth' },
+  { value: 'claude-sonnet-5-5', label: 'Sonnet 5.5', description: 'Previous Sonnet release' },
   { value: 'claude-sonnet-5', label: 'Sonnet 5', description: 'Previous Sonnet release' },
-  { value: 'claude-haiku-4-5', label: 'Haiku 4.5', description: 'Fastest — light tasks' },
+  { value: 'claude-haiku-5-5', label: 'Haiku 5.5', description: 'Fastest — light tasks' },
+  { value: 'claude-haiku-4-5', label: 'Haiku 4.5', description: 'Previous Haiku release' },
 ];
 
 /** Models that are **delisted but still served**: the runtime's
@@ -57,20 +61,22 @@ export const EXTRA_MODEL_CHOICES: ModelChoice[] = [
   // Delisted on CLI 2.1.280 (opus → Opus 5.5); `--model claude-opus-5` still served (2026-09-23).
   { value: 'claude-opus-5', label: 'Opus 5', description: 'Previous Opus release' },
   { value: 'claude-opus-4-8', label: 'Opus 4.8', description: 'Previous Opus release' },
+  // Superseded on CLI 2.1.355 (fable → Fable 5.2, haiku → Haiku 5.5); both still served under their own id (2026-12-22).
+  { value: 'claude-fable-5-1', label: 'Fable 5.1', description: 'Previous Fable release' },
   { value: 'claude-fable-5', label: 'Fable 5', description: 'Previous Fable release' },
+  { value: 'claude-haiku-4-5', label: 'Haiku 4.5', description: 'Previous Haiku release' },
 ];
 
 /** Claude Code's short model aliases → the canonical id we hold a card for.
  *  The account default is stored in `settings.json` as an alias (e.g. `opus[1m]`,
  *  `sonnet`), so a base of `opus` must resolve to `claude-opus-5` to reuse its
  *  card. Kept deliberately small — the mapping the CLI ships today (opus → Opus 5.6 and
- *  sonnet → Sonnet 5.6, measured on CLI 2.1.354, 2026-12-22; fable → claude-fable-5-1,
- *  measured on CLI 2.1.257, 2026-09-01). */
+ *  sonnet → Sonnet 5.6, haiku → Haiku 5.5, fable → Fable 5.2, measured on CLI 2.1.355, 2026-12-22). */
 const MODEL_ALIASES: Record<string, string> = {
   opus: 'claude-opus-5-6',
   sonnet: 'claude-sonnet-5-6',
-  haiku: 'claude-haiku-4-5',
-  fable: 'claude-fable-5-1',
+  haiku: 'claude-haiku-5-5',
+  fable: 'claude-fable-5-2',
 };
 
 /** Turn a live row into the label we render: the VERSIONED family name, with no
@@ -119,6 +125,7 @@ export function modelChoicesFrom(models: AgentModelInfo[] | undefined): ModelCho
     label: m.value === 'default' ? m.displayName : versionedLabel(m),
     description: m.description,
     resolvedModel: m.resolvedModel,
+    ...(m.supportsFastMode ? { supportsFastMode: true } : {}),
   }));
   // Append the delisted-but-served cards the live list omits. Guarded by
   // choiceCovers so a model the runtime DOES list is never duplicated — if
@@ -147,7 +154,7 @@ function splitContextSuffix(model: string): { base: string; suffix: string } {
  *  `resolvedModel` is `claude-opus-5[1m]`, so the switcher prepended a
  *  redundant "Account default model" card and checkmarked THAT instead of the
  *  real "Opus (1M context)" row. */
-function modelKey(model: string): string {
+export function modelKey(model: string): string {
   const { base } = splitContextSuffix(model);
   const lower = base.toLowerCase().replace(/-\d{8}$/, ''); // drop a date snapshot
   return MODEL_ALIASES[lower] ?? lower;
@@ -167,6 +174,32 @@ export function choiceCovers(choice: ModelChoice, model: string): boolean {
     return literal(choice.value) === literal(model) || modelKey(choice.resolvedModel) === want;
   }
   return modelKey(choice.value) === want;
+}
+
+/** Whether the live list offers fast mode for `model`. The static fallback never does: it depends on the account. */
+export function modelSupportsFastMode(choices: ModelChoice[], model: string): boolean {
+  return choices.some((c) => c.supportsFastMode === true && choiceCovers(c, model));
+}
+
+const FAST_MODE_REASONS: Record<string, string> = {
+  free: 'it needs a paid plan',
+  extra_usage_disabled: 'extra usage is turned off on this account',
+  model_not_allowed: 'this model is not allowed to use it',
+  not_first_party: 'this API provider does not offer it',
+  disabled_by_env: 'an environment variable turns it off',
+  preference: 'the account does not allow it',
+  network_error: 'its availability could not be checked',
+};
+
+/** The toggle's tooltip: what is asked for, and what the CLI really serves when they differ. */
+export function fastModeTitle(asked: boolean, state: AgentFastModeState | undefined, reason: string | undefined): string {
+  if (!asked) return 'Fast mode is off — same model, faster answers, at a higher price';
+  if (state === 'cooldown') return 'Fast mode is paused after a rate limit — standard speed for now';
+  // `sdk_opt_in_required` is the state from BEFORE the switch: the next turn's init replaces it.
+  if (state === 'off' && reason && reason !== 'sdk_opt_in_required' && reason !== 'pending') {
+    return `Fast mode cannot run: ${FAST_MODE_REASONS[reason] ?? reason}`;
+  }
+  return 'Fast mode is on — billed at a higher price';
 }
 
 /** The model the switcher should display, given the three candidate sources.

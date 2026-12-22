@@ -199,6 +199,7 @@ const api: OrchestraAPI = {
     ipcRenderer.invoke('agent:sdkAnswerableReply', wsId, requestId, answer),
   agentSdkSetModel: (wsId, model) => ipcRenderer.invoke('agent:sdkSetModel', wsId, model),
   agentSdkSetEffort: (wsId, effort) => ipcRenderer.invoke('agent:sdkSetEffort', wsId, effort),
+  agentSdkSetFastMode: (wsId, on) => ipcRenderer.invoke('agent:sdkSetFastMode', wsId, on),
   agentSdkSetPermissionMode: (wsId, mode) =>
     ipcRenderer.invoke('agent:sdkSetPermissionMode', wsId, mode),
   agentSdkSetRemoteControl: (wsId, enabled) =>

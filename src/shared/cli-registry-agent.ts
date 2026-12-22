@@ -36,6 +36,7 @@ export const AGENT_REGISTRY_ENTRIES: readonly CliRegistryEntry[] = [
   entry('model', 'agentSdkSetModel', 'switch the session\'s model (omit = the session default)', [a('model', 'string', true, false)]),
   entry('default-model', 'agentSdkDefaultModel', 'the model a fresh session of this agent would start on', [], read),
   entry('effort', 'agentSdkSetEffort', 'set the reasoning effort (low | medium | high | xhigh | max)', [a('effort', 'string')]),
+  entry('fast-mode', 'agentSdkSetFastMode', 'turn fast mode on / off (true | false): faster answers at a higher price, on the models that have it', [a('on', 'boolean')]),
   entry('permission-mode', 'agentSdkSetPermissionMode', 'set the permission mode (default | acceptEdits | plan | bypassPermissions)', [a('mode', 'string')]),
   entry('remote-control', 'agentSdkSetRemoteControl', 'enable / disable Remote Control for the session (on/off as true/false)', [a('enabled', 'boolean')]),
   // MCP

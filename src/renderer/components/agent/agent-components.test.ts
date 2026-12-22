@@ -34,11 +34,14 @@ import {
   versionedLabel,
   effectiveModel,
   modelChoicesFrom,
+  modelSupportsFastMode,
+  fastModeTitle,
 } from './model-util.ts';
 import {
   EFFORT_LEVELS,
   EFFORT_LABELS,
   DEFAULT_EFFORT,
+  defaultEffortFor,
   effortIndex,
   effortFraction,
   effortAtFraction,
@@ -218,10 +221,10 @@ test('modelChoicesFrom prefers the live runtime list and falls back to the stati
   ];
   const choices = modelChoicesFrom(live);
   // Live rows first and verbatim; the delisted-but-served extras absent from
-  // this list (Opus 5.5, Sonnet 5.5, Opus 4.8, Fable 5) are appended after them.
+  // this list (Opus 5.5, Sonnet 5.5, Opus 4.8, Fable 5.1, Fable 5) are appended after them.
   assert.deepEqual(
     choices.map((c) => c.label),
-    ['Opus 5', 'Haiku 4.5', 'Opus 5.5', 'Sonnet 5.5', 'Opus 4.8', 'Fable 5'],
+    ['Opus 5', 'Haiku 4.5', 'Opus 5.5', 'Sonnet 5.5', 'Opus 4.8', 'Fable 5.1', 'Fable 5'],
   );
   assert.equal(choices[0].resolvedModel, 'claude-opus-5');
 });
@@ -248,7 +251,7 @@ test('modelChoicesFrom appends delisted-but-served extras the live list omits', 
   const relistedValues = modelChoicesFrom(relisted).map((c) => c.value);
   // 4.8's live row wins (no duplicate card); the OTHER extras (not in this
   // list) are appended as the trailing entries.
-  assert.deepEqual(relistedValues, ['opus-4-8-live', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-opus-5', 'claude-fable-5'], 'no duplicate 4.8 card');
+  assert.deepEqual(relistedValues, ['opus-4-8-live', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-opus-5', 'claude-fable-5-1', 'claude-fable-5', 'claude-haiku-4-5'], 'no duplicate 4.8 card');
 
   // Opus 5 is covered by the pre-2.1.280 live rows above → no duplicate card…
   assert.equal(values.filter((v) => v === 'claude-opus-5').length, 0, 'Opus 5 not duplicated when live');
@@ -325,7 +328,7 @@ test('modelChoicesFrom labels cards by version and keeps the default row verbati
   ]);
   assert.deepEqual(
     cards.map((c) => c.label),
-    ['Default (recommended)', 'Opus 5', 'Fable 5', 'Sonnet 5', 'Haiku 4.5', 'Opus 5.5', 'Sonnet 5.5', 'Opus 4.8'],
+    ['Default (recommended)', 'Opus 5', 'Fable 5', 'Sonnet 5', 'Haiku 4.5', 'Opus 5.5', 'Sonnet 5.5', 'Opus 4.8', 'Fable 5.1'],
   );
   // No label may carry context noise.
   for (const c of cards) assert.ok(!/context/i.test(c.label), `${c.label} must not mention context`);
@@ -414,9 +417,6 @@ test('describeLiveModel resolves Claude Code short aliases', () => {
     description: 'Newest Opus',
   });
   assert.equal(describeLiveModel('sonnet').label, 'Sonnet 5.6');
-  assert.equal(describeLiveModel('haiku').label, 'Haiku 4.5');
-  // `fable` resolves to Fable 5.1 since CLI 2.1.257 (measured 2026-09-01).
-  assert.equal(describeLiveModel('fable').label, 'Fable 5.1');
   // Case-insensitive on the alias.
   assert.equal(describeLiveModel('OPUS').label, 'Opus 5.6');
 });
@@ -461,13 +461,63 @@ test('effort track: index/fraction round-trip across all five stops', () => {
   assert.equal(effortIndex('max'), 4);
 });
 
-test('effort defaults: unset/unknown values land on the model default (high)', () => {
-  assert.equal(DEFAULT_EFFORT, 'high');
-  assert.equal(effortIndex(undefined), 2);
+test('effort defaults: unset/unknown values land on the current models default (medium)', () => {
+  assert.equal(DEFAULT_EFFORT, 'medium');
+  assert.equal(effortIndex(undefined), 1);
   // A corrupt persisted value can't park the thumb off-track.
-  assert.equal(effortIndex('turbo' as never), 2);
+  assert.equal(effortIndex('turbo' as never), 1);
   // Degenerate track math (0-width → NaN fraction) degrades to the default.
-  assert.equal(effortAtFraction(Number.NaN), 'high');
+  assert.equal(effortAtFraction(Number.NaN), 'medium');
+});
+
+test('defaultEffortFor: each model shows ITS default (get_settings applied.effort, CLI 2.1.355)', () => {
+  const measured: Record<string, string> = {
+    'claude-opus-5-6': 'medium', 'claude-sonnet-5-6': 'medium', 'claude-haiku-5-5': 'medium', 'claude-fable-5-2[1m]': 'medium',
+    'claude-opus-5-5': 'medium', 'claude-sonnet-5-5': 'medium',
+    'claude-opus-5[1m]': 'high', 'claude-opus-4-8': 'high', 'claude-opus-4-7': 'xhigh', 'claude-fable-5': 'high', 'claude-fable-5-1': 'high',
+    'claude-sonnet-5': 'high', 'claude-sonnet-4-6': 'high',
+  };
+  for (const [model, effort] of Object.entries(measured)) assert.equal(defaultEffortFor(model), effort, model);
+  // An alias reads as the model it points at; an unknown or empty one as a current model.
+  assert.equal(defaultEffortFor('opus[1m]'), 'medium');
+  assert.equal(defaultEffortFor('claude-opus-6'), 'medium');
+  assert.equal(defaultEffortFor(''), 'medium');
+});
+
+test('fast mode is offered only for a model whose live row says so', () => {
+  const live = modelChoicesFrom([
+    { value: 'opus', resolvedModel: 'claude-opus-5-6', displayName: 'Opus', description: 'Opus 5.6 · x' },
+    { value: 'claude-fable-5-2[1m]', resolvedModel: 'claude-fable-5-2', displayName: 'Fable', description: 'Fable 5.2 · x', supportsFastMode: true },
+  ]);
+  assert.equal(modelSupportsFastMode(live, 'claude-fable-5-2'), true);
+  assert.equal(modelSupportsFastMode(live, 'claude-fable-5-2[1m]'), true);
+  assert.equal(modelSupportsFastMode(live, 'claude-opus-5-6'), false);
+  assert.equal(modelSupportsFastMode(live, 'claude-fable-5'), false);
+  assert.equal(modelSupportsFastMode(live, ''), false);
+  // The static fallback list claims nothing: availability is per account.
+  assert.equal(modelSupportsFastMode(modelChoicesFrom([]), 'claude-fable-5-2'), false);
+});
+
+test('fastModeTitle says why a turned-on fast mode is not running fast', () => {
+  assert.match(fastModeTitle(false, 'off', 'sdk_opt_in_required'), /^Fast mode is off/);
+  assert.match(fastModeTitle(true, 'on', undefined), /^Fast mode is on/);
+  assert.match(fastModeTitle(true, 'cooldown', undefined), /rate limit/);
+  assert.match(fastModeTitle(true, 'off', 'extra_usage_disabled'), /extra usage/);
+  // Before the first turn after the switch, the last init still carries the opt-out: not a failure.
+  assert.match(fastModeTitle(true, 'off', 'sdk_opt_in_required'), /^Fast mode is on/);
+});
+
+test('a superseded model still served is offered beside the live row of its family, and never twice', () => {
+  const labels = (haiku: string) => modelChoicesFrom([{ value: 'haiku', resolvedModel: haiku, displayName: 'Haiku', description: '' }]).map((c) => c.label).filter((l) => l.startsWith('Haiku'));
+  assert.deepEqual(labels('claude-haiku-5-5'), ['Haiku 5.5', 'Haiku 4.5']);
+  assert.deepEqual(labels('claude-haiku-4-5-20251001'), ['Haiku 4.5']);
+});
+
+test('static fallback: the current model of each family is offered, and every alias has its card', () => {
+  const values = MODEL_CHOICES.map((c) => c.value);
+  for (const v of ['claude-fable-5-2', 'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5']) assert.ok(values.includes(v), v);
+  assert.equal(new Set(values).size, values.length);
+  assert.deepEqual(['fable', 'opus', 'sonnet', 'haiku'].map((a) => describeLiveModel(a).label), ['Fable 5.2', 'Opus 5.6', 'Sonnet 5.6', 'Haiku 5.5']);
 });
 
 test('effortAtFraction snaps to the nearest stop and clamps overshoot', () => {
@@ -487,7 +537,7 @@ test('stepEffort steps one stop and clamps at the track ends', () => {
   assert.equal(stepEffort('max', 1), 'max');
   assert.equal(stepEffort('low', -1), 'low');
   // Undefined (no persisted choice) steps from the default.
-  assert.equal(stepEffort(undefined, 1), 'xhigh');
+  assert.equal(stepEffort(undefined, 1), 'high');
 });
 
 // ─── rewind helpers ──────────────────────────────────────────────────────────

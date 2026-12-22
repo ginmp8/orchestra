@@ -71,6 +71,7 @@ import {
   type ReloadResult,
 } from '../shared/reload-skills';
 import { withCrossSessionInboundPolicy } from '../shared/cross-session-inbound';
+import { EFFORT_LEVELS, pinAfterSlashCommand } from '../shared/effort-defaults';
 import { coalesceWakeOrderInto, wakeOrderRuns } from '../shared/bus-wake.ts';
 import { rollbackWakeForWithdrawnTurn } from './bus-wake';
 import { syncAccountInheritance } from './account-inherit';
@@ -483,6 +484,9 @@ interface Session {
   capabilities?: string[];
   /** `session/init`'s `slash_commands`, latched like `capabilities` — the phone's `/` menu reads it (sdkSlashCommands). */
   slashCommands?: string[];
+  /** Last effort read from the CLI ({@link refreshAppliedEffort}). */
+  appliedEffort?: AgentEffortLevel;
+  effortRead?: boolean;
   /** `claude_code_version` from the latest `system/init`. The process keeps the
    *  binary it was spawned from (keeper survives app restarts), so this can lag
    *  the `claude` on PATH — see {@link sdkListModels}. */
@@ -783,9 +787,40 @@ function emitFrom(session: Session, msg: SdkMessage): AgentEvent[] {
       session.capabilities = ev.capabilities ?? [];
       if (ev.slashCommands) session.slashCommands = ev.slashCommands; // the phone's `/` menu (sdkSlashCommands)
       emitMemoryWarning(session, ev);
+      if (!session.effortRead) void refreshAppliedEffort(session);
     }
   }
+  // A built-in slash command (`/effort`, `/model`) can move the effort behind Orchestra's back.
+  if (msg.type === 'assistant' && typeof msg.local_command_source === 'string') void refreshAppliedEffort(session, true);
   return emitted;
+}
+
+/** Read the effort the CLI really applies (`get_settings`: local, 0.3–10 ms on CLI 2.1.355) and show it. Covers what the store cannot
+ *  know: the model's default, the user's settings file, an organization cap, a typed `/effort`. Silent on a CLI without it. */
+async function refreshAppliedEffort(session: Session, afterSlashCommand = false): Promise<void> {
+  session.effortRead = true;
+  const q = session.q as unknown as { getSettings?: () => Promise<{ applied?: { effort?: unknown } }> };
+  if (typeof q.getSettings !== 'function') return;
+  let raw: unknown;
+  try {
+    const reply = await Promise.race([
+      q.getSettings(),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('getSettings timed out')), 3000).unref()),
+    ]);
+    raw = reply.applied?.effort;
+  } catch (err) {
+    log.info(`agent-sdk: applied effort unreadable for ${session.wsId}: ${err instanceof Error ? err.message : String(err)}`);
+    return;
+  }
+  if (raw === undefined || sessions.get(session.wsId) !== session) return;
+  const after = EFFORT_LEVELS.find((l) => l === raw);
+  const before = session.appliedEffort;
+  session.appliedEffort = after;
+  if (afterSlashCommand) {
+    const pin = pinAfterSlashCommand({ pin: store.getWorkspace(session.wsId)?.sdkEffort, before, after });
+    if (pin) await persistWorkspacePatch(session.wsId, { sdkEffort: pin });
+  }
+  if (after !== before) emit(session.wsId, stamp(session.ctx, { type: 'session/update', effort: after ?? null }));
 }
 
 /** Emit the oversized-memory warning the CLI shows in its startup banner but
@@ -1926,7 +1961,8 @@ async function ensureSessionInner(wsId: string): Promise<Session> {
       // unaffected. See src/shared/cross-session-inbound.ts for the measurement.
       // `showThinkingSummaries` only changes what a thinking block SHOWS (empty by default since Opus 4.7), never
       // whether the model thinks — unlike `options.thinking`, which would override the user's own setting.
-      settings: withCrossSessionInboundPolicy({ showThinkingSummaries: true }),
+      // `fastMode` is asked for only when the human turned it on: an SDK session never runs fast without that opt-in.
+      settings: withCrossSessionInboundPolicy({ showThinkingSummaries: true, ...(ws.sdkFastMode ? { fastMode: true } : {}) }),
       canUseTool: makeCanUseTool(session) as never,
       // #21 — the other two ways the CLI blocks on a human. Without these a
       // session that hits a dialog or an MCP elicitation stalls with no UI:
@@ -2406,6 +2442,7 @@ async function sessionModels(wsId: string, session: Session): Promise<AgentModel
       resolvedModel: m.resolvedModel,
       displayName: m.displayName,
       description: m.description,
+      ...(m.supportsFastMode ? { supportsFastMode: true } : {}),
     }));
   } catch (err) {
     log.warn(
@@ -2458,6 +2495,7 @@ async function probeRuntimeModels(ws: Workspace, bin: string): Promise<AgentMode
       resolvedModel: m.resolvedModel,
       displayName: m.displayName,
       description: m.description,
+      ...(m.supportsFastMode ? { supportsFastMode: true } : {}),
     }));
   } finally {
     abort.abort();
@@ -4430,6 +4468,7 @@ export async function sdkSetModel(wsId: string, model: string | undefined): Prom
   emit(wsId, stamp(session.ctx, { type: 'session/update', model: model ?? '' }));
   try {
     await session.q.setModel(model);
+    void refreshAppliedEffort(session); // the new model may have another default
   } catch (err) {
     log.warn(`agent-sdk: setModel failed for ${wsId}`, err);
     // The dropdown already shows the NEW value (persisted; applies on restart) —
@@ -4452,15 +4491,16 @@ export async function sdkSetModel(wsId: string, model: string | undefined): Prom
  *  via the SDK's `applyFlagSettings({effortLevel})` — the mid-session
  *  equivalent of the inline settings option, which accepts 'max'
  *  (session-scoped in CC's own settings; Orchestra re-applies it from its own
- *  store on restart). Works before the first message. The renderer reads the
- *  value straight from `ws.sdkEffort` (broadcast by persistWorkspacePatch), so
- *  no session/update event is needed — the SDK never reports effort back. */
+ *  store on restart). Works before the first message. The renderer shows
+ *  `ws.sdkEffort` (broadcast by persistWorkspacePatch) when set, else the
+ *  applied level read by {@link refreshAppliedEffort}. */
 export async function sdkSetEffort(wsId: string, effort: AgentEffortLevel): Promise<void> {
   await persistWorkspacePatch(wsId, { sdkEffort: effort });
   const session = sessions.get(wsId);
   if (!session) return; // choice is persisted; it applies on next start
   try {
     await session.q.applyFlagSettings({ effortLevel: effort });
+    void refreshAppliedEffort(session);
   } catch (err) {
     // An older installed `claude` CLI may not know apply_flag_settings; the
     // persisted choice still applies on the next session start.
@@ -4471,6 +4511,27 @@ export async function sdkSetEffort(wsId: string, effort: AgentEffortLevel): Prom
         type: 'notice',
         kind: 'warning',
         text: 'Effort change could not be applied to the running session — it will apply on the next session start.',
+      }),
+    );
+  }
+}
+
+/** Turn fast mode on or off. Persists to `ws.sdkFastMode` (re-applied at the next start) and switches a live session, from its next
+ *  turn. What the CLI then serves comes back on that turn's init (`fast_mode_state`). */
+export async function sdkSetFastMode(wsId: string, on: boolean): Promise<void> {
+  await persistWorkspacePatch(wsId, { sdkFastMode: on || undefined });
+  const session = sessions.get(wsId);
+  if (!session) return;
+  try {
+    await session.q.applyFlagSettings({ fastMode: on });
+  } catch (err) {
+    log.warn(`agent-sdk: setFastMode failed for ${wsId}`, err);
+    emit(
+      wsId,
+      stamp(session.ctx, {
+        type: 'notice',
+        kind: 'warning',
+        text: 'Fast mode change could not be applied to the running session — it will apply on the next session start.',
       }),
     );
   }

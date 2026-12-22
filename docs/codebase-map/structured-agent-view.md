@@ -182,7 +182,7 @@ the live `query` object in main — `agentSdkSend(wsId, text, images?)`, `agentS
 `agentSdkRewind(wsId, rewindId, prevRewindId?)`, `agentSdkRewindPreview(wsId, rewindId)`,
 `agentSdkFork(wsId, upToMessageId, title?)`,
 `agentSdkPermissionReply(wsId, requestId, reply)`, `agentSdkSetModel`,
-`agentSdkSetEffort`, `agentSdkSetPermissionMode`, `agentSdkSetRemoteControl(wsId, enabled)`. A send REFUSED by main
+`agentSdkSetEffort`, `agentSdkSetFastMode`, `agentSdkSetPermissionMode`, `agentSdkSetRemoteControl(wsId, enabled)`. A send REFUSED by main
 (rejected `agentSdkSend`: session start failed, sandbox paused #226) RESTORES the typed text + attached images into the
 composer (`StructuredView.tsx` `submit`), only when the composer is still empty — main emits the error row either way. Multi-turn uses the
 **streaming-input pattern**: one long-lived `query()` per session fed by an async-generator
@@ -1902,11 +1902,14 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   (`.av-effort-dragging` kills the CSS transition) and snaps to the nearest
   stop with a short ease on release/click; header + description preview the
   would-be level during the drag, and the choice commits on release only.
-  Keyboard: `role="slider"`, arrows/Home/End. The value is **`ws.sdkEffort`**
-  (persisted like `sdkPermissionMode`; unset = the model default `high` —
-  `DEFAULT_EFFORT`) — the SDK stream never reports effort back, so no
-  `AgentSession` field / `session/update` variant exists for it; reactivity
-  rides the `workspace:update` broadcast from `persistWorkspacePatch`.
+  Keyboard: `role="slider"`, arrows/Home/End. The value shown is **`ws.sdkEffort`**
+  (persisted like `sdkPermissionMode`), else `AgentSession.effort` — what the live CLI APPLIES — else
+  `defaultEffortFor(model)` (`medium` for the current models, `high` / `xhigh` for the older ones listed there).
+  `init` carries no effort, so `refreshAppliedEffort` (agent-sdk.ts) reads the CLI's undeclared `getSettings()`
+  (`applied.effort`; local, 0.3–10 ms, 3 s cap, silent on a CLI without it) at the first init, after a model / effort
+  switch and after any built-in slash command, and emits `session/update {effort}`. A typed `/effort` thus moves the
+  slider, and re-pins `ws.sdkEffort` when one was pinned (`pinAfterSlashCommand` — never on a mere difference, which
+  can be an organization cap).
   `sdkSetEffort(wsId, effort)` (agent-sdk.ts) persists + live-applies via the
   SDK's `applyFlagSettings({effortLevel})` (accepts `'max'`, which CC's own
   settings file can't persist — Orchestra's store can, and `ensureSession`
@@ -1914,6 +1917,12 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   downgraded per model by the CLI, so the slider always offers all five. CSS:
   `av-effort-*` in agent-view-theme.css (raw dark-glass — portalled outside
   `.av-view`), blur killed in agent-view-flat.css.
+- **Fast mode** (`.av-fast-toggle` in `AgentControls`) — shown only when the LIVE row covering the model says
+  `supportsFastMode` (per account; the static fallback never does). `agentSdkSetFastMode` / `orchestra agent fast-mode`
+  → `sdkSetFastMode` persists `ws.sdkFastMode` and sends `applyFlagSettings({fastMode})`; a start passes it in `settings`.
+  `/fast` is refused in an SDK session, so this is the only way in. What is really served comes back per turn on init
+  (`fast_mode_state` / `_disabled_reason` → `AgentSession.fastModeState` / `fastModeReason`) and words the tooltip
+  (`fastModeTitle`). Never on by default: it is billed higher.
 - **`model-util.ts`** (`components/agent/`, + tests in `agent-components.test.ts`) —
   pure, React-free model-switcher data/logic so `node --test` can exercise it.
   **The switcher's list is DYNAMIC**: `AgentControls` fetches the live runtime
@@ -1932,7 +1941,7 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   `resolvedModel` over the static `MODEL_ALIASES` in `choiceCovers`. **`EXTRA_MODEL_CHOICES`** covers the
   inverse case — models DELISTED from `supportedModels()` but still served by
   the API (**Opus 5.5** and **Sonnet 5.5** since CLI 2.1.354 — `opus` / `sonnet` now mean the 5.6 models, both 5.5 ids
-  still answer under their own identity, measured 2026-12-22; **Opus 5** since CLI 2.1.280, **Opus 4.8** and **Fable 5**: absent from the live list, yet
+  still answer under their own identity, measured 2026-12-22; **Opus 5** since CLI 2.1.280, **Fable 5.1** and **Haiku 4.5** since CLI 2.1.355, **Opus 4.8** and **Fable 5**: absent from the live list, yet
   `--model claude-opus-4-8` / `--model claude-fable-5` exit 0 under their own
   `canonicalModel` — Opus 4.8 measured 2026-09-10, Fable 5 measured 2026-09-14;
   the short aliases `opus-4-8` / `fable-5` are rejected, only the full wire id
@@ -1941,7 +1950,7 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   practice, since the live list wins verbatim once any session inits. `modelChoicesFrom(models)`
   maps the wire rows (`AgentModelInfo {value, resolvedModel?, displayName,
   description}`) to `ModelChoice`s and falls back to the static
-  `MODEL_CHOICES` (**Fable 5.1 / 5, Opus 5.6 / 5.5 / 5 / 4.8, Sonnet 5.6 / 5, Haiku 4.5**; canonical
+  `MODEL_CHOICES` (**Fable 5.2 / 5.1 / 5, Opus 5.6 / 5.5 / 5 / 4.8, Sonnet 5.6 / 5.5 / 5, Haiku 5.5 / 4.5**; canonical
   aliases, never date-suffixed) when no session has answered yet this app run.
   **Labels are re-derived, not taken from the wire**: `versionedLabel(row)`
   renders the VERSIONED, context-free name — the runtime's `displayName` is the

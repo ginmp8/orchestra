@@ -1021,6 +1021,7 @@ function SessionControls({
         wsModel={ws?.model}
         wsPermissionMode={ws?.sdkPermissionMode}
         wsEffort={ws?.sdkEffort}
+        wsFastMode={ws?.sdkFastMode}
       />
       {/* MCP health chip — renders ONLY when a server needs attention. */}
       <McpIndicator session={session} onOpen={onOpenMcp} />

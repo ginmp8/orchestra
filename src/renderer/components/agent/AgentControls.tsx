@@ -18,13 +18,15 @@ import type {
 } from '../../../shared/types';
 import { AvMenu, type AvMenuItem } from './AvMenu';
 import { EffortSlider } from './EffortSlider';
-import { DEFAULT_EFFORT } from './effort-util';
+import { defaultEffortFor } from './effort-util';
 import {
   type ModelChoice,
   choiceCovers,
   describeLiveModel,
   effectiveModel,
+  fastModeTitle,
   modelChoicesFrom,
+  modelSupportsFastMode,
 } from './model-util';
 
 function icon(paths: React.ReactNode, viewBox = '0 0 16 16') {
@@ -156,6 +158,7 @@ export function AgentControls({
   wsModel,
   wsPermissionMode,
   wsEffort,
+  wsFastMode,
 }: {
   workspaceId: string;
   session: AgentSession | undefined;
@@ -164,10 +167,10 @@ export function AgentControls({
    *  takes precedence as the actually-active value. */
   wsModel?: string;
   wsPermissionMode?: AgentPermissionMode;
-  /** Persisted reasoning-effort choice (ws.sdkEffort). The SDK never reports
-   *  effort back on the stream, so this IS the source of truth — unset means
-   *  the model default ({@link DEFAULT_EFFORT}). */
+  /** Persisted reasoning-effort choice (ws.sdkEffort). Unset = the level the
+   *  live CLI reports, else the model's own default. */
   wsEffort?: AgentEffortLevel;
+  wsFastMode?: boolean;
 }) {
   const running = session?.running ?? false;
   // Trust the folded session's model/mode only once it has actually INITED
@@ -250,6 +253,9 @@ export function AgentControls({
           ...baseItems,
         ];
 
+  const concreteModel = covering?.resolvedModel ?? model;
+  const fastOn = wsFastMode === true;
+
   return (
     <div className="av-controls" role="toolbar" aria-label="Agent controls">
       <button
@@ -273,9 +279,22 @@ export function AgentControls({
           onSelect={(v) => void window.orchestra.agentSdkSetModel(workspaceId, v || undefined)}
         />
         <EffortSlider
-          value={wsEffort ?? DEFAULT_EFFORT}
+          value={wsEffort ?? (inited ? session?.effort : undefined) ?? defaultEffortFor(concreteModel)}
           onChange={(level) => void window.orchestra.agentSdkSetEffort(workspaceId, level)}
         />
+        {modelSupportsFastMode(choices, model) && (
+          <button
+            type="button"
+            className={`av-menu-trigger av-fast-toggle ${fastOn ? 'av-fast-toggle-on' : ''}`}
+            aria-pressed={fastOn}
+            aria-label="Fast mode"
+            title={fastModeTitle(fastOn, inited ? session?.fastModeState : undefined, session?.fastModeReason)}
+            onClick={() => void window.orchestra.agentSdkSetFastMode(workspaceId, !fastOn)}
+          >
+            <span className="av-menu-trigger-icon" aria-hidden="true">{zap}</span>
+            <span className="av-menu-trigger-label">Fast</span>
+          </button>
+        )}
         <AvMenu
           items={PERMISSION_ITEMS}
           value={mode}

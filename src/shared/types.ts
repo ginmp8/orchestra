@@ -161,8 +161,11 @@ export interface Workspace {
    *  applies even when picked BEFORE the first message starts the session
    *  (ensureSession passes it as `options.effort`); a live session switches
    *  immediately via `applyFlagSettings({effortLevel})`. Unset = the model's
-   *  own default (`high`). */
+   *  own default (`medium` or `high` depending on the model). */
   sdkEffort?: AgentEffortLevel;
+  /** Fast mode asked for on this workspace's session (deck bar toggle); absent = off. The CLI ignores it on a model
+   *  that has none, and bills it at a higher price — so only the human's toggle or the CLI verb sets it. */
+  sdkFastMode?: boolean;
   /** The profil navigateur attached to this workspace's browser panel (#400, ADR 0010): all its tabs use that profile's
    *  persistent partition. Absent = navigation éphémère (the default). Set by the human-facing IPC
    *  (`browserProfileAttach`), and at CREATION only by an agent spawn handing on the profile its spawner holds (#401); nothing attaches
@@ -1033,7 +1036,12 @@ export interface AgentInitEvent extends AgentEventBase {
    *  `interrupt_cancel_queued_v1`, `msg_lifecycle_v1`. An older CLI sends none
    *  — absent must read as "unsupported", never "assume yes". */
   capabilities?: string[];
+  /** Fast mode as the CLI serves it (`fast_mode_state`), and why not (`fast_mode_disabled_reason`). */
+  fastModeState?: AgentFastModeState;
+  fastModeReason?: string;
 }
+
+export type AgentFastModeState = 'off' | 'cooldown' | 'on';
 
 /** One MCP server as tracked in the structured view — from `session/init`
  *  (name + status + toolCount derived from the init `tools` list) and refreshed
@@ -1520,6 +1528,8 @@ export interface AgentModelInfo {
   displayName: string;
   /** One-line capability description from the CLI. */
   description: string;
+  /** The CLI offers fast mode for this model on this account. */
+  supportsFastMode?: boolean;
 }
 
 /** A live change to the session's model or permission mode, emitted by the
@@ -1532,6 +1542,8 @@ export interface AgentSessionUpdateEvent extends AgentEventBase {
   type: 'session/update';
   model?: string;
   permissionMode?: AgentPermissionMode;
+  /** The effort the CLI applies to the next request; null = the model takes none. */
+  effort?: AgentEffortLevel | null;
 }
 
 /** An authoritative context-window reading, taken from the live SDK session via
@@ -1999,6 +2011,11 @@ export interface AgentSession {
   model: string;
   /** Live permission mode. */
   permissionMode: AgentPermissionMode;
+  /** Effort the live CLI applies, read from it (never guessed); absent until read. */
+  effort?: AgentEffortLevel;
+  /** Fast mode as of the last init (one per turn). */
+  fastModeState?: AgentFastModeState;
+  fastModeReason?: string;
   /** Whether a turn is currently in flight (between a prompt and its turn-end).
    *  Drives the interrupt button and input gating. */
   running: boolean;
