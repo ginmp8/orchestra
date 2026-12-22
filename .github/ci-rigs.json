@@ -18037,6 +18037,8 @@
     "src/shared/accounts.ts",
     "src/shared/context-usage.ts",
     "src/shared/effort-defaults.ts",
+    "src/shared/feature-catalogue.ts",
+    "src/shared/feature-report.ts",
     "src/shared/fleet-roles.ts",
     "src/shared/handoff.ts",
     "src/shared/memory-size.ts",

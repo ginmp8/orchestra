@@ -172,7 +172,7 @@ test('#375/#376: the launch is on the PRIVATE channel only, takes the desktop-cl
   const dsr = spawnSrc.slice(spawnSrc.indexOf('export async function dispatchSpawnRequest'), spawnSrc.indexOf('// ---------- Add repo'));
   assert.match(dsr, /startError: cause,/, 'SpawnResult.startError carries the bare cause (the launcher prefers it to the CLI advice)');
   assert.match(dsr, /created = \{ id: ws\.id, branch: ws\.branch \};/, 'the persisted workspace is remembered…');
-  assert.match(dsr, /return created \? keptFailure\(created\.id, created\.branch, msg\) : \{ ok: false, error: msg \};/, '…so a throw after it still reports the kept child');
+  assert.match(dsr, /return \{ \.\.\.\(created \? keptFailure\(created\.id, created\.branch, msg\) : \{ ok: false as const, error: msg \}\), \.\.\.brokeFlag\(e\) \};/, '…so a throw after it still reports the kept child');
   assert.match(dsr, /if \(!started\.ok\) return keptFailure\(ws\.id, ws\.branch, started\.error\);/);
   // #375 F1 iii: the launch seeds the phone feed with the workspace it made (the entry is created hot, stream or not)
   assert.match(routes, /onCreated: \(id\) => noteMobileActivity\(id\),/, 'routes seed the feed from the launcher');

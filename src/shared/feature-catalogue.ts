@@ -62,7 +62,7 @@ export const FEATURE_CATALOGUE: readonly Feature[] = [
     { host: 'createWorkspace addRepo', cli: 'workspace create, repo add', phone: '/mobile/launch', slack: '/slack/start' },
     { frontend: 'pickDirectory pathForFile', phone: '/mobile/repos', slack: '/slack/repos' }),
   feature(2, 'scratch-workspace', 'Scratch workspace', { host: 'createScratchWorkspace', cli: 'workspace create-scratch' }),
-  feature(3, 'orchestrator', 'Orchestrator', { host: 'createOrchestratorWorkspace', cli: 'workspace create-orchestrator, workspace adopt-repo, workspace set-repo' }),
+  feature(3, 'orchestrator', 'Orchestrator', { host: 'createOrchestratorWorkspace', cli: 'workspace create-orchestrator, workspace adopt-repo, workspace set-repo' }), // run-position: non-run — a feature id of the report, not a workspace kind
   feature(4, 'archive-delete', 'Archive / delete',
     { host: 'archiveWorkspace unarchiveWorkspace deleteWorkspace deleteWorkspaces removeRepo', cli: 'workspace archive, workspace unarchive, workspace delete, workspace delete-many, repo remove', phone: '/mobile/archive' }),
   feature(5, 'rename', 'Rename', { host: 'renameBranch', cli: 'workspace rename' }),

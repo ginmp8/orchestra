@@ -85,6 +85,9 @@ export function thrownIsRefusal(e: unknown): boolean {
   return e.constructor === Error && (e as { code?: unknown }).code === undefined && !/\bfail(ed|s|ure)?\b|timed? ?out/i.test(e.message);
 }
 
+/** The `failed` flag of a socket reply built from a caught error: absent = the product refused. */
+export const brokeFlag = (e: unknown): { failed?: true } => (thrownIsRefusal(e) ? {} : { failed: true });
+
 const tally = (): Tally => ({ ok: 0, refused: 0, failed: 0, abandoned: 0, rebuilt: 0 });
 
 function median(histogram: Record<string, number>, count: number): number | null {
@@ -99,7 +102,7 @@ function median(histogram: Record<string, number>, count: number): number | null
 
 function windowFigures(rows: Pick<FeatureStoreRows, 'daily' | 'abandons' | 'durations'>, since: string, today: string): WindowFigures {
   const inside = (day: string): boolean => day >= since && day <= today;
-  const bySource = { human: tally(), agent: tally(), host: tally() };
+  const bySource = Object.fromEntries(EMPLOI_SOURCES.map((s) => [s, tally()])) as Record<EmploiSource, Tally>;
   const total = tally();
   const add = (source: EmploiSource, key: keyof Tally, n: number): void => {
     total[key] += n;

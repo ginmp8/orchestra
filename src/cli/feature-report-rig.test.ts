@@ -29,10 +29,10 @@ before(() => {
   clauses = (JSON.parse(last) as { clauses?: Clause[] }).clauses ?? [];
 });
 
-test('1. one CLI command is exactly one emploi in `feature report --json`, through /call or without the host', () => green('one_call', 'one_settings', 'one_offline'));
+test('1. one CLI command is exactly one emploi in `feature report --json`, through /call or without the host', () => green('one_call', 'one_settings', 'one_offline', 'watch_spellings'));
 test('2. the source is agent from an agent workspace, human from a plain shell, host when the Boucle runs it', () => green('source_human', 'source_agent', 'source_host'));
 test('3. a command issued by a generated hook script is not counted', () => green('hook'));
-test('4. a refused command and a failed command are counted as such', () => green('refused', 'refused_parse', 'refused_thrown', 'failed_handler', 'failed_hostdown'));
+test('4. a refused command and a failed command are counted as such', () => green('refused', 'refused_parse', 'refused_thrown', 'refused_wait', 'broken_route', 'failed_handler', 'failed_hostdown'));
 test('5. a feature never used is listed with 0, and the report says since when each feature is counted', () => green('never_used'));
 test('7. no argument, error text, path, branch or workspace id is in the store; a mutant that stores one is caught', () => green('privacy', 'privacy_mutant'));
 test('8. a store that cannot be written leaves the output and exit code unchanged, and the report shows the gap', () => green('unwritable_dir', 'unwritable_readonly'));
