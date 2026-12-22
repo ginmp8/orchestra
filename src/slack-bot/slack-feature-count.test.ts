@@ -31,7 +31,7 @@ async function harness(opts: { settings?: Partial<SlackBotSettings> } = {}) {
   const settings: SlackBotSettings = { enabled: true, slackUserId: OWNER, defaultRepo: '/repos/orchestra', ...opts.settings };
   const health: SlackBotHealth[] = [];
   const sends: string[] = [];
-  const app = { spawn: (): { ok: boolean; id?: string; error?: string } => ({ ok: true, id: 'ws-1' }), send: (): void => {} };
+  const app = { spawn: (): { ok: boolean; id?: string; error?: string; failed?: true } => ({ ok: true, id: 'ws-1' }), send: (): void => {} };
   let spawns = 0;
   const bridge = createSlackQuestionBridge({
     filLieKeyOf: filLieKeyOfWorkspace,
@@ -163,7 +163,7 @@ test('criterion 3 (Slack): the process’s hello, health and settings calls, and
 test('criterion 5 (Slack): a demande whose start fails is failed; a later send that breaks is failed', { timeout: 40_000 }, async () => {
   const h = await harness();
   try {
-    h.app.spawn = () => ({ ok: false, error: 'spawn broke' });
+    h.app.spawn = () => ({ ok: false, error: 'spawn ENOENT', failed: true });
     await h.mention('1700000001.000100', 'fix the thing');
     await h.fake.waitFor(() => h.fake.reactionsOn(CHAN, '1700000001.000100').join() === 'x', 8000, '❌');
     assert.deepEqual(await counted(h.home), ['emploi Bot Slack human failed', 'emploi Create a workspace human failed']);
@@ -172,7 +172,7 @@ test('criterion 5 (Slack): a demande whose start fails is failed; a later send t
     await h.fake.waitFor(() => h.spawns() === 2);
     await settle();
     h.app.send = () => {
-      throw new Error('send broke');
+      throw Object.assign(new Error('write EPIPE'), { code: 'EPIPE' });
     };
     await h.mention('1700000003.000100', 'more', { threadTs: '1700000002.000100' });
     await h.fake.waitFor(() => h.fake.reactionsOn(CHAN, '1700000003.000100').join() === 'x', 8000, '❌');

@@ -1,25 +1,31 @@
 // #1047: acts made from the phone and Slack, counted at their entry (never in the shared handlers: the window and the CLI count their own).
 // Each counts for the feature it uses AND for Accès mobile / Bot Slack, source human. `home` absent = nothing is counted.
 
-import { FEATURE_CATALOGUE, partOf } from '../shared/feature-catalogue.ts';
-import { outcomeOf } from '../shared/feature-outcome.ts';
+import { partOf } from '../shared/feature-catalogue.ts';
+import { thrownIsRefusal, type EmploiOutcome } from '../shared/feature-report.ts';
 import { recordAbandon, recordEmploi } from './feature-store.ts';
 
 export type RemoteSurface = 'phone' | 'slack';
 export type FeatureHome = (() => string) | undefined;
 
-const UMBRELLA: Record<RemoteSurface, string> = { phone: 'Accès mobile', slack: 'Bot Slack' };
+const UMBRELLA: Record<RemoteSurface, string> = { phone: 'mobile-access', slack: 'slack-bot' };
 /** A preview nobody applied or cancelled (the page was killed) is an abandon after this long. */
 export const PREVIEW_ABANDON_MS = 30 * 60_000;
 
-export function recordRemoteEmploi(home: FeatureHome, surface: RemoteSurface, op: string, outcome: 'ok' | 'refused' | 'failed', durationMs?: number): void {
+/** A reply that says no: refused, unless it carries `failed` (`brokeFlag`: something broke). */
+function replyOutcome(result: unknown): EmploiOutcome {
+  const r = result as { ok?: unknown; failed?: unknown } | null | undefined;
+  return r?.ok !== false ? 'ok' : r.failed === true ? 'failed' : 'refused';
+}
+const thrownOutcome = (e: unknown): EmploiOutcome => (thrownIsRefusal(e) ? 'refused' : 'failed');
+
+export function recordRemoteEmploi(home: FeatureHome, surface: RemoteSurface, op: string, outcome: EmploiOutcome, durationMs?: number): void {
   if (!home) return;
   try {
     const part = partOf(surface, op);
     if (!part || part.kind !== 'act') return;
-    const umbrella = FEATURE_CATALOGUE.find((f) => f.name === UMBRELLA[surface])?.id;
-    for (const feature of new Set([part.feature, umbrella])) {
-      if (feature) recordEmploi(home(), { feature, part: part.part, source: 'human', outcome, ...(durationMs === undefined ? {} : { durationMs }) });
+    for (const feature of new Set([part.feature, UMBRELLA[surface]])) {
+      recordEmploi(home(), { feature, part: part.part, source: 'human', outcome, ...(durationMs === undefined ? {} : { durationMs }) });
     }
   } catch {
     /* counting never changes the act */
@@ -35,14 +41,14 @@ export async function countRemote<T>(home: FeatureHome, surface: RemoteSurface, 
   try {
     result = await run();
   } catch (e) {
-    recordRemoteEmploi(home, surface, op, 'failed', Date.now() - started);
+    recordRemoteEmploi(home, surface, op, thrownOutcome(e), Date.now() - started);
     throw e;
   }
   if (result && typeof result === 'object') {
     if (counted.has(result)) return result;
     counted.add(result);
   }
-  recordRemoteEmploi(home, surface, op, outcomeOf(result), Date.now() - started);
+  recordRemoteEmploi(home, surface, op, replyOutcome(result), Date.now() - started);
   return result;
 }
 
@@ -98,7 +104,7 @@ export function createPhoneCounter(home: FeatureHome, abandonAfterMs?: number) {
       rewinds.previewed(id, rewindId);
       try {
         const result = await run();
-        const outcome = outcomeOf(result);
+        const outcome = replyOutcome(result);
         if (outcome !== 'ok') {
           rewinds.unpreviewed(id, rewindId);
           recordRemoteEmploi(home, 'phone', '/mobile/rewind', outcome);
@@ -106,7 +112,7 @@ export function createPhoneCounter(home: FeatureHome, abandonAfterMs?: number) {
         return result;
       } catch (e) {
         rewinds.unpreviewed(id, rewindId);
-        recordRemoteEmploi(home, 'phone', '/mobile/rewind', 'failed');
+        recordRemoteEmploi(home, 'phone', '/mobile/rewind', thrownOutcome(e));
         throw e;
       }
     }

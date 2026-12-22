@@ -10,7 +10,6 @@ import { findFilLieByWorkspace, pendingDemandes, recordFilLie, resolveFilLie, se
 import { configureContinueFilLie, continueFilLie, type ThreadItem, type WorkspaceState } from './slack-continue.ts';
 import type { RpcHandlers } from '../shared/acces-mobile-rpc.ts';
 import { countRemote, recordRemoteEmploi } from './feature-remote.ts';
-import { asFailed } from '../shared/feature-outcome.ts';
 
 const SLACK_TS = /^\d{1,12}\.\d{1,9}$/;
 export const SLACK_PROMPT_MAX = 32_000;
@@ -52,7 +51,7 @@ export interface SlackRoutesDeps {
   /** Every registered repo with whether it has a default Compte (`projectSlackRepos`): the repo step (#816) and the re-check of `/slack/start`. */
   repos: () => readonly SlackRepoRow[];
   /** THE human-click spawn path (`dispatchSpawnRequest({…, origin:'human'})`): top-level, repo's Compte, default model + effort. */
-  spawn: (input: { repoPath: string; task: string }) => Promise<{ ok: boolean; id?: string; error?: string; startError?: string }>;
+  spawn: (input: { repoPath: string; task: string }) => Promise<{ ok: boolean; id?: string; error?: string; startError?: string; failed?: true }>;
   /** #815: the demande's prompt with its Slack thread as labelled context (first demande = whole thread, later = since the bot's last reply). Absent ⇒ the bare request. */
   threadPrompt?: (input: { key: string; ts: string; prompt: string; lastReplyTs?: string }) => Promise<string>;
   /** The composer's send (`sdkSend(…, 'human')`). */
@@ -174,7 +173,7 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
     });
   }
 
-  async function sendInto(body: Record<string, unknown>, announce: boolean): Promise<{ ok: boolean; error?: string }> {
+  async function sendInto(body: Record<string, unknown>, announce: boolean): Promise<{ ok: boolean; error?: string; failed?: true }> {
     const gate = ownerGate(body);
     if (!gate.ok) return gate;
     const c = parseCommon(body);
@@ -188,7 +187,7 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
     if (recreating) starting.add(c.key); // a re-created workspace's first turn may end before the fil lié is re-pointed: keep it (earlyTurnEnds)
     try {
       const r = await continueFilLie(c.key, prompt, c.ts);
-      if (!r.ok) return asFailed({ ok: false, error: r.error });
+      if (!r.ok) return { ok: false, error: r.error, ...(r.failed ? { failed: true as const } : {}) };
       if (r.how === 'recreated') {
         const early = earlyTurnEnds.get(r.workspaceId);
         earlyTurnEnds.delete(r.workspaceId);
@@ -201,7 +200,7 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
   }
 
   /** `/slack/start` past the owner gate: the first demande of a thread. */
-  async function startFilLie(body: Record<string, unknown>): Promise<{ ok: boolean; id?: string; error?: string; code?: string }> {
+  async function startFilLie(body: Record<string, unknown>): Promise<{ ok: boolean; id?: string; error?: string; code?: string; failed?: true }> {
     const c = parseCommon(body);
     if ('error' in c) return { ok: false, error: c.error };
     const repoPath = typeof body.repoPath === 'string' ? body.repoPath : '';
@@ -214,7 +213,8 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
     try {
       const task = deps.threadPrompt ? await deps.threadPrompt({ key: c.key, ts: c.ts, prompt: c.prompt }) : c.prompt;
       const res = await deps.spawn({ repoPath, task });
-      if (!res.ok || !res.id) return asFailed({ ok: false, error: res.startError ?? res.error ?? 'spawn failed' });
+      // A workspace that exists but did not start is a failure; nothing created is a refusal unless the spawn says it broke.
+      if (!res.ok || !res.id) return { ok: false, error: res.startError ?? res.error ?? 'spawn failed', ...(res.id || res.failed ? { failed: true as const } : {}) };
       recordFilLie(c.key, res.id);
       pending.set(res.id, [{ ts: c.ts, at: now() }]);
       info(`demande slack: workspace ${res.id} started for thread ${c.key}`);

@@ -5,6 +5,8 @@
 //   · archived workspace        ⇒ unarchived (its run reopens with it), then the prompt is sent;
 //   · deleted workspace         ⇒ a NEW top-level workspace gets the whole thread as its first prompt, and the fil lié points at it.
 
+import { brokeFlag } from '../shared/feature-report.ts';
+
 /** What the store says about a fil lié's workspace: live, archived, or gone (deleted). */
 export type WorkspaceState = 'live' | 'archived' | 'gone';
 
@@ -40,7 +42,7 @@ export interface ThreadItem {
   shared?: string;
 }
 
-export type ContinueResult = { ok: true; workspaceId: string; how: 'sent' | 'unarchived' | 'recreated' } | { ok: false; error: string };
+export type ContinueResult = { ok: true; workspaceId: string; how: 'sent' | 'unarchived' | 'recreated' } | { ok: false; error: string; failed?: true };
 
 const THREAD_MAX_MESSAGES = 40;
 const THREAD_MAX_CHARS = 20_000;
@@ -92,7 +94,7 @@ export function createContinueFilLie(ports: ContinuePorts): (key: string, prompt
         try {
           await ports.unarchive(id);
         } catch (e) {
-          return { ok: false, error: `could not unarchive ${id}: ${msg(e)}` };
+          return { ok: false, error: `could not unarchive ${id}: ${msg(e)}`, ...brokeFlag(e) };
         }
         how = 'unarchived';
       }
@@ -101,7 +103,7 @@ export function createContinueFilLie(ports: ContinuePorts): (key: string, prompt
         await ports.send(id, prompt);
       } catch (e) {
         ports.unowe(id, ts);
-        return { ok: false, error: msg(e) };
+        return { ok: false, error: msg(e), ...brokeFlag(e) };
       }
       ports.info?.(`slack: demande ${how === 'sent' ? 'sent into' : 'reopened'} workspace ${id}`);
       return { ok: true, workspaceId: id, how };
@@ -116,16 +118,16 @@ export function createContinueFilLie(ports: ContinuePorts): (key: string, prompt
     } catch (e) {
       ports.info?.(`slack: thread read failed (${msg(e)}) — the demande alone starts the new workspace`);
     }
-    let res: { ok: boolean; id?: string; error?: string; startError?: string };
+    let res: { ok: boolean; id?: string; error?: string; startError?: string; failed?: true };
     try {
       res = await ports.create({ repoPath, task });
     } catch (e) {
-      return { ok: false, error: msg(e) };
+      return { ok: false, error: msg(e), ...brokeFlag(e) };
     }
     const err = res.startError ?? res.error;
-    if (!res.id) return { ok: false, error: err ?? 'could not create the workspace' };
+    if (!res.id) return { ok: false, error: err ?? 'could not create the workspace', ...(res.failed ? { failed: true as const } : {}) };
     ports.recordFilLie(key, res.id); // re-pointed even when the start reported an error: the workspace EXISTS (kept), every later demande must reach it
-    if (!res.ok) return { ok: false, error: err ?? 'the workspace was created but its agent did not start' };
+    if (!res.ok) return { ok: false, error: err ?? 'the workspace was created but its agent did not start', failed: true };
     ports.owe(res.id, ts);
     ports.info?.(`slack: workspace ${link.workspaceId} was deleted — fil lié re-pointed at new workspace ${res.id}`);
     return { ok: true, workspaceId: res.id, how: 'recreated' };

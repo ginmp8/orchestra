@@ -10,7 +10,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { registerHooks } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { serveRpc, type RpcHandlers, type RpcWire } from '../shared/acces-mobile-rpc.ts';
-import { openFeatureStore } from './feature-store.ts';
+import { readFeatureRows } from './feature-store.ts';
 
 /** What the faked boundaries do; a test changes a field to make one refuse or break. */
 export interface FakeApp {
@@ -18,7 +18,7 @@ export interface FakeApp {
   sent: { id: string; text: string }[];
   rewinds: string[];
   send: () => void;
-  spawn: () => { ok: boolean; id?: string; error?: string };
+  spawn: () => { ok: boolean; id?: string; error?: string; failed?: true };
   answer: () => { ok: boolean; error?: string };
 }
 
@@ -153,12 +153,15 @@ export async function startPhoneHost(fake: FakeApp = fakeApp()): Promise<PhoneHo
   };
 }
 
-/** What the feature store holds: `<kind> <feature name> <source> <outcome>` per record, sorted. The one place that reads the store's rows. */
+/** What the feature store holds: `<emploi|abandon> <feature name> <source> [outcome]` per count, sorted. The one place that reads the store. */
 export async function counted(home: string): Promise<string[]> {
   const { FEATURE_CATALOGUE } = await import('../shared/feature-catalogue.ts');
-  const name = (id: unknown): string => FEATURE_CATALOGUE.find((f) => f.id === id)?.name ?? String(id);
-  return openFeatureStore(home)
-    .rows()
-    .map((r) => `${r.kind} ${name(r.feature)} ${r.source}${r.outcome ? ` ${r.outcome}` : ''}`)
-    .sort();
+  const name = (id: string): string => FEATURE_CATALOGUE.find((f) => f.id === id)?.name ?? id;
+  const rows = readFeatureRows(home, Date.now());
+  if (rows.unreadable) throw new Error('the feature store is unreadable');
+  const lines = (n: number, line: string): string[] => Array<string>(n).fill(line);
+  return [
+    ...rows.daily.flatMap((r) => lines(r.n, `emploi ${name(r.feature)} ${r.source} ${r.outcome}`)),
+    ...rows.abandons.flatMap((r) => lines(r.n, `abandon ${name(r.feature)} ${r.source}`)),
+  ].sort();
 }

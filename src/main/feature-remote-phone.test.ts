@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { counted, fakeApp, startPhoneHost, type PhoneHost } from './feature-remote-testkit.ts';
 import { CONVERSATION_JS } from '../acces-mobile/conversation.ts';
+import { runFeatureCommand } from '../cli/feature-cmd.ts';
 import { createRewindAbandons } from './feature-remote.ts';
 import os from 'node:os';
 import fs from 'node:fs';
@@ -20,6 +21,14 @@ test('criterion 1: a message sent from the phone is one emploi of « send a mess
     assert.deepEqual(res.body, { ok: true });
     assert.deepEqual(h.fake.sent, [{ id: 'w1', text: 'Bonjour' }]);
     assert.deepEqual(await counted(h.home), ['emploi Accès mobile human ok', 'emploi Send a message human ok']);
+    // …and `orchestra feature report` shows it under both features.
+    const report = JSON.parse(runFeatureCommand(['report', '--json'], { home: h.home, now: () => Date.now() }).stdout) as { features: { id: string; countedSince: string | null; windows: Record<string, { ok: number; bySource: { human: { ok: number } } }> }[] };
+    for (const id of ['send-message', 'mobile-access']) {
+      const f = report.features.find((x) => x.id === id)!;
+      assert.equal(f.windows['7'].ok, 1, id);
+      assert.equal(f.windows['7'].bySource.human.ok, 1, id);
+      assert.ok(f.countedSince, id);
+    }
   } finally {
     h.close();
   }
@@ -207,16 +216,22 @@ test('criterion 5 (phone): a refused operation and a failed one are counted as s
     assert.equal((await h.request('POST', '/api/send?id=gone', { text: 'x' })).body.ok, false);
     assert.deepEqual(await counted(h.home), ['emploi Accès mobile human refused', 'emploi Send a message human refused']);
     fake.send = () => {
-      throw new Error('the session would not start');
+      throw Object.assign(new Error('spawn ENOENT'), { code: 'ENOENT' }); // something broke
     };
     assert.equal((await h.request('POST', '/api/send?id=w1', { text: 'x' })).body.ok, false);
     assert.deepEqual((await counted(h.home)).filter((l) => l.endsWith('failed')), ['emploi Accès mobile human failed', 'emploi Send a message human failed']);
     fake.answer = () => ({ ok: false, error: 'already answered' });
     await h.request('POST', '/api/answer?id=w1&request=req-1', { answers: { q: ['a'] } });
     assert.ok((await counted(h.home)).includes('emploi Answer questions and permissions human refused'));
-    fake.spawn = () => ({ ok: false, error: 'no Compte' });
+    fake.spawn = () => ({ ok: false, error: 'spawn ENOENT', failed: true });
     await h.request('POST', '/api/launch', { repoPath: '/r', prompt: 'go', requestId: 'req-launch-000000001' });
     assert.ok((await counted(h.home)).includes('emploi Create a workspace human failed'));
+    // The same throw as a plain Error is the product saying no (#1045's rule): refused.
+    fake.send = () => {
+      throw new Error('the run is paused');
+    };
+    await h.request('POST', '/api/send?id=w1', { text: 'x' });
+    assert.equal((await counted(h.home)).filter((l) => l === 'emploi Send a message human refused').length, 2);
   } finally {
     h.close();
   }

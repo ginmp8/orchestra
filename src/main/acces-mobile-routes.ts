@@ -20,7 +20,7 @@ import { createMobileControls } from './acces-mobile-control';
 import { isBlocHtmlEnabled } from './bloc-html-setting';
 import type { RpcHandlers } from '../shared/acces-mobile-rpc';
 import { createPhoneCounter } from './feature-remote';
-import { asFailed } from '../shared/feature-outcome';
+import { brokeFlag } from '../shared/feature-report';
 import { orchestraHome } from './platform';
 
 function liveWorkspace(id: unknown) {
@@ -128,7 +128,7 @@ async function dispatch(route: string, msg: Record<string, unknown>): Promise<un
           await sdkSend(ws.id, text, atts.images.length ? atts.images : undefined, undefined, undefined, false, false, 'human');
           return { ok: true };
         } catch (e) {
-          return asFailed({ ok: false, error: e instanceof Error ? e.message : String(e) });
+          return { ok: false, error: e instanceof Error ? e.message : String(e), ...brokeFlag(e) };
         }
       }
       case '/mobile/answer': {
