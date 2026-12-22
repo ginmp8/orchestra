@@ -1197,13 +1197,13 @@ async function main(rawArgv: string[]): Promise<void> {
   if (command === 'watch' && !wantsCommandHelp(args, 'watch')) {
     const ac = new AbortController();
     process.once('SIGINT', () => ac.abort());
-    const code = await runWatch(args, { out: (t) => void process.stdout.write(t), err: (t) => void process.stderr.write(t) }, ac.signal);
+    const code = await runWatch(args, { out: (t) => void process.stdout.write(t), err: (t) => void process.stderr.write(t), refused: () => noteCliOutcome('refused') }, ac.signal);
     if (code !== 0) throw new CliExit(code);
     return;
   }
   // #898: `agent wait` streams over POST /watch (not a /call host method) — served before the grammar's `agent` noun.
   if (command === 'agent' && args[0] === 'wait' && !wantsCommandHelp(args.slice(1), 'agent wait')) {
-    const code = await runAgentWait(args.slice(1), { out: (t) => void process.stdout.write(t), err: (t) => void process.stderr.write(t) });
+    const code = await runAgentWait(args.slice(1), { out: (t) => void process.stdout.write(t), err: (t) => void process.stderr.write(t), refused: () => noteCliOutcome('refused') });
     if (code !== 0) throw new CliExit(code);
     return;
   }

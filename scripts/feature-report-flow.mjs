@@ -37,16 +37,24 @@ await store.load?.();
 const { dispatchCallRequest } = await import(`${REPO}/src/main/call-route-host.ts`);
 const { registerSessionKey, forgetSessionKey } = await import(`${REPO}/src/main/session-identity-host.ts`);
 const { createNoAgentRunner } = await import(`${REPO}/src/main/noagent-runner.ts`);
+const { dispatchAddRepoRequest } = await import(`${REPO}/src/main/workspaces.ts`);
+const { startWatchStream, closeAllWatchStreams } = await import(`${REPO}/src/main/watch-host.ts`);
+const { watchHostDeps } = await import(`${REPO}/src/main/watch-wiring.ts`);
 const { installOrchestraHooks } = await import(`${REPO}/src/main/workspaces.ts`);
 
 const sock = path.join(root, 'orch.sock');
 let callRequests = 0;
+let watchRequests = 0;
 const server = http.createServer((req, res) => {
   let data = '';
   req.on('data', (c) => { data += c; });
   req.on('end', async () => {
     let out = {};
-    try { if (req.url === '/call') { callRequests++; out = await dispatchCallRequest(JSON.parse(data || '{}')); } } catch (e) { out = { ok: false, error: String(e?.message ?? e), failed: true }; }
+    if (req.url === '/watch') { watchRequests++; return startWatchStream(req, res, JSON.parse(data || '{}'), watchHostDeps); }
+    try {
+      if (req.url === '/call') { callRequests++; out = await dispatchCallRequest(JSON.parse(data || '{}')); }
+      else if (req.url === '/addRepo') out = await dispatchAddRepoRequest(JSON.parse(data || '{}'));
+    } catch (e) { out = { ok: false, error: String(e?.message ?? e), failed: true }; }
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify(out));
   });
@@ -189,6 +197,51 @@ await step('failed_handler', async () => {
     fs.rmSync(scratch);
     fs.renameSync(`${scratch}.kept`, scratch);
   }
+});
+// a socket route that catches every throw: a path that is no repo is refused, a system error while adding one is a failure
+await step('broken_route', async () => {
+  const repo = path.join(root, 'a-repo');
+  fs.mkdirSync(repo, { recursive: true });
+  await exec('git', ['init', '-q', repo], baseEnv());
+  const plain = await counted(() => cli(['repo', 'add', root]));
+  const real = store.addRepo;
+  store.addRepo = () => Promise.reject(Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' }));
+  let broken;
+  try { broken = await counted(() => cli(['repo', 'add', repo])); } finally { store.addRepo = real; }
+  clause('broken_route', plain.r.code !== 0 && total(plain.d) === 1 && plain.d['repo add']?.refused === 1 && broken.r.code !== 0 && total(broken.d) === 1 && broken.d['repo add']?.failed === 1, { plain: [plain.r, plain.d], broken: [broken.r, broken.d] });
+});
+// `watch` / `agent wait` talk to their own streaming route: a usage error and the host's « no » are refusals
+await step('refused_wait', async () => {
+  const cases = [
+    [['agent', 'wait', ws().id, '--for', 'nonsense'], 'agent wait'],
+    [['agent', 'wait'], 'agent wait'],
+    [['watch', 'inbox-update', '--bogus'], 'watch inbox-update'],
+    [['agent', 'wait', 'no-such-workspace-xyz', '--for', 'idle'], 'agent wait'],
+  ];
+  const got = [];
+  for (const [argv, part] of cases) {
+    const { r, d } = await counted(() => cli(argv));
+    got.push({ argv, code: r.code, ok: r.code !== 0 && total(d) === 1 && d[part]?.refused === 1, d });
+  }
+  clause('refused_wait', got.every((g) => g.ok), { got });
+});
+// every spelling of `watch` is one emploi; only pushes that belong to no feature are plumbing
+await step('watch_spellings', async () => {
+  const run = (argv) => new Promise((resolve) => {
+    const seen = watchRequests;
+    const child = execFile(process.execPath, [CLI, ...argv], { env: baseEnv(), cwd: root }, (err) => resolve({ code: err ? err.code ?? 1 : 0 }));
+    const poll = setInterval(() => { if (watchRequests > seen) { clearInterval(poll); setTimeout(() => child.kill('SIGINT'), 500); } }, 25);
+    child.on('exit', () => clearInterval(poll));
+  });
+  const cases = [['watch', 'inbox-update'], ['watch', '--ws', ws().id, 'inbox-update'], ['watch', 'onInboxUpdate'], ['watch', 'agent-event', 'inbox-update']];
+  const got = [];
+  for (const argv of cases) {
+    const { r, d } = await counted(() => run(argv));
+    got.push({ argv, code: r.code, ok: r.code === 0 && total(d) === 1 && d['watch inbox-update']?.ok === 1, d });
+  }
+  const all = await counted(() => run(['watch', 'all'])); // every push at once: plumbing (spec: « pushes »)
+  closeAllWatchStreams();
+  clause('watch_spellings', got.every((g) => g.ok) && total(all.d) === 0, { got, all: all.d });
 });
 await step('failed_hostdown', async () => {
   const { r, d } = await counted(() => cli(['gate', 'list'], { ORCHESTRA_SOCK: path.join(root, 'nobody.sock') }));

@@ -25,6 +25,8 @@ Which features are used, by whom, which fail — counted on this computer only; 
 - Source: no workspace id in the env = `human`; one = `agent`; `ORCHESTRA_BOUCLE_WS` equal to it (set by the host on a no-agent command, inherited by the verbs it runs) = `host`.
 - A generated hook script that runs `orchestra` sets `ORCHESTRA_FROM_HOOK=1` on that call: not counted. A new such script must do the same.
 - Outcome: exit 0 = ok; a refusal (usage, host said no, a handler's own plain `throw`, exit 2 / 4) = refused; something broke (`thrownIsRefusal` false → `failed: true`, unreachable host, unopenable bus, unexpected error) = failed. `workspace verify-landed` exit 2, `fanout run` exit 3 and an expired `agent wait --timeout` are answers (ok).
+- Socket routes that catch a throw and answer `{ok:false}` add `brokeFlag(e)`; a new one must too, else a breakage reads « refused ». `watch` / `agent wait` mark their own refusals (`WatchCmdIo.refused`).
+- `watch` is one emploi whatever its spelling, for the first word that names a feature; `watch all` and plumbing pushes are not counted.
 - `settings get|set|clear <key>` counts as the registry verb of the key's method (`settings set bloc-html` → `settings set-bloc-html`); `settings list` is plumbing.
 - No duration for the verbs that wait by design (`WAITS_BY_DESIGN`, every `watch`).
 - Help requests and unknown commands are not counted.

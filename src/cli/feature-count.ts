@@ -6,6 +6,7 @@ import { journalHome } from '../shared/call-journal-file.ts';
 import { registryEntryForMethod } from '../shared/cli-registry.ts';
 import { findSettingsKey } from '../shared/cli-settings-keys.ts';
 import { partOf, type PartRef } from '../shared/feature-catalogue.ts';
+import { WATCH_SUBSCRIPTIONS } from '../shared/watch-subscriptions.ts';
 import type { EmploiOutcome, EmploiSource } from '../shared/feature-report.ts';
 import { recordEmploi } from '../main/feature-store.ts';
 import { wantsCommandHelp } from './help.ts';
@@ -33,12 +34,21 @@ function settingsVerb(verb: 'get' | 'set' | 'clear', typed: string | undefined):
   return entry ? `${entry.noun} ${entry.verb}` : null;
 }
 
+/** `watch` takes any number of words (CLI or host names) and `--ws` anywhere: ONE emploi, for the first word that names a feature. */
+function watchCommand(args: readonly string[]): string | null {
+  const names = args
+    .filter((a, i) => !a.startsWith('-') && args[i - 1] !== '--ws')
+    .map((w) => `watch ${WATCH_SUBSCRIPTIONS.find((s) => s.name === w || s.subscription === w)?.name ?? w}`);
+  return names.find((n) => partOf('cli', n)?.kind === 'act') ?? names[0] ?? null;
+}
+
 /** `<noun> <verb>` as the catalogue spells it, or null for a help request / a call that names no verb. */
 export function commandName(argv: readonly string[]): string | null {
   const [noun, second, ...rest] = argv;
   if (!noun || noun.startsWith('-') || noun === 'help') return null;
   const end = argv.indexOf('--');
   if (argv.slice(1, end < 0 ? argv.length : end).some((a) => a === '--help' || a === '-h') || wantsCommandHelp(argv.slice(1), noun)) return null;
+  if (noun === 'watch') return watchCommand(argv.slice(1));
   // `account` / `repo` alone list.
   const verb = second === undefined || second.startsWith('-') ? (noun === 'account' || noun === 'repo' ? 'list' : null) : second;
   if (verb === null || verb === 'help') return null;
