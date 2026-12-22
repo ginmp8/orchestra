@@ -9,6 +9,7 @@ import { buildFeatureReport } from '../shared/feature-report.ts';
 import { FEATURE_CATALOGUE } from '../shared/feature-catalogue.ts';
 import { readFeatureRows } from './feature-store.ts';
 import { createRewindAbandons } from './feature-remote.ts';
+import { MOBILE_ATTACH_MAX_BODY } from '../shared/acces-mobile-conversation.ts';
 import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -259,6 +260,59 @@ test('criterion 5 (phone): a Rewind preview main refuses is a refused Rewind, an
     await h.request('POST', '/api/rewind-cancel?id=w1&rewind=33333333-3333-4333-8333-333333333333');
     assert.deepEqual(await counted(h.home), ['emploi Accès mobile human refused', 'emploi Rewind human refused']);
   } finally {
+    h.close();
+  }
+});
+
+test('criterion 5 (phone): an 11th launch in a minute, refused by the phone server itself, is a refused operation', { timeout: 60_000 }, async () => {
+  const h = await startPhoneHost();
+  try {
+    const statuses: number[] = [];
+    for (let i = 0; i < 11; i++) statuses.push((await h.request('POST', '/api/launch', { repoPath: '/r', prompt: `go ${i}`, requestId: `req-launch-rate-${String(i).padStart(4, '0')}` })).status);
+    assert.deepEqual(statuses.slice(-2), [200, 429]);
+    await settle();
+    assert.deepEqual((await counted(h.home)).filter((l) => l.endsWith('refused')), ['emploi Accès mobile human refused', 'emploi Create a workspace human refused']);
+  } finally {
+    h.close();
+  }
+});
+
+test('criterion 5 (phone): the server’s size and shape refusals are refused operations; a request without the token counts nothing', { timeout: 60_000 }, async () => {
+  const h = await startPhoneHost();
+  const refusedSends = async (): Promise<number> => (await counted(h.home)).filter((l) => l === 'emploi Send a message human refused').length;
+  try {
+    const stranger = { 'Tailscale-User-Login': 'owner@example.com', Authorization: `Bearer ${'n'.repeat(43)}` };
+    assert.equal((await h.request('POST', '/api/send?id=w1', { text: '' }, stranger)).status, 401);
+    await settle();
+    assert.deepEqual(await counted(h.home), []);
+    assert.equal((await h.request('POST', '/api/send?id=w1', { text: '' })).status, 400);
+    await settle();
+    assert.equal(await refusedSends(), 1, 'shape');
+    assert.equal((await h.request('POST', '/api/send?id=w1', { text: 'x'.repeat(MOBILE_ATTACH_MAX_BODY) })).status, 413);
+    await settle();
+    assert.equal(await refusedSends(), 2, 'size');
+    assert.deepEqual(h.fake.sent, []);
+  } finally {
+    h.close();
+  }
+});
+
+test('criterion 5 (phone): a fifth send while four wait on the app is refused (too many writes) and counted', { timeout: 60_000 }, async () => {
+  const fake = fakeApp();
+  let release = (): void => {};
+  const held = new Promise<void>((r) => (release = r));
+  fake.send = () => held;
+  const h = await startPhoneHost(fake);
+  try {
+    const waiting = [1, 2, 3, 4].map((n) => h.request('POST', '/api/send?id=w1', { text: `m${n}` }));
+    await settle(400);
+    assert.equal((await h.request('POST', '/api/send?id=w1', { text: 'm5' })).status, 429);
+    await settle();
+    assert.deepEqual(await counted(h.home), ['emploi Accès mobile human refused', 'emploi Send a message human refused']);
+    release();
+    await Promise.all(waiting);
+  } finally {
+    release();
     h.close();
   }
 });

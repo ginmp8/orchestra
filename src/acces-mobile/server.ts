@@ -29,6 +29,8 @@ export interface AccesMobileServerOptions {
   allowedLogin: string;
   upstream: Upstream;
   upstreamStream?: UpstreamStream;
+  /** #1047: an acting POST was refused here; `route` is a name from ACT_ROUTES, nothing of the request. */
+  refused?: (route: string) => void;
   /** How often an open stream re-checks that its token is still THE token (regenerate / turn-off cut it). */
   streamRecheckMs?: number;
   /** One line per refusal — reason + method + path, never a header value. Rate-limited (see REFUSAL_LOG_BURST). */
@@ -100,6 +102,12 @@ const POST_PATHS = new Set(['/api/seen', '/api/send', '/api/answer', '/api/permi
 /** Main routes bounded by MAX_WRITES_IN_FLIGHT (they act on an agent session — a rewind preview may wake one). */
 const WRITE_ROUTES = new Set(['/mobile/send', '/mobile/answer', '/mobile/permission', '/mobile/launch', '/mobile/interrupt', '/mobile/rewind-preview', '/mobile/rewind', '/mobile/rewind-cancel', '/mobile/archive', '/mobile/relaunch']);
 
+/** #1047: the acting POSTs and the operation each one is. A refusal decided here (400 / 413 / 415 / 429) never reaches main. */
+const ACT_ROUTES: Record<string, string> = {
+  '/api/send': '/mobile/send', '/api/answer': '/mobile/answer', '/api/permission': '/mobile/permission', '/api/launch': '/mobile/launch', '/api/interrupt': '/mobile/interrupt',
+  '/api/rewind-preview': '/mobile/rewind', '/api/rewind': '/mobile/rewind', '/api/archive': '/mobile/archive', '/api/relaunch': '/mobile/relaunch',
+};
+
 /** Constant-time compare on fixed-length digests (lengths never leak, unequal lengths never throw). */
 export function tokenMatches(presented: string, expected: string): boolean {
   if (!presented || !expected) return false;
@@ -138,7 +146,14 @@ export function createAccesMobileServer(opts: AccesMobileServerOptions): http.Se
     if (refusedSockets.has(req.socket)) return void req.resume();
     const method = req.method ?? 'GET';
     const pathOnly = (req.url ?? '/').split('?')[0].split('#')[0];
+    let authed = false;
+    // Only the owner's own act counts: identity + token passed, a POST on an acting path.
+    const tellRefused = (): void => {
+      const route = authed && method === 'POST' ? ACT_ROUTES[pathOnly] : undefined;
+      if (route) opts.refused?.(route);
+    };
     const refuse = (code: 400 | 401 | 403 | 404 | 405 | 413 | 415 | 429, reason: string): void => {
+      if (code === 400 || code === 415 || code === 429) tellRefused();
       // a bloc id is a credential while it lives: never in the log
       log(reason, `refused ${code} ${reason} ${method} ${(pathOnly.startsWith(BLOC_ROUTE_PREFIX) ? BLOC_ROUTE_PREFIX + '…' : pathOnly).slice(0, 80)}`);
       res.writeHead(code, { ...SECURITY_HEADERS, 'Content-Length': '0' }).end();
@@ -147,6 +162,7 @@ export function createAccesMobileServer(opts: AccesMobileServerOptions): http.Se
      *  that is still pushing, and the kernel's RST then costs it the unread 413. `Connection: close` tells the client not to reuse the socket. */
     const refuseTooLarge = (): void => {
       log('too-large', `refused 413 too-large ${method} ${pathOnly.slice(0, 80)}`);
+      tellRefused();
       refusedSockets.add(req.socket);
       res.writeHead(413, { ...SECURITY_HEADERS, 'Content-Length': '0', Connection: 'close' });
       res.flushHeaders();
@@ -202,6 +218,7 @@ export function createAccesMobileServer(opts: AccesMobileServerOptions): http.Se
     const presented = bearer(req);
     if (!presented) return refuse(401, 'no-token');
     if (!tokenMatches(presented, expected)) return refuse(401, 'bad-token');
+    authed = true;
 
     const json = (code: number, obj: unknown): void => {
       res.writeHead(code, { ...SECURITY_HEADERS, 'Content-Type': 'application/json' });

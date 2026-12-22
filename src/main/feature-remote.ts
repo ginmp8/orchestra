@@ -116,6 +116,11 @@ export function createPhoneCounter(home: FeatureHome, abandonAfterMs?: number) {
         throw e;
       }
     }
+    if (route === '/mobile/refused') {
+      // The phone server refused an act itself: it names the operation, nothing else.
+      if (typeof msg.route === 'string') recordRemoteEmploi(home, 'phone', msg.route, 'refused');
+      return run();
+    }
     if (route === '/mobile/rewind-cancel') {
       rewinds.cancelled(id, rewindId);
       return run();

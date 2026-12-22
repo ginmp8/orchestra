@@ -37,7 +37,7 @@ Which features are used, by whom, which fail — counted on this computer only; 
 - Counter: `src/main/feature-remote.ts`, at the entry (`mobileRpcHandlers.call`, `createSlackRoutes`). An `act` part counts one emploi of its feature AND one of `mobile-access` / `slack-bot`, source human.
 - Outcome: `{ok:false}` = refused, or failed when it carries `failed` (`brokeFlag`); a throw follows `thrownIsRefusal`. A workspace created but not started is failed.
 - Rewind abandon (phone): the page sends `/api/rewind-cancel`, another preview replaces the pending one, or 30 min pass. A Slack demande refused at the repo step is reported on `/slack/refused`.
-- Not counted: refusals the phone server makes itself (400 / 413 / 429). Tests: `src/main/feature-remote-phone.test.ts`, `src/slack-bot/slack-feature-count.test.ts`.
+- A refusal the phone server makes itself (400 / 413 / 415 / 429) is counted refused through `/mobile/refused` (operation name only). Tests: `src/main/feature-remote-phone.test.ts`, `src/slack-bot/slack-feature-count.test.ts`.
 
 
 ## Import of past agent commands (#1050)

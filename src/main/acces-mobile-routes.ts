@@ -161,6 +161,9 @@ async function dispatch(route: string, msg: Record<string, unknown>): Promise<un
       case '/mobile/rewind':
         // The desktop bubble's ↺ — the SAME sdkRewind; target, mid-turn refusal and fallback cut decided in acces-mobile-control.ts.
         return controls.rewind(msg);
+      case '/mobile/refused':
+        // #1047: an act the server refused itself (rate / size / shape) — only the counter above acts on it.
+        return { ok: true };
       case '/mobile/rewind-cancel':
         // #1047: the previewed rewind was not applied — the counter above records the abandon; nothing else happens.
         return { ok: true };

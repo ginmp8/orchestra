@@ -17,7 +17,8 @@ export interface FakeApp {
   workspaces: { id: string; name: string; branch: string; status: string; repoPath: string; accountId: string; archived: boolean }[];
   sent: { id: string; text: string }[];
   rewinds: string[];
-  send: () => void;
+  /** Runs inside `sdkSend`: throw to break it, return a promise to hold it. */
+  send: () => void | Promise<void>;
   spawn: () => { ok: boolean; id?: string; error?: string; failed?: true };
   answer: () => { ok: boolean; error?: string };
 }
@@ -39,7 +40,7 @@ const FOLD = `[{ id: 'm1', role: 'user', text: 'first', rewindId: '11111111-1111
 const STUBS: Record<string, string> = {
   './app-update-host': `export const appIdentity = () => ({ version: '0', startedAt: 1 }); export const appUpdateState = () => ({ kind: 'none' }); export const relaunchApp = () => ({ ok: false, code: 'dev' });`,
   './store': `export const store = { get workspaces() { return ${app}.workspaces; }, repos: [{ path: '/r', name: 'r' }], accounts: [{ id: 'perso', label: 'Perso' }], getWorkspace: (id) => ${app}.workspaces.find((w) => w.id === id) };`,
-  './agent-sdk': `export const sdkSend = async (id, text) => { ${app}.send(); ${app}.sent.push({ id, text }); };
+  './agent-sdk': `export const sdkSend = async (id, text) => { await ${app}.send(); ${app}.sent.push({ id, text }); };
     export const sdkAnswerAskUserQuestion = () => ${app}.answer(); export const sdkAnswerPermission = () => ${app}.answer();
     export const sdkInterrupt = async () => {}; export const sdkListRepoSkills = async () => []; export const sdkListSkills = async () => [];
     export const sdkLiveAnswerables = () => []; export const sdkSlashCommands = () => []; export const sdkStopMany = () => {};
@@ -86,7 +87,8 @@ const TOKEN = 't'.repeat(43);
 export interface PhoneHost {
   home: string;
   fake: FakeApp;
-  request(method: string, urlPath: string, body?: unknown): Promise<{ status: number; body: Record<string, unknown> }>;
+  /** `as` replaces the owner's headers (a request that is not the owner's). */
+  request(method: string, urlPath: string, body?: unknown, as?: Record<string, string>): Promise<{ status: number; body: Record<string, unknown> }>;
   /** The page's `fetch`, over the server's socket. */
   fetch(urlPath: string, init?: { method?: string; headers?: Record<string, string>; body?: string }): Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
   close(): void;
@@ -123,9 +125,9 @@ export async function startPhoneHost(fake: FakeApp = fakeApp()): Promise<PhoneHo
     child.on('exit', (code) => reject(new Error(`exited ${code}`)));
   });
   const headers = { 'Tailscale-User-Login': LOGIN, Authorization: `Bearer ${TOKEN}` };
-  const raw = (method: string, urlPath: string, body?: string, extra: Record<string, string> = {}): Promise<{ status: number; text: string }> =>
+  const raw = (method: string, urlPath: string, body?: string, extra: Record<string, string> = {}, as: Record<string, string> = headers): Promise<{ status: number; text: string }> =>
     new Promise((resolve, reject) => {
-      const r = http.request({ socketPath: sock, path: urlPath, method, headers: { ...extra, ...headers, ...(body ? { 'Content-Type': 'application/json' } : {}) } }, (res) => {
+      const r = http.request({ socketPath: sock, path: urlPath, method, headers: { ...extra, ...as, ...(body ? { 'Content-Type': 'application/json' } : {}) } }, (res) => {
         let b = '';
         res.on('data', (c) => (b += c));
         res.on('end', () => resolve({ status: res.statusCode ?? 0, text: b }));
@@ -137,8 +139,8 @@ export async function startPhoneHost(fake: FakeApp = fakeApp()): Promise<PhoneHo
   return {
     home,
     fake,
-    async request(method, urlPath, body) {
-      const r = await raw(method, urlPath, body === undefined ? undefined : JSON.stringify(body));
+    async request(method, urlPath, body, as) {
+      const r = await raw(method, urlPath, body === undefined ? undefined : JSON.stringify(body), {}, as);
       return { status: r.status, body: parse(r.text) };
     },
     async fetch(urlPath, init = {}) {
