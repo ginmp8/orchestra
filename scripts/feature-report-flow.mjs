@@ -286,8 +286,8 @@ await step('retention', async () => {
   const clock = path.join(root, 'clock.cjs');
   fs.writeFileSync(clock, `const off = Number(process.env.RIG_OFFSET_DAYS) * 86400000; const D = Date;\nglobalThis.Date = class extends D { constructor(...a) { a.length ? super(...a) : super(D.now() + off); } static now() { return D.now() + off; } };\n`);
   const at = (days, args) => cli(args, { RIG_OFFSET_DAYS: String(days) }, { home: h, node: ['--require', clock] });
-  const { createRequire } = await import('node:module');
-  const Database = createRequire(import.meta.url)('better-sqlite3');
+  const { loadDatabaseCtor } = await import(`${REPO}/src/main/bus-binding.ts`); // the suite's ABI: CI's node_modules build is Electron's
+  const Database = loadDatabaseCtor();
   const days = () => {
     const db = new Database(path.join(h, 'feature-usage.sqlite'), { readonly: true });
     const out = ['daily', 'durations'].flatMap((t) => db.prepare(`SELECT DISTINCT day FROM ${t}`).all().map((r) => `${t}:${r.day}`));

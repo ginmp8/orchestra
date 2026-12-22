@@ -31,7 +31,7 @@ function construct(home: string, opts: Record<string, unknown> = {}): FeatureDb 
   return db;
 }
 
-function migrate(db: FeatureDb): void {
+function upgradeSchema(db: FeatureDb): void {
   const version = (): number => Number(db.pragma('user_version', { simple: true }));
   if (version() >= MIGRATIONS.length) return;
   db.transaction(() => {
@@ -71,7 +71,7 @@ export function openFeatureStore(home: string, opts: { now?: number } = {}): Fea
     } catch {
       /* a concurrent first opener holds the file: the rollback journal does as well */
     }
-    migrate(db);
+    upgradeSchema(db);
     seedCountedSince(db, dayOf(now));
     prune(db, now);
     return db;

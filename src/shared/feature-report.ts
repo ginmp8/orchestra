@@ -99,7 +99,7 @@ function median(histogram: Record<string, number>, count: number): number | null
 
 function windowFigures(rows: Pick<FeatureStoreRows, 'daily' | 'abandons' | 'durations'>, since: string, today: string): WindowFigures {
   const inside = (day: string): boolean => day >= since && day <= today;
-  const bySource = { human: tally(), agent: tally(), host: tally() };
+  const bySource = Object.fromEntries(EMPLOI_SOURCES.map((s) => [s, tally()])) as Record<EmploiSource, Tally>;
   const total = tally();
   const add = (source: EmploiSource, key: keyof Tally, n: number): void => {
     total[key] += n;
