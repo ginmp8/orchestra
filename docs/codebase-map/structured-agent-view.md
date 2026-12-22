@@ -1911,7 +1911,8 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   therefore appear without an Orchestra release. Live rows trust their own
   `resolvedModel` over the static `MODEL_ALIASES` in `choiceCovers`. **`EXTRA_MODEL_CHOICES`** covers the
   inverse case — models DELISTED from `supportedModels()` but still served by
-  the API (**Opus 5** since CLI 2.1.280, **Opus 4.8** and **Fable 5**: absent from the live list, yet
+  the API (**Opus 5.5** and **Sonnet 5.5** since CLI 2.1.354 — `opus` / `sonnet` now mean the 5.6 models, both 5.5 ids
+  still answer under their own identity, measured 2026-12-22; **Opus 5** since CLI 2.1.280, **Opus 4.8** and **Fable 5**: absent from the live list, yet
   `--model claude-opus-4-8` / `--model claude-fable-5` exit 0 under their own
   `canonicalModel` — Opus 4.8 measured 2026-09-10, Fable 5 measured 2026-09-14;
   the short aliases `opus-4-8` / `fable-5` are rejected, only the full wire id
@@ -1920,7 +1921,7 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   practice, since the live list wins verbatim once any session inits. `modelChoicesFrom(models)`
   maps the wire rows (`AgentModelInfo {value, resolvedModel?, displayName,
   description}`) to `ModelChoice`s and falls back to the static
-  `MODEL_CHOICES` (**Fable 5, Opus 5, Sonnet 5, Haiku 4.5**; canonical
+  `MODEL_CHOICES` (**Fable 5.1 / 5, Opus 5.6 / 5.5 / 5 / 4.8, Sonnet 5.6 / 5, Haiku 4.5**; canonical
   aliases, never date-suffixed) when no session has answered yet this app run.
   **Labels are re-derived, not taken from the wire**: `versionedLabel(row)`
   renders the VERSIONED, context-free name — the runtime's `displayName` is the

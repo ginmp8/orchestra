@@ -23,10 +23,12 @@ export interface ModelChoice {
 export const MODEL_CHOICES: ModelChoice[] = [
   { value: 'claude-fable-5-1', label: 'Fable 5.1', description: 'Most capable — hardest work' },
   { value: 'claude-fable-5', label: 'Fable 5', description: 'Previous Fable release' },
-  { value: 'claude-opus-5-5', label: 'Opus 5.5', description: 'Newest Opus' },
+  { value: 'claude-opus-5-6', label: 'Opus 5.6', description: 'Newest Opus' },
+  { value: 'claude-opus-5-5', label: 'Opus 5.5', description: 'Previous Opus release' },
   { value: 'claude-opus-5', label: 'Opus 5', description: 'Highly capable — deep work' },
   { value: 'claude-opus-4-8', label: 'Opus 4.8', description: 'Previous Opus release' },
-  { value: 'claude-sonnet-5', label: 'Sonnet 5', description: 'Balanced speed and depth' },
+  { value: 'claude-sonnet-5-6', label: 'Sonnet 5.6', description: 'Newest Sonnet — balanced speed and depth' },
+  { value: 'claude-sonnet-5', label: 'Sonnet 5', description: 'Previous Sonnet release' },
   { value: 'claude-haiku-4-5', label: 'Haiku 4.5', description: 'Fastest — light tasks' },
 ];
 
@@ -49,6 +51,9 @@ export const MODEL_CHOICES: ModelChoice[] = [
  *  A delisted model is on borrowed time: when the runtime stops serving one,
  *  drop its entry here. */
 export const EXTRA_MODEL_CHOICES: ModelChoice[] = [
+  // Superseded on CLI 2.1.354 (opus → Opus 5.6, sonnet → Sonnet 5.6); both still served under their own id (2026-12-22).
+  { value: 'claude-opus-5-5', label: 'Opus 5.5', description: 'Previous Opus release' },
+  { value: 'claude-sonnet-5-5', label: 'Sonnet 5.5', description: 'Previous Sonnet release' },
   // Delisted on CLI 2.1.280 (opus → Opus 5.5); `--model claude-opus-5` still served (2026-09-23).
   { value: 'claude-opus-5', label: 'Opus 5', description: 'Previous Opus release' },
   { value: 'claude-opus-4-8', label: 'Opus 4.8', description: 'Previous Opus release' },
@@ -58,11 +63,12 @@ export const EXTRA_MODEL_CHOICES: ModelChoice[] = [
 /** Claude Code's short model aliases → the canonical id we hold a card for.
  *  The account default is stored in `settings.json` as an alias (e.g. `opus[1m]`,
  *  `sonnet`), so a base of `opus` must resolve to `claude-opus-5` to reuse its
- *  card. Kept deliberately small — the mapping the CLI ships today (opus → Opus 5 since
- *  2026-07-24; fable → claude-fable-5-1, measured on CLI 2.1.257, 2026-09-01). */
+ *  card. Kept deliberately small — the mapping the CLI ships today (opus → Opus 5.6 and
+ *  sonnet → Sonnet 5.6, measured on CLI 2.1.354, 2026-12-22; fable → claude-fable-5-1,
+ *  measured on CLI 2.1.257, 2026-09-01). */
 const MODEL_ALIASES: Record<string, string> = {
-  opus: 'claude-opus-5',
-  sonnet: 'claude-sonnet-5',
+  opus: 'claude-opus-5-6',
+  sonnet: 'claude-sonnet-5-6',
   haiku: 'claude-haiku-4-5',
   fable: 'claude-fable-5-1',
 };
@@ -204,7 +210,9 @@ export function describeLiveModel(
   // Same both-sides normalization as choiceCovers — a card whose resolvedModel
   // carries a `[1m]` suffix must still match a suffix-free base, or the label
   // falls through to the raw id.
-  const known = choices.find((i) => choiceCovers(i, base));
+  // The raw form first: a live row that IS the alias says what it means on this runtime,
+  // which the static alias map may no longer agree with.
+  const known = choices.find((i) => choiceCovers(i, rawBase)) ?? choices.find((i) => choiceCovers(i, base));
   if (known) {
     // Label is the model name ONLY — never "Opus 5 · 1M context".
     return { label: known.label, description: known.description };

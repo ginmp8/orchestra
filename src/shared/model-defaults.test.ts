@@ -11,18 +11,18 @@ import {
 
 const D = { workspace: 'claude-sonnet-5', spawned: 'claude-haiku-4-5' };
 
-test('initial default is the full wire id, unchanged from the old hardcoded one', () => {
-  // `opus-4-8` is rejected by the runtime with `unrecognized_model` (2026-09-10).
-  assert.equal(INITIAL_DEFAULT_MODEL, 'claude-opus-4-8');
+test('initial default is the full wire id, the current Opus', () => {
+  // A short versioned alias (`opus-5-6`) is rejected by the runtime with `unrecognized_model`.
+  assert.equal(INITIAL_DEFAULT_MODEL, 'claude-opus-5-6');
 });
 
 test('normalize: absent/invalid store values fall back to the initial default', () => {
   assert.deepEqual(normalizeModelDefaults(undefined), {
-    workspace: 'claude-opus-4-8',
-    spawned: 'claude-opus-4-8',
+    workspace: 'claude-opus-5-6',
+    spawned: 'claude-opus-5-6',
   });
   assert.deepEqual(normalizeModelDefaults({ workspace: 'bad model!', spawned: ' opus[1m] ' }), {
-    workspace: 'claude-opus-4-8',
+    workspace: 'claude-opus-5-6',
     spawned: 'opus[1m]',
   });
   assert.equal(normalizeModelDefaults({ spawned: ACCOUNT_DEFAULT_MODEL }).spawned, 'default');

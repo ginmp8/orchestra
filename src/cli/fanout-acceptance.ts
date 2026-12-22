@@ -25,7 +25,7 @@ export const ACCEPTANCE_USAGE = `usage: orchestra fanout acceptance freeze <tick
        orchestra fanout acceptance spawn  <ticket> [--run <id>] [--replace]
        orchestra fanout acceptance show   <ticket> [--run <id>] [--json | --brief]
 
-FORCED FLOW (#515): \`fanout state set <ticket> --spec <ref>\` registers the ticket's spec and Orchestra SPAWNS its \`accept-\` writer itself (Opus 5.5; brief = spec + ticket,
+FORCED FLOW (#515): \`fanout state set <ticket> --spec <ref>\` registers the ticket's spec and Orchestra SPAWNS its \`accept-\` writer itself (Opus 5.6; brief = spec + ticket,
 never an implementer branch; \`spawn\` re-requests it after a failure). The writer ends with \`freeze\` (its OWN ticket only; --from defaults to its checkout): the files are
 committed to ONE shared branch ${'`'}acceptance/<run>${'`'} (a commit built from the writer's blobs, pushed without force; a path another ticket froze with other bytes is refused) and
 Orchestra posts a bus status (path + command) to the ticket's --implementer / --verifier. Until then \`fanout gate\` WAITS (bounded) and \`deliver\` says acceptance-pending.

@@ -109,7 +109,7 @@ async function registered(t: { after: (fn: () => void) => void }): Promise<World
 
 // ── registration → auto-spawn ────────────────────────────────────────────────────────────────────────────
 
-test('register: `state set --spec` leaves ONE spawn request for the host; the host spawns the accept- writer (role table pins Opus 5.5), brief = spec + ticket only, never a branch', async (t) => {
+test('register: `state set --spec` leaves ONE spawn request for the host; the host spawns the accept- writer (role table pins Opus 5.6), brief = spec + ticket only, never a branch', async (t) => {
   const w = world(t);
   const calls = w.register();
   assert.deepEqual(calls, [{ route: '/fanoutAcceptance', body: { op: 'spawn', run: 'r1', ticket: 'T1', from: 'r1' } }]);
@@ -122,9 +122,9 @@ test('register: `state set --spec` leaves ONE spawn request for the host; the ho
   assert.match(w.spawned[0].task, /orchestra fanout acceptance freeze T1 --run r1/);
   assert.match(w.spawned[0].task, /do NOT read any implementer branch/);
   assert.doesNotMatch(w.spawned[0].task, /impl-t1/, 'the implementer branch is not in the brief');
-  // the spawn name resolves to the typed role: Opus 5.5 pinned in the table, the name passes the naming policy
+  // the spawn name resolves to the typed role: Opus 5.6 pinned in the table, the name passes the naming policy
   assert.equal(checkSpawnName(w.spawned[0].name).ok, true);
-  assert.equal(resolveSpawnRoleDefaults(w.spawned[0].name, {}).model, 'claude-opus-5-5');
+  assert.equal(resolveSpawnRoleDefaults(w.spawned[0].name, {}).model, 'claude-opus-5-6');
   assert.equal(w.state()!.tickets.T1.accept?.acceptor?.id, 'w1');
 });
 

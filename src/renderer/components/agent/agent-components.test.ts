@@ -217,11 +217,11 @@ test('modelChoicesFrom prefers the live runtime list and falls back to the stati
     { value: 'claude-haiku-4-5', displayName: 'Haiku 4.5', description: 'Fast' },
   ];
   const choices = modelChoicesFrom(live);
-  // Live rows first and verbatim; the delisted-but-served extras (Opus 4.8 and
-  // Fable 5, both absent from this list) are appended after them.
+  // Live rows first and verbatim; the delisted-but-served extras absent from
+  // this list (Opus 5.5, Sonnet 5.5, Opus 4.8, Fable 5) are appended after them.
   assert.deepEqual(
     choices.map((c) => c.label),
-    ['Opus 5', 'Haiku 4.5', 'Opus 4.8', 'Fable 5'],
+    ['Opus 5', 'Haiku 4.5', 'Opus 5.5', 'Sonnet 5.5', 'Opus 4.8', 'Fable 5'],
   );
   assert.equal(choices[0].resolvedModel, 'claude-opus-5');
 });
@@ -246,9 +246,9 @@ test('modelChoicesFrom appends delisted-but-served extras the live list omits', 
     { value: 'opus-4-8-live', resolvedModel: 'claude-opus-4-8', displayName: 'Opus', description: 'Opus 4.8 · Previous release' },
   ];
   const relistedValues = modelChoicesFrom(relisted).map((c) => c.value);
-  // 4.8's live row wins (no duplicate card); the OTHER extras (Opus 5, Fable 5,
-  // not in this list) are appended as the trailing entries.
-  assert.deepEqual(relistedValues, ['opus-4-8-live', 'claude-opus-5', 'claude-fable-5'], 'no duplicate 4.8 card');
+  // 4.8's live row wins (no duplicate card); the OTHER extras (not in this
+  // list) are appended as the trailing entries.
+  assert.deepEqual(relistedValues, ['opus-4-8-live', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-opus-5', 'claude-fable-5'], 'no duplicate 4.8 card');
 
   // Opus 5 is covered by the pre-2.1.280 live rows above → no duplicate card…
   assert.equal(values.filter((v) => v === 'claude-opus-5').length, 0, 'Opus 5 not duplicated when live');
@@ -273,9 +273,9 @@ test('choiceCovers matches value, resolved id, static aliases, and [1m] suffixes
   assert.ok(choiceCovers(aliasRow, 'claude-opus-5[1m]'));
   assert.ok(choiceCovers(aliasRow, 'opus[1m]'));
   // Static card (no resolvedModel) still covers the alias via MODEL_ALIASES.
-  const staticRow = { value: 'claude-opus-5', label: 'Opus 5', description: '' };
+  const staticRow = { value: 'claude-opus-5-6', label: 'Opus 5.6', description: '' };
   assert.ok(choiceCovers(staticRow, 'opus'));
-  assert.ok(choiceCovers(staticRow, 'claude-opus-5[1m]'));
+  assert.ok(choiceCovers(staticRow, 'claude-opus-5-6[1m]'));
   // Non-matches stay non-matches.
   assert.ok(!choiceCovers(aliasRow, 'claude-sonnet-5'));
   assert.ok(!choiceCovers(aliasRow, ''));
@@ -325,7 +325,7 @@ test('modelChoicesFrom labels cards by version and keeps the default row verbati
   ]);
   assert.deepEqual(
     cards.map((c) => c.label),
-    ['Default (recommended)', 'Opus 5', 'Fable 5', 'Sonnet 5', 'Haiku 4.5', 'Opus 4.8'],
+    ['Default (recommended)', 'Opus 5', 'Fable 5', 'Sonnet 5', 'Haiku 4.5', 'Opus 5.5', 'Sonnet 5.5', 'Opus 4.8'],
   );
   // No label may carry context noise.
   for (const c of cards) assert.ok(!/context/i.test(c.label), `${c.label} must not mention context`);
@@ -338,8 +338,8 @@ test('describeLiveModel keeps the context size OUT of the label', () => {
   // Previously appended "· 1M context" to the trigger label.
   assert.equal(describeLiveModel('claude-opus-5[1m]', live).label, 'Opus 5');
   assert.equal(describeLiveModel('opus[1m]', live).label, 'Opus 5');
-  // Static fallback list too.
-  assert.equal(describeLiveModel('opus[1m]').label, 'Opus 5');
+  // Static fallback list too (`opus` is Opus 5.6 since CLI 2.1.354).
+  assert.equal(describeLiveModel('opus[1m]').label, 'Opus 5.6');
   assert.equal(describeLiveModel('claude-haiku-4-5[200k]').label, 'Haiku 4.5');
 });
 
@@ -364,8 +364,10 @@ test('choiceCovers strips the context suffix on BOTH sides (v0.5.165 regression)
   assert.deepEqual(covering('claude-opus-5'), ['Default (recommended)', 'Opus 5']);
   // Suffix-carrying and alias forms keep working.
   assert.deepEqual(covering('claude-opus-5[1m]'), ['Default (recommended)', 'Opus 5']);
-  assert.deepEqual(covering('opus[1m]'), ['Default (recommended)', 'Opus 5']);
-  assert.deepEqual(covering('opus'), ['Default (recommended)', 'Opus 5']);
+  // The alias matches the row that IS the alias; the Default row resolves to Opus 5 on
+  // this old runtime, which is no longer what the static map says `opus` means (5.6).
+  assert.deepEqual(covering('opus[1m]'), ['Opus 5']);
+  assert.deepEqual(covering('opus'), ['Opus 5']);
   // A card whose resolved id has NO suffix still matches a suffixed request.
   assert.deepEqual(covering('claude-fable-5[1m]'), ['Fable 5']);
   assert.deepEqual(covering('claude-sonnet-5'), ['Sonnet 5']);
@@ -406,16 +408,17 @@ test('describeLiveModel uses a live choices list when given one', () => {
 
 test('describeLiveModel resolves Claude Code short aliases', () => {
   // settings.json stores the DEFAULT as an alias (e.g. `opus[1m]`), not a full id.
+  // `opus` / `sonnet` resolve to the 5.6 models since CLI 2.1.354 (measured 2026-12-22).
   assert.deepEqual(describeLiveModel('opus[1m]'), {
-    label: 'Opus 5',
-    description: 'Highly capable — deep work',
+    label: 'Opus 5.6',
+    description: 'Newest Opus',
   });
-  assert.equal(describeLiveModel('sonnet').label, 'Sonnet 5');
+  assert.equal(describeLiveModel('sonnet').label, 'Sonnet 5.6');
   assert.equal(describeLiveModel('haiku').label, 'Haiku 4.5');
   // `fable` resolves to Fable 5.1 since CLI 2.1.257 (measured 2026-09-01).
   assert.equal(describeLiveModel('fable').label, 'Fable 5.1');
   // Case-insensitive on the alias.
-  assert.equal(describeLiveModel('OPUS').label, 'Opus 5');
+  assert.equal(describeLiveModel('OPUS').label, 'Opus 5.6');
 });
 
 test('effectiveModel: a backfilled (un-inited) session must not mask the ws choice', () => {

@@ -4,7 +4,7 @@
 
 ## Why a separate writer
 
-An implementer who writes its own tests proves the code it wrote. The writer reads ONLY the spec and the ticket, so its tests encode the promise, not the implementation. Orchestra spawns it (role `accept-` in the fleet role table, Opus 5.5 pinned there; every other role is unchanged) — no spawn line of yours to remember.
+An implementer who writes its own tests proves the code it wrote. The writer reads ONLY the spec and the ticket, so its tests encode the promise, not the implementation. Orchestra spawns it (role `accept-` in the fleet role table, Opus 5.6 pinned there; every other role is unchanged) — no spawn line of yours to remember.
 
 ## The sequence
 

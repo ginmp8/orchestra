@@ -8,10 +8,10 @@
  *  Never passed to the CLI — {@link resolveLaunchModel} turns it into "no pin". */
 export const ACCOUNT_DEFAULT_MODEL = 'default';
 
-/** The value both defaults start at, so shipping the setting changes nothing
- *  (Opus 4.8, the hardcoded default since 2026-09-10). Full wire id: the short
- *  alias `opus-4-8` is rejected with `unrecognized_model`. */
-export const INITIAL_DEFAULT_MODEL = 'claude-opus-4-8';
+/** The value both defaults start at on a store that never set them (Opus 5.6
+ *  since 2026-12-22; served by CLI 2.1.354+). Full wire id: a short versioned
+ *  alias like `opus-5-6` is rejected with `unrecognized_model`. */
+export const INITIAL_DEFAULT_MODEL = 'claude-opus-5-6';
 
 export interface ModelDefaults {
   /** Pinned onto every workspace a human creates (sidebar, ticket click, fork). */

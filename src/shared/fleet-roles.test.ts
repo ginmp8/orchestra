@@ -32,11 +32,11 @@ test('strong roles pin nothing; scribe pins haiku + low', () => {
   assert.equal(SCRIBE_MODEL, 'claude-haiku-5-5');
 });
 
-test('#515 acceptor: `accept-` is the typed role of the auto-spawned acceptance-test writer — Opus 5.5 pinned in the TABLE (every other strong role still pins nothing)', () => {
+test('#515 acceptor: `accept-` is the typed role of the auto-spawned acceptance-test writer — Opus 5.6 pinned in the TABLE (every other strong role still pins nothing)', () => {
   assert.equal(ROLE_PREFIX.acceptor, 'accept');
   assert.equal(roleOfName('accept-T1'), 'acceptor');
   assert.equal(roleOfName('acceptance-x'), null, 'a look-alike is not the role');
-  assert.equal(ACCEPTOR_MODEL, 'claude-opus-5-5');
+  assert.equal(ACCEPTOR_MODEL, 'claude-opus-5-6');
   assert.equal(roleSpec('acceptor').model, ACCEPTOR_MODEL);
   assert.equal(roleSpec('acceptor').effort, undefined);
   assert.equal(resolveSpawnRoleDefaults('accept-T1', {}).model, ACCEPTOR_MODEL);
