@@ -15,7 +15,7 @@ export interface VerdictFacts {
   countedDays: number | undefined;
   /** A recorded gap inside the 90-day window. */
   gapInWindow: boolean;
-  /** 90-day emplois by outcome, counted ones only. */
+  /** 90-day emplois by outcome, counted ones only; abandons are not emplois. */
   ok: number;
   refused: number;
   failed: number;
@@ -54,13 +54,9 @@ function improveRule(f: VerdictFacts): string | undefined {
   const last = f.medianMs?.last30;
   const before = f.medianMs?.before30;
   if (last !== undefined && before !== undefined && last > SLOW_MS && last >= 2 * before) {
-    return `30-day median ${seconds(last)}, at least twice the ${seconds(before)} of the 30 days before and above 1 s`;
+    return `30-day median ${Math.round(last)} ms, above 1 s and at least twice the ${Math.round(before)} ms of the 30 days before`;
   }
   return undefined;
-}
-
-function seconds(ms: number): string {
-  return `${(ms / 1000).toFixed(1)} s`;
 }
 
 export function judgeFeature(f: VerdictFacts): Judgement {
