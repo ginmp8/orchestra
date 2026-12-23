@@ -211,6 +211,7 @@ before(async () => {
     { id: 'U0BOT', name: 'orchestra', profile: { display_name: 'Orchestra' } },
   ]);
   fake.setUserIms(USER_IMS, OWNER);
+  fake.setIms([{ id: DM_BOT, user: OWNER }]); // the BOT token's list: the one conversation a demande may come from (#1080)
   await hooks.startHooksServer();
   host.setSlackBotScriptForTest(path.join(ROOT, 'src/slack-bot/index.ts'), ['--experimental-strip-types', '--disable-warning=ExperimentalWarning', '--import', pathToFileURL(TAP_MODULE).href]);
   host.startSlackBotHost();

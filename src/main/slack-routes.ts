@@ -212,7 +212,9 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
 
   function parseCommon(body: Record<string, unknown>): { key: string; ts: string; prompt: string } | { error: string } {
     const key = typeof body.key === 'string' ? body.key : '';
-    if (!parseFilLieKey(key)) return { error: 'bad key' };
+    const at = parseFilLieKey(key);
+    // #1080: a direct message is only ever linked by thread.
+    if (!at || (at.channel.startsWith('D') && !at.threadTs)) return { error: 'bad key' };
     const ts = typeof body.ts === 'string' ? body.ts : '';
     if (!SLACK_TS.test(ts)) return { error: 'bad ts' };
     const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
@@ -237,12 +239,13 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
 
   function turnEnded(workspaceId: string, ev: SlackTurnEnd): void {
     const link = findFilLieByWorkspace(workspaceId);
-    if (!link) return;
+    // #1080: no link and still a demande owed = one whose DM link was dropped on upgrade; it gets its reply.
+    const owed = pending.get(workspaceId) ?? [];
+    if (!link && !owed.length) return;
     const stamp = `${ev.seq}@${ev.at}`;
     if (lastTurn.get(workspaceId) === stamp) return; // the same event twice never posts twice
     lastTurn.set(workspaceId, stamp);
     // A reply answers ONE demande from Slack: no entry ⇒ a turn typed in Orchestra, an auto-resume, or the synthetic twin of an interrupt — never a post.
-    const owed = pending.get(workspaceId) ?? [];
     const input = deps.turnInput?.(workspaceId) ?? '';
     const cut = ev.stopReason === 'interrupted' || (ev.isError && ev.durationMs === null);
     // #1078: a demande with a `prompt` is answered by the ONE turn that carries it; a turn cut short drops those that will now never run.
@@ -256,14 +259,14 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
       const after = cutBlock(rest, d.prompt);
       if (after !== null) {
         rest = after;
-        own.set(d.key ?? link.key, d);
+        own.set(d.key ?? link?.key ?? '', d);
         taken.push(d);
       } else if (cut && !queued.some((q) => cutBlock(q, d.prompt!) !== null)) dropped.push(d);
     }
     if (taken.length || dropped.length) {
       pending.set(workspaceId, owed.filter((d) => !taken.includes(d) && !dropped.includes(d)));
-      for (const d of own.values()) post(workspaceId, link.key, ev, d, ev.resultText);
-      for (const d of dropped) post(workspaceId, link.key, ev, d, null);
+      for (const d of own.values()) post(workspaceId, link?.key, ev, d, ev.resultText);
+      for (const d of dropped) post(workspaceId, link?.key, ev, d, null);
       return;
     }
     // No `prompt`: the oldest demande takes the turn, unless an écoute started it (#1075) — cut short, it took the queued ones with it.
@@ -273,11 +276,11 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
     if (i < 0) return;
     const [target] = owed.splice(i, 1);
     pending.set(workspaceId, owed);
-    post(workspaceId, link.key, ev, target, foreign ? null : ev.resultText);
+    post(workspaceId, link?.key, ev, target, foreign ? null : ev.resultText);
   }
 
-  function post(workspaceId: string, linkKey: string, ev: SlackTurnEnd, target: PendingDemande, text: string | null): void {
-    const key = target.key ?? linkKey; // #1078: the thread the demande came from
+  function post(workspaceId: string, linkKey: string | undefined, ev: SlackTurnEnd, target: PendingDemande, text: string | null): void {
+    const key = target.key ?? linkKey ?? ''; // #1078: the thread the demande came from
     const where = parseFilLieKey(key);
     if (!where) return;
     const reply = formatSlackReply({
@@ -638,7 +641,7 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
         resultText: typeof event.resultText === 'string' ? event.resultText : null,
         durationMs: typeof event.durationMs === 'number' ? event.durationMs : null,
       };
-      if (findFilLieByWorkspace(workspaceId)) return turnEnded(workspaceId, ev);
+      if (findFilLieByWorkspace(workspaceId) || pending.get(workspaceId)) return turnEnded(workspaceId, ev);
       // Not linked (yet): a start in flight may link it a moment later — keep the latest few seconds' worth.
       if (starting.size) {
         earlyTurnEnds.set(workspaceId, { at: now(), ev });

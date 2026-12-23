@@ -46,7 +46,7 @@ test('11. tested through the real Slack process, the fake Slack and the real hos
 test('12. the codebase map describes the private messages, and the fixtures use only invented Slack ids', () => {
   const map = read('docs/codebase-map/slack-bot.md');
   for (const part of ['slack-bot/private.ts', 'ADR 0017', '/slack/awaited', '/slack/dm', 'message.im', 'xoxp-']) assert.ok(map.includes(part), `the map names ${part}`);
-  const invented = /^(U0(OWNER01|ALICE01|BOB0001|OTHER001|BOT)|C0CHANNEL1|D0(ALICE001|BOB00001|OTHER001|OWNBOT01)|G0GROUP001|T0TEAM)$/;
+  const invented = /^(U0(OWNER01|ALICE01|BOB0001|OTHER001|BOT)|C0CHANNEL1|D0(ALICE001|ALICEBOT|BOB00001|OTHER001|OWNBOT01)|G0GROUP001|T0TEAM)$/;
   for (const [id] of read(RIG).matchAll(/\b[UCDTGW]0[A-Z0-9]{2,}\b/g)) assert.match(id, invented, `${id} is not one of the invented fixture ids`);
 });
 
