@@ -3,7 +3,7 @@
 // line, pending questions. No fs, no Electron: node --test drives it with real folded fixtures.
 
 import type { AgentAnswerableEvent, AgentImage, AgentSession, RenderMessage } from './types.ts';
-import { clip, oneLine, toolLabel, toolLine, type ToolState } from './tool-line.ts';
+import { clip, oneLine, reasoningDuration, toolLabel, toolLine, type ToolState } from './tool-line.ts';
 
 // The label function lives in tool-line.ts (the desktop's render-item builder calls the same one — #374); re-exported for callers.
 export { toolLabel };
@@ -13,6 +13,8 @@ export type PhoneLine =
    *  with no id (externally originated, pre-feature history). */
   | { id: string; kind: 'user'; text: string; at?: number; attachments?: ('image' | 'pdf')[]; rewindId?: string }
   | { id: string; kind: 'assistant'; text: string; streaming: boolean; at?: number }
+  /** A thinking block: open (`running`, no text yet) or settled with its summary; a settled block without one is not sent. */
+  | { id: string; kind: 'thinking'; title: string; text: string; running: boolean; at?: number }
   | { id: string; kind: 'tool'; label: string; state: ToolState; at?: number }
   | { id: string; kind: 'notice'; text: string; error: boolean; at?: number }
   | { id: string; kind: 'command'; label: string; state: ToolState; at?: number };
@@ -86,7 +88,9 @@ function lineOf(m: RenderMessage): PhoneLine | null {
       return line;
     }
     case 'assistant': {
-      if (m.thinking) return null;
+      if (m.thinking) return { id: m.id, kind: 'thinking', title: 'Réflexion…', text: '', running: true, at };
+      const r = m.reasoning?.trim();
+      if (r) return { id: m.id, kind: 'thinking', title: `Réflexion ${reasoningDuration(m.reasoningMs)}`.trim(), text: clip(r, MAX_PHONE_TEXT), running: false, at };
       const t = textOf(m).trim();
       return t ? { id: m.id, kind: 'assistant', text: clip(t, MAX_PHONE_TEXT), streaming: m.done === false, at } : null;
     }

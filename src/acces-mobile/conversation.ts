@@ -244,6 +244,27 @@ export const CONVERSATION_JS = `(function () {
     return row;
   }
 
+  // A thinking block: one line among the tool lines, a tap opens its summary. The list is rebuilt on every fetch, so what is open is kept by id.
+  var thinkOpen = Object.create(null);
+  function thinkRow(l) {
+    var row = el('div', 'think' + (l.running ? ' running' : ''));
+    var head = el(l.running ? 'div' : 'button', 'tl th');
+    head.appendChild(el('span', 'tg', '✻')); head.appendChild(el('span', 'th-t', l.title));
+    row.appendChild(head);
+    if (l.running) return row;
+    head.type = 'button';
+    var line = el('span', 'th-x', l.text.slice(0, 400).replace(/[\`*]/g, '').replace(/\\s+/g, ' ').trim()), body = null;
+    function paint() {
+      var on = !!thinkOpen[l.id];
+      head.setAttribute('aria-expanded', on ? 'true' : 'false');
+      if (on) { if (line.parentNode) head.removeChild(line); body = el('div', 'think-b md'); body.appendChild(md(l.text)); row.appendChild(body); }
+      else { if (body) row.removeChild(body); body = null; head.appendChild(line); }
+    }
+    head.addEventListener('click', function () { thinkOpen[l.id] = !thinkOpen[l.id]; paint(); });
+    paint();
+    return row;
+  }
+
   function render(c) {
     lastConv = c;
     var list = root.querySelector('.conv-lines');
@@ -257,8 +278,9 @@ export const CONVERSATION_JS = `(function () {
     var tools = null; // consecutive tool lines share one compact block (V1)
     c.lines.forEach(function (l) {
       var row;
-      if (l.kind === 'tool' || l.kind === 'command') {
+      if (l.kind === 'tool' || l.kind === 'command' || l.kind === 'thinking') {
         if (!tools) { tools = el('div', 'tools'); out.push(tools); }
+        if (l.kind === 'thinking') { row = thinkRow(l); row.dataset.kind = l.kind; row.dataset.id = l.id; tools.appendChild(row); return; }
         row = el('div', 'tool tl ' + l.state);
         row.appendChild(el('span', 'tg', STATE[l.state]));
         row.appendChild(document.createTextNode(' ' + l.label));
@@ -786,6 +808,9 @@ body.v1{background:var(--surface);color:var(--text);font:15px/1.4 -apple-system,
 .v1 .tl{display:flex;align-items:center;gap:8px;min-height:27px;font:12.5px var(--mono);color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .v1 .tl .tg{width:14px;text-align:center;flex:none}
 .v1 .tl.ok .tg{color:var(--green)} .v1 .tl.running .tg,.v1 .tl.running{color:var(--work)} .v1 .tl.error,.v1 .tl.error .tg{color:var(--red)}
+.v1 .th{width:100%;padding:0;text-align:left;font-family:inherit} .v1 .th .tg,.v1 .th .th-t{color:#b3a1e6} .v1 .th .th-t{flex:none}
+.v1 .th .th-x{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.v1 .think-b{margin:2px 0 8px 22px;font-size:14px;line-height:1.5;color:var(--dim);word-break:break-word}
 .v1 .notice{font:12.5px var(--mono);color:var(--faint)} .v1 .notice.error{color:var(--red)}
 .v1 .working{margin:0 20px 8px;font-size:13.5px;color:var(--work);display:flex;align-items:center;flex-wrap:wrap;gap:10px}
 .v1 .conv-stop{margin-left:auto;height:34px;padding:0 14px;border-radius:17px;border:1px solid rgba(255,107,107,.5);background:rgba(255,107,107,.1);color:var(--red);font-weight:650;font-size:14px}

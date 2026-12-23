@@ -3582,6 +3582,7 @@
     "src/shared/slack-thread-prompt.ts",
     "src/shared/space-name.ts",
     "src/shared/stats-poll.ts",
+    "src/shared/tool-line.ts",
     "src/shared/types.ts",
     "src/shared/vague-human.ts",
     "src/shared/voice.ts",

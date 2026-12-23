@@ -36,6 +36,15 @@ test('a real transcript reads on the phone: user, one line per tool, assistant',
   assert.equal(c.truncated, 0);
 });
 
+test('a thinking block travels: open, then its title and summary; a settled block without a summary does not', () => {
+  const s = folded();
+  const base = { id: 't', role: 'assistant' as const, at: 1 };
+  const last = (m: object) => projectConversation('w', { ...s, messages: [...s.messages, { ...base, ...m }] }, 1).lines.at(-1);
+  assert.deepEqual(last({ thinking: true }), { id: 't', kind: 'thinking', title: 'Réflexion…', text: '', running: true, at: 1 });
+  assert.deepEqual(last({ thinking: false, done: true, reasoning: ' Je **compare**. ', reasoningMs: 125_000 }), { id: 't', kind: 'thinking', title: 'Réflexion 2m 05s', text: 'Je **compare**.', running: false, at: 1 });
+  assert.equal(last({ thinking: false, done: true })?.kind, 'assistant', 'nothing to read: no line');
+});
+
 test('a pending AskUserQuestion becomes an askUser block with its options; anything else is « desktop »', () => {
   const s = folded();
   const ask: AgentEvent = {

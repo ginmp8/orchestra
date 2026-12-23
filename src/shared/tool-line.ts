@@ -73,3 +73,10 @@ export function toolState(m: Pick<RenderMessage, 'toolResult'>): ToolState {
 export function toolLine(m: Pick<RenderMessage, 'toolUse' | 'toolResult'>): { label: string; state: ToolState } {
   return { label: toolLabel(m.toolUse?.name || 'tool', m.toolUse?.input), state: toolState(m) };
 }
+
+/** « 5s », « 2m 05s » — how long a thinking block took, as both surfaces print it; '' when unknown. */
+export function reasoningDuration(ms: number | undefined): string {
+  if (ms === undefined) return '';
+  const s = Math.max(1, Math.round(ms / 1000));
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`;
+}
