@@ -118,3 +118,19 @@ Before manifest v3 the app asked for no `mpim:*` scope and subscribed to no `mes
 - **Manifest v3:** `mpim:history` (the `message.mpim` event, `conversations.replies` / `.history` there) + `mpim:read`. An installed app must be updated from the manifest and REINSTALLED (new scopes), then added to the group DM.
 - **The mention:** Slack documents no `app_mention` for a group DM, so `slackEventFrom(payload, botUserId)` reads a `message.mpim` whose text mentions THE BOT as an `app_mention`-shaped event (thread key like a channel's). The bot's id = one `auth.test` (`bot.ts`, asked at the first group DM message, `isGroupDmPayload`); unknown id / a mention of another member ⇒ nothing. If Slack does send `app_mention` too, the `channel:ts` seen-set runs it once. A plain message in a linked group DM thread is the existing `plain` path.
 - Tests: `slack-core.test.ts` (`slackEventFrom` group rows), `slack-bot.test.ts` (« a group DM: … », real process + fake Slack). UNMEASURED against real Slack: whether `app_mention` fires in a group DM.
+
+## Écoutes Slack: seeing and stopping them (#1079, spec #1072, prototype verdict D — branch `prototype/slack-ecoute`)
+
+The views of the open écoutes. The écoute record, its store and the woken turn's text are #1075's (`src/shared/slack-ecoute.ts`, `src/main/slack-ecoute.ts`); nothing here copies them.
+
+| File | Role |
+|---|---|
+| `src/main/slack-ecoute-views.ts` | `createSlackEcouteViews({down, channelName, push})` — the ONE feed: `listSlackEcoutes()` + each channel's `#name` + `down` (nothing heard) = `SlackEcouteSnapshot`; recomputed on `onSlackEcoutesChanged` and on every health change (`refresh`), pushed only when it changes; `stop(id)` = `closeSlackEcoute`. Wired by `slack-host.ts` (`slackEcouteViews`: `down` = `slackBotView().health.state !== 'connected'`, `healthChanged` after `setHealth` / child exit / stop / start; channel names = the Slack process op `channel-name` → `conversations.info`, `channels:read` + `groups:read`, manifest v5) |
+| `src/shared/slack-ecoute-view.ts` | PURE: the view types, the wording (who / « un fil de #x » / « depuis … » / count / mark label), `newerEcoutes` (`rev` grows across host restarts) |
+| `src/shared/ipc.ts` `slackEcoutes` / `onSlackEcoutes` / `stopSlackEcoute` | host methods (forwarded by the daemon), push `slack:ecoutes`; CLI `orchestra slack ecoutes`, `orchestra slack ecoute-stop <id>`, `orchestra watch slack-ecoutes` |
+| `src/renderer/components/SlackEcoutes.tsx` | the row mark (`SlackEcouteMark`, in `RowRight`: colour logo, count above one, read-only bubble on hover / focus, nothing to click) and the strip above the composer (`SlackEcouteStrip`: per écoute who, where as a link to the thread, since when, « Arrêter ») |
+| `src/renderer/components/SlackBotStrip.tsx` | with écoutes: « N écoutes », folded by default, unfolds into every agent's list with a Stop each; « Réglages » opens Settings > Bot Slack; shown (red) even with the feature off while écoutes exist |
+| `src/renderer/components/agent/SlackWakeRow.tsx` | the woken turn: author, place, time, text — `buildRenderItems` kind `slack-ecoute`, read by #1075's `parseSlackEcoutePrompt` (a host turn: no origin), same live and on reload |
+
+Red = nothing heard: the logo goes one flat red, the strip and the list say « Slack coupé / déconnecté ».
+Tests: `src/slack-bot/slack-ecoute-views.test.ts` (real Slack process + fake Slack + main's routes: names, Stop, disconnect), `src/shared/slack-ecoute-view.test.ts` (wording, the woken-turn row), `src/shared/slack-ecoute-docs.test.ts`, mutants M37–M41 (`slack-bot-mutants`), built-app rig `pnpm run test:slack-ecoute` (`scripts/e2e-slack-ecoute.{sh,mjs}`, LOCAL_ONLY: row, bubble, strip, list, Stop, red, woken turn; screenshots several / one / disconnected / stopped).

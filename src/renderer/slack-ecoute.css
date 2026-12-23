@@ -39,9 +39,9 @@
 .se-fleet-list { max-height: 30vh; overflow-y: auto; }
 .se-fleet-row { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-top: 1px solid var(--border); }
 .se-fleet-row > .se-fleet-what { flex: 1; min-width: 0; line-height: 1.4; }
-.se-fleet-row .se-l1, .se-fleet-row .se-l2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.se-fleet-row .se-l1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .se-fleet-row .se-l1 { color: var(--text); }
-.se-fleet-row .se-l2 { font-size: 11px; }
+.se-fleet-row .se-l2 { font-size: 11px; overflow-wrap: anywhere; }
 .se-fleet.bad .se-fleet-row .se-logo { color: var(--red); }
 
 /* the turn an écoute started */
