@@ -21,6 +21,8 @@ import { idleClockOf } from './idle-clock.ts';
 import { PLAN_AGENT_PREFIX } from '../shared/fanout-plan-brief.ts';
 import { planArchiveFile } from '../shared/fanout-plan-host.ts';
 import { parsePlanNames } from '../shared/noagent-pane.ts';
+import { stateFile } from '../shared/fanout-state.ts';
+import { followUpNames, followUpRoot, shortenTitle } from '../shared/space-name.ts';
 import { archiveWorkspace, dispatchAgentSpawnRequest, installOrchestraHooks, resolveWaveRunId } from './workspaces';
 import { sdkGateProbe, sdkTurnClock, transcriptDirOfWorkspace } from './agent-sdk';
 import { sdkHasBackgroundTasks, sdkStartAndDeliver } from './sdk-delivery';
@@ -59,7 +61,13 @@ function loopNaming(run: string | undefined, name: string, ticket: string | unde
   if (!run || !ticket) return {};
   let text = '';
   try { text = fs.readFileSync(planArchiveFile(orchestraHome(), run), 'utf8'); } catch { /* a run launched from a ticket list has no plan */ }
-  const spaceName = parsePlanNames(text)[ticket];
+  const names = parsePlanNames(text);
+  let spaceName: string | undefined = names[ticket];
+  if (!spaceName && followUpRoot(ticket)) { // a follow-up is not in the plan: named after the ticket it corrects
+    let ids: string[] = [];
+    try { ids = Object.keys((JSON.parse(fs.readFileSync(stateFile(orchestraHome(), run), 'utf8')) as { tickets: object }).tickets); } catch { /* unreadable: numbered 1 */ }
+    spaceName = shortenTitle(followUpNames([...new Set([...ids, ticket])], names)[ticket]);
+  }
   return { ticket, ...(spaceName ? { spaceName } : {}) };
 }
 
