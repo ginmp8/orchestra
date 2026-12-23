@@ -43,10 +43,17 @@ function dispatchedSince(db: BusDb, ws: Workspace): boolean {
     .get(ws.id, seq, seq);
 }
 
-async function setOutcome(id: string, outcome: Conge['outcome']): Promise<void> {
+// #351: asks whether a pending HOST Congé has lost its reason; registered by conge-auto-host.ts.
+let hostLapsed: (ws: Workspace) => boolean = () => false;
+export function setHostCongeLapsed(check: (ws: Workspace) => boolean): void {
+  hostLapsed = check;
+}
+const lapsed = (ws: Workspace): boolean => ws.conge?.by === 'host' && ws.conge.outcome === 'pending' && hostLapsed(ws);
+
+async function setOutcome(id: string, outcome: Conge['outcome'], extra: Partial<Workspace> = {}): Promise<void> {
   const ws = store.getWorkspace(id);
   if (!ws?.conge || ws.conge.outcome === outcome) return;
-  const updated: Workspace = { ...ws, conge: { ...ws.conge, outcome } };
+  const updated: Workspace = { ...ws, ...extra, conge: { ...ws.conge, outcome } };
   await store.upsertWorkspace(updated);
   platform.broadcast('workspace:update', updated);
   clog.info(`Congé of ${ws.branch} (${id}) ${outcome}`);
@@ -57,7 +64,9 @@ export async function giveConge(workspaceId: string, by: string): Promise<CongeR
   const ws = store.getWorkspace(workspaceId);
   const db = getBus();
   const held = ws?.conge;
-  if (ws && held && ((held.outcome === 'archived' && ws.archived) || held.outcome === 'pending')) {
+  // a launcher's release over the host's pending one is its own: the host may take its Congé back, never the launcher's
+  const takeover = held?.by === 'host' && held.outcome === 'pending' && by !== 'host';
+  if (ws && held && !takeover && ((held.outcome === 'archived' && ws.archived) || held.outcome === 'pending')) {
     // a dispatch the sweep has not read yet already cancelled it: this is a new Congé, not a repeat
     if (!db || !dispatchedSince(db, ws)) return { ok: true, conge: held };
   }
@@ -124,7 +133,7 @@ async function holdOf(id: string): Promise<string | null> {
 function stillFree(id: string): boolean {
   const ws = store.getWorkspace(id);
   const db = getBus();
-  if (!ws || !db || ws.archived || ws.conge?.outcome !== 'pending' || dispatchedSince(db, ws)) return false;
+  if (!ws || !db || ws.archived || ws.conge?.outcome !== 'pending' || dispatchedSince(db, ws) || lapsed(ws)) return false;
   return [ws, ...liveDescendants(id, store.workspaces)].every((w) => !inTurn(w) && pauseRefusal(w, 'auto') === null);
 }
 
@@ -169,6 +178,7 @@ async function step(id: string): Promise<void> {
   // outcome `archived` on a live record, or `pending` on an archived one: another hand moved it
   if (conge.outcome === 'archived' ? !ws.archived : ws.archived) return setOutcome(id, 'cancelled');
   if (conge.outcome !== 'pending') return;
+  if (lapsed(ws)) return setOutcome(id, 'cancelled', { congeWithdrawnAt: conge.at });
   const hold = await holdOf(id);
   if (hold) return void clog.debug(`Congé of ${id} waits: ${hold}`);
   let settled = true;
