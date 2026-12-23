@@ -31,21 +31,21 @@ test('splitStamp / lineTone', () => {
   assert.equal(lineTone('reviewer reads 901'), '');
 });
 
-test('the fold: a ticket walks planned → started → nominated → merged; PR from pr-open, kept by merge', () => {
+test('the fold: a ticket walks planned → coding → CI running → merged; PR from pr-open, kept by merge', () => {
   const b = fold([
     { kind: 'plan', reason: 'plan-accepted', tickets: ['A', 'B', 'C'], ts: T(0) },
     { kind: 'start', ticket: 'A', actor: 'aaaaaaaa-1111-2222-3333-444444444444', ts: T(1) },
     { kind: 'state', ticket: 'A', status: 'started', why: 'has no candidate', turn: 'the implementer aaaaaaaa-1111-2222-3333-444444444444', ts: T(2) },
   ]);
-  assert.equal(b.rows.A.state, 'started');
+  assert.equal(b.rows.A.state, 'coding');
   assert.equal(b.rows.A.turn, 'implementer aaaaaaaa');
   assert.equal(b.rows.A.why, 'has no candidate');
   assert.equal(b.rows.B.state, 'planned');
   foldEvent(b, { kind: 'nominate', ticket: 'A', ts: T(3) });
   foldEvent(b, { kind: 'pr-open', ticket: 'A', pr: 907, ts: T(4) });
-  assert.equal(b.rows.A.state, 'nominated');
+  assert.equal(b.rows.A.state, 'ci');
   assert.equal(b.rows.A.pr, 907);
-  assert.equal(b.rows.A.since, T(3), 'pr-open does not restart the clock of a ticket already in review');
+  assert.equal(b.rows.A.since, T(3), 'pr-open does not restart the clock of a ticket already handed in');
   foldEvent(b, { kind: 'merge', ticket: 'A', pr: 907, ts: T(5) });
   assert.equal(b.rows.A.state, 'merged');
   assert.equal(b.rows.A.since, T(5));
@@ -79,11 +79,11 @@ test('park / unpark, adopt merged-on-forge, errors (retried vs all), pass, end, 
   assert.equal(b.retried, 1);
   assert.equal(b.passes, 7);
   foldEvent(b, { kind: 'unpark', ticket: 'A', ts: T(3) });
-  assert.equal(b.rows.A.state, 'started');
+  assert.equal(b.rows.A.state, 'coding');
   foldEvent(b, { kind: 'adopt', ticket: 'B', reason: 'merged-on-forge', pr: 12, ts: T(3) });
   assert.deepEqual([b.rows.B.state, b.rows.B.pr], ['merged', 12]);
   foldEvent(b, { kind: 'adopt', ticket: 'A', reason: 'branch-twin', ts: T(3) });
-  assert.equal(b.rows.A.state, 'started', 'only an adoption of a merged PR merges');
+  assert.equal(b.rows.A.state, 'coding', 'only an adoption of a merged PR merges');
   foldEvent(b, { kind: 'end', phase: 'settled', reason: 'every-ticket-settled', exit: 0, merged: 2, parked: 0, ts: T(4) });
   foldEvent(b, { kind: 'end', phase: 'exit', reason: 'exit', exit: 0, passes: 7, ts: T(4) });
   foldEvent(b, { kind: 'end', phase: 'release', reason: 'exit', exit: 3, ts: T(4) });
@@ -101,11 +101,12 @@ test('foldJournal: reads lines, counts the ones that do not parse, ignores unkno
   assert.deepEqual(b.order, ['A']);
 });
 
-test('boardView: titles, sort (in progress, in review, planned, parked, merged; stable) and the tiles', () => {
+test('boardView: titles, sort (coding, in review, planned, parked, merged; stable) and the tiles', () => {
   const b = fold([
     { kind: 'plan', reason: 'plan-accepted', tickets: ['1', '2', '3', '4', '5', '6'], ts: T(0) },
     { kind: 'merge', ticket: '1', pr: 10, ts: T(1) },
-    { kind: 'state', ticket: '2', status: 'nominated', why: '', turn: '', ts: T(1) },
+    { kind: 'start', ticket: '2', ts: T(1) },
+    { kind: 'review-brief', ticket: '2', ts: T(1) },
     { kind: 'state', ticket: '3', status: 'started', why: '', turn: '', ts: T(1) },
     { kind: 'state', ticket: '4', status: 'started', why: '', turn: '', ts: T(1) },
     { kind: 'park', ticket: '5', reason: 'deadline', ts: T(1) },
@@ -145,12 +146,12 @@ test('every transition the loop and the verbs journal moves the row the way the 
     { kind: 'reopen', ticket: 'B', reason: 'refused', pr: 3, ts: T(2) },
     { kind: 'start', ticket: 'E', actor: 'e1e1e1e1-0000-0000-0000-000000000000', ts: T(1) },
   ]);
-  assert.deepEqual(['A', 'B', 'C', 'D', 'E'].map((t) => b.rows[t].state), ['merged', 'parked', 'merged', 'dropped', 'started']);
+  assert.deepEqual(['A', 'B', 'C', 'D', 'E'].map((t) => b.rows[t].state), ['merged', 'parked', 'merged', 'dropped', 'coding']);
   assert.equal(b.rows.B.why, 'blocked by A');
   foldEvent(b, { kind: 'park', ticket: 'D', reason: 'deadline', ts: T(3) });
   assert.equal(b.rows.D.state, 'dropped', 'dropped is final, like merged');
   foldEvent(b, { kind: 'unpark', ticket: 'B', reason: 'upstream-released', by: 'cascade', ts: T(3) });
-  assert.equal(b.rows.B.state, 'started');
+  assert.equal(b.rows.B.state, 'coding');
 });
 
 test('the pass that ends the run closes with its own `pass` event AFTER `end settled`: the counts stay; the next pass of a run led again clears them', () => {
@@ -190,7 +191,7 @@ test('a journal of the build before the cascade events: `end settled` says parke
   assert.equal(boardView(b, {}).parked, 2);
   assert.equal(b.rows.B.turn, '');
   const wrong = fold(evs.map((e) => (e.kind === 'end' ? { ...e, parked: 1 } : e))); // 1 parked + 1 merged = 2 of 3: the counts do not say what B is
-  assert.equal(wrong.rows.B.state, 'started');
+  assert.equal(wrong.rows.B.state, 'coding');
 });
 
 const REPORT_LINE = JSON.stringify({ exit: 0, passes: 46, report: { run: 'r1', merged: ['A', 'B'], parked: [], dropped: [], unfinished: [], irreversible: [], choices: [

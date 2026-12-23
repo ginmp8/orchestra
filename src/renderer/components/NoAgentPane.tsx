@@ -2,10 +2,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
 import { axisTicks, between, median, phaseShares, timingEnd, took, TIMING_PHASES, type BoucleTiming, type PastBoucle, type TimingPhase } from '../../shared/boucle-timing';
-import { ago, lineTone, splitStamp, ticketLabel, type BoardRow, type BoardView, type LogView, type NoAgentPaneData, type RunReportView, type TicketState } from '../../shared/noagent-pane';
+import { ago, lineTone, splitStamp, stateText, ticketLabel, type BoardRow, type BoardView, type LogView, type NoAgentPaneData, type RunReportView } from '../../shared/noagent-pane';
 
 const REFRESH_MS = 3000; // the cadence App.tsx already polls `runScriptStatus` at for a no-agent workspace
-const STATE_LABEL: Record<TicketState, string> = { merged: 'merged', nominated: 'in review', started: 'in progress', parked: 'parked', planned: 'planned', dropped: 'dropped' };
 
 function LogLines({ log, tail }: { log: LogView; tail: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -197,13 +196,14 @@ function TicketTimeline({ rows, timing, end, running }: { rows: BoardRow[]; timi
         const x = timing?.tickets[r.ticket];
         const open = r.state !== 'merged';
         const note = open ? [r.turn, r.why].filter(Boolean).join(' · ') : '';
+        const chip = stateText(r.state, r.waitsFor);
         return (
           <div key={r.ticket} className="av-noagent-tlrow" data-ticket={r.ticket} data-state={r.state}>
             <div className="av-noagent-tlname">
               <div title={r.title}><span className="av-noagent-num">{ticketLabel(r.ticket)}</span> {r.title}</div>
               {note && <div className="av-noagent-why">{note}</div>}
             </div>
-            <div><span className={`av-noagent-state av-noagent-state-${r.state}`}>{STATE_LABEL[r.state]}</span></div>
+            <div><span className={`av-noagent-state av-noagent-state-${r.state}`} title={chip.awaited}>{chip.label}</span></div>
             <div className="av-noagent-track">
               {ticks.map((m) => <em key={m} style={{ left: pc(m * 60000) }} />)}
               {x?.segments.map((s, i) => {
@@ -272,6 +272,8 @@ export function NoAgentPane({ workspaceId, isActive }: { workspaceId: string; is
             <Tile k="Tickets merged" v={`${b.merged} / ${b.total}`} bar={b.total ? b.merged / b.total : 0} />
             <Tile k="In review" v={String(b.inReview)} />
             <Tile k="In implementation" v={String(b.inProgress)} />
+            {!!b.ci && <Tile k="CI running" v={String(b.ci)} />}
+            {!!b.waiting && <Tile k="Waiting" v={String(b.waiting)} />}
             {b.parked > 0 && <Tile k="Parked" v={String(b.parked)} warn />}
             <Tile k="Errors retried" v={String(b.retried)} />
           </div>

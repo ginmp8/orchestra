@@ -2,7 +2,7 @@
 // Pure — no fs, no Electron: `src/main/noagent-pane.ts` reads the files and feeds this; the renderer only draws the result. Prototype: variant B « Tableau de bord ».
 import { shortenTitle } from './space-name.ts';
 import { waitingText } from './boucle-wait.ts';
-import { emptyTiming, foldTiming, type BoucleTiming, type PastBoucle } from './boucle-timing.ts';
+import { emptyTiming, foldTiming, type BoucleTiming, type PastBoucle, type Stage } from './boucle-timing.ts';
 
 export const NOISE_RE = /ERROR:|^ERR:|Display\.cpp|EGL|viz_main|GPU|gl_display|gl_ozone/;
 
@@ -126,7 +126,28 @@ export function lineTone(rest: string): LineTone {
 
 // ───────────────────────── the run journal → ticket rows ─────────────────────────
 
-export type TicketState = 'planned' | 'started' | 'nominated' | 'merged' | 'parked' | 'dropped';
+/** An open ticket's state IS its timeline stage (`boucle-timing.ts`). */
+export type TicketState = 'planned' | Stage | 'merged' | 'parked' | 'dropped';
+
+const STATE_TEXT: Record<TicketState, [label: string, awaited: string]> = {
+  planned: ['planned', 'not started yet'],
+  coding: ['coding', 'the implementer writes'],
+  waiting: ['waiting', 'another ticket must go first'],
+  ci: ['CI running', 'code handed in, tests running, no reviewer yet'],
+  review: ['in review', 'a reviewer is at work'],
+  fixing: ['fixing', 'the implementer corrects'],
+  approved: ['approved', 'waiting to merge'],
+  merged: ['merged', 'done'],
+  parked: ['parked', 'a person decides what happens next'],
+  dropped: ['dropped', 'left the run without a change'],
+};
+/** The chip of a row. A daemon older than this window may answer a state not listed: shown as it is. */
+export function stateText(state: TicketState, waitsFor: string[] = []): { label: string; awaited: string } {
+  const [label, awaited] = STATE_TEXT[state] ?? [state, ''];
+  const on = waitsFor.map(ticketLabel).join(', ');
+  if (!on) return { label, awaited };
+  return state === 'waiting' ? { label: `waiting for ${on}`, awaited } : { label: `${label}, after ${on}`, awaited: `${on} merges first` };
+}
 
 export interface TicketRow {
   ticket: string;
@@ -135,6 +156,10 @@ export interface TicketRow {
   why: string;
   /** Who has the turn, as the loop prints it, ids cut to 8 characters. */
   turn: string;
+  /** The tickets this one is behind (`waiting` / `approved`). */
+  waitsFor: string[];
+  /** Loop pass of the `state` event that wrote `why` / `turn`. */
+  notePass: number | null;
   /** ISO time the ticket entered this state or this turn. */
   since: string | null;
   pr: number | null;
@@ -175,23 +200,36 @@ const turnWho = (t: string): string => t.replace(/\s*\(.*$/, '');
 function row(b: Board, id: string, ts: string): TicketRow {
   let r = b.rows[id];
   if (!r) {
-    r = { ticket: id, state: 'planned', why: '', turn: '', since: ts || null, pr: null };
+    r = { ticket: id, state: 'planned', why: '', turn: '', waitsFor: [], notePass: null, since: ts || null, pr: null };
     b.rows[id] = r;
     b.order.push(id);
   }
   return r;
 }
-const COMMAND_STATUS: Record<string, TicketState> = { todo: 'planned', started: 'started', nominated: 'nominated', gated: 'nominated', merged: 'merged', dropped: 'dropped' };
+const COMMAND_STATUS: Record<string, TicketState> = { todo: 'planned', started: 'coding', nominated: 'ci', gated: 'ci', merged: 'merged', dropped: 'dropped' };
 /** merged and dropped are final: nothing the journal says later moves a row out of them. */
 const final = (r: TicketRow): boolean => r.state === 'merged' || r.state === 'dropped';
 function enter(r: TicketRow, state: TicketState, ts: string): void {
   if (r.state !== state) r.since = ts || r.since;
   r.state = state;
+  if (state !== 'waiting' && state !== 'approved') r.waitsFor = [];
+}
+const OPEN_STAGES: readonly TicketState[] = ['coding', 'waiting', 'ci', 'review', 'fixing', 'approved'];
+const open = (r: TicketRow): boolean => r.state === 'planned' || OPEN_STAGES.includes(r.state);
+/** Give every open row the stage the timeline reads for it; a `why` / `turn` written in an earlier pass described the stage it left. */
+function syncStages(b: Board, ts: string, pass: number | null): void {
+  for (const r of Object.values(b.rows)) {
+    const x = b.timing.tickets[r.ticket];
+    if (!x || x.end || !OPEN_STAGES.includes(r.state)) continue;
+    if (r.state !== x.stage && (pass === null || r.notePass !== pass)) { r.turn = ''; r.why = ''; }
+    enter(r, x.stage, ts);
+    r.waitsFor = x.waitsFor;
+  }
 }
 
 /** The loop is gone: nobody has a turn any more (the `turn` of a row says what the loop was waiting for while it ran). */
 function settleTurns(b: Board): void {
-  for (const r of Object.values(b.rows)) if (r.state === 'planned' || r.state === 'started' || r.state === 'nominated') r.turn = '';
+  for (const r of Object.values(b.rows)) if (open(r)) r.turn = '';
 }
 /** A journal written before the cascade park was journaled (< 0.5.446): `settled` says `parked: N` and fewer rows fold to parked. « Settled » means every ticket is merged, parked or dropped, so the rows still open are the missing parks — flipped only when the counts add up exactly (never a guess). */
 function reconcileSettled(b: Board, ts: string): void {
@@ -200,17 +238,21 @@ function reconcileSettled(b: Board, ts: string): void {
   const rows = Object.values(b.rows);
   const parked = rows.filter((r) => r.state === 'parked').length;
   const merged = rows.filter((r) => r.state === 'merged').length;
-  const open = rows.filter((r) => r.state === 'planned' || r.state === 'started' || r.state === 'nominated');
-  if (parked >= end.parked || merged !== end.merged || open.length !== end.parked - parked) return;
-  for (const r of open) { enter(r, 'parked', ts); r.why = 'parked behind a parked upstream'; r.turn = ''; }
+  const left = rows.filter(open);
+  if (parked >= end.parked || merged !== end.merged || left.length !== end.parked - parked) return;
+  for (const r of left) { enter(r, 'parked', ts); r.why = 'parked behind a parked upstream'; r.turn = ''; }
 }
 
 /** Fold ONE journal event into the board (mutates it). Unknown kinds and unknown fields are ignored — the journal is read, never trusted to be whole. */
 export function foldEvent(b: Board, e: JournalEvent): void {
+  foldTiming(b.timing, e);
+  foldRow(b, e);
+  syncStages(b, str(e.ts), num(e.pass));
+}
+function foldRow(b: Board, e: JournalEvent): void {
   const kind = str(e.kind);
   const ts = str(e.ts);
   const id = str(e.ticket);
-  foldTiming(b.timing, e);
   switch (kind) {
     case 'plan': {
       if (e.reason === 'state-initialised') { b.rows = {}; b.order = []; b.end = null; }
@@ -218,13 +260,14 @@ export function foldEvent(b: Board, e: JournalEvent): void {
       return;
     }
     case 'start':
-      if (id) { const r = row(b, id, ts); if (r.state === 'planned' || r.state === 'parked') enter(r, 'started', ts); if (str(e.actor)) r.turn = `implementer ${str(e.actor).slice(0, 8)}`; }
+      if (id) { const r = row(b, id, ts); if (r.state === 'planned' || r.state === 'parked') enter(r, 'coding', ts); if (str(e.actor)) r.turn = `implementer ${str(e.actor).slice(0, 8)}`; }
       return;
     case 'state': {
       if (!id) return;
       const r = row(b, id, ts);
       const st = str(e.status);
-      if (!final(r) && (st === 'started' || st === 'nominated')) enter(r, st, ts);
+      if (r.state === 'planned' && (st === 'started' || st === 'nominated')) enter(r, st === 'nominated' ? 'ci' : 'coding', ts);
+      r.notePass = num(e.pass);
       const turn = shortTurn(str(e.turn));
       if (turn && turnWho(turn) !== turnWho(r.turn)) r.since = ts || r.since;
       if (turn) r.turn = turn;
@@ -232,10 +275,10 @@ export function foldEvent(b: Board, e: JournalEvent): void {
       return;
     }
     case 'nominate':
-      if (id) { const r = row(b, id, ts); if (!final(r)) { enter(r, 'nominated', ts); r.why = ''; r.turn = ''; } }
+      if (id) { const r = row(b, id, ts); if (r.state === 'planned') enter(r, 'coding', ts); }
       return;
     case 'pr-open':
-      if (id) { const r = row(b, id, ts); const pr = num(e.pr); if (pr !== null) r.pr = pr; if (!final(r)) enter(r, 'nominated', ts); }
+      if (id) { const r = row(b, id, ts); const pr = num(e.pr); if (pr !== null) r.pr = pr; if (!final(r) && r.state === 'planned') enter(r, 'ci', ts); }
       return;
     case 'merge':
       if (id) { const r = row(b, id, ts); const pr = num(e.pr); if (pr !== null) r.pr = pr; enter(r, 'merged', ts); r.why = ''; r.turn = ''; }
@@ -251,7 +294,7 @@ export function foldEvent(b: Board, e: JournalEvent): void {
       return;
     case 'unpark':
     case 'reopen':
-      if (id && e.reason !== 'refused') { const r = row(b, id, ts); if (r.state === 'parked') { enter(r, 'started', ts); r.why = ''; } } // a refused reopen leaves the ticket to its park
+      if (id && e.reason !== 'refused') { const r = row(b, id, ts); if (r.state === 'parked') { enter(r, 'coding', ts); r.why = ''; } } // a refused reopen leaves the ticket to its park
       return;
     case 'command': { // `state set <ticket> --status <s>` typed by a person: the status they wrote (park / unpark have their own events)
       const to = COMMAND_STATUS[str(e.status)];
@@ -331,6 +374,9 @@ export interface BoardView {
   merged: number;
   inReview: number;
   inProgress: number;
+  /** Absent = answered by a daemon older than these states. */
+  ci?: number;
+  waiting?: number;
   parked: number;
   retried: number;
   errors: number;
@@ -342,13 +388,13 @@ export interface BoardView {
   past?: PastBoucle[];
 }
 
-const ORDER: Record<TicketState, number> = { started: 0, nominated: 1, planned: 2, parked: 3, merged: 4, dropped: 5 };
+const ORDER: Record<TicketState, number> = { coding: 0, fixing: 1, review: 2, ci: 3, approved: 4, waiting: 5, planned: 6, parked: 7, merged: 8, dropped: 9 };
 
-/** The dashboard: rows sorted by what needs looking at (in progress, in review, planned, parked, merged), stable inside a state, with the tiles' counts. */
+/** The dashboard: rows sorted by what needs looking at (ORDER), stable inside a state, with the tiles' counts. */
 export function boardView(b: Board, titles: Record<string, string>): BoardView {
   const rows = b.order.map((id, i) => ({ r: { ...b.rows[id], title: titles[id] ?? '' }, i })).sort((a, c) => ORDER[a.r.state] - ORDER[c.r.state] || a.i - c.i).map((x) => x.r);
   const n = (s: TicketState): number => rows.filter((r) => r.state === s).length;
-  return { rows, total: rows.length, merged: n('merged'), inReview: n('nominated'), inProgress: n('started'), parked: n('parked'), retried: b.retried, errors: b.errors, passes: b.passes, end: b.end, timing: b.timing };
+  return { rows, total: rows.length, merged: n('merged'), inReview: n('review'), inProgress: n('coding') + n('fixing'), ci: n('ci'), waiting: n('waiting'), parked: n('parked'), retried: b.retried, errors: b.errors, passes: b.passes, end: b.end, timing: b.timing };
 }
 
 /** #977 — the Boucle's phase on its workspace's row: `deferred` (waits for its conditions) / `running` (N/M merged) / `done` (the journal said its end) / `stopped` (the process is gone, no end said). */
