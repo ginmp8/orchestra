@@ -76,6 +76,7 @@ import { FANOUT_IMPLEMENTER_SKILL_TEMPLATE } from '../shared/fanout-implementer-
 import { FANOUT_LOOP_IMPLEMENTER_TEMPLATE, FANOUT_LOOP_REVIEWER_TEMPLATE } from '../shared/fanout-loop-roles.ts';
 import { blocHtmlInstructionScript } from '../shared/bloc-html-instruction.ts';
 import { slackFilLieInstructionScript } from '../shared/slack-fil-lie-instruction.ts';
+import { closeSlackEcoutesOf } from './slack-ecoute.ts';
 import { DEFAULT_BUS_SWITCHES, busSwitchNotice, busSwitchNoticeDecision, mechanismFromWire, serializeSwitches } from '../shared/bus-switches.ts';
 import { anyChildLive } from '../shared/refreeze-liveness.ts';
 import {
@@ -768,6 +769,7 @@ export async function archiveWorkspace(id: string, opts: { byConge?: { busSeq: (
     // workspace record (flagged archived) and the worktree. The sidebar hides
     // archived workspaces from the main list and surfaces them under a
     // dedicated Archived section where they can be restored or hard-deleted.
+    closeSlackEcoutesOf(ws.id); // #1075: an archived workspace listens to nothing — BEFORE the stop, so no message wakes a session being torn down
     await stopNoAgentCommand(ws.id); // #612: its detached command is its only process — an archive stops it
     stopPty(`${ws.id}:run`);
     stopPty(`${ws.id}:nvim`);
@@ -986,6 +988,7 @@ export async function deleteWorkspace(id: string, opts: DeleteOptions = {}): Pro
     throw e;
   }
   await store.removeWorkspace(id);
+  closeSlackEcoutesOf(id); // #1075
   expireBusAsksForDeleted(id);
   forgetSessionKey(id); // #379: a deleted workspace has no session to vouch for
   platform.broadcast('workspace:removed', id);
@@ -1022,6 +1025,7 @@ export async function deleteWorkspaces(
   if (removed.length === 0) return;
   await store.removeWorkspaces(removed);
   for (const id of removed) {
+    closeSlackEcoutesOf(id); // #1075
     expireBusAsksForDeleted(id);
     forgetSessionKey(id); // #379
   }
@@ -1112,6 +1116,7 @@ export async function pruneOrphanedWorkspaces(): Promise<void> {
       await stopNoAgentCommand(ws.id, 'deleted'); // #612: its detached command would otherwise keep running in a deleted cwd
       closeRunsOf([ws.id]); // #437: an out-of-band removal (worktree gone) is a delete too
       await store.removeWorkspace(ws.id);
+      closeSlackEcoutesOf(ws.id); // #1075
       expireBusAsksForDeleted(ws.id);
       forgetSessionKey(ws.id); // #379
       platform.broadcast('workspace:removed', ws.id);
