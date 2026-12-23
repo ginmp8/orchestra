@@ -2,7 +2,7 @@
 // process against a FAKE Slack → main's real routes and store → the pushes and host methods of `apiHandlers`; only the SDK's `query` is replaced.
 // Run by slack-ecoute-views-criteria.test.ts under scripts/.r2-register.mjs. All names, ids and messages are invented (public repo).
 
-import { test, before, after } from 'node:test';
+import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -138,6 +138,11 @@ after(async () => {
   hooks.stopHooksServer();
   await fake.close().catch(() => {});
   fs.rmSync(root, { recursive: true, force: true });
+});
+
+// A failed test must not leave écoutes the next one counts.
+beforeEach(async () => {
+  for (const e of (await apiHandlers.slackEcoutes()).ecoutes) await apiHandlers.stopSlackEcoute(e.id);
 });
 
 test('5. Stop closes the écoute on the host and every view follows', async () => {
