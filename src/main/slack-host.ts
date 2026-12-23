@@ -403,9 +403,9 @@ async function reconcile(resetBackoff = true): Promise<void> {
       getQuestions().onAgentEvent(String(args[0]), args[1] as AgentEvent);
     });
     // #844: « stored » is not « usable » — under a locked keyring (a daemon started before any login) the ciphertext exists but does not decrypt.
-    const [stored, dec] = await Promise.all([slackTokensSet(), getSlackTokens()]);
-    userTokenStored = stored.user;
+    userTokenStored = (await slackTokensSet()).user; // #1082: said even when the process cannot start
     healthChanged();
+    const [stored, dec] = await Promise.all([slackTokensSet(), getSlackTokens()]);
     if (quitting) return; // a stop that landed during the keyring read: never spawn behind it (#844)
     const verdict = slackTokenVerdict({ stored, usable: { bot: !!dec.bot, app: !!dec.app } });
     if (!verdict.ok) {

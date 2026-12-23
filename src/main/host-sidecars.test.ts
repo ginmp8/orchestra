@@ -50,7 +50,7 @@ test('criterion 5: Slack with a locked keyring reads « jetons Slack manquants �
   assert.deepEqual(await verdictNow(), { ok: true }, 'control: unlocked keyring ⇒ the process may start');
   locked = true; // the daemon started at boot, before any login
   __resetSecretsCacheForTests();
-  assert.deepEqual(await slackTokensSet(), { bot: true, app: true }, 'both are STORED — the old « stored ⇒ start » check would have spawned the process');
+  assert.deepEqual(await slackTokensSet(), { bot: true, app: true, user: false }, 'both are STORED — the old « stored ⇒ start » check would have spawned the process');
   const v = await verdictNow();
   assert.deepEqual(v, { ok: false, reason: SLACK_TOKENS_MISSING, locked: true });
   assert.equal(SLACK_TOKENS_MISSING, 'jetons Slack manquants');

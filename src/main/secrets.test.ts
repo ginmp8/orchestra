@@ -402,8 +402,9 @@ test('#813: no keyring ⇒ a Slack token is REFUSED and nothing is written (neve
   fake.available = false;
   await assert.rejects(() => setSlackToken('bot', 'xoxb-NEVER-IN-CLEAR'), (e: Error) => e.message === NO_KEYRING_ERROR && /pas de trousseau/.test(e.message));
   await assert.rejects(() => setSlackToken('app', 'xapp-NEVER-IN-CLEAR'));
+  await assert.rejects(() => setSlackToken('user', 'xoxp-NEVER-IN-CLEAR'));
   assert.equal(fs.existsSync(file()) ? raw().includes('NEVER-IN-CLEAR') : false, false, 'no token in secrets.json');
-  assert.deepEqual(await getSlackTokens(), { bot: undefined, app: undefined });
+  assert.deepEqual(await getSlackTokens(), { bot: undefined, app: undefined, user: undefined });
   await setSlackToken('bot', ''); // clearing never needs a keyring
   fake.available = true;
   await setSlackToken('bot', 'xoxb-SEALED-ONE');
