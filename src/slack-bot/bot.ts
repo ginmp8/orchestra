@@ -38,6 +38,21 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
     if (!r.ok && r.error !== 'already_reacted' && r.error !== 'no_reaction') d.log(`${method} ${name}: ${r.error ?? 'failed'}`);
   };
 
+  /** #1076: a bot posting under a custom name sends its bot id only; an awaited bot user is found through `bots.info` (asked once per bot). */
+  const botUsers = new Map<string, string>();
+  async function withBotUser<T extends { user: string; botId?: string }>(m: T): Promise<T> {
+    if (!m.user.startsWith('B')) return m;
+    let user = botUsers.get(m.user);
+    if (user === undefined) {
+      const r = await d.api.call('bots.info', { bot: m.user });
+      const id = (r.bot as { user_id?: unknown } | undefined)?.user_id;
+      user = typeof id === 'string' ? id : '';
+      if (r.ok || r.error === 'bot_not_found') botUsers.set(m.user, user);
+      else d.log(`bots.info: ${r.error ?? 'failed'}`);
+    }
+    return user ? { ...m, user, botId: m.user } : m;
+  }
+
   /** #1075: every message the bot sees is offered to main's écoutes (main decides who it wakes); one an écoute takes gets 👀. */
   function offerToEcoutes(payload: unknown): Promise<boolean> {
     const m = slackListenedMessageFrom(payload);
@@ -45,7 +60,7 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
     const id = `${m.channel}:${m.ts}`;
     let listened = offered.get(id);
     if (!listened) {
-      listened = d.rpc.call('/slack/ecoute', { ...m }).then(
+      listened = withBotUser(m).then((heard) => d.rpc.call('/slack/ecoute', { ...heard })).then(
         async (r) => {
           const answer = r as { taken?: boolean; listened?: boolean } | undefined;
           if (answer?.taken === true) await react('reactions.add', 'eyes', m.channel, m.ts);

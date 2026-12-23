@@ -635,7 +635,7 @@ test("W5. an awaited bot's message wakes the agent (« deployment finished »)",
     { id: BOB, name: 'bob.durand', profile: { display_name: 'Bob' } },
     { id: DEPLOYER, name: 'deploybot', real_name: 'Deploy Bot', profile: { bot_id: 'B0DEPLOY01' } },
   ]);
-  fake.setBots([{ id: 'B0HOOK0001', name: 'CI hook' }]);
+  fake.setBots([{ id: 'B0HOOK0001', name: 'CI hook' }, { id: 'B0DEPLOY01', name: 'Deploy Bot', user_id: DEPLOYER }]);
   const app = await workspace('awaits-app');
   const hook = await workspace('awaits-hook');
   const byId = await workspace('awaits-app-by-bot-id');
@@ -648,12 +648,15 @@ test("W5. an awaited bot's message wakes the agent (« deployment finished »)",
   await heard(DEPLOYER, 'deployment finished', at(), undefined, CHAN, { bot_id: 'B0DEPLOY01' });
   await until(() => turnsOf(app.id).length === 1 && turnsOf(byId.id).length === 1, 'the app bot wake');
   assert.deepEqual([texts(app), texts(byId)], [['deployment finished'], ['deployment finished']]);
+  // the same app posting under a custom name: its event carries the bot id only
+  await fake.deliver({ team_id: TEAM, type: 'event_callback', event: { type: 'message', subtype: 'bot_message', bot_id: 'B0DEPLOY01', username: 'Release', channel: CHAN, channel_type: 'channel', ts: at(), text: 'deployment finished again' } });
+  await until(() => turnsOf(app.id).length === 2 && turnsOf(byId.id).length === 2, 'the custom-name bot wake');
   // an incoming webhook has no user, and says it in blocks
   await fake.deliver({ team_id: TEAM, type: 'event_callback', event: { type: 'message', subtype: 'bot_message', bot_id: 'B0HOOK0001', channel: CHAN, channel_type: 'channel', ts: at(), text: '', blocks: [{ type: 'section', text: { type: 'mrkdwn', text: 'deployment finished' } }] } });
   await until(() => turnsOf(hook.id).length === 1, 'the webhook wake');
   assert.deepEqual(parseSlackEcoutePrompt(turnsOf(hook.id)[0].text)!.map((m) => [m.author, m.text]), [['CI hook', 'deployment finished']]);
   await sleep(400);
-  assert.deepEqual([turnsOf(app.id).length, turnsOf(hook.id).length, turnsOf(byId.id).length], [1, 1, 1]);
+  assert.deepEqual([turnsOf(app.id).length, turnsOf(hook.id).length, turnsOf(byId.id).length], [2, 1, 2]);
   await closeAll(app, hook, byId);
 });
 
