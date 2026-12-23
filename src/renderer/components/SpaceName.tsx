@@ -1,6 +1,7 @@
 // A sidebar row's name (GLOSSARY.md "Nom d'espace"): rôle in its family's colour and name, the row's right edge, and the header of a merged ticket.
 import type { Workspace } from '../../shared/types';
 import { BackgroundScriptsCount } from './BackgroundScripts';
+import { SlackEcouteMark } from './SlackEcoutes';
 import { nameUnderHeader, roleLook, spaceLabel, ticketText, type TicketGroup } from '../../shared/space-name';
 
 export function SpaceName({ w, above }: { w: Workspace; /** the ticket's name when a line above already prints it */ above?: string }) {
@@ -14,10 +15,11 @@ export function SpaceName({ w, above }: { w: Workspace; /** the ticket's name wh
   );
 }
 
-/** The row's right edge, two columns only: the running scripts, then the ticket (once per ticket: its first row, or its merged header). */
+/** The row's right edge: the two aligned columns (running scripts, then the ticket — once per ticket: its first row, or its merged header), the Slack écoute mark left of them. */
 export function RowRight({ w, showTicket = true }: { w: Workspace; showTicket?: boolean }) {
   return (
     <span className="row-right">
+      <SlackEcouteMark wsId={w.id} />
       <BackgroundScriptsCount wsId={w.id} />
       {w.ticket && showTicket && <span className="sn-ticket">{ticketText(w.ticket)}</span>}
     </span>

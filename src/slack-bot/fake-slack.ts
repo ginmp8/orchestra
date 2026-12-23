@@ -20,6 +20,8 @@ export interface FakeSlackCall {
 export interface FakeSlack {
   /** `http://127.0.0.1:<port>/api` — hand it to the process as the Web API base. */
   apiBase: string;
+  /** What `conversations.info` answers as the channel's name (unset ⇒ `channel_not_found`). */
+  setChannelName: (channel: string, name: string) => void;
   calls: FakeSlackCall[];
   /** Every `chat.postMessage`. */
   posts: () => { channel: string; thread_ts?: string; text: string; ts: string }[];
@@ -64,6 +66,7 @@ export async function startFakeSlack(tokens: { bot: string; app: string }): Prom
   let opens = 0;
   const threads = new Map<string, unknown[]>();
   const limits = new Map<string, { left: number; after: number }>();
+  const channelNames = new Map<string, string>();
   const channels = new Map<string, { private?: boolean; member: boolean }>();
   const missingScopes = new Map<string, string>();
   let nextTs = 1_700_000_000;
@@ -139,6 +142,10 @@ export async function startFakeSlack(tokens: { bot: string; app: string }): Prom
         return reply(page(method, body, (threads.get(String(body.channel)) ?? []) as { ts: string; thread_ts?: string }[]));
       }
       if (method === 'auth.test') return reply({ ok: true, user_id: 'U0BOT', team_id: 'T0TEAM' });
+      if (method === 'conversations.info') {
+        const name = channelNames.get(String(body.channel));
+        return reply(name ? { ok: true, channel: { id: body.channel, name } } : { ok: false, error: 'channel_not_found' });
+      }
       if (method === 'bots.info') {
         const bot = bots.find((b) => b.id === body.bot);
         return reply(bot ? { ok: true, bot } : { ok: false, error: 'bot_not_found' });
@@ -175,6 +182,7 @@ export async function startFakeSlack(tokens: { bot: string; app: string }): Prom
   const event = (type: string, team: string, e: Record<string, unknown>): unknown => ({ team_id: team, event: { type, ...e }, type: 'event_callback' });
   return {
     apiBase: `http://127.0.0.1:${port}/api`,
+    setChannelName: (channel, name) => void channelNames.set(channel, name),
     calls,
     posts: () => calls.filter((c) => c.method === 'chat.postMessage').map((c) => ({ channel: String(c.body.channel), ...(c.body.thread_ts ? { thread_ts: String(c.body.thread_ts) } : {}), text: String(c.body.text), ts: '' })),
     reactionsOn: (channel, ts) => {

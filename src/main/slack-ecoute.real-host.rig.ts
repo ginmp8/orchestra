@@ -725,7 +725,7 @@ test('W7. the manifest, its tables and the wizard carry the new permission; a mi
   }
   for (const method of ['conversations.join', 'bots.info']) assert.ok(method in SLACK_METHOD_SCOPES, method);
   assert.ok(granted.includes('channels:join'));
-  assert.equal(SLACK_MANIFEST_VERSION, 6);
+  assert.ok(SLACK_MANIFEST_VERSION >= 6, 'bumped past the manifest without channels:join'); // later tickets bump it again (#1079: 7)
   assert.match(fs.readFileSync(path.join(ROOT, 'scripts/slack-bot-wizard.sh'), 'utf8'), /v6 adds channels:join/);
 });
 

@@ -25,6 +25,8 @@
         "chat:write",
         "reactions:write",
         "channels:history",
+        "channels:read",
+        "groups:read",
         "channels:join",
         "groups:history",
         "im:history",

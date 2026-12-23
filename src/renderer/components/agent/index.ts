@@ -14,6 +14,7 @@ export { MessageBubble } from './MessageBubble';
 export { ToolCard } from './ToolCard';
 export { LocalCommandCard } from './LocalCommandCard';
 export { ToolGroup } from './ToolGroup';
+export { SlackWakeRow } from './SlackWakeRow';
 export { ToolDiff } from './ToolDiff';
 export { ReasoningRow } from './ReasoningRow';
 export { Collapsible } from './Collapsible';
