@@ -52,7 +52,10 @@ export function SlackEcouteMark({ wsId }: { wsId: string }) {
   const [at, setAt] = useState<{ left: number; top: number } | null>(null);
   const bubbleId = useId();
   const now = useNow(!!at);
-  if (list.length === 0) return null;
+  // The mark leaves without a mouseleave when its last écoute closes: a later one must not come up with the bubble open.
+  const none = list.length === 0;
+  useEffect(() => { if (none) setAt(null); }, [none]);
+  if (none) return null;
   const show = (): void => {
     const r = ref.current?.getBoundingClientRect();
     if (r) setAt({ left: Math.min(r.right + 10, window.innerWidth - 312), top: Math.max(8, Math.min(r.top - 6, window.innerHeight - 40 - list.length * 62)) });

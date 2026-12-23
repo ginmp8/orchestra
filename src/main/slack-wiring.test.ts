@@ -42,6 +42,17 @@ test('boot + quit + build wiring', () => {
   assert.match(pkg.scripts['build:slack-bot'], /vite\.slack-bot\.config\.ts/);
 });
 
+test('#1079: the écoute views hear every Slack health change, and read down / channel names from the host', () => {
+  const host = code('src/main/slack-host.ts');
+  assert.match(host, /down: \(\) => slackBotView\(\)\.health\.state !== 'connected'/);
+  assert.match(host, /askSlackProcess\('channel-name', \{ channel \}\)/);
+  assert.match(host, /push: \(snapshot\) => platform\.broadcast\('slack:ecoutes', snapshot\)/);
+  assert.match(host, /noteClientsChanged\(\);[^\n]*\n\s*healthChanged\(\);/, 'on every /slack/health');
+  assert.match(host, /child = null;\n\s*healthChanged\(\);/, 'on a process exit');
+  assert.match(host, /c\.kill\('SIGTERM'\);\n\s*\}\n\s*healthChanged\(\);/, 'on a stop');
+  assert.match(host, /slackEcouteViews\(\);[^\n]*\n\s*quitting = false;/, 'armed at boot');
+});
+
 test('a turn end posts only for a fil lié workspace, deduped per event', () => {
   const routes = code('src/main/slack-routes.ts');
   assert.match(routes, /const link = findFilLieByWorkspace\(workspaceId\);\s*if \(!link\) return;/);

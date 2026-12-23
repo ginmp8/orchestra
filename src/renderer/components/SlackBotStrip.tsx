@@ -54,7 +54,8 @@ export function SlackBotStrip({ onOpen }: { onOpen: () => void }) {
     );
   }
   // Écoutes exist even with the feature off: nothing hears them, so the strip stays, red.
-  const down = !!ecoutes?.down || copy?.tone === 'bad' || !copy;
+  // The host's pushed `down` rules (the row and composer marks follow it at once); the 5 s poll only adds its own « unreadable ».
+  const down = !!ecoutes?.down || failures >= 3;
   const label = !down ? 'Slack connecté' : (copy?.tone === 'bad' ? copy.label : 'Slack déconnecté');
   return (
     <div className={`se-fleet${down ? ' bad' : ''}`} data-slack-strip={down ? 'bad' : 'ok'}>

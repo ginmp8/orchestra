@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { countText, markLabel, newerEcoutes, placeText, sinceText, whoText, type SlackEcouteView } from './slack-ecoute-view.ts';
 import { buildSlackEcoutePrompt } from './slack-ecoute.ts';
 import { buildRenderItems } from './agent-render-items.ts';
+import { digestQueuedPrompt } from './queued-prompt-digest.ts';
 
 const view = (over: Partial<SlackEcouteView> = {}): SlackEcouteView => ({
   id: 'e1', workspaceId: 'ws-1', team: 'T0TEAM', channel: 'C0CHANNEL1', channelName: '#produit', threadTs: '1700000000.000100',
@@ -40,4 +41,11 @@ test('a turn started by an écoute is its own row with the Slack message (author
   assert.equal(items[0].kind, 'slack-ecoute');
   assert.deepEqual(items[0].kind === 'slack-ecoute' && items[0].messages.map((m) => [m.author, m.place, m.text]), [['Alice', '#produit', 'c’est bon, la clé est là']]);
   assert.equal(items[1].kind, 'message', 'a human turn quoting the header stays a bubble');
+});
+
+test('a queued écoute turn reads as the Slack message in the queue tray', () => {
+  const text = buildSlackEcoutePrompt(view(), [{ ts: '1700000001.000100', user: 'U0A', author: 'Alice', place: '#produit', text: 'c’est bon' }]);
+  const d = digestQueuedPrompt(text, false);
+  assert.deepEqual([d.kind, d.title, d.meta], ['slack', 'c’est bon', 'Alice · #produit']);
+  assert.equal(digestQueuedPrompt(text, true).kind, 'you', 'the human pasting it stays theirs');
 });

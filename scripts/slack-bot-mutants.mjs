@@ -53,6 +53,7 @@ const MUTANTS = [
   ['M39-ecoute-down-hidden', 'src/main/slack-ecoute-views.ts', [["const next = { down: deps.down(), ecoutes };", "const next = { down: false, ecoutes };"]], 'Slack is gone and no view says so (#1079)'],
   ['M40-ecoute-turn-not-shown', 'src/shared/agent-render-items.ts', [["const slack = m.role === 'user' && !m.origin ? parseSlackEcoutePrompt(m.text ?? '') : null;", "const slack = null as ReturnType<typeof parseSlackEcoutePrompt>;"]], 'the turn an écoute started shows the raw fenced prompt, not the Slack message (#1079)'],
   ['M41-ecoute-channel-unnamed', 'src/slack-bot/bot.ts', [["? { ok: true, result: name }", "? { ok: true, result: channel }"]], 'the views show a channel id for the place (#1079)'],
+  ['M42-ecoute-health-not-told', 'src/main/slack-host.ts', [["noteClientsChanged(); // #458: Slack connected = a client that can answer a parked request\n      healthChanged();", "noteClientsChanged(); // #458: Slack connected = a client that can answer a parked request"]], 'the views never hear that Slack came or went: they stay green while deaf (#1079)'],
 ];
 
 const PARTS = 4; // package.json: test:slack-bot-mutants (part 1/4), -2 … -4; .github/ci-rigs.json has one entry per part (src/shared/mutant-part.test.ts pins them)
