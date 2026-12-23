@@ -646,3 +646,14 @@ export function decideBootHeal(input: {
   }
   return { action: 'restart' };
 }
+
+/** The `uuid`s of the sent messages a CLI frame says it answers (claude 2.1.355 names them on every turn it runs for one, never on one it starts itself). */
+export function namedTurnUuids(msg: { user_message_uuid?: string; user_message_uuids?: string[] }): string[] {
+  return msg.user_message_uuids ?? (msg.user_message_uuid ? [msg.user_message_uuid] : []);
+}
+
+/** #1078: does this `result` end a turn OTHER than the one the gate is held for (CLI-started: task notification, cron)? It must then not release it.
+ *  A CLI never seen naming a turn is only believed when it calls the turn a task notification, or an older one would strand every gate. */
+export function resultEndsAnotherTurn(i: { gateUuid: string | null; named: readonly string[]; cliNamesTurns: boolean; originKind?: string }): boolean {
+  return i.gateUuid !== null && !i.named.includes(i.gateUuid) && (i.cliNamesTurns || i.originKind === 'task-notification');
+}

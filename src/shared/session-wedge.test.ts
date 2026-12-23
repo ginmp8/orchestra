@@ -5,6 +5,8 @@ import {
   decideBootHeal,
   decideGateRelease,
   decideSessionRecycle,
+  namedTurnUuids,
+  resultEndsAnotherTurn,
   pruneRecycles,
   recycleBackoffMs,
   shouldRedriveInbox,
@@ -887,3 +889,19 @@ test('shouldRedriveInbox: NO re-drive when the inbox is empty', () => {
     false,
   );
 });
+
+test("#1078 resultEndsAnotherTurn: a CLI-started turn's result (task notification, cron) leaves the gated turn running; its own result ends it", () => {
+  const gated = { gateUuid: 'mine', cliNamesTurns: true };
+  assert.equal(resultEndsAnotherTurn({ ...gated, named: [], originKind: 'task-notification' }), true);
+  assert.equal(resultEndsAnotherTurn({ ...gated, named: [] }), true, 'a cron wake says nothing about its origin');
+  assert.equal(resultEndsAnotherTurn({ ...gated, named: ['earlier'] }), true, 'the late result of an interrupted turn');
+  assert.equal(resultEndsAnotherTurn({ ...gated, named: ['mine'] }), false);
+  assert.equal(resultEndsAnotherTurn({ ...gated, named: ['mine'], originKind: 'task-notification' }), false, 'folded into the CLI turn');
+  assert.equal(resultEndsAnotherTurn({ gateUuid: null, cliNamesTurns: true, named: [] }), false, 'nothing gated');
+  assert.equal(resultEndsAnotherTurn({ gateUuid: 'mine', cliNamesTurns: false, named: [] }), false, 'a CLI that never names a turn keeps releasing');
+  assert.equal(resultEndsAnotherTurn({ gateUuid: 'mine', cliNamesTurns: false, named: [], originKind: 'task-notification' }), true);
+  assert.deepEqual(namedTurnUuids({ user_message_uuid: 'b', user_message_uuids: ['a', 'b'] }), ['a', 'b']);
+  assert.deepEqual(namedTurnUuids({ user_message_uuid: 'b' }), ['b']);
+  assert.deepEqual(namedTurnUuids({}), []);
+});
+

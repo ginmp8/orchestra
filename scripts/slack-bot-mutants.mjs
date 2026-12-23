@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process';
 import { parsePart, partProblem, sliceMutants } from './lib/mutant-part.mjs';
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-const TESTS = ['src/shared/slack-core.test.ts', 'src/main/slack-fil-lie.test.ts', 'src/slack-bot/slack-bot.test.ts', 'src/main/slack-wiring.test.ts', 'src/main/secrets.test.ts', 'src/slack-bot/slack-repo-choice.test.ts', 'src/shared/slack-repo.test.ts', 'src/main/slack-reply-host.test.ts', 'src/shared/slack-thread-prompt.test.ts', 'src/shared/slack-fil-lie-instruction.test.ts', 'src/main/slack-ecoute-views-criteria.test.ts', 'src/shared/slack-ecoute-view.test.ts', 'src/slack-bot/slack-ecoute-talk.test.ts'].filter((t) => !(process.env.NO_WIRING && /wiring/.test(t)));
+const TESTS = ['src/shared/slack-core.test.ts', 'src/main/slack-fil-lie.test.ts', 'src/slack-bot/slack-bot.test.ts', 'src/main/slack-wiring.test.ts', 'src/main/secrets.test.ts', 'src/slack-bot/slack-repo-choice.test.ts', 'src/shared/slack-repo.test.ts', 'src/main/slack-reply-host.test.ts', 'src/shared/slack-thread-prompt.test.ts', 'src/shared/slack-fil-lie-instruction.test.ts', 'src/main/slack-ecoute-views-criteria.test.ts', 'src/shared/slack-ecoute-view.test.ts', 'src/slack-bot/slack-ecoute-talk.test.ts', 'src/shared/session-wedge.test.ts'].filter((t) => !(process.env.NO_WIRING && /wiring/.test(t)));
 
 /** id, file, [from, to], what the red test must be. */
 const MUTANTS = [
@@ -67,6 +67,8 @@ const MUTANTS = [
   ['M53-dropped-stays-owed', 'src/main/slack-routes.ts', [["else if (cut && !queued.some", "else if (false && !queued.some"]], 'a demande thrown away by Escape is never told to its thread (#1078)'],
   ['M54-question-first-thread', 'src/main/slack-routes.ts', [["if (keys.length <= 1) return keys[0];", "return keys[0];"]], 'a question of the second thread\'s demande is asked in the first thread (#1078)'],
   ['M55-rules-hook-silent', 'src/main/slack-ecoute-rules-host.ts', [["listening: !!id && listSlackEcoutes(id).length > 0", "listening: false"]], 'the SessionStart hook never re-injects the rules (#1078)'],
+  ['M56-cli-turn-ends-gate', 'src/shared/session-wedge.ts', [['return i.gateUuid !== null && !i.named.includes', 'return false && !i.named.includes']], "a CLI-started turn's result releases the turn waiting behind it (#1078)"],
+  ['M57-cron-turn-ends-gate', 'src/shared/session-wedge.ts', [["(i.cliNamesTurns || i.originKind === 'task-notification')", "(i.originKind === 'task-notification')"]], 'a cron turn, which names no origin, releases the turn waiting behind it (#1078)'],
 ];
 
 const PARTS = 4; // package.json: test:slack-bot-mutants (part 1/4), -2 … -4; .github/ci-rigs.json has one entry per part (src/shared/mutant-part.test.ts pins them)

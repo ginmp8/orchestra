@@ -54,12 +54,15 @@ const TEAM = 'T0TEAM';
 
 // ---------- the fake SDK: what a `claude` session would be handed, turn by turn ----------
 
-interface Turn { ws: string; text: string }
+interface Turn { ws: string; text: string; uuid?: string }
 const turns: Turn[] = [];
 /** Workspaces whose turns stay running until `finish(ws)`. */
 const holding = new Set<string>();
 const running = new Map<string, () => void>();
 const cwdToWs = new Map<string, string>();
+/** #1078: workspaces whose CLI frames the test writes itself, through `streams`. */
+const scripted = new Set<string>();
+const streams = new Map<string, (m: unknown) => void>();
 
 sdk.__setQueryFactoryForTests((({ prompt, options }: { prompt: AsyncIterable<{ message?: { content?: unknown } }>; options?: { cwd?: string } }) => {
   const ws = cwdToWs.get(options?.cwd ?? '') ?? '?';
@@ -68,11 +71,13 @@ sdk.__setQueryFactoryForTests((({ prompt, options }: { prompt: AsyncIterable<{ m
   const push = (m: unknown): void => { out.push(m); notify?.(); notify = null; };
   let closed = false;
   const result = (): void => push({ type: 'result', subtype: 'success', session_id: `s-${ws}`, is_error: false, num_turns: 1, duration_ms: 1, total_cost_usd: 0, result: `done for ${ws}` });
+  streams.set(ws, push);
   push({ type: 'system', subtype: 'init', session_id: `s-${ws}`, tools: [], slash_commands: [] });
   void (async () => {
     for await (const m of prompt) {
       const content = m.message?.content;
-      turns.push({ ws, text: typeof content === 'string' ? content : JSON.stringify(content) });
+      turns.push({ ws, text: typeof content === 'string' ? content : JSON.stringify(content), uuid: (m as { uuid?: string }).uuid });
+      if (scripted.has(ws)) continue;
       if (holding.has(ws)) running.set(ws, result);
       else setTimeout(result, 20);
     }
@@ -745,3 +750,69 @@ test('W8. must-fail arms: a thread écoute is not woken by the rest of the chann
   await cli(blind, ['slack', 'open', channelLink(PRIVATE), '--whole-channel', '--await', 'Alice']);
   assert.deepEqual(openOnes(blind), []);
 });
+
+// #1078: the order of a real `claude` 2.1.355 (measured, fake API): a turn the CLI starts itself gives its own result, naming no sent message
+// (a task notification says so in `origin`; a cron wake says nothing), then the prompt sent meanwhile gets a separate one that names it.
+test("13. a turn the CLI starts itself neither hands the next turn over nor posts: only the owner's demande is answered in the thread", async () => {
+  const w = await workspace('cli-turn');
+  const t = thread();
+  await open(w, t.link, 'Alice');
+  scripted.add(w.id);
+  const say_ = (m: Record<string, unknown>): void => streams.get(w.id)!({ session_id: `s-${w.id}`, ...m });
+  const output = (uuid?: string): void => say_({ type: 'assistant', ...(uuid ? { user_message_uuids: [uuid] } : {}), message: { role: 'assistant', content: [{ type: 'text', text: '…' }] } });
+  const end = (text: string, extra: Record<string, unknown> = {}): void => say_({ type: 'result', subtype: 'success', is_error: false, num_turns: 1, duration_ms: 1, total_cost_usd: 0, result: text, ...extra });
+  const own = (text: string, uuid: string): void => { output(uuid); end(text, { user_message_uuid: uuid, user_message_uuids: [uuid] }); };
+  const posted = (): string => fake.calls.filter((c) => c.method === 'chat.postMessage').map((c) => String(c.body.text)).join('\n');
+  const typed = (text: string): Promise<unknown> => sdk.sdkSend(w.id, text, undefined, undefined, undefined, false, false, 'human');
+  const asks = async (text: string): Promise<void> => {
+    const ts = t.next();
+    await fake.deliver(fake.mention({ user: OWNER, channel: CHAN, text: `<@U0BOT> ${text}`, ts, threadTs: t.ts }));
+    await until(() => fake.reactionsOn(CHAN, ts).includes('eyes'), 'the demande to be taken');
+    await sleep(200);
+  };
+  const turn = (i: number): Turn => turnsOf(w.id)[i];
+  const handed = (i: number): Promise<void> => until(() => turnsOf(w.id).length === i + 1, `turn ${i}`);
+
+  await typed('start a background task');
+  await handed(0);
+  own('started', turn(0).uuid!);
+
+  // the human types while the CLI's own turn streams, then the owner asks in the thread
+  output();
+  await sleep(100);
+  await typed('a private question');
+  await handed(1);
+  await asks('what is the status?');
+  end('NOISE ONE', { origin: { kind: 'task-notification' } });
+  await sleep(400);
+  assert.equal(turnsOf(w.id).length, 2, 'the demande waits behind the typed prompt');
+  own('PRIVATE ANSWER', turn(1).uuid!);
+  await handed(2);
+  assert.match(turn(2).text, /what is the status/);
+  await sleep(400);
+  assert.doesNotMatch(posted(), /NOISE|PRIVATE/);
+  own('PUBLIC ANSWER', turn(2).uuid!);
+  await until(() => posted().includes('PUBLIC ANSWER'), 'the reply to the demande');
+
+  // the demande handed over first, the CLI's own turn (a cron wake) ending before the CLI reaches it
+  await asks('and now?');
+  await handed(3);
+  await typed('typed behind the demande');
+  output();
+  end('NOISE TWO');
+  await sleep(400);
+  assert.equal(turnsOf(w.id).length, 4, 'still gated on the demande');
+  assert.ok(store.getWorkspace(w.id)?.sdkPendingPrompts?.some((p) => typeof p !== 'string' && p.id === turn(3).uuid), 'its pending copy survives');
+  own('SECOND ANSWER', turn(3).uuid!);
+  await handed(4);
+  await until(() => posted().includes('SECOND ANSWER'), 'the second reply');
+  assert.doesNotMatch(posted(), /NOISE|PRIVATE/);
+
+  // a CLI turn that took the sent message into itself ends it: the next one is handed over
+  await typed('the next one');
+  output();
+  end('folded', { origin: { kind: 'task-notification' }, user_message_uuid: turn(4).uuid, user_message_uuids: [turn(4).uuid] });
+  await handed(5);
+  scripted.delete(w.id);
+});
+

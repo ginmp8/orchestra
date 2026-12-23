@@ -30,7 +30,7 @@ import { isPackaged } from './native-pin.ts';
 import { store } from './store';
 import { getAccountApiCredentials } from './secrets';
 import { log, scoped } from './logger';
-import { decideGateRelease, isProofOfLifeMessage, shouldRedriveInbox } from '../shared/session-wedge.ts';
+import { decideGateRelease, isProofOfLifeMessage, namedTurnUuids, resultEndsAnotherTurn, shouldRedriveInbox } from '../shared/session-wedge.ts';
 import { resolveLaunchModel } from '../shared/model-defaults.ts';
 import { nudgeActive } from '../shared/naming-policy.ts';
 import { resolveResumeId, decideRestartGuard } from '../shared/resume-guard.ts';
@@ -557,6 +557,9 @@ interface Session {
   /** #252 D1b: a CLI-started turn (no app-yielded turn in flight) was already reported to the pause
    *  observer — once per turn, reset at its `result`. */
   unexplainedTurnSeen?: boolean;
+  /** #1078: the CLI has named the sent message a frame answers; and, while consume() handles one, the `result` ends another turn than the gated one. */
+  cliNamesTurns?: boolean;
+  resultOfAnotherTurn?: boolean;
 }
 
 /** Silence after a turn is armed, with no proof of life, before the workspace
@@ -1351,6 +1354,10 @@ async function consume(session: Session): Promise<void> {
         session.unexplainedTurnSeen = true;
         notifyTurnStart(session.wsId);
       }
+      // #1078: read BEFORE emitting — the turn-end's subscribers ask `sdkCliTurn` synchronously.
+      const named = namedTurnUuids(msg as Parameters<typeof namedTurnUuids>[0]);
+      if (named.length) session.cliNamesTurns = true;
+      session.resultOfAnotherTurn = msg.type === 'result' && resultEndsAnotherTurn({ gateUuid: session.gateTurnUuid, named, cliNamesTurns: session.cliNamesTurns === true, originKind: (msg as { origin?: { kind?: string } }).origin?.kind });
       const emitted = emitFrom(session, msg);
       // #227 D7: init is proof of LIFE, not of delivery. While the claimed brief's first turn is undecided this message may decide it:
       // the first non-error output delivers the brief; the turn's ERRORED END (`result is_error` — the synthetic API-error assistant
@@ -1401,6 +1408,7 @@ async function consume(session: Session): Promise<void> {
         if (store.getWorkspace(session.wsId)?.sdkPendingPrompts?.length) {
           const stillQueued = new Set<string>();
           for (const m of session.queue) if (m.uuid) stillQueued.add(m.uuid);
+          if (session.resultOfAnotherTurn) stillQueued.add(session.gateTurnUuid!); // handed over, not run yet
           if (stillQueued.size === 0) {
             void clearPendingPrompts(session.wsId);
           } else {
@@ -1440,11 +1448,16 @@ async function consume(session: Session): Promise<void> {
           if ((msg as { is_error?: boolean }).is_error === true && errEv) {
             if (errEv.apiErrorStatus !== 429) {
               settleErroredTurn(session.wsId);
-              noteTurnError(session.wsId, { message: errEv.message, apiErrorStatus: errEv.apiErrorStatus, input: session.lastTurnInput ?? null });
+              noteTurnError(session.wsId, { message: errEv.message, apiErrorStatus: errEv.apiErrorStatus, input: session.resultOfAnotherTurn ? null : (session.lastTurnInput ?? null) });
             }
           } else if ((msg as { is_error?: boolean }).is_error !== true) {
             noteTurnOk(session.wsId);
           }
+        }
+        // #1078: the gated turn has not ended — releasing it would hand the next one over early and bind a reply to the wrong turn.
+        if (session.resultOfAnotherTurn) {
+          session.resultOfAnotherTurn = false;
+          continue;
         }
         releaseTurnGate(session);
         // #317: no getContextUsage() here — its count_tokens burst holds the NEXT prompt in the CLI
@@ -3894,12 +3907,15 @@ async function interruptCancellingQueued(session: Session): Promise<void> {
 
 /** #1078: the turn about to end was started by the CLI itself (background task, /loop), not by a queued prompt. */
 export function sdkCliTurn(wsId: string): boolean {
-  return sessions.get(wsId)?.unexplainedTurnSeen === true;
+  const s = sessions.get(wsId);
+  return s?.unexplainedTurnSeen === true || s?.resultOfAnotherTurn === true;
 }
 
-/** #1078: the texts of the turns still queued (not started). */
+/** #1078: the texts of the turns not run yet: the queued ones, plus the one handed over when another turn's result is ending. */
 export function sdkQueuedTexts(wsId: string): string[] {
-  return sessions.get(wsId)?.queue.map(queueEntryText) ?? [];
+  const s = sessions.get(wsId);
+  if (!s) return [];
+  return [...(s.resultOfAnotherTurn && s.lastTurnInput ? [s.lastTurnInput] : []), ...s.queue.map(queueEntryText)];
 }
 
 /** #1046: the human's queued prompts that Interrupt / Clear would throw away unrun — read BEFORE calling either. */

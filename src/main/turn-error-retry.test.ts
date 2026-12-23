@@ -82,7 +82,7 @@ test('#789 the shipped roster + the real sweep: an errored child whose dot is st
 // Source pins of the wiring the dummy cannot reach (agent-sdk.ts needs a live CLI): each line is the one place its rule enters the app.
 test('#789 wiring: the result branch settles the dot + feeds the host, sdkSend tells it of outside sends, the roster/peers read the errored state', () => {
   const sdk = src('agent-sdk.ts');
-  assert.match(sdk, /if \(errEv\.apiErrorStatus !== 429\) \{\n\s*settleErroredTurn\(session\.wsId\);\n\s*noteTurnError\(session\.wsId, \{ message: errEv\.message, apiErrorStatus: errEv\.apiErrorStatus, input: session\.lastTurnInput \?\? null \}\);/, 'an error result settles running→idle and starts the ladder (never for a 429)');
+  assert.match(sdk, /if \(errEv\.apiErrorStatus !== 429\) \{\n\s*settleErroredTurn\(session\.wsId\);\n\s*noteTurnError\(session\.wsId, \{ message: errEv\.message, apiErrorStatus: errEv\.apiErrorStatus, input: session\.resultOfAnotherTurn \? null : \(session\.lastTurnInput \?\? null\) \}\);/, 'an error result settles running→idle and starts the ladder (never for a 429)');
   assert.match(sdk, /else if \(\(msg as \{ is_error\?: boolean \}\)\.is_error !== true\) \{\n\s*noteTurnOk\(session\.wsId\);/, 'a clean result ends the failure run');
   assert.match(sdk, /Promise<string> \{\n\s*noteExternalSend\(wsId\);/, 'the FIRST statement of sdkSend');
   assert.match(sdk, /session\.lastTurnInput = queueEntryText\(msg\);/, 'the input kept for the retry is the turn handed to the SDK');

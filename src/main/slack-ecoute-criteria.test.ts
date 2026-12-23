@@ -35,6 +35,7 @@ for (const [n, what] of [
   [8, 'nothing is posted at the end of a turn started by an écoute'],
   [9, 'opening is refused with the reason when the bot slack is off, disconnected or not in the channel'],
   [10, "a non-awaited author, a closed écoute and a redelivery wake nothing; a colleague's message is not a demande"],
+  [13, "(#1078) a turn the CLI starts itself neither hands the next turn over nor posts; only the owner's demande is answered"],
 ] as const) {
   test(`${n}. ${what}`, () => passed(n));
 }
