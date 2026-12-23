@@ -9,6 +9,7 @@ import { checkSlackStartRepo, type SlackRepoRow } from '../shared/slack-repo.ts'
 import { findFilLieByWorkspace, pendingDemandes, recordFilLie, resolveFilLie, setFilLieReply, setPendingDemandes, recordAgentPostedTs, setStoredAgentPosts, storedAgentPosts, wasPostedByAgent } from './slack-fil-lie.ts';
 import { configureContinueFilLie, continueFilLie, type ThreadItem, type WorkspaceState } from './slack-continue.ts';
 import { matchSlackEcoutes, parseSlackEcoutePrompt, type SlackEcoute, type SlackListenedMessage } from '../shared/slack-ecoute.ts';
+import { slackMessageLink } from '../shared/slack-ecoute-channel.ts';
 import { closeSlackEcoute, listSlackEcoutes } from './slack-ecoute.ts';
 import { wakeSlackEcoute } from './slack-ecoute-turn.ts';
 import { isSlackTs } from '../shared/slack-thread-prompt.ts';
@@ -145,8 +146,10 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
   function wakeEcoute(e: SlackEcoute, message: SlackListenedMessage): boolean {
     const exclude = excluded();
     if (!exclude || !matchSlackEcoutes(message, [e], exclude).length) return false;
-    const author = e.awaited.find((a) => a.id === message.user)?.name ?? message.user;
-    wakeSlackEcoute(e.id, { ts: message.ts, user: message.user, author, place: `channel ${e.channel}, thread ${e.link}`, text: message.text.slice(0, SLACK_PROMPT_MAX) });
+    const author = e.awaited.find((a) => a.id === message.user || a.id === message.botId)?.name ?? message.user;
+    // A whole channel: the message's own link says where it was said (and which thread to answer in).
+    const place = e.threadTs ? `channel ${e.channel}, thread ${e.link}` : `channel ${e.channel}, ${message.threadTs ? 'in a thread' : 'top level'}, ${slackMessageLink(e.link, message)}`;
+    wakeSlackEcoute(e.id, { ts: message.ts, user: message.user, author, place, text: message.text.slice(0, SLACK_PROMPT_MAX) });
     return true;
   }
 
@@ -169,7 +172,7 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
     const exclude = excluded();
     if (!exclude) return { ok: false, taken: false, error: 'bot slack is off' };
     const str = (v: unknown): string => (typeof v === 'string' ? v : '');
-    const message: SlackListenedMessage = { team: str(body.team), channel: str(body.channel), ts: str(body.ts), ...(str(body.threadTs) ? { threadTs: str(body.threadTs) } : {}), user: str(body.user), text: str(body.text).slice(0, SLACK_PROMPT_MAX) };
+    const message: SlackListenedMessage = { team: str(body.team), channel: str(body.channel), ts: str(body.ts), ...(str(body.threadTs) ? { threadTs: str(body.threadTs) } : {}), user: str(body.user), ...(str(body.botId) ? { botId: str(body.botId) } : {}), text: str(body.text).slice(0, SLACK_PROMPT_MAX) };
     if (!message.team || !message.channel || !message.user || !isSlackTs(message.ts)) return { ok: false, taken: false, error: 'bad message' };
     const open = openEcoutes();
     const matched = matchSlackEcoutes(message, open, exclude);

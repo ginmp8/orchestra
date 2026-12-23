@@ -145,6 +145,7 @@ const api: OrchestraAPI = {
   createOrchestratorWorkspace: () => ipcRenderer.invoke('workspaces:createOrchestrator'),
   archiveWorkspace: (id) => ipcRenderer.invoke('workspaces:archive', id),
   unarchiveWorkspace: (id) => ipcRenderer.invoke('workspaces:unarchive', id),
+  releaseWorkspace: (id) => ipcRenderer.invoke('workspaces:release', id),
   deleteWorkspace: (id) => ipcRenderer.invoke('workspaces:delete', id),
   deleteWorkspaces: (ids) => ipcRenderer.invoke('workspaces:deleteMany', ids),
   importToSandbox: (id, endpoint) => ipcRenderer.invoke('workspaces:importToSandbox', id, endpoint),

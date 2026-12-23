@@ -20,7 +20,7 @@ const runRig = (root: string, ...extra: string[]): { status: number | null; stdo
 
 let whole: ReturnType<typeof runRig> | undefined;
 const passed = (n: number): void => {
-  whole ??= runRig(ROOT);
+  whole ??= runRig(ROOT, '--test-name-pattern=^\\d');
   assert.match(whole.stdout, new RegExp(`^ok \\d+ - ${n}\\. `, 'm'), `subtest "${n}." did not pass (rig exit ${whole.status})\n${whole.stdout.slice(-4000)}\n${whole.stderr.slice(-1500)}`);
 };
 
@@ -44,7 +44,7 @@ const OWNER_CHECK_MAIN = "if (body.user !== s.slackUserId) return { ok: false, e
 
 /** The ticket's four must-fail arms, each as the source edit that breaks it. */
 const ARMS: [string, [string, string, string][]][] = [
-  ['a non-awaited author wakes', [['src/shared/slack-ecoute.ts', 'inPlace(message, e) && e.awaited.some((a) => a.id === message.user) &&', 'inPlace(message, e) &&']]],
+  ['a non-awaited author wakes', [['src/shared/slack-ecoute.ts', 'inPlace(message, e) && e.awaited.some((a) => a.id === message.user || a.id === message.botId) &&', 'inPlace(message, e) &&']]],
   ['a closed écoute wakes', [['src/main/slack-ecoute.ts', 'save(next);\n  return true;', 'return true;']]],
   [
     'a message wakes twice',
@@ -94,7 +94,7 @@ test('12. the codebase map describes the écoute, and its fixtures use only inve
   const map = read('docs/codebase-map/slack-bot.md');
   for (const module of ['shared/slack-ecoute.ts', 'main/slack-ecoute.ts', 'main/slack-ecoute-turn.ts', 'main/slack-ecoute-host.ts', '/slackListen', '/slack/ecoute']) assert.ok(map.includes(module), `the map names ${module}`);
   assert.match(read('CLAUDE.md'), /Écoute Slack/);
-  const invented = /^(U0(OWNER01|ALICE01|BOB0001|OTHER001|SAM0000\d|BOT)|C0(CHANNEL1|PRIVATE1|OTHER001|CHAN)|T0TEAM|T0OTHER)$/;
+  const invented = /^(U0(OWNER01|ALICE01|BOB0001|OTHER001|SAM0000\d|DEPLOY01|BOT)|C0(CHANNEL1|PRIVATE1|OTHER001|PUBLIC01|CHAN)|T0TEAM|T0OTHER)$/;
   for (const file of [RIG, 'src/shared/slack-ecoute.test.ts', 'src/main/slack-ecoute.test.ts']) {
     for (const [id] of read(file).matchAll(/\b[UCTGW]0[A-Z0-9]{2,}\b/g)) assert.match(id, invented, `${file}: ${id} is not one of the invented fixture ids`);
   }

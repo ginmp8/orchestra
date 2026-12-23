@@ -106,6 +106,7 @@ import { fenceRunForHold } from '../shared/bus-fencing.ts';
 import { resolveBody, splitAtSeparator } from './body-args.ts';
 import { checkSpawnName } from '../shared/naming-policy.ts';
 import { parseSlackReadArgs } from '../shared/slack-thread-prompt.ts';
+import { parseSlackChannelLink, slackChannelLinkOf } from '../shared/slack-ecoute-channel.ts';
 import { browserChildEnv, mapBrowserFailure, prepareBrowserCommand, redactEndpoint } from '../shared/browser-cli.ts';
 import {
   annotateTabListJson,
@@ -788,6 +789,7 @@ interface OfflineRecord {
   kind?: unknown;
   ownsRun?: unknown;
   noAgent?: unknown;
+  conge?: { outcome?: unknown };
 }
 
 /** #724 — the workspace tree with the no-agent mark of #612 (a fanout loop's coordinator), read off the store file; `get` is undefined for an unknown id and on any read failure (a member then reads as outside a fanout run: nothing is refused on a guess). */
@@ -919,15 +921,15 @@ async function fanoutVerbGate(verb: 'open' | 'gate' | 'check' | 'deliver', args:
  *  `$ORCHESTRA_HOME/userData/orchestra/` when ORCHESTRA_HOME is set, else Electron's default userData — NOT `~/.orchestra/userData`, which a
  *  default install never writes). Returns `[]` on any read/parse failure — the caller then refuses the send with "matches no workspace",
  *  which is correct: an unreadable store cannot canonicalize anything, and landing a short handle would reintroduce the bug. */
-export function offlineHandleCandidates(file: string = appStoreFile()): HandleCandidate[] {
+export function offlineHandleCandidates(file: string = appStoreFile(), opts: { released?: boolean } = {}): HandleCandidate[] {
   try {
-    return handleCandidatesOf(readOfflineRecords(file));
+    return handleCandidatesOf(readOfflineRecords(file), opts.released === true);
   } catch {
     return []; // master semantics: ANY failure (incl. a malformed record) yields [] — the send is refused, never a thrown TypeError
   }
 }
 
-function handleCandidatesOf(ws: readonly OfflineRecord[]): HandleCandidate[] {
+function handleCandidatesOf(ws: readonly OfflineRecord[], released: boolean): HandleCandidate[] {
   // #221 — the recipient's wave run (nearest orchestrator, else itself) from the persisted
   // records, so the offline path proves reachability like the socket path does.
   const nodes = toWaveNodes(ws);
@@ -935,11 +937,13 @@ function handleCandidatesOf(ws: readonly OfflineRecord[]): HandleCandidate[] {
     // EXCLUDE archived, to MATCH the online path (REVIEW-144 F1): the socket `dispatchResolveHandleRequest` filters `!w.archived`. Without
     // the same filter the two resolvers DISAGREE (a prefix hitting one live + one archived id falsely refuses offline; an archived-only hit
     // resolves to a DEAD id). `archived` is an optional boolean (types.ts), so `=== true` treats absent as not-archived.
-    .filter((w) => typeof w.id === 'string' && (w.id as string).length > 0 && w.archived !== true)
+    // #350: except a worker archived on its Congé, for a `dispatch` (`released`).
+    .filter((w) => typeof w.id === 'string' && (w.id as string).length > 0 && (w.archived !== true || (released && w.conge?.outcome === 'archived')))
     .map((w) => ({
       id: w.id as string,
       name: typeof w.name === 'string' ? (w.name as string) : '',
       runId: runIdOf(nodes.get(w.id as string)!, (id) => nodes.get(id)),
+      ...(w.archived === true ? { released: true as const } : {}),
     }));
 }
 
@@ -953,28 +957,36 @@ function handleCandidatesOf(ws: readonly OfflineRecord[]): HandleCandidate[] {
 async function canonicalizeRecipientOrFail(
   to: string,
   verb = 'send',
-): Promise<{ id: string; runId: string | null }> {
+  /** #350: a `dispatch` also reaches a worker archived on its Congé. */
+  dispatch = false,
+): Promise<{ id: string; runId: string | null; released?: true }> {
   let candidates: HandleCandidate[];
   try {
     const res = await request('/resolveHandle', {});
     if (res.ok && Array.isArray(res.workspaces)) {
-      candidates = (res.workspaces as Array<{ id: string; name?: string; runId?: string }>).map(
-        (w) => ({ id: w.id, name: w.name ?? '', runId: w.runId }),
+      candidates = (res.workspaces as Array<{ id: string; name?: string; runId?: string; released?: true }>).map(
+        (w) => ({ id: w.id, name: w.name ?? '', runId: w.runId, ...(w.released ? { released: true as const } : {}) }),
       );
     } else {
       // App answered but without the route (older build) → fall back to disk so
       // canonicalization still happens rather than landing a raw handle.
-      candidates = offlineHandleCandidates();
+      candidates = offlineHandleCandidates(appStoreFile(), { released: dispatch });
     }
   } catch {
     // Socket unreachable (app down/restarting — the exact case #108 Q2 keeps the
     // bus verbs working through). Resolve against the persisted store.
-    candidates = offlineHandleCandidates();
+    candidates = offlineHandleCandidates(appStoreFile(), { released: dispatch });
   }
-  const resolved = resolveHandle(to, candidates, verb);
+  // A live workspace wins: a released one is only looked for when no live one answers to `to`.
+  let resolved = resolveHandle(to, candidates.filter((c) => !c.released), verb);
+  if (!resolved.ok && dispatch) {
+    const any = resolveHandle(to, candidates, verb);
+    if (any.ok) resolved = any;
+  }
   if (!resolved.ok) fail(resolved.error);
   const id = (resolved as { ok: true; id: string }).id;
-  return { id, runId: candidates.find((c) => c.id === id)?.runId ?? null };
+  const hit = candidates.find((c) => c.id === id);
+  return { id, runId: hit?.runId ?? null, ...(hit?.released ? { released: true as const } : {}) };
 }
 
 /** #435 — the DIRECT COORDINATOR's run id when this caller owns a run of its own AND is a member of that coordinator's run (a spawned child that spawned in
@@ -1907,7 +1919,7 @@ async function main(rawArgv: string[]): Promise<void> {
       // reader is never woken. Unknown/ambiguous → fail() here (rc≠0), never a
       // silent land. Done BEFORE openBusForVerb so a resolution refusal does not
       // pay the native bus-open cost.
-      const canonTo = to.value != null ? await canonicalizeRecipientOrFail(to.value) : null;
+      const canonTo = to.value != null ? await canonicalizeRecipientOrFail(to.value, 'send', t.value === 'dispatch') : null;
       const { db, bus, capMod, runExists } = await openBusForVerb();
       try {
         // #155 — REFUSE a send whose run_id has NO row in `runs`: that mail is
@@ -1929,6 +1941,7 @@ async function main(rawArgv: string[]): Promise<void> {
           kind: t.value,
           to: canonTo?.id ?? null,
           toRunId: canonTo?.runId ?? null,
+          toReleased: canonTo?.released,
           thread: th.value ?? null,
           cap: capf.value ?? null,
           requestId: reqId.value ?? null,
@@ -2114,35 +2127,41 @@ async function main(rawArgv: string[]): Promise<void> {
         process.stdout.write(`edited ${edTs}\n`);
         return;
       }
-      if (args[0] === 'open' || args[0] === 'list' || args[0] === 'close') {
+      if (args[0] === 'open' || args[0] === 'add' || args[0] === 'list' || args[0] === 'close') {
         // #1075: écoute Slack — wake me when an awaited person writes in a thread. The host resolves the caller from {id, session key}: an agent
         // opens, lists and closes its own écoutes only (main/slack-ecoute-host.ts).
-        const usage = 'usage: orchestra slack open <thread link> --await <Slack id or name> [--await …] | orchestra slack list | orchestra slack close <id>';
+        const usage = 'usage: orchestra slack open <thread link> [--whole-channel] --await <Slack id or name> [--await …] | orchestra slack add <id> --await <who> | orchestra slack list | orchestra slack close <id>';
         const verb = args[0];
         const awaited: string[] = [];
         const words: string[] = [];
+        let wholeChannel = false;
         for (let i = 1; i < args.length; i++) {
+          if (args[i] === '--whole-channel' && verb === 'open') { wholeChannel = true; continue; }
           const eq = args[i].startsWith('--await=');
           if (args[i] === '--await' || eq) {
             const value = eq ? args[i].slice('--await='.length) : args[++i];
-            if (verb !== 'open' || !value?.trim() || value.startsWith('--')) fail(`orchestra slack ${verb}: ${usage}`);
+            if ((verb !== 'open' && verb !== 'add') || !value?.trim() || value.startsWith('--')) fail(`orchestra slack ${verb}: ${usage}`);
             awaited.push(value);
           } else if (args[i].startsWith('--')) fail(`orchestra slack ${verb}: unknown flag ${args[i]} — ${usage}`);
           else words.push(args[i]);
         }
         if (words.length !== (verb === 'list' ? 0 : 1)) fail(`orchestra slack ${verb}: ${usage}`);
+        // #1076: the whole channel is asked for, never guessed — `--whole-channel` sends the channel link, a bare one is refused.
+        let link = words[0];
+        if (verb === 'open' && wholeChannel) link = slackChannelLinkOf(words[0]) ?? fail(`orchestra slack open: not a Slack channel or message link — ${usage}`);
+        else if (verb === 'open' && parseSlackChannelLink(words[0])) fail('orchestra slack open: that is a channel link — add --whole-channel to hear the whole channel, or pass the link of a message to hear one thread');
         const lsId = selfWorkspaceId();
         if (!lsId) fail('not inside an Orchestra workspace ($ORCHESTRA_WS_ID is not set)');
         const lsRes = await request(
           '/slackListen',
-          { id: lsId, key: process.env.ORCHESTRA_SESSION_KEY ?? '', action: verb, ...(verb === 'open' ? { link: words[0], awaited } : {}), ...(verb === 'close' ? { ecouteId: words[0] } : {}) },
+          { id: lsId, key: process.env.ORCHESTRA_SESSION_KEY ?? '', action: verb === 'add' ? 'open' : verb, ...(verb === 'open' ? { link, awaited } : {}), ...(verb === 'add' ? { ecouteId: words[0], awaited } : {}), ...(verb === 'close' ? { ecouteId: words[0] } : {}) },
           { timeoutMs: 150_000 }, // an open reads the thread and the team's people through Slack
         );
         if (!lsRes.ok) fail(`orchestra slack ${verb}: ${lsRes.error ?? 'this Orchestra app does not serve écoutes (an older build answers unknown routes with an empty reply) — update the app'}`);
         process.stdout.write(`${String(lsRes.text ?? '')}\n`);
         return;
       }
-      if (args[0] !== 'read') fail('usage: orchestra slack read [--limit N] [--before <ts>] | orchestra slack reply "<text>" | orchestra slack edit <ts> "<text>" | orchestra slack open <thread link> --await <who> | orchestra slack list | orchestra slack close <id>');
+      if (args[0] !== 'read') fail('usage: orchestra slack read [--limit N] [--before <ts>] | orchestra slack reply "<text>" | orchestra slack edit <ts> "<text>" | orchestra slack open <thread link> [--whole-channel] --await <who> | orchestra slack add <id> --await <who> | orchestra slack list | orchestra slack close <id>');
       const parsed = parseSlackReadArgs(args.slice(1));
       if (!parsed.ok) fail(`orchestra slack read: ${parsed.error}`);
       const id = selfWorkspaceId();
@@ -2970,13 +2989,13 @@ async function main(rawArgv: string[]): Promise<void> {
       const volumes = args.includes('--volumes'); // #696: also remove the NAMED volumes the member's containers mounted
       const id = args.find((a) => a !== '--yes' && a !== '-y' && a !== '--volumes');
       if (!id) fail('usage: orchestra workspace delete <id> [--yes] [--volumes]');
-      // Deleting is destructive — it removes the git worktree and branch. Require
+      // Deleting is destructive — it removes the git worktree (not the branch). Require
       // an explicit --yes so a stray `delete <id>` can't tear down a workspace,
       // while staying scriptable (no interactive prompt).
       if (!yes) {
         fail(
           `Refusing to delete workspace ${id} without confirmation.\n` +
-            `This removes the git worktree and branch. Re-run with --yes to proceed:\n` +
+            `This removes the git worktree (the branch is kept). Re-run with --yes to proceed:\n` +
             `  orchestra workspace delete ${id} --yes`,
         );
       }

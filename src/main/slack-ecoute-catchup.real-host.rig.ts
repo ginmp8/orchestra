@@ -253,6 +253,31 @@ test('1. on every reconnection each listened place is read from the last deliver
   }
 });
 
+test('1b. a whole-channel écoute is read again too: top level and threads, the thread of the last delivered message included', async () => {
+  const w = await workspace('whole');
+  const link = `https://team.slack.com/archives/${CHAN}`;
+  await sleep(5);
+  const opened = await cli(w, ['slack', 'open', link, '--whole-channel', '--await', 'Alice']);
+  assert.equal(opened.code, 0, opened.err || opened.out);
+  await sleep(5);
+  const older = thread();
+  /** Slack marks a parent with its reply count and latest reply. */
+  const reply = (parent: string, ts: string): void => {
+    Object.assign(slack.find((m) => m.ts === parent)!, { reply_count: 1, latest_reply: ts });
+  };
+  const first = await say({ ts: older.ts, link }, ALICE, 'seen live, in a thread');
+  reply(older.ts, first);
+  await until(() => delivered(w)[0] === first, 'the live delivery');
+  await gap(() => {
+    reply(older.ts, missed(older, ALICE, 'missed in that thread'));
+    const ts = stamp();
+    slack.push({ type: 'message', ts, thread_ts: ts, user: ALICE, text: 'missed at top level' });
+    fake.setThread(CHAN, slack);
+  });
+  await until(() => turnsOf(w.id).length === 2, 'the wake');
+  assert.deepEqual(textsOf(w, 1), ['missed in that thread', 'missed at top level']);
+});
+
 test('2. a message seen both live and by the catch-up wakes once, and a newer live message never hides an older missed one', async () => {
   const w = await workspace('twice');
   const t = thread();

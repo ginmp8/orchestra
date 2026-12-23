@@ -22,13 +22,14 @@ const runRig = (root: string, ...extra: string[]): { status: number | null; stdo
   });
 
 let whole: ReturnType<typeof runRig> | undefined;
-const passed = (n: number): void => {
+const passed = (n: number | string): void => {
   whole ??= runRig(ROOT);
   assert.match(whole.stdout, new RegExp(`^ok \\d+ - ${n}\\. `, 'm'), `subtest "${n}." did not pass (rig exit ${whole.status})\n${whole.stdout.slice(-4000)}\n${whole.stderr.slice(-1500)}`);
 };
 
 for (const [n, what] of [
   [1, 'on every reconnection each listened place is read from the last delivered message; what was missed wakes the agent, oldest first, in one turn'],
+  ['1b', 'a whole-channel écoute is read again too'],
   [2, 'a message seen both live and by the catch-up wakes once'],
   [3, 'a message counts as delivered only once the host accepted the turn; a crash in between delivers it again'],
   [4, 'écoutes survive a restart of the app, the daemon and the Slack process'],
