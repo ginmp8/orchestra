@@ -1,6 +1,6 @@
 {
   "name": "orchestra",
-  "version": "0.5.475",
+  "version": "0.5.476",
   "description": "Run parallel Claude Code agents in isolated git worktrees",
   "license": "Apache-2.0",
   "author": "Lucas Mas",
@@ -155,6 +155,7 @@
     "test:fanout-deferred-mutants": "node scripts/fanout-deferred-mutants.mjs",
     "test:fanout-approval-carry-mutants": "node scripts/fanout-approval-carry-mutants.mjs",
     "test:fanout-run-end-mutants": "node scripts/fanout-run-end-mutants.mjs",
+    "test:conge-mutants": "node scripts/conge-mutants.mjs",
     "test:fanout-close-prs-mutants": "node scripts/fanout-close-prs-mutants.mjs",
     "test:workspace-cleanup-mutants": "node scripts/workspace-cleanup-mutants.mjs",
     "test:fanout-end-notice-mutants": "node scripts/fanout-end-notice-mutants.mjs",

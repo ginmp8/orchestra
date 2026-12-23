@@ -79,7 +79,7 @@ IPC handlers: the request/response BODIES live in the shared table
 `src/main/api-handlers.ts` (keyed by `OrchestraAPI` member name — repos,
 workspaces CRUD, sandbox, PTY (`ptyWrite` / `ptyResize` only — the Run, nvim and login terminals; the
 agent-PTY channels (start, repaint, stopped, agent stop, clipboard image save) and their handlers and
-preload wrappers were deleted with the launcher, #233), git (stats poll piggybacks merge+branch refresh; CI checks), scripts, linear, accounts, usage, deps).
+preload wrappers were deleted with the launcher, #233), git (stats poll piggybacks merge+branch refresh), scripts, linear, accounts, usage, deps).
 index.ts wires the table to its historical channels in one loop over
 `METHOD_IPC_CHANNELS` (every registration still goes through the logging
 `handle` wrapper); `dialog:pickDir` stays an inline handler. Startup also
@@ -110,11 +110,9 @@ selected backend, the plaintext / ciphertext entry counts and why the backend wa
 Single source of truth; **atomic selectors** so high-frequency events
 (`agent:tool`, `repo:syncState`) don't re-render unrelated components. State:
 `repos`, `workspaces`, `accounts`, `globalUsage`, and per-workspace derived maps
-`stats`/`sizes` (+`sizesExclusive`: btrfs reclaimable-bytes vs apparent-`du`
+`sizes` (+`sizesExclusive`: btrfs reclaimable-bytes vs apparent-`du`
 flag — read only by the Resources page, which is also the only thing that
-polls it; the sidebar has no size badge)/`prs`/`checks` (CI verdicts, 30s `refreshAllChecks` poll —
-red `.ci-badge` on fail only, click hands the run to the agent via
-`git:fixChecks`)/`linear`/`tools`/`contextTokens`/`repoSync`/`accountUsage`/
+polls it; the sidebar has no size badge)/`linear`/`tools`/`contextTokens`/`repoSync`/`accountUsage`/
 `workspaceAccounts`, plus UI (`activeId`, `openHistory`, `view`, `loaded`).
 `openHistory` is a session-only most-recently-opened-first stack of workspace
 ids (pushed in `setActive` via `pushHistory`); when the active workspace
@@ -122,9 +120,9 @@ disappears (archive/delete/`onWorkspace(s)Removed`), the fallback selection uses
 `pickFallbackActive` (`active-fallback.ts`, pure + node-tested) to reopen the
 *previous* workspace instead of snapping to the first sidebar row. The open workspace survives a restart: a store subscription writes each new `activeId` to localStorage (`orchestra:lastActiveWorkspace`, `last-active-pref.ts`, pure + node-tested) and `load()` reopens it through `pickInitialActive` (saved id while it exists and is not archived, else the first non-archived row; built-app rig `scripts/e2e-reopen-last-workspace.sh <app-dir>`, two boots over one scratch home). `load()` `:115`
 hydrates in parallel and seeds context badges from persisted `contextTokens`.
-**Diff-stats poll asks only what can move (2026-12-15):** `refreshAllStats` (8 s) asks a workspace through `pickStatsIds` (`src/shared/stats-poll.ts`, test `stats-poll.test.ts`): every poll when not idle or its status changed, else every 2 min. Each ask costs the host ~4 `git` spawns (`getDiffStats` + the merge-state / branch-name piggyback); asking all 128 rows every 8 s measured ~60 git/s and 20 points of the daemon's main-thread CPU in `spawn`.
+**Diff-stats poll asks only what can move (2026-12-15):** its counts are shown nowhere since 2026-12-23 and dropped, but it must stay: `getDiffStats` is what makes main re-read each worktree's merge state and out-of-band branch renames. `refreshAllStats` (8 s) asks a workspace through `pickStatsIds` (`src/shared/stats-poll.ts`, test `stats-poll.test.ts`): every poll when not idle or its status changed, else every 2 min. Each ask costs the host ~4 `git` spawns (`getDiffStats` + the merge-state / branch-name piggyback); asking all 128 rows every 8 s measured ~60 git/s and 20 points of the daemon's main-thread CPU in `spawn`.
 
-Refreshers (`refreshAllStats`/`Sizes`/`AllChecks`/`Tickets`) are driven
+Refreshers (`refreshAllStats`/`Sizes`/`Tickets`) are driven
 by **visibility-aware polls** and commit once. Live event subscriptions `:381+`
 patch state (note `onWorkspaceUpdate` merges to avoid clobbering a local create).
 
@@ -337,12 +335,10 @@ Workspace list with orchestrator nesting, drag-reorder, archive, delete.
   toolbar `PR #N` button (removed 2026-10-26, user ask: clutter) — with the
   whole PR / release / Linear-link pipeline behind them (no `gh` PR or release
   calls, no `orchestra link`). Rig: `scripts/e2e-sidebar-orca-drive.sh` (absorbed the declutter drive).
-- **Every badge in `.ws-pills` is a flat glyph + number** — no pill chrome. CI
-  gets this from `.ws-item .ci-badge`; `.unpushed-pill` is authored flat
-  (`UnpushedIcon`, Lucide on the shared 24-viewBox `ICON_PROPS`, amber).
-- **CI is gated on being a git row** (`childIsGit` in `renderSpawnTreeRows`):
-  `findChecks` needs a branch and hard-returns `{state:'none'}` for
-  scratch/orchestrator rows.
+- **The row's right edge is two columns (2026-12-23, user ask): running scripts `›_ N`, then the ticket** — `RowRight` (`SpaceName.tsx`,
+  CSS `.row-right` in `space-name.css`), the LAST item of the name row on both render paths. Each column keeps its x on every row; a row
+  with neither gives the whole width to its name. No `+/−`, no unpushed `↑N`, no `CI ✗` (all removed the same day; prototype and the
+  variants tried: branch `prototype/row-right`).
 - **Row layout is a single 24px line.** Name, badges, context and account all
   share one line, with metadata right-aligned. `.ws-pills` was previously
   `flex-basis: 100%`, which inside a `flex-wrap: wrap` row ALWAYS starts a new

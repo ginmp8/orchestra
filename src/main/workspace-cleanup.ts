@@ -6,6 +6,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { store } from './store.ts';
 import { getBus } from './bus.ts';
+import { dispatchedSince } from './conge.ts';
 import { pauseRefusal } from './pause-gate.ts';
 import { orchestraHome } from './platform/index.ts';
 import { log } from './logger.ts';
@@ -91,6 +92,8 @@ async function cleanOne(id: string, delayDays: number, clock: () => number): Pro
   const withdrawn = (): string | null => {
     const w = store.getWorkspace(id);
     if (!w || !w.archived || w.archivedAt !== archivedAt) return 'unarchived during the sweep';
+    const db = getBus();
+    if (w.conge?.outcome === 'archived' && db && dispatchedSince(db, w)) return 'a dispatch is bringing it back'; // #350 unarchives it on its next pass
     return pauseRefusal(w, 'auto') !== null ? 'paused during the sweep' : null;
   };
 

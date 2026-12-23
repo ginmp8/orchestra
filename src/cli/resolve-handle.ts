@@ -19,6 +19,8 @@ export interface HandleCandidate {
   name: string;
   /** #221 — the workspace's bus wave run (nearest orchestrator, else itself), when known. */
   runId?: string;
+  /** #350: archived on a Congé — a `dispatch` still reaches it (and brings it back); no other verb does. */
+  released?: true;
 }
 
 export type ResolveHandleResult =

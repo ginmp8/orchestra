@@ -44,8 +44,9 @@ export const MUTANTS = [
   ['M26-no-last-look-before-the-directory-goes', SW, [['const again = await check(ws);', "const again = phase === 'removing' ? { lost: [], repos } : await check(ws);"]]],
   ['M27-hidden-edits-are-clean', LO, [['dirty.push(...(await hiddenEdits(dir))', 'void (await hiddenEdits(dir))']]],
   ['M28-bare-repository-deleted', LO, [["&& has('refs', true)) bare.push(rel);", "&& has('refs', true)) void rel;"]]],
-  ['M29-a-namer-is-enough', 'src/shared/naming-policy.ts', [['return !!ws.namedByParent && !!ws.spawnRole;', 'return !!ws.namedByParent;']]],
-  ['M30-a-role-is-enough', 'src/shared/naming-policy.ts', [['return !!ws.namedByParent && !!ws.spawnRole;', 'return !!ws.spawnRole;']]],
+  ['M29-a-parent-rename-reads-as-a-spawn', 'src/shared/naming-policy.ts', [['return !!ws.namedByParent && !ws.namedByRename;', 'return !!ws.namedByParent;']]],
+  ['M30-a-frozen-role-is-enough', 'src/shared/conge.ts', [['if (!namedAtSpawn(ws)) return false;', 'if (!namedAtSpawn(ws)) return !!ws.spawnRole;']]],
+  ['M31-a-pending-dispatch-is-deleted', SW, [["return 'a dispatch is bringing it back';", 'return null;']]],
   ['M25-two-sweeps-overlap', SW, [['if (sweeping || delayDays === 0', 'if (delayDays === 0']]],
 ];
 

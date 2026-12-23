@@ -40,11 +40,6 @@ export function nudgeActive(ws: NamingFields): boolean {
   return !ws.branchManuallySet && !ws.namedByParent && !ws.spawnRole && (ws.autoRenameCount ?? 0) < MAX_AUTO_RENAMES;
 }
 
-/** #352, strict: both marks of an agent spawn. A human's CLI spawn freezes a role with no namer; a parent's rename pins a namer with no role. */
-export function spawnedByAgent(ws: Pick<NamingFields, 'namedByParent' | 'spawnRole'>): boolean {
-  return !!ws.namedByParent && !!ws.spawnRole;
-}
-
 /** Naming fields of a freshly created workspace: `{ branchManuallySet: false }`, plus `namedByParent: namedBy` when
  *  an agent named it at spawn (#382). `createWorkspace` spreads this — no inline `branchManuallySet: false` stays. */
 export function initialNaming(opts?: { namedBy?: string; spawnName?: string }): Pick<Workspace, 'branchManuallySet' | 'namedByParent' | 'spawnRole'> {
@@ -189,10 +184,17 @@ export function pinAdvancesGate(ws: NamingFields, pin: RenamePin): boolean {
 export function pinFields(
   ws: NamingFields,
   pin: RenamePin,
-): Partial<Pick<Workspace, 'branchManuallySet' | 'autoRenameCount' | 'namedByParent'>> {
+): Partial<Pick<Workspace, 'branchManuallySet' | 'autoRenameCount' | 'namedByParent' | 'namedByRename'>> {
   return {
     branchManuallySet: pin.manual || ws.branchManuallySet,
     ...(pin.bumpAutoCount ? { autoRenameCount: (ws.autoRenameCount ?? 0) + 1 } : {}),
     ...(pin.namedByParent ? { namedByParent: pin.namedByParent } : {}),
+    // #350: a namer a RENAME set is not a spawn mark ({@link namedAtSpawn}).
+    ...(pin.namedByParent && !ws.namedByParent ? { namedByRename: true } : {}),
   };
+}
+
+/** Was the namer set by the SPAWN (not by a later parent rename)? */
+export function namedAtSpawn(ws: Pick<Workspace, 'namedByParent' | 'namedByRename'>): boolean {
+  return !!ws.namedByParent && !ws.namedByRename;
 }

@@ -16,10 +16,8 @@ import type {
   AgentEvent,
   AgentSession,
   CreateWorkspaceInput,
-  DiffStats,
   LinearIssue,
   PinnedTicket,
-  ChecksForBranch,
   RepoEntry,
   RepoSyncState,
   UsageSnapshot,
@@ -73,15 +71,12 @@ async function mapBounded<T, R>(items: T[], fn: (item: T) => Promise<R>): Promis
 interface State {
   repos: RepoEntry[];
   workspaces: Workspace[];
-  stats: Record<string, DiffStats>;
   /** Worktree size in bytes, keyed by workspace id. Refreshed off the hot
    *  stats poll (on load / workspace-set change) since the scan is heavier. */
   sizes: Record<string, number>;
   /** True when `sizes` are btrfs exclusive (reclaimable) bytes; false when
    *  they're apparent `du` sizes (non-btrfs fallback). Drives tooltip copy. */
   sizesExclusive: boolean;
-  /** Per-workspace CI verdict (GitHub Actions) — only `fail` renders a badge. */
-  checks: Record<string, ChecksForBranch>;
   /** Pinned Linear tickets — the sidebar's Tickets section. Ordered as the
    *  main process stores them (pin order), and replaced wholesale on every
    *  `tickets:update` push, so the renderer never merges ticket state. */
@@ -265,10 +260,8 @@ interface State {
   ejectFromSandbox: (id: string) => Promise<void>;
   reorderWorkspaces: (orderedIds: string[]) => Promise<void>;
   reorderRepos: (orderedPaths: string[]) => Promise<void>;
-  refreshStats: (id: string) => Promise<void>;
   refreshAllStats: () => Promise<void>;
   refreshSizes: () => Promise<void>;
-  refreshAllChecks: () => Promise<void>;
   refreshTickets: () => Promise<void>;
   removeTicket: (identifier: string) => Promise<void>;
   spawnFromTicket: (identifier: string, repoPath: string) => Promise<void>;
@@ -285,10 +278,8 @@ interface State {
 export const useStore = create<State>((set, get) => ({
   repos: [],
   workspaces: [],
-  stats: {},
   sizes: {},
   sizesExclusive: false,
-  checks: {},
   tickets: [],
   tools: {},
   contextTokens: {},
@@ -635,8 +626,7 @@ export const useStore = create<State>((set, get) => ({
       s.activeId === id
         ? pickFallbackActive(workspaces, s.openHistory, id)
         : s.activeId;
-    const { [id]: _gone, ...rest } = s.stats;
-    set({ workspaces, activeId, stats: rest });
+    set({ workspaces, activeId });
   },
 
   // Bulk delete: main reaps every worktree then emits ONE `workspaces:removed`
@@ -680,34 +670,20 @@ export const useStore = create<State>((set, get) => ({
     }
   },
 
-  refreshStats: async (id) => {
-    try {
-      const stats = await window.orchestra.getDiffStats(id);
-      set((s) => ({ stats: { ...s.stats, [id]: stats } }));
-    } catch {
-      /* worktree may be stale or git busy — ignore */
-    }
-  },
-
   refreshAllStats: async () => {
-    // Fetch every workspace's stats in parallel, then commit ONE store update.
-    // The per-id refreshStats does its own set(), so fanning out over it fired N
-    // separate notifications per poll (every 8s) — an N× re-render burst for
-    // whole-store subscribers. Gather first, set once.
+    // Nothing shows the counts: the ask makes main re-read the merge state and the branch name (api-handlers.ts `getDiffStats`).
     // An idle worktree is asked when its status changed or every 2 min, not every poll (stats-poll.ts: ~4 host git spawns per ask).
     const now = Date.now();
     const rows = get().workspaces;
     const ids = pickStatsIds(rows, statsPolled, now);
     for (const w of rows) if (ids.includes(w.id)) statsPolled.set(w.id, { at: now, status: w.status });
-    const entries = await mapBounded(ids, async (id) => {
+    await mapBounded(ids, async (id) => {
       try {
-        return [id, await window.orchestra.getDiffStats(id)] as const;
+        await window.orchestra.getDiffStats(id);
       } catch {
-        return null; // worktree may be stale or git busy — drop this one
+        /* worktree may be stale or git busy */
       }
     });
-    const next = Object.fromEntries(entries.filter((e) => e !== null));
-    if (Object.keys(next).length) set((s) => ({ stats: { ...s.stats, ...next } }));
   },
 
   refreshSizes: async () => {
@@ -717,22 +693,6 @@ export const useStore = create<State>((set, get) => ({
     } catch {
       /* du unavailable (e.g. non-unix) or root missing — leave sizes as-is */
     }
-  },
-
-  refreshAllChecks: async () => {
-    // Gather all CI lookups, then commit once — see refreshAllStats. Main
-    // serves these from a repo-wide 60s cache, so N workspaces on one repo
-    // cost one gh call per TTL.
-    const ids = get().workspaces.filter((w) => !w.archived).map((w) => w.id);
-    const entries = await mapBounded(ids, async (id) => {
-      try {
-        return [id, await window.orchestra.findChecks(id)] as const;
-      } catch {
-        return null; // gh missing, no remote, etc. — ignore
-      }
-    });
-    const next = Object.fromEntries(entries.filter((e) => e !== null));
-    if (Object.keys(next).length) set((s) => ({ checks: { ...s.checks, ...next } }));
   },
 
   refreshTickets: async () => {
@@ -825,14 +785,12 @@ window.orchestra.onWorkspaceRemoved((id) => {
       s.activeId === id
         ? pickFallbackActive(workspaces, s.openHistory, id)
         : s.activeId;
-    const { [id]: _goneChecks, ...checks } = s.checks;
-    const { [id]: _goneStat, ...stats } = s.stats;
     const { [id]: _goneTool, ...tools } = s.tools;
     const { [id]: _goneCtx, ...contextTokens } = s.contextTokens;
     const { [id]: _goneSession, ...agentSessions } = s.agentSessions;
     const { [id]: _goneInbox, ...parkedInbox } = s.parkedInbox;
     const { [id]: _goneInboxGen, ...parkedInboxGen } = s.parkedInboxGen;
-    return { workspaces, activeId, checks, stats, tools, contextTokens, agentSessions, parkedInbox, parkedInboxGen };
+    return { workspaces, activeId, tools, contextTokens, agentSessions, parkedInbox, parkedInboxGen };
   });
 });
 window.orchestra.onWorkspacesRemoved((ids) => {
@@ -849,8 +807,6 @@ window.orchestra.onWorkspacesRemoved((ids) => {
     return {
       workspaces,
       activeId,
-      checks: prune(s.checks),
-      stats: prune(s.stats),
       tools: prune(s.tools),
       contextTokens: prune(s.contextTokens),
       agentSessions: prune(s.agentSessions),

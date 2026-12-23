@@ -121,7 +121,6 @@ export function App() {
   const createOrchestratorWorkspace = useStore((s) => s.createOrchestratorWorkspace);
   const refreshAllStats = useStore((s) => s.refreshAllStats);
   const refreshSizes = useStore((s) => s.refreshSizes);
-  const refreshAllChecks = useStore((s) => s.refreshAllChecks);
   const refreshTickets = useStore((s) => s.refreshTickets);
   const findRepo = (path: string): RepoEntry | undefined => repos.find((r) => r.path === path);
   // Whether the active workspace's `run` script PTY is live. Drives the
@@ -337,13 +336,6 @@ export function App() {
     if (!loaded || page !== 'resources') return;
     return startVisiblePoll(refreshSizes, 30000);
   }, [loaded, page, wsSetRev, refreshSizes]);
-
-  // CI verdicts: main caches repo-wide for 60s, so a 30s poll is plenty.
-  // startVisiblePoll also refreshes on refocus (hidden→visible).
-  useEffect(() => {
-    if (!loaded) return;
-    return startVisiblePoll(refreshAllChecks, 30000);
-  }, [loaded, wsSetRev, refreshAllChecks]);
 
   // Pinned tickets change slowly (a human moves a Linear issue), so a slow,
   // visibility-gated poll. Not cached by key: the row shows mutable workflow state.

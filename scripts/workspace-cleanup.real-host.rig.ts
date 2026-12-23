@@ -33,6 +33,8 @@ initBus();
 const { setLiveSwitches } = await import('../src/main/bus-settings.ts');
 const { initialNaming } = await import('../src/shared/naming-policy.ts');
 const { setRunPause } = await import('../src/main/bus-pause.ts');
+const { send } = await import('../src/main/bus.ts');
+const { sweepConges } = await import('../src/main/conge.ts');
 const ws$ = await import('../src/main/workspaces.ts');
 const { runCleanupSweep, cleanupRecordPath } = await import('../src/main/workspace-cleanup.ts');
 const { log } = await import('../src/main/logger.ts');
@@ -316,6 +318,23 @@ test('rule: what the repository\'s archive script leaves behind is checked too: 
   assert.deepEqual(await runCleanupSweep(inDays(7)), []);
   assert.ok(fs.existsSync(path.join(w.worktreePath, 'written-by-the-script.txt')) && store.getWorkspace(w.id));
   assert.match(reasons(w.id), /written-by-the-script\.txt/);
+});
+
+test('rule: a worker released by its Congé is deleted 7 days later, and a dispatch not yet carried out wins', async () => {
+  const boss = await spawned('boss');
+  const done = await spawned('released-done', main.repo, { namedBy: boss.id, parentId: boss.id });
+  const recalled = await spawned('released-recalled', main.repo, { namedBy: boss.id, parentId: boss.id });
+  for (const w of [done, recalled]) {
+    const r = await cli('workspace', 'release', w.id); // #350: the launcher's Congé archives it
+    assert.equal(r.exit, 0, r.stderr);
+    assert.equal(store.getWorkspace(w.id)!.archived, true, w.branch);
+  }
+  send(getBus()!, { runId: boss.id, sender: boss.id, recipient: recalled.id, kind: 'dispatch', body: 'one more fix' });
+  const deleted = await runCleanupSweep(inDays(7));
+  assert.ok(deleted.includes(done.id) && !deleted.includes(recalled.id), JSON.stringify(deleted));
+  assert.ok(fs.existsSync(recalled.worktreePath));
+  await sweepConges();
+  assert.equal(store.getWorkspace(recalled.id)!.archived, false);
 });
 
 test('rule: one at a time: each delete ends before the next begins, and a second sweep does not overlap', async () => {

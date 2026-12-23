@@ -1,5 +1,6 @@
-// A sidebar row's name (GLOSSARY.md "Nom d'espace"): rôle in its family's colour, name, ticket — and the header above the agents of one ticket.
+// A sidebar row's name (GLOSSARY.md "Nom d'espace"): rôle in its family's colour and name, the row's right edge, and the header above the agents of one ticket.
 import type { Workspace } from '../../shared/types';
+import { BackgroundScriptsCount } from './BackgroundScripts';
 import { nameUnderHeader, roleLook, spaceLabel, ticketText, type TicketGroup } from '../../shared/space-name';
 
 export function SpaceName({ w, group }: { w: Workspace; /** the ticket header above this row, when there is one */ group?: TicketGroup }) {
@@ -9,7 +10,16 @@ export function SpaceName({ w, group }: { w: Workspace; /** the ticket header ab
     <span className="sn">
       {role && <em className={`sn-role sn-${role.family}`}>{role.word}</em>}
       <span className="sn-text">{group ? nameUnderHeader(own, group.name) : own}</span>
-      {w.ticket && !group && <span className="sn-ticket">{ticketText(w.ticket)}</span>}
+    </span>
+  );
+}
+
+/** The row's right edge, two columns only: the running scripts, then the ticket (its header prints it when there is one). */
+export function RowRight({ w, headed }: { w: Workspace; headed?: boolean }) {
+  return (
+    <span className="row-right">
+      <BackgroundScriptsCount wsId={w.id} />
+      {w.ticket && !headed && <span className="sn-ticket">{ticketText(w.ticket)}</span>}
     </span>
   );
 }
