@@ -26,7 +26,7 @@ const DEFAULT_SWEEP_MS = 5_000;
 export type CongeResult = { ok: true; conge: Conge } | { ok: false; reason: string };
 
 const lookup = (id: string): Workspace | undefined => store.getWorkspace(id);
-const applying = new Set<string>();
+const applying = new Map<string, Promise<void>>();
 
 const maxSequence = (db: BusDb): number => (db.prepare('SELECT COALESCE(MAX(sequence), 0) AS s FROM messages').get() as { s: number }).s;
 
@@ -172,25 +172,23 @@ async function step(id: string): Promise<void> {
   const hold = await holdOf(id);
   if (hold) return void clog.debug(`Congé of ${id} waits: ${hold}`);
   let settled = true;
-  for (const w of [ws, ...liveDescendants(id, store.workspaces)]) if (!(await reliquatsSettled(id, w.id))) settled = false;
+  // a sandbox member has no local process: nothing to wait for (and the Veille never judges it)
+  for (const w of [ws, ...liveDescendants(id, store.workspaces)]) if (!w.host && !(await reliquatsSettled(id, w.id))) settled = false;
   if (!settled || !stillFree(id)) return;
   // archiveWorkspace leaves an unscoped member's session alone (api-handlers stops it first): do the same for the whole subtree
   for (const w of [ws, ...liveDescendants(id, store.workspaces)]) {
     await sdkStopIfLive(w.id).catch((e) => clog.warn(`session stop failed for ${w.id}`, e));
   }
   if (!stillFree(id)) return; // the stops take seconds: a dispatch, a turn or a Pause may have arrived
-  await archiveWorkspace(id, { byConge: true });
+  await archiveWorkspace(id, { byConge: { busSeq: () => maxSequence(db) } });
   clog.info(`${ws.branch} (${id}) archived on the Congé of ${conge.by}`);
 }
 
-async function applyConge(id: string): Promise<void> {
-  if (applying.has(id)) return;
-  applying.add(id);
-  try {
-    await step(id);
-  } finally {
-    applying.delete(id);
-  }
+/** One pass at a time per worker; a second caller waits for the pass in flight (so a release answers with what that pass did). */
+function applyConge(id: string): Promise<void> {
+  let pass = applying.get(id);
+  if (!pass) applying.set(id, (pass = step(id).finally(() => applying.delete(id))));
+  return pass;
 }
 
 /** One pass over every Congé in force. */

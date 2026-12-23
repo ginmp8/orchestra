@@ -198,6 +198,40 @@ test('a dispatch after the Congé cancels it; a dispatch before it has no effect
   await r.archived('impl-b');
 });
 
+test('a dispatch a released descendant had before the archive brings nothing back', { skip }, async () => {
+  const r = await rig([...TEAM, { name: 'impl-child', parent: 'impl-a', agent: true }]);
+  await r.hook('impl-a', 'submit');
+  assert.equal((await r.released('impl-a')).outcome, 'pending');
+  assert.equal((await r.dispatch('impl-child', 'a last errand', 'impl-a')).exit, 0);
+  assert.match(await r.ran(['bus', 'check', '--run', r.made['impl-a']!.id], 'impl-child'), /a last errand/);
+  await r.hook('impl-a', 'stop');
+  await r.archived('impl-child');
+  await settle();
+  for (const name of ['impl-a', 'impl-child']) {
+    const w = await r.ws(name);
+    assert.equal(w.archived, true, `${name} stays archived`);
+    assert.equal(w.conge?.outcome, 'archived');
+  }
+});
+
+test('a dispatch from above reaches a released descendant whose parent stays archived', { skip }, async () => {
+  const r = await rig([...TEAM, { name: 'impl-child', parent: 'impl-a', agent: true }]);
+  assert.equal((await r.released('impl-a')).outcome, 'archived');
+  await r.archived('impl-child');
+  const sent = await r.dispatch('impl-child', 'only you: one more fix');
+  assert.equal(sent.exit, 0, sent.err);
+  await until('impl-child back', async () => (await r.ws('impl-child')).archived !== true);
+  await until('its Réveil', async () => (await r.call<Array<{ id: string }>>('wakes')).some((w) => w.id === r.made['impl-child']!.id));
+  assert.equal((await r.ws('impl-a')).archived, true, 'its parent stays released');
+  assert.match(await r.ran(['bus', 'check', '--run', r.made.lead!.id], 'impl-child'), /only you: one more fix/);
+});
+
+test('a sandbox descendant does not keep the Congé pending', { skip }, async () => {
+  const r = await rig([...TEAM, { name: 'impl-remote', parent: 'impl-a', agent: true, sandbox: true }]);
+  assert.equal((await r.released('impl-a')).outcome, 'archived');
+  await r.archived('impl-remote');
+});
+
 test('a second release right after a cancelling dispatch is a new Congé, not the dead one', { skip }, async () => {
   const r = await rig();
   await r.hook('impl-a', 'submit');

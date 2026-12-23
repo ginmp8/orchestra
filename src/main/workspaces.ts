@@ -741,9 +741,12 @@ function collectWorkspaceTree(id: string): Workspace[] {
 
 /** #350 — the Congé fields an archive writes. A pending Congé is carried out by a Congé's archive (`given` = the worker it names), cancelled
  *  by any other; a spawned descendant archived along with `given` is released by the same Congé, so a `dispatch` still reaches it. */
-function congeAtArchive(ws: Workspace, given: Workspace | undefined): Partial<Pick<Workspace, 'conge' | 'congeBusSeq'>> {
+function congeAtArchive(ws: Workspace, given: Workspace | undefined, busSeq: () => number): Partial<Pick<Workspace, 'conge' | 'congeBusSeq'>> {
   const own = ws.conge;
-  if (given?.conge && own?.outcome !== 'pending' && isAgentSpawned(ws)) return { conge: { ...given.conge, outcome: 'archived' }, congeBusSeq: given.congeBusSeq };
+  if (given?.conge && ws.id !== given.id && isAgentSpawned(ws)) {
+    // released along: marked at the bus sequence of THIS archive — a dispatch sent before it brings nothing back
+    return { conge: { ...(own?.outcome === 'pending' ? own : given.conge), outcome: 'archived' }, congeBusSeq: busSeq() };
+  }
   if (!own) return {};
   return { conge: own.outcome === 'pending' ? { ...own, outcome: given ? 'archived' : 'cancelled' } : own, congeBusSeq: ws.congeBusSeq };
 }
@@ -752,7 +755,7 @@ function congeAtArchive(ws: Workspace, given: Workspace | undefined): Partial<Pi
  *  A child archived on its own stays archived independently; unarchiving the
  *  parent later brings back every descendant that was live at archive time
  *  along with any that were archived while nested (see {@link unarchiveWorkspace}). */
-export async function archiveWorkspace(id: string, opts: { byConge?: boolean } = {}): Promise<void> {
+export async function archiveWorkspace(id: string, opts: { byConge?: { busSeq: () => number } } = {}): Promise<void> {
   const tree = collectWorkspaceTree(id);
   if (tree.length === 0) return;
   // #350: the Congé being carried out — every spawned worker archived along with it is released by it too.
@@ -790,7 +793,7 @@ export async function archiveWorkspace(id: string, opts: { byConge?: boolean } =
       archived: true,
       archivedAt: Date.now(),
       status: 'stopped',
-      ...congeAtArchive(fresh ?? ws, given),
+      ...congeAtArchive(fresh ?? ws, given, opts.byConge?.busSeq ?? (() => 0)),
     };
     await store.upsertWorkspace(updated);
     closeRunsOf([ws.id]); // #437: the run this agent coordinates closes with it (every archived descendant's too — the loop covers the subtree)

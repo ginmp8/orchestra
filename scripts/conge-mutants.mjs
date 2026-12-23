@@ -41,8 +41,8 @@ export const MUTANTS = [
   ['M19-background-task-ignored', CO, [["if (sdkHasBackgroundTasks(w.id)) return", "if (false as boolean && sdkHasBackgroundTasks(w.id)) return"]]],
   ['M20-run-terminal-ignored', CO, [["if (isRunning(`${w.id}:run`) || appTerminalLive(`${w.id}:run`)) return", "if (false as boolean && isRunning(`${w.id}:run`)) return"]]],
   ['M35-descendant-background-task-ignored', CO, [["sdkHasBackgroundTasks(w.id)) return", "sdkHasBackgroundTasks(id)) return"]]],
-  ['M36-descendant-reliquats-not-waited', CO, [["for (const w of [ws, ...liveDescendants(id, store.workspaces)]) if (!(await", "for (const w of [ws]) if (!(await"]]],
-  ['M37-subtree-not-released', WS, [["own?.outcome !== 'pending' && isAgentSpawned(ws)) return", "own?.outcome === ('never' as string) && isAgentSpawned(ws)) return"]]],
+  ['M36-descendant-reliquats-not-waited', CO, [["for (const w of [ws, ...liveDescendants(id, store.workspaces)]) if (!w.host", "for (const w of [ws]) if (!w.host"]]],
+  ['M37-subtree-not-released', WS, [["if (given?.conge && ws.id !== given.id && isAgentSpawned(ws)) {", "if (false as boolean && given?.conge && isAgentSpawned(ws)) {"]]],
   ['M38-not-rechecked-after-the-stops', CO, [["if (!stillFree(id)) return; // the stops", "// the stops"]]],
   ['M21-keeper-not-asked', CO, [["if (await keeperInTurn(w.id)) return", "if (false as boolean && (await keeperInTurn(w.id))) return"]]],
   ['M22-boucle-command-ignored', CO, [["if (w.noAgent && noAgentRunner().running(w.id)) return", "if (false as boolean && noAgentRunner().running(w.id)) return"]]],
@@ -55,7 +55,10 @@ export const MUTANTS = [
   ['M28-released-worker-stays-archived', CO, [["await unarchiveWorkspace(ws.id, { alone: true });", "void unarchiveWorkspace;"]]],
   ['M29-host-hides-the-released', WS, [[".filter((w) => !w.archived || w.conge?.outcome === 'archived')", ".filter((w) => !w.archived)"]]],
   ['M30-any-kind-reaches-the-released', IX, [["if (!resolved.ok && dispatch) {", "if (!resolved.ok) {"]]],
-  ['M31-its-closed-run-refuses-the-dispatch', BV, [["...(a.toReleased ? [a.toRunId === a.to ? null : a.toRunId] : [a.toRunId, a.to])", "...[a.toRunId, a.to]"]]],
+  ['M31-its-closed-run-refuses-the-dispatch', BV, [["...(a.toReleased ? [] : [a.toRunId, a.to])", "...[a.toRunId, a.to]"]]],
+  ['M39-its-parents-closed-run-refuses-the-dispatch', BV, [["...(a.toReleased ? [] : [a.toRunId, a.to])", "...(a.toReleased ? [a.toRunId === a.to ? null : a.toRunId] : [a.toRunId, a.to])"]]],
+  ['M40-an-earlier-dispatch-resurrects-a-descendant', WS, [["outcome: 'archived' }, congeBusSeq: busSeq() };", "outcome: 'archived' }, congeBusSeq: given.congeBusSeq };"]]],
+  ['M41-a-sandbox-descendant-never-settles', CO, [["if (!w.host && !(await", "if (!(await"]]],
   // the record
   ['M32-outcome-never-archived', WS, [["outcome: given ? 'archived' : 'cancelled' }", "outcome: 'cancelled' }"]]],
   ['M33-manual-archive-reads-as-applied', WS, [["outcome: given ? 'archived' : 'cancelled' }", "outcome: 'archived' }"]]],
@@ -70,7 +73,8 @@ const PROVES = {
   M01: REFUSALS, M02: 'isAgentSpawned: the spawn marks', M03: 'a parent RENAME', M04: REFUSALS, M05: REFUSALS, M06: RULES, M07: RULES, M08: RULES, M09: REFUSALS, M10: 'a human shell records', M11: 'a second release right after',
   M12: 'inTurn: running', M13: 'inTurn: running', M14: HOLDS, M15: 'waits for a descendant in a turn', M16: PAUSED, M17: PAUSED, M18: 'a live Reliquat is waited for', M19: HOLDS, M20: HOLDS, M21: HOLDS,
   M22: 'a Boucle workspace whose command runs', M23: 'startHostServices starts', M24: SENT, M25: SENT, M26: 'forwarded by a re-parent', M27: BACK, M28: BACK, M29: BACK, M30: BACK, M31: BACK,
-  M32: IDLE, M33: MANUAL, M34: MANUAL, M35: DEEP, M36: DEEP, M37: BACK, M38: 'a turn that starts while the sessions', E01: IDLE,
+  M32: IDLE, M33: MANUAL, M34: MANUAL, M35: DEEP, M36: DEEP, M37: BACK, M38: 'a turn that starts while the sessions',
+  M39: 'a dispatch from above reaches', M40: 'had before the archive', M41: 'a sandbox descendant', E01: IDLE,
 };
 
 const editsOf = ([, file, edits]) => edits.map(([from, to]) => [file, from, to]);
