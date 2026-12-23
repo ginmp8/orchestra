@@ -627,7 +627,7 @@ governed by the flags of the **innermost** run of its two parties).
   `Workspace.ticket` is RECORDED at launch, never read out of a name: always by the Boucle (`loopNaming`, `fanout-acceptance-wiring.ts`: ticket + the
   accepted plan's `name`, else its title through `shortenTitle`), optional elsewhere (`--ticket`; later `workspace name … --ticket <id>|none`).
   `roleLook(ws)` = the role's word + colour family. `orderByTicket(kids)` = the children's order (no ticket first, then each ticket by its first agent,
-  inside a ticket by launch); `ticketGroups` = the headers (renderer-ipc-ui.md « Ticket headers »). Tests: `space-name.test.ts`.
+  inside a ticket by launch); `ticketGroups` + `ticketRow` = how its rows read (renderer-ipc-ui.md « Row name + ticket rows »). Tests: `space-name.test.ts`.
 - **`branchManuallySet`** = human-pinned (UI edit, out-of-band `git branch -m` adopted by
   `detectAndUpdateBranchName` in activity.ts, `switchWorkspaceBranch` — all three pin through
   `decideRename(…, {kind:'human'})` + `pinFields`); hard-stops the nudge for
