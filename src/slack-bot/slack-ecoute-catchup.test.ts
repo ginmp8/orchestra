@@ -359,6 +359,16 @@ test('7b a whole-channel place also reads the threads answered during the gap', 
     await w.startBot();
     await w.fake.waitFor(() => w.turns.length === 1, 8000, 'the channel catch-up');
     assert.deepEqual(textsOf(w), [['top level', 'reply in an old thread']]);
+
+    // The last delivered message is itself answered during the next gap: its thread is read too.
+    await w.fake.waitFor(() => delivered() === inThread, 4000, 'the first delivery recorded');
+    const [last, answer] = [at(8), at(9)];
+    await w.fake.deliver(w.fake.threadMessage({ user: ALICE, channel: CHAN, text: 'last delivered', ts: last, threadTs: ROOT }));
+    await w.fake.waitFor(() => delivered() === last, 8000, 'delivered');
+    w.fake.setThread(CHAN, [{ ts: last, user: ALICE, text: 'last delivered', reply_count: 1, latest_reply: answer, thread_ts: last }, reply(answer, ALICE, 'answer under it', last)]);
+    await reconnect(w);
+    await w.fake.waitFor(() => w.turns.length === 3, 8000, 'the reply under the last delivered message');
+    assert.deepEqual(textsOf(w)[2], ['answer under it']);
   } finally {
     await w.stop();
   }

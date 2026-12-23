@@ -56,7 +56,8 @@ export async function readSlackSince(api: SlackApi, place: { channel: string; th
   const replies = (ts: string): Promise<RawMessage[]> => pages(api, 'conversations.replies', { channel, ts, oldest });
   if (threadTs) return spoken(await replies(threadTs));
   const recent = await pages(api, 'conversations.history', { channel, oldest });
-  const older = await pages(api, 'conversations.history', { channel, latest: oldest }, OLDER_PAGES);
+  // `inclusive`: the last delivered message is itself the parent most likely answered next, and both bounds are otherwise exclusive.
+  const older = await pages(api, 'conversations.history', { channel, latest: oldest, inclusive: true }, OLDER_PAGES);
   const all = [...recent];
   for (const m of [...recent, ...older]) {
     if (typeof m.ts !== 'string' || !(Number(m.reply_count) > 0) || typeof m.latest_reply !== 'string') continue;

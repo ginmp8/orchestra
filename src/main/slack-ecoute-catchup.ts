@@ -70,7 +70,7 @@ export function createSlackEcouteCatchup(d: SlackEcouteCatchupDeps): SlackEcoute
     lane.timer = setTimeout(() => void pump(id), ms);
     lane.timer.unref?.();
   }
-  const backoff = (lane: Lane): number => Math.min(retryMs * 2 ** lane.failures++, maxRetryMs);
+  const backoff = (lane: Lane, max = maxRetryMs): number => Math.min(retryMs * 2 ** lane.failures++, max);
 
   async function pump(id: string): Promise<void> {
     const lane = laneOf(id);
@@ -104,7 +104,8 @@ export function createSlackEcouteCatchup(d: SlackEcouteCatchupDeps): SlackEcoute
           continue;
         }
         const outcome = await d.deliver(id, batch.map((m) => slackEcouteItem(e, m))).catch(() => 'failed' as const);
-        if (outcome !== 'delivered') return later(id, lane, backoff(lane));
+        // A `failed` start leaves an error row in the agent's view each time: it slows down ten times further than a `held` one.
+        if (outcome !== 'delivered') return later(id, lane, backoff(lane, outcome === 'failed' ? maxRetryMs * 10 : maxRetryMs));
         lane.failures = 0;
         for (const m of batch) lane.owed.delete(m.ts);
       }

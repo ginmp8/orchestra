@@ -58,7 +58,7 @@ export async function startFakeSlack(tokens: { bot: string; app: string }): Prom
     const replies = method === 'conversations.replies';
     const scoped = all.filter((m) => (replies ? !m.thread_ts || m.thread_ts === body.ts : !m.thread_ts || m.thread_ts === m.ts));
     // Like Slack, `replies` always starts with the thread parent, whatever `oldest` says.
-    const within = scoped.filter((m) => (replies && m.ts === body.ts) || ((!body.oldest || Number(m.ts) > Number(body.oldest)) && (!body.latest || Number(m.ts) < Number(body.latest))));
+    const within = scoped.filter((m) => (replies && m.ts === body.ts) || ((!body.oldest || Number(m.ts) > Number(body.oldest) || (body.inclusive === 'true' && m.ts === body.oldest)) && (!body.latest || Number(m.ts) < Number(body.latest) || (body.inclusive === 'true' && m.ts === body.latest))));
     within.sort((a, b) => (replies ? 1 : -1) * (Number(a.ts) - Number(b.ts)));
     const start = Number(body.cursor || 0);
     const end = start + Number(body.limit || 100);
