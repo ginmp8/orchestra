@@ -41,7 +41,7 @@ test('8. through the real Slack process, the fake Slack and the real host routes
   passed('6');
   passed('7');
   const rig = read('scripts/slack-bot-mutants.mjs');
-  for (const id of ['M58-question-any-thread', 'M59-question-answered-twice', 'M60-question-colleague-answers', 'M61-question-in-channel']) assert.ok(rig.includes(`'${id}'`), `${id} is a mutant of the rig`);
+  for (const id of ['M62-question-any-thread', 'M63-question-answered-twice', 'M64-question-colleague-answers', 'M65-question-in-channel']) assert.ok(rig.includes(`'${id}'`), `${id} is a mutant of the rig`);
   const anchors = spawnSync(process.execPath, ['scripts/slack-bot-mutants.mjs', '--check-anchors'], { cwd: ROOT, encoding: 'utf8' });
   assert.equal(anchors.status, 0, anchors.stdout + anchors.stderr);
 });

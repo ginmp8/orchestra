@@ -183,6 +183,7 @@ before(async () => {
   await setSlackToken('bot', TOKENS.bot);
   await setSlackToken('app', TOKENS.app);
   fake.setUsers([{ id: OWNER, name: 'olive' }, { id: ALICE, name: 'alice.martin', profile: { display_name: 'Alice' } }]);
+  fake.setIms([{ id: DM, user: OWNER }]); // #1080: only the bot's DM with the owner is read
   await hooks.startHooksServer();
   host.setSlackBotScriptForTest(path.join(ROOT, 'src/slack-bot/index.ts'), ['--experimental-strip-types', '--disable-warning=ExperimentalWarning']);
   host.startSlackBotHost();

@@ -51,3 +51,14 @@ test('median, axisTicks, took; an event with no readable time is ignored', () =>
   assert.deepEqual([40e3, 59.6e3, 720e3, 3599e3, 158.7 * 60e3, 27 * 3600e3].map(took), ['40 s', '1 min', '12 min', '1 h 00', '2 h 39', '1 d 03 h']);
   const t = emptyTiming(); foldTiming(t, { kind: 'start', ...A, ts: 'x' }); assert.deepEqual(t, emptyTiming());
 });
+
+test('the same head journaled again on every pass cuts neither the correction nor the review; the new head does', () => {
+  const again = { kind: 'nominate', reason: 'nominated', head: 'aaaaaaaaaaaa', ...A };
+  const pass = (turn: string) => ({ kind: 'pass', tickets: [`A nominated@aaaaaaaa waits ${turn} x`] });
+  const t = fold(
+    [0, { kind: 'start', ...A }], [10, again], [12, { kind: 'review-brief', head: 'aaaaaaaaaaaa', ...A }], [13, again], [14, pass('review')],
+    [20, { kind: 'record', verdict: 'changes-requested', head: 'aaaaaaaaaaaa', ...A }], [21, again], [22, { kind: 'order', order: 'corrections', head: 'aaaaaaaaaaaa', ...A }],
+    [23, again], [24, pass('corrections')], [25, again], [30, { kind: 'nominate', reason: 'nominated', head: 'bbbbbbbbbbbb', ...A }],
+  );
+  assert.deepEqual(shape(t), [['impl', at(0), at(10)], ['wait', at(10), at(12)], ['review', at(12), at(20)], ['fix', at(20), at(30)], ['wait', at(30), null]]);
+});

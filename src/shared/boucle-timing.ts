@@ -101,7 +101,11 @@ export function foldTiming(t: BoucleTiming, e: Ev): void {
       if (!x) t.tickets[id] = fresh(ts);
       return;
     // `implementer-nominated` is the verb's own record: the head may still wait for another ticket, only the loop's reading says so
-    case 'nominate': if (e.reason !== 'implementer-nominated') move(x, 'ci', ts); return; // the loop journals it only for a NEW head
+    case 'nominate': { // the loop journals the SAME head again on every pass while it is reviewed or corrected: only a new one is a hand-in
+      const known = !!x && x.stage !== 'coding' && x.stage !== 'waiting' && (sameHead(x.owed, head) || sameHead(x.briefed, head));
+      if (e.reason !== 'implementer-nominated' && !known) move(x, 'ci', ts);
+      return;
+    }
     case 'head': if (e.reason === 'new-head' && (status === 'nominated' || status === 'gated')) move(x, 'ci', ts); return;
     case 'pr-open': if (x && (x.stage === 'coding' || x.stage === 'waiting')) move(x, 'ci', ts); return;
     case 'review-brief': if (x) x.briefed = head; move(x, 'review', ts); return;
