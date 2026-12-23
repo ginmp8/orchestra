@@ -613,7 +613,7 @@ Exit codes: 0 = landed, 2 = unmerged commits remain,
     detail: `usage: orchestra settings list [--json]
        orchestra settings get <key> [--json]
        orchestra settings set <key> <value>
-       orchestra settings set <secret-key> --stdin       (linear.key, slack.bot-token, slack.app-token: printf %s "$VALUE" | …)
+       orchestra settings set <secret-key> --stdin       (linear.key, slack.bot-token, slack.app-token, slack.user-token: printf %s "$VALUE" | …)
        orchestra settings clear <secret-key>             (forget a stored secret)
 
 \`list\` shows each key with its type and current value; a wrong type is refused naming the type (exit 2). It writes what the window's Settings

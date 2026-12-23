@@ -760,7 +760,7 @@ export interface OrchestraAPI {
   /** #1079: the human's Stop — closes the écoute on the host. False when it was not open. */
   stopSlackEcoute: (id: string) => Promise<boolean>;
   /** Store (or, blank, clear) one token in the keyring: `bot` = `xoxb-…`, `app` = `xapp-…`. */
-  setSlackBotToken: (kind: 'bot' | 'app', token: string) => Promise<SlackBotSetResult>;
+  setSlackBotToken: (kind: 'bot' | 'app' | 'user', token: string) => Promise<SlackBotSetResult>;
   /** Re-fetch every pinned ticket from Linear in ONE batched request and
    *  return the refreshed list. Throws if Linear is unreachable / unauthorized,
    *  so the caller can distinguish that from "nothing pinned". */

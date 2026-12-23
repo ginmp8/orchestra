@@ -1,6 +1,6 @@
 // The écoute Slack as the human sees it (#1079, prototype verdict D): what the host pushes to every view and how each one words it. Pure.
 
-import type { SlackEcoute } from './slack-ecoute.ts';
+import { SLACK_PRIVATE_PLACE, type SlackEcoute } from './slack-ecoute.ts';
 
 export interface SlackEcouteView extends SlackEcoute {
   /** `#name` of the channel; the channel id while Slack has not named it. */
@@ -12,8 +12,12 @@ export interface SlackEcouteSnapshot {
   rev: number;
   /** Nothing is being heard (Slack off or disconnected): the views turn red. */
   down: boolean;
+  /** #1082: the écoutes hear channels only — the owner's direct messages are not covered. */
+  noDirectMessages?: true;
   ecoutes: SlackEcouteView[];
 }
+
+export const NO_DIRECT_MESSAGES_TEXT = 'Messages privés non couverts';
 
 /** An answer that is no snapshot (a host or a test stub that does not serve écoutes) is ignored. */
 export const newerEcoutes = (cur: SlackEcouteSnapshot | null, next: SlackEcouteSnapshot | null): SlackEcouteSnapshot | null => (!Array.isArray(next?.ecoutes) || (cur && cur.rev > next.rev) ? cur : next);
@@ -34,6 +38,7 @@ export const channelNames = (known: Record<string, string>, s: SlackEcouteSnapsh
 
 /** The place of a wake turn as written by #1075 (`channel C…, thread <link>`; whole channel: `channel C…, in a thread, <link>` / `top level, <link>`) in the views' words; any other text stays as it is. */
 export function wakePlace(place: string, names: Record<string, string> = {}): { text: string; link?: string } {
+  if (place.startsWith(SLACK_PRIVATE_PLACE)) return { text: 'message privé' };
   const m = /^channel (\S+), (thread|in a thread,|top level,) (https:\/\/\S+)$/.exec(place);
   if (!m) return { text: place };
   const name = names[m[1]] ?? m[1];

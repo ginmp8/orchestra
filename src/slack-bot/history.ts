@@ -4,6 +4,14 @@
 import { compareTs } from '../shared/slack-thread-prompt.ts';
 import { slackErrorText, type SlackApi } from './api.ts';
 
+export class SlackReadError extends Error {
+  readonly code: string;
+  constructor(code: string, message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
 const PAGE = 200;
 /** Whole-channel places: the page size of the walk back to the channel's start (Slack's maximum). */
 const OLDER_PAGE = 999;
@@ -11,18 +19,23 @@ const OLDER_PAGE = 999;
 /** A message as Slack's reads return it: the live event's fields, without `channel` and `type`. */
 export type RawSlackMessage = Record<string, unknown> & { ts?: unknown; thread_ts?: unknown; reply_count?: unknown; latest_reply?: unknown };
 
-async function pages(api: SlackApi, method: string, sent: Record<string, unknown>, limit = PAGE): Promise<RawSlackMessage[]> {
+async function pages(api: SlackApi, method: string, sent: Record<string, unknown>, limit = PAGE, token?: 'user'): Promise<RawSlackMessage[]> {
   const all: RawSlackMessage[] = [];
   let cursor = '';
   for (;;) {
     const body = { ...sent, limit, ...(cursor ? { cursor } : {}) };
-    const r = await api.call(method, body, { patient: true });
-    if (!r.ok || !Array.isArray(r.messages)) throw new Error(slackErrorText(method, r, body));
+    const r = await api.call(method, body, { patient: true, ...(token ? { token } : {}) });
+    if (!r.ok || !Array.isArray(r.messages)) throw new SlackReadError(String(r.error ?? 'no messages'), slackErrorText(method, r, body));
     all.push(...(r.messages as RawSlackMessage[]));
     cursor = String((r.response_metadata as { next_cursor?: unknown } | undefined)?.next_cursor ?? '');
     if (!cursor) break;
   }
   return all;
+}
+
+/** #1082: what a direct conversation received since `oldest`, read with the user token. */
+export function readPrivateSince(api: SlackApi, channel: string, oldest: string): Promise<RawSlackMessage[]> {
+  return pages(api, 'conversations.history', { channel, oldest }, PAGE, 'user');
 }
 
 /** A parent carries `thread_ts` = its own `ts` in a read, not in the live event: dropped, so both read alike. */

@@ -2,7 +2,7 @@
 // against this table, and that every Slack Web API method the sources call is listed here, so a new call cannot ship without its scope.
 
 /** Bumped whenever the manifest changes in a way an installed app must be updated for (the wizard says so). */
-export const SLACK_MANIFEST_VERSION = 7;
+export const SLACK_MANIFEST_VERSION = 8;
 
 /** Bot-token scope each Web API method needs (docs.slack.dev/reference/methods/<method>). `connections:write` is the APP-level token's. */
 export const SLACK_METHOD_SCOPES: Readonly<Record<string, readonly string[]>> = {
@@ -21,7 +21,21 @@ export const SLACK_METHOD_SCOPES: Readonly<Record<string, readonly string[]>> = 
   'users.list': ['users:read'],
   // An awaited bot given by its bot id (#1076).
   'bots.info': ['users:read'],
+  // The bot's conversation with the owner (1080) — the bot token never lists anything else.
+  'conversations.list': ['im:read'],
   'auth.test': [],
+};
+
+/** What the owner's USER token may call (ADR 0017): reads of direct messages only. The Slack process refuses anything else before sending. */
+export const SLACK_USER_METHOD_SCOPES: Readonly<Record<string, readonly string[]>> = {
+  'conversations.list': ['im:read'],
+  'conversations.history': ['im:history'],
+  'auth.test': [],
+};
+
+/** Events subscribed « on behalf of users », and their user scope. */
+export const SLACK_USER_EVENT_SCOPES: Readonly<Record<string, string>> = {
+  'message.im': 'im:history',
 };
 
 /** Event each subscription delivers over Socket Mode, and the scope it needs. */
@@ -46,6 +60,9 @@ export const SLACK_APP_TOKEN_SCOPE = 'connections:write';
 /** Token shapes the Settings fields and the wizard accept: bot `xoxb-…`, app-level `xapp-…`, member id `U…`/`W…`. */
 export function looksLikeBotToken(v: string): boolean {
   return /^xoxb-[A-Za-z0-9-]{10,}$/.test(v.trim());
+}
+export function looksLikeUserToken(v: string): boolean {
+  return /^xoxp-[A-Za-z0-9-]{10,}$/.test(v.trim());
 }
 export function looksLikeAppToken(v: string): boolean {
   return /^xapp-[A-Za-z0-9-]{10,}$/.test(v.trim());

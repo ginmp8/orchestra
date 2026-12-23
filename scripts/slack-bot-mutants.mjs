@@ -50,7 +50,7 @@ const MUTANTS = [
   ['M36-edit-other-workspace', 'src/main/slack-fil-lie.ts', [["postedTsList.filter((x) => x.workspaceId === workspaceId && x.ts === ts)", "postedTsList.filter((x) => x.ts === ts)"]], 'a ts another workspace posted passes the own-post check (#873)'],
   ['M37-ecoute-stop-closes-nothing', 'src/main/slack-ecoute-views.ts', [["stop: (id) => closeSlackEcoute(id)", "stop: (id) => !!id"]], 'the Stop button reports success and the écoute stays open on the host (#1079)'],
   ['M38-ecoute-views-deaf-to-store', 'src/main/slack-ecoute-views.ts', [["const off = onSlackEcoutesChanged(refresh);", "const off = (): void => void onSlackEcoutesChanged;"]], 'a close on the host is never pushed: the views keep a closed écoute (#1079)'],
-  ['M39-ecoute-down-hidden', 'src/main/slack-ecoute-views.ts', [["const next = { down: deps.down(), ecoutes };", "const next = { down: false, ecoutes };"]], 'Slack is gone and no view says so (#1079)'],
+  ['M39-ecoute-down-hidden', 'src/main/slack-ecoute-views.ts', [["const next = { down: deps.down(), ", "const next = { down: false, "]], 'Slack is gone and no view says so (#1079)'],
   ['M40-ecoute-turn-not-shown', 'src/shared/agent-render-items.ts', [["const slack = m.role === 'user' && !m.origin ? parseSlackEcoutePrompt(m.text ?? '') : null;", "const slack = null as ReturnType<typeof parseSlackEcoutePrompt>;"]], 'the turn an écoute started shows the raw fenced prompt, not the Slack message (#1079)'],
   ['M41-ecoute-channel-unnamed', 'src/slack-bot/bot.ts', [["? { ok: true, result: name }", "? { ok: true, result: channel }"]], 'the views show a channel id for the place (#1079)'],
   ['M42-ecoute-health-not-told', 'src/main/slack-host.ts', [["noteClientsChanged(); // #458: Slack connected = a client that can answer a parked request\n      healthChanged();", "noteClientsChanged(); // #458: Slack connected = a client that can answer a parked request"]], 'the views never hear that Slack came or went: they stay green while deaf (#1079)'],
@@ -69,6 +69,8 @@ const MUTANTS = [
   ['M55-rules-hook-silent', 'src/main/slack-ecoute-rules-host.ts', [["listening: !!id && listSlackEcoutes(id).length > 0", "listening: false"]], 'the SessionStart hook never re-injects the rules (#1078)'],
   ['M56-cli-turn-ends-gate', 'src/shared/session-wedge.ts', [['return i.gateUuid !== null && !i.named.includes', 'return false && !i.named.includes']], "a CLI-started turn's result releases the turn waiting behind it (#1078)"],
   ['M57-cron-turn-ends-gate', 'src/shared/session-wedge.ts', [["(i.cliNamesTurns || i.originKind === 'task-notification')", "(i.originKind === 'task-notification')"]], 'a cron turn, which names no origin, releases the turn waiting behind it (#1078)'],
+  ['private-non-awaited-sent', 'src/slack-bot/bot.ts', [["if (!a.ids?.some((x) => x === heard.user || x === heard.botId)) return;", '']], 'a direct message by someone nobody awaits is sent to main (#1082)'],
+  ['private-user-token-posts', 'src/slack-bot/api.ts', [["if (!Object.hasOwn(SLACK_USER_METHOD_SCOPES, method)) return { ok: false, error: 'user_token_is_read_only' };", '']], 'the user token is used to post (#1082)'],
 ];
 
 const PARTS = 4; // package.json: test:slack-bot-mutants (part 1/4), -2 … -4; .github/ci-rigs.json has one entry per part (src/shared/mutant-part.test.ts pins them)

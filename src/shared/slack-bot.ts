@@ -43,8 +43,17 @@ export function patchSlackBotSettings(current: SlackBotSettings, patch: Partial<
 }
 
 /** What Settings reads: the view plus which tokens are stored (their value never crosses IPC). */
+/** #1082: whether the owner's direct messages are heard by écoutes, and why not. */
+export interface SlackDmCoverage {
+  covered: boolean;
+  reason?: string;
+}
+
+export const SLACK_DM_NO_TOKEN = 'no user token (Settings > Bot Slack)';
+
 export interface SlackBotSettingsView extends SlackBotView {
-  tokens: { bot: boolean; app: boolean };
+  tokens: { bot: boolean; app: boolean; user: boolean };
+  directMessages: SlackDmCoverage;
   /** ms epoch the last demande slack ARRIVED (an owner event that reached start / send / answer), null = none yet (#817). */
   lastDemandeAt: number | null;
 }

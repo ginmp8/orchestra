@@ -64,7 +64,9 @@ export function configureSlackEcouteTurn(next: SlackEcouteTurnDeps | null): void
 /** What one écoute puts in a turn. */
 type Share = { ecouteId: string; messages: SlackEcouteItem[] };
 
-const keyOf = (e: SlackEcoute, m: SlackEcouteItem): string => `${e.workspaceId}:${e.channel}:${m.ts}`;
+const keyOf = (e: SlackEcoute, m: SlackEcouteItem): string => `${e.workspaceId}:${m.channel ?? e.channel}:${m.ts}`;
+/** A queued message of one écoute: a direct message has its own conversation. */
+const queuedAs = (m: SlackEcouteItem): string => `${m.channel ?? ''}:${m.ts}`;
 
 /** ONE turn carrying the shares of one workspace's écoutes, oldest message first. */
 async function deliverNow(workspaceId: string, shares: Share[]): Promise<SlackEcouteDelivery> {
@@ -72,18 +74,24 @@ async function deliverNow(workspaceId: string, shares: Share[]): Promise<SlackEc
   if (!d) return 'failed';
   const open = listSlackEcoutes(workspaceId);
   const claimed = new Set<string>();
-  const parts: { ecoute: SlackEcoute; newest: string; toSend: SlackEcouteItem[] }[] = [];
+  const parts: { ecoute: SlackEcoute; newest?: string; newestPrivate?: string; toSend: SlackEcouteItem[] }[] = [];
   for (const share of shares) {
     const ecoute = open.find((e) => e.id === share.ecouteId);
     if (!ecoute) continue;
-    const fresh = share.messages.filter((m) => !(ecoute.lastDeliveredTs && compareTs(m.ts, ecoute.lastDeliveredTs) <= 0)).sort((a, b) => compareTs(a.ts, b.ts));
+    const floorOf = (m: SlackEcouteItem): string | undefined => (m.dm ? ecoute.lastPrivateTs : ecoute.lastDeliveredTs);
+    const fresh = share.messages.filter((m) => !(floorOf(m) && compareTs(m.ts, floorOf(m)!) <= 0)).sort((a, b) => compareTs(a.ts, b.ts));
     if (!fresh.length) continue;
     const toSend = fresh.filter((m) => !accepted.has(keyOf(ecoute, m)) && !claimed.has(keyOf(ecoute, m)));
     for (const m of toSend) claimed.add(keyOf(ecoute, m));
-    parts.push({ ecoute, newest: fresh[fresh.length - 1].ts, toSend });
+    parts.push({ ecoute, newest: fresh.filter((m) => !m.dm).at(-1)?.ts, newestPrivate: fresh.filter((m) => m.dm).at(-1)?.ts, toSend });
   }
   if (!open.some((e) => shares.some((s) => s.ecouteId === e.id))) return 'failed'; // closed meanwhile
-  const record = (): void => { for (const p of parts) recordSlackEcouteDelivered(p.ecoute.id, p.newest); };
+  const record = (): void => {
+    for (const p of parts) {
+      if (p.newest) recordSlackEcouteDelivered(p.ecoute.id, p.newest);
+      if (p.newestPrivate) recordSlackEcouteDelivered(p.ecoute.id, p.newestPrivate, true);
+    }
+  };
   if (!claimed.size) {
     record();
     return 'delivered';
@@ -188,7 +196,7 @@ async function flush(workspaceId: string): Promise<void> {
         break;
       }
       refusals.delete(workspaceId);
-      for (const share of shares) for (const m of share.messages) pending.get(share.ecouteId)?.delete(m.ts);
+      for (const share of shares) for (const m of share.messages) pending.get(share.ecouteId)?.delete(queuedAs(m));
     }
   } catch (e) {
     deps?.log(`slack écoute of ${workspaceId}: delivery failed: ${e instanceof Error ? e.message.slice(0, 200) : String(e)}`);
@@ -202,7 +210,7 @@ export function wakeSlackEcoute(ecouteId: string, message: SlackEcouteItem): voi
   const workspaceId = listSlackEcoutes().find((e) => e.id === ecouteId)?.workspaceId;
   if (!workspaceId) return;
   const queue = pending.get(ecouteId) ?? new Map<string, SlackEcouteItem>();
-  queue.set(message.ts, message);
+  queue.set(queuedAs(message), message);
   pending.set(ecouteId, queue);
   // In a microtask: a message matched by several écoutes is in all their queues before the first turn is built.
   queueMicrotask(() => void flush(workspaceId));

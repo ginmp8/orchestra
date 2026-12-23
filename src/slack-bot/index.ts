@@ -29,10 +29,10 @@ channel.on('error', () => {});
 const rpc = createRpcClient(channel, 8000, () => fail('main channel lost'));
 
 async function main(): Promise<void> {
-  const hello = (await rpc.call('/slack/hello', {})) as { ok?: boolean; error?: string; botToken?: string; appToken?: string; apiBase?: string };
+  const hello = (await rpc.call('/slack/hello', {})) as { ok?: boolean; error?: string; botToken?: string; appToken?: string; userToken?: string; ownerId?: string; apiBase?: string };
   if (!hello?.ok || !hello.botToken || !hello.appToken) fail(`not started: ${hello?.error ?? 'refused'}`);
-  const api = createSlackApi({ botToken: hello.botToken, appToken: hello.appToken, base: hello.apiBase });
-  const bot = createBot({ rpc, api, log });
+  const api = createSlackApi({ botToken: hello.botToken, appToken: hello.appToken, userToken: hello.userToken, base: hello.apiBase });
+  const bot = createBot({ rpc, api, log, private: { userToken: !!hello.userToken, ownerId: hello.ownerId ?? '' } });
   const report = (h: { state: 'connected' } | { state: 'disconnected'; reason: string }): void => {
     rpc.call('/slack/health', h).catch(() => {});
   };
@@ -42,6 +42,7 @@ async function main(): Promise<void> {
     (m) => void bot.onMain(m).catch((e) => log(`main message failed: ${(e as Error).message}`)),
     () => fail('main event stream ended'),
   );
+  await bot.start();
   startSocketMode({
     api,
     log,

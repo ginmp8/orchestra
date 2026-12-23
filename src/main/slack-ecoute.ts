@@ -96,7 +96,7 @@ export function addSlackEcouteAwaited(id: string, people: SlackAwaited[]): Slack
   const list = load();
   const e = list.find((x) => x.id === id);
   if (!e) return undefined;
-  const added = people.filter((p) => !e.awaited.some((a) => a.id === p.id)).map((a) => ({ id: a.id, name: a.name }));
+  const added = people.filter((p) => !e.awaited.some((a) => a.id === p.id)).map((a) => ({ id: a.id, name: a.name, since: Date.now() }));
   const next = { ...e, awaited: [...e.awaited, ...added] };
   if (added.length) save(list.map((x) => (x.id === id ? next : x)));
   return copy(next);
@@ -127,12 +127,13 @@ export function closeSlackEcoutesOf(workspaceId: string): void {
   }
 }
 
-/** The host accepted the turn that carried `ts`: move `lastDeliveredTs` forward (never back). */
-export function recordSlackEcouteDelivered(id: string, ts: string): void {
+/** The host accepted the turn that carried `ts`: move `lastDeliveredTs` (`dm`: `lastPrivateTs`, #1082) forward, never back. */
+export function recordSlackEcouteDelivered(id: string, ts: string, dm = false): void {
   const list = load();
   const e = list.find((x) => x.id === id);
-  if (!e || (e.lastDeliveredTs && compareTs(ts, e.lastDeliveredTs) <= 0)) return;
-  save(list.map((x) => (x.id === id ? { ...x, lastDeliveredTs: ts } : x)));
+  const field = dm ? 'lastPrivateTs' : 'lastDeliveredTs';
+  if (!e || (e[field] && compareTs(ts, e[field]) <= 0)) return;
+  save(list.map((x) => (x.id === id ? { ...x, [field]: ts } : x)));
 }
 
 /** Called after every open, change or close. Returns the unsubscribe. */

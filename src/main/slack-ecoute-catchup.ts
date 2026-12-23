@@ -2,15 +2,15 @@
 // and what was missed takes the SAME match + wake as a live message — slack-ecoute-turn.ts owns the gates, the retry and `lastDeliveredTs`.
 // Electron-free: the open écoutes, the Slack read and the wake are injected.
 
-import { parseSlackEcoutePrompt, type SlackEcoute, type SlackListenedMessage } from '../shared/slack-ecoute.ts';
+import { parseSlackEcoutePrompt, slackEcouteFloor, SLACK_PRIVATE_PLACE, type SlackEcoute, type SlackListenedMessage } from '../shared/slack-ecoute.ts';
 import { compareTs } from '../shared/slack-thread-prompt.ts';
 import { listSlackEcoutes } from './slack-ecoute.ts';
 
 export interface SlackEcouteCatchupDeps {
   /** The open écoutes of live workspaces. */
   list: () => SlackEcoute[];
-  /** The Slack process's `read-since`: every message of the place since `oldest`. */
-  read: (place: { team: string; channel: string; threadTs?: string; oldest: string }) => Promise<SlackListenedMessage[]>;
+  /** The Slack process's `read-since`: every message of the place since `oldest`, and (#1082) what each of `dm` wrote the owner since theirs. */
+  read: (place: { team: string; channel: string; threadTs?: string; oldest: string; dm: { user: string; oldest: string }[] }) => Promise<SlackListenedMessage[]>;
   /** Wake this écoute with the message, when it matches. */
   wake: (ecoute: SlackEcoute, message: SlackListenedMessage) => void;
   info?: (line: string) => void;
@@ -27,8 +27,14 @@ export interface SlackEcouteCatchup {
 const RETRY_MS = 5_000;
 const RETRY_MAX_MS = 60_000;
 
-/** Where the re-read starts: after the last delivered message, else after the opening. */
-const oldestOf = (e: SlackEcoute): string => e.lastDeliveredTs ?? (e.openedAt / 1000).toFixed(6);
+/** Where each person's direct messages are read again from: the last private delivery or the opening, never before they were awaited. */
+function privateFloors(e: SlackEcoute): { user: string; oldest: string }[] {
+  const floor = slackEcouteFloor(e, true);
+  return e.awaited.map((a) => {
+    const since = a.since ? (a.since / 1000).toFixed(6) : floor;
+    return { user: a.id, oldest: compareTs(since, floor) > 0 ? since : floor };
+  });
+}
 
 /** An écoute turn the host never accepted: its owner brings it again (the turn module's retry, or the re-read after a restart), so a
  *  pending-prompt replay of it would wake twice. */
@@ -36,7 +42,13 @@ export function isUnacceptedSlackEcouteTurn(workspaceId: string, turnText: strin
   const items = parseSlackEcoutePrompt(turnText);
   if (!items) return false;
   const open = listSlackEcoutes(workspaceId);
-  return !items.every((m) => open.some((e) => m.place.includes(e.channel) && !!e.lastDeliveredTs && compareTs(m.ts, e.lastDeliveredTs) <= 0));
+  return !items.every((m) => {
+    const dm = m.place.startsWith(SLACK_PRIVATE_PLACE);
+    return open.some((e) => {
+      const floor = dm ? e.lastPrivateTs : e.lastDeliveredTs;
+      return m.place.includes(dm ? `écoute ${e.id}` : e.channel) && !!floor && compareTs(m.ts, floor) <= 0;
+    });
+  });
 }
 
 export function createSlackEcouteCatchup(d: SlackEcouteCatchupDeps): SlackEcouteCatchup {
@@ -63,7 +75,7 @@ export function createSlackEcouteCatchup(d: SlackEcouteCatchupDeps): SlackEcoute
           const entry = behind.get(e.id);
           if (!entry) continue;
           try {
-            const messages = await d.read({ team: e.team, channel: e.channel, ...(e.threadTs ? { threadTs: e.threadTs } : {}), oldest: oldestOf(e) });
+            const messages = await d.read({ team: e.team, channel: e.channel, ...(e.threadTs ? { threadTs: e.threadTs } : {}), oldest: slackEcouteFloor(e), dm: privateFloors(e) });
             read.push({ id: e.id, entry, messages });
           } catch (err) {
             failed.add(e.id);
@@ -75,8 +87,8 @@ export function createSlackEcouteCatchup(d: SlackEcouteCatchupDeps): SlackEcoute
           if (!e || behind.get(r.id) !== r.entry) continue;
           behind.delete(r.id);
           // `conversations.replies` always returns the thread's root: a READ message at or before the floor is not a missed one.
-          const floor = oldestOf(e);
-          const again = r.messages.filter((m) => compareTs(m.ts, floor) > 0);
+          const private_ = new Map(privateFloors(e).map((p) => [p.user, p.oldest]));
+          const again = r.messages.filter((m) => compareTs(m.ts, m.dm ? (private_.get(m.user) ?? private_.get(m.botId ?? '') ?? slackEcouteFloor(e, true)) : slackEcouteFloor(e)) > 0);
           for (const m of [...again, ...r.entry.held.values()].sort((a, b) => compareTs(a.ts, b.ts))) d.wake(e, m);
         }
       }
@@ -100,7 +112,7 @@ export function createSlackEcouteCatchup(d: SlackEcouteCatchupDeps): SlackEcoute
     },
     hold(ecouteId, message) {
       const entry = behind.get(ecouteId);
-      entry?.held.set(message.ts, message);
+      entry?.held.set(`${message.channel}:${message.ts}`, message);
       return !!entry;
     },
     stop() {

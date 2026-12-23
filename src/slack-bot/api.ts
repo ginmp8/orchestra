@@ -5,6 +5,8 @@
 // Every call is a FORM body: `conversations.replies` / `.history` list only `application/x-www-form-urlencoded` and Slack drops the
 // arguments of a JSON body there (`invalid_arguments`, `slack read` before this fix); every method accepts a form.
 
+import { SLACK_USER_METHOD_SCOPES } from '../shared/slack-manifest.ts';
+
 export interface SlackApiResult {
   ok: boolean;
   error?: string;
@@ -38,13 +40,16 @@ function detailOf(json: SlackApiResult): string | undefined {
 }
 
 export interface SlackApi {
-  /** `patient`: a background read — wait the whole `Retry-After` Slack asks, as many times as it asks (#1077). */
-  call(method: string, body: Record<string, unknown>, opts?: { token?: 'bot' | 'app'; patient?: boolean }): Promise<SlackApiResult>;
+  /** `patient`: a background read — wait the whole `Retry-After` Slack asks, as many times as it asks (#1077).
+   *  `token: 'user'` (#1082) is read-only: a method outside `SLACK_USER_METHOD_SCOPES` is refused without being sent. */
+  call(method: string, body: Record<string, unknown>, opts?: { token?: 'bot' | 'app' | 'user'; patient?: boolean }): Promise<SlackApiResult>;
 }
 
 export interface SlackApiDeps {
   botToken: string;
   appToken: string;
+  /** #1082, ADR 0017: the owner's token, for reading their direct messages only. */
+  userToken?: string;
   /** `https://slack.com/api` unless the test-only override was forwarded by main. */
   base?: string;
   fetchImpl?: typeof fetch;
@@ -62,7 +67,12 @@ export function createSlackApi(d: SlackApiDeps): SlackApi {
   const sleep = d.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   return {
     async call(method, body, opts) {
-      const token = opts?.token === 'app' ? d.appToken : d.botToken;
+      let token = opts?.token === 'app' ? d.appToken : d.botToken;
+      if (opts?.token === 'user') {
+        if (!Object.hasOwn(SLACK_USER_METHOD_SCOPES, method)) return { ok: false, error: 'user_token_is_read_only' };
+        if (!d.userToken) return { ok: false, error: 'no_user_token' };
+        token = d.userToken;
+      }
       const retries = opts?.patient ? PATIENT_RATE_RETRIES : MAX_RATE_RETRIES;
       const longest = opts?.patient ? PATIENT_RATE_WAIT_S : MAX_RATE_WAIT_S;
       for (let attempt = 0; ; attempt++) {

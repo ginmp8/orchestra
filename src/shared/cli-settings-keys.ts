@@ -67,6 +67,7 @@ export const SETTINGS_KEYS: readonly SettingsKey[] = [
   slack('default-repo', 'defaultRepo', 'string', 'path of the repo a fresh demande starts in'),
   row({ key: 'slack.bot-token', type: 'string', getMethod: 'slackBot', setMethod: 'setSlackBotToken', secret: true, read: ['tokens', 'bot'], form: 'kind', fixed: 'bot', help: 'Slack bot token xoxb-… (stdin only)' }),
   row({ key: 'slack.app-token', type: 'string', getMethod: 'slackBot', setMethod: 'setSlackBotToken', secret: true, read: ['tokens', 'app'], form: 'kind', fixed: 'app', help: 'Slack app-level token xapp-… (stdin only)' }),
+  row({ key: 'slack.user-token', type: 'string', getMethod: 'slackBot', setMethod: 'setSlackBotToken', secret: true, read: ['tokens', 'user'], form: 'kind', fixed: 'user', help: 'your Slack user token xoxp-…, reads your direct messages only (stdin only)' }),
   row({ key: 'linear.key', type: 'string', getMethod: 'getLinearKeySource', setMethod: 'saveLinearKey', secret: true, read: [], form: 'value', help: 'Linear API key (stdin only; get shows stored | env | none)' }),
   ...BUS_MECHANISMS.map((m) => row({ key: `bus.${m}`, type: 'bool', getMethod: 'busSwitches', setMethod: 'setBusSwitches', secret: false, read: [m], form: 'patch', field: m, help: `bus switch ${m} (the NEXT run freezes it)` })),
   row({ key: 'log.level', type: 'string', getMethod: 'logLevel', setMethod: null, secret: false, read: [], form: 'value', help: 'active log level (set with $ORCHESTRA_LOG_LEVEL at start)' }),

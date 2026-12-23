@@ -4,12 +4,13 @@
 import { decideSlackEvent, eventKey, isGroupDmPayload, parseFilLieKey, slackEventFrom, type SlackCoreSettings } from '../shared/slack-core.ts';
 import { escapeSlackText } from '../shared/slack-core.ts';
 import { isSlackTs, sharedTextOf } from '../shared/slack-thread-prompt.ts';
-import { slackListenedMessageFrom, type SlackDirectoryUser } from '../shared/slack-ecoute.ts';
+import { slackDmMessageFrom, slackListenedMessageFrom, type SlackDirectoryUser, type SlackListenedMessage } from '../shared/slack-ecoute.ts';
 import { routeStartDemande } from '../shared/slack-start-route.ts';
 import type { SlackRepoRow } from '../shared/slack-repo.ts';
 import { slackErrorText, type SlackApi } from './api.ts';
-import { readSlackSince } from './history.ts';
+import { readPrivateSince, readSlackSince, SlackReadError } from './history.ts';
 import { ensurePlaceReadable } from './place-access.ts';
+import { createPrivateAccess, isUserTokenDead } from './private.ts';
 
 export interface BotRpc {
   call(route: string, body: Record<string, unknown>, timeoutMs?: number): Promise<unknown>;
@@ -19,14 +20,18 @@ export interface BotDeps {
   rpc: BotRpc;
   api: SlackApi;
   log: (line: string) => void;
+  /** #1082: a user token is set, and whose direct messages it may read. */
+  private?: { userToken: boolean; ownerId: string };
 }
 
 const SEEN_MAX = 500;
 const SPAWN_TIMEOUT_MS = 90_000;
+/** A live direct message is asked about again this many times after a transient failure. */
+const PRIVATE_TRIES = 3;
 /** `users.list` pages of 200: enough for any team, bounded. */
 const USER_PAGES_MAX = 50;
 
-export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void>; onReply(msg: unknown): Promise<void>; onMain(msg: unknown): Promise<void> } {
+export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload: unknown): Promise<void>; onReply(msg: unknown): Promise<void>; onMain(msg: unknown): Promise<void> } {
   const seen = new Set<string>();
   let botUserId: string | undefined;
 
@@ -56,6 +61,63 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
     return user ? { ...m, user, botId: m.user } : m;
   }
 
+  const access = createPrivateAccess({
+    api: d.api,
+    userToken: d.private?.userToken === true,
+    ownerId: d.private?.ownerId ?? '',
+    changed: (c) => d.rpc.call('/slack/dm', { ...c }).catch(() => {}),
+  });
+
+  /** #1082: a direct message reaches main only when an écoute awaits its author AND it is the owner's conversation with them. Anything
+   *  else is dropped here: never sent, stored or logged. No reaction, ever. */
+  async function offerPrivate(m: SlackListenedMessage): Promise<void> {
+    const id = `${m.channel}:${m.ts}`;
+    for (let attempt = 1; attempt <= PRIVATE_TRIES; attempt++) {
+      try {
+        const a = (await d.rpc.call('/slack/awaited', {})) as { ok?: boolean; ownerId?: string; ids?: string[] };
+        if (!a?.ok || m.user === a.ownerId) return;
+        const heard = await withBotUser(m);
+        if (!a.ids?.some((x) => x === heard.user || x === heard.botId)) return;
+        if (!(await access.coverage()).covered) return;
+        if ((await access.peerOf(heard.channel)) !== heard.user) return;
+        if (offered.has(id)) return;
+        offered.set(id, Promise.resolve());
+        if (offered.size > SEEN_MAX) offered.delete(offered.keys().next().value as string);
+        await d.rpc.call('/slack/ecoute', { ...heard }).catch((e) => {
+          offered.delete(id);
+          throw e;
+        });
+        return;
+      } catch (e) {
+        if (e instanceof SlackReadError && isUserTokenDead(e.code)) return access.lost(e.code);
+        d.log(`private message offer failed: ${e instanceof Error ? e.message : String(e)}`);
+        if (attempt < PRIVATE_TRIES) await new Promise((r) => setTimeout(r, 1000 * 2 ** attempt));
+      }
+    }
+  }
+  let privateChain: Promise<void> = Promise.resolve();
+
+  /** #1082: what the awaited people wrote the owner since each floor. The owner's own lines stay in this process. */
+  async function readPrivate(team: string, people: { user: string; oldest: string }[]): Promise<SlackListenedMessage[]> {
+    if (!people.length || !(await access.coverage()).covered) return [];
+    const out: SlackListenedMessage[] = [];
+    try {
+      for (const c of await access.conversationsWith(new Set(people.map((p) => p.user)))) {
+        const oldest = people.find((p) => p.user === c.user)!.oldest;
+        for (const r of await readPrivateSince(d.api, c.channel, oldest)) {
+          const heard = slackDmMessageFrom({ team_id: team, event: { ...r, type: 'message', channel: c.channel, channel_type: 'im' } });
+          if (!heard) continue;
+          const named = await withBotUser(heard, true);
+          if (named.user === c.user) out.push(named);
+        }
+      }
+    } catch (e) {
+      if (!(e instanceof SlackReadError && isUserTokenDead(e.code))) throw e;
+      access.lost(e.code); // the channel places are still read
+    }
+    return out;
+  }
+
   /** #1075: every message the bot sees is offered to main's écoutes (main decides who it wakes); one an écoute takes gets 👀. */
   function offerToEcoutes(payload: unknown): Promise<void> {
     const m = slackListenedMessageFrom(payload);
@@ -80,6 +142,9 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
 
   async function onEvent(payload: unknown): Promise<void> {
     await offerToEcoutes(payload);
+    const direct = slackDmMessageFrom(payload);
+    // In arrival order, beside the demande path: no reaction waits on it.
+    if (direct && d.private?.userToken) privateChain = privateChain.then(() => offerPrivate(direct)).catch(() => {});
     // A group DM mention is read out of `message.mpim`, which needs the bot's own id (asked once; without it the message is dropped).
     if (!botUserId && isGroupDmPayload(payload)) {
       const who = await d.api.call('auth.test', {});
@@ -280,11 +345,13 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
       if (!/^[CDG][A-Z0-9]+$/.test(channel) || !isSlackTs(oldest) || (threadTs !== undefined && !isSlackTs(threadTs))) return void (await respond({ ok: false, error: 'bad read request' }));
       try {
         const raw = await readSlackSince(d.api, { channel, oldest, ...(threadTs ? { threadTs } : {}) });
-        const messages = [];
+        const messages: SlackListenedMessage[] = [];
         for (const r of raw) {
           const heard = slackListenedMessageFrom({ team_id: team, event: { ...r, type: 'message', channel } });
           if (heard) messages.push(await withBotUser(heard, true)); // one at a time: `bots.info` is asked once per bot
         }
+        const people = (Array.isArray(m.body?.dm) ? (m.body.dm as { user?: unknown; oldest?: unknown }[]) : []).flatMap((p) => (typeof p.user === 'string' && typeof p.oldest === 'string' && isSlackTs(p.oldest) ? [{ user: p.user, oldest: p.oldest }] : []));
+        messages.push(...(await readPrivate(team, people)));
         if (!botUserId) {
           const who = await d.api.call('auth.test', {});
           if (who.ok && typeof who.user_id === 'string') botUserId = who.user_id;
@@ -313,5 +380,11 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
     await respond({ ok: true, result: items });
   }
 
-  return { onEvent, onReply, onMain };
+  /** Before the socket opens: main knows whether direct messages are covered when it reads « connected ». */
+  async function start(): Promise<void> {
+    const c = await access.coverage();
+    await d.rpc.call('/slack/dm', { ...c }).catch(() => {});
+  }
+
+  return { start, onEvent, onReply, onMain };
 }
