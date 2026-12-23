@@ -137,6 +137,8 @@ import { runCheck } from './fanout-check.ts';
 import { fanoutCompletionRefusal, runRecord, stateSetNeedsHost } from './fanout-record.ts';
 import { runChoice } from './fanout-choice.ts';
 import { runMemberVerb, runSubagentModelRefusedVerb, type MemberPing } from './fanout-member.ts';
+import { congeReminder } from '../shared/conge-auto.ts';
+import type { Workspace } from '../shared/types.ts';
 import { fanoutCoordinatorOf, inboxAdmits, isLoopRun, journalMemberRefusal, memberSendRefusal, type FanoutNode } from '../shared/fanout-member.ts';
 import { runOpenPoint } from './fanout-open-point.ts';
 import { runNounCommand } from './settings-cmd.ts';
@@ -1039,6 +1041,8 @@ function busCtx(
   },
 ): BusVerbCtx {
   let lookupMemo: ((id: string) => FanoutNode | undefined) | undefined; // #724: the store file is read once per command, only when a hook needs it
+  let recordsMemo: Map<string, Workspace> | undefined; // #351: same, for the Congé reminder
+  const workspaceOf = (wsId: string): Workspace | undefined => (recordsMemo ??= new Map(readOfflineRecords(appStoreFile()).map((w) => [w.id as string, w as unknown as Workspace]))).get(wsId);
   const fanoutLookup = (): ((id: string) => FanoutNode | undefined) => (lookupMemo ??= offlineFanoutLookup());
   return {
     db,
@@ -1071,6 +1075,7 @@ function busCtx(
     },
     refuse: (message: string): never => { process.stderr.write(`${message}\n`); exitWith(2); },
     inboxAdmits: (m) => inboxAdmits({ reader: id.handle, sender: m.sender, lookup: fanoutLookup() }),
+    congeReminder: (m) => congeReminder({ reader: id.handle, kind: m.kind, sender: m.sender, lookup: workspaceOf }),
     completionRefusal: (sender, runId) => fanoutCompletionRefusal(sender, runId) ?? (selfWorkspaceId() && selfWorkspaceId() !== sender ? fanoutCompletionRefusal(selfWorkspaceId()!, runId) : null), // #589: `--as <other handle>` does not shed the caller's own workspace
   };
 }
@@ -1224,7 +1229,9 @@ async function main(rawArgv: string[]): Promise<void> {
   if (routed.route === 'noun-help') {
     const page = renderDispatchNounHelp(routed.noun, DISPATCH_TABLES);
     if (page) {
-      process.stdout.write(page);
+      // A noun that is also a hand-written command (`slack`) keeps that command's own help, first: `<cmd> --help` starts with its usage.
+      const own = DISPATCH_TABLES.legacyCommands?.has(routed.noun) ? commandHelp(routed.noun) : undefined;
+      process.stdout.write(own ? `${own}\n${page}` : page);
       return;
     }
   }
@@ -2581,6 +2588,11 @@ async function main(rawArgv: string[]): Promise<void> {
       // #255: an open Reprise says who is back and who is still missing / blocked. No line when there is none, so existing output is unchanged.
       if (res.reprise && typeof res.reprise === 'object') {
         process.stdout.write(`${renderRepriseStatus(res.reprise as RepriseStatusView, { countShownAbove: pauseLineCoversReprise(res.reprise as RepriseStatusView, res.pause as PauseStatusView | undefined) }).join('\n')}\n`);
+      }
+      // #351: finished workers still waiting for a Congé. Absent from an older app → no line.
+      if (res.conge && typeof res.conge === 'object') {
+        const c = res.conge as { total: number; inRun: number };
+        process.stdout.write(`conge: ${c.total} finished worker(s) waiting for a Congé (${c.inRun} in this run)\n`);
       }
       // Printed unconditionally, not only when it is false: an operator reading
       // a row of zeros must be able to tell "nothing diverged" from "nothing

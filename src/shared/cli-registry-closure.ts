@@ -19,5 +19,7 @@ export const CLOSURE_REGISTRY_ENTRIES: readonly CliRegistryEntry[] = [
   e('agent', 'models', 'agentModels', 'The models the session can switch to', { writes: false, target: true }),
   e('run', 'vague-marks', 'vagueMarks', 'The runs asleep right now (the Vague endormie marks the sidebar draws)', { writes: false }),
   e('run', 'vague-relance', 'relanceVague', 'Relance a run asleep: nudge its coordinator again (the sidebar mark\'s Relancer)', { writes: true, args: [pos('runId')] }),
+  e('slack', 'ecoutes', 'slackEcoutes', 'Every open Slack écoute: who is awaited, where, since when, and whether Slack hears anything', { writes: false }),
+  e('slack', 'ecoute-stop', 'stopSlackEcoute', "Close one écoute by its id (the app's Stop button)", { writes: true, args: [pos('id')] }),
   e('log', 'write', 'log', 'Append a line to the host log (level: error | warn | info | debug | trace); a diagnostic, not a state change', { writes: false, args: [pos('level'), pos('message'), { name: 'meta', type: 'json', required: false, positional: false }] }),
 ];

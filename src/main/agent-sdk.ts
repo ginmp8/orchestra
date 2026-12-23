@@ -1404,11 +1404,8 @@ async function consume(session: Session): Promise<void> {
           if (stillQueued.size === 0) {
             void clearPendingPrompts(session.wsId);
           } else {
-            const { live } = partitionLivePrompts(
-              normalizePendingPrompts(store.getWorkspace(session.wsId)?.sdkPendingPrompts),
-              stillQueued,
-            );
-            void keepOnlyPendingPrompts(session.wsId, live);
+            // Filtered INSIDE the write chain: a list read here and written later would restore an entry withdrawn in between (#1075).
+            void mutatePendingPrompts(session.wsId, (pending) => partitionLivePrompts(pending, stillQueued).live);
           }
         }
         // Resolve any parked permission (belt & suspenders) and
@@ -3517,7 +3514,8 @@ export function recoverPendingPrompts(wsId: string, history: AgentEvent[]): Prom
 }
 
 async function recoverPendingPromptsInner(wsId: string, history: AgentEvent[]): Promise<void> {
-  await pendingPromptWrites.get(wsId); // #1075: a withdrawal still being written (a thrown-away écoute turn) must not be re-sent
+  // #1075: read with the write chain DRAINED (no await between here and the write-back): a withdrawal still queued would be replayed, a queued append erased.
+  for (let w = pendingPromptWrites.get(wsId); w; w = pendingPromptWrites.get(wsId)) await w;
   const ws = store.getWorkspace(wsId);
   const pending = normalizePendingPrompts(ws?.sdkPendingPrompts);
   if (pending.length === 0) return;
@@ -4491,19 +4489,16 @@ function clearPendingPrompts(wsId: string): Promise<void> {
   return next;
 }
 
-/** Narrow `ws.sdkPendingPrompts` to the entries of `keep` — the partial form of
+/** Replace `ws.sdkPendingPrompts` with exactly `keep` — the partial form of
  *  {@link clearPendingPrompts} the #112 recovery needs. Serialized on the same
  *  chain, or a racing append would resurrect what we just resolved. */
 function keepOnlyPendingPrompts(wsId: string, keep: readonly PendingPrompt[]): Promise<void> {
   const prev = pendingPromptWrites.get(wsId) ?? Promise.resolve();
   const next = prev
     .catch(() => {})
-    .then(() => {
-      // Only ever REMOVES: `keep` is a snapshot, and writing it back resurrected a prompt withdrawn since (an écoute turn sent twice, #1075).
-      const ids = new Set(keep.map((p) => p.id));
-      const left = normalizePendingPrompts(store.getWorkspace(wsId)?.sdkPendingPrompts).filter((p) => ids.has(p.id));
-      return persistWorkspacePatch(wsId, { sdkPendingPrompts: left.length ? left : undefined });
-    })
+    .then(() =>
+      persistWorkspacePatch(wsId, { sdkPendingPrompts: keep.length ? [...keep] : undefined }),
+    )
     .catch((err) => log.warn(`agent-sdk: pending-prompt replace failed for ${wsId}`, err));
   pendingPromptWrites.set(wsId, next);
   void next.then(() => {

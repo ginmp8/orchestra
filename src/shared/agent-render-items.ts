@@ -16,6 +16,7 @@ import {
   foldDelivery,
   type BusDelivery,
 } from './bus-rows.ts';
+import { parseSlackEcoutePrompt } from './slack-ecoute.ts';
 
 // ── Render-item model ────────────────────────────────────────────────────────
 //
@@ -45,7 +46,9 @@ export type RenderItem =
   | { kind: 'wake'; id: string; message: RenderMessage; divider?: TurnDivider }
   // A bus DELIVERY — an `orchestra check` lot, folded into a readable lot view
   // with an ACKED/PENDING badge (issue #145).
-  | { kind: 'delivery'; id: string; delivery: BusDelivery };
+  | { kind: 'delivery'; id: string; delivery: BusDelivery }
+  // A turn started by a Slack écoute (#1079): the message(s) that woke the agent, read back by #1075's parser.
+  | { kind: 'slack-ecoute'; id: string; messages: NonNullable<ReturnType<typeof parseSlackEcoutePrompt>>; divider?: TurnDivider };
 
 /** Tools that must NOT be folded into the tool lines — they own a first-class,
  *  always-visible surface. TodoWrite is the live task list (Claude-Code shows it
@@ -143,6 +146,15 @@ export function buildRenderItems(messages: RenderMessage[]): RenderItem[] {
       const divider =
         m.at !== undefined ? computeTurnDivider(m.at, prevAt, nowMs) : undefined;
       items.push({ kind: 'wake', id: m.id, message: m, ...(divider ? { divider } : {}) });
+      if (m.at !== undefined) prevAt = m.at;
+      continue;
+    }
+    // SLACK ÉCOUTE (#1079): a host-started turn (no origin) whose text #1075's builder wrote; a human turn never parses.
+    const slack = m.role === 'user' && !m.origin ? parseSlackEcoutePrompt(m.text ?? '') : null;
+    if (slack) {
+      flush();
+      const divider = m.at !== undefined ? computeTurnDivider(m.at, prevAt, nowMs) : undefined;
+      items.push({ kind: 'slack-ecoute', id: m.id, messages: slack, ...(divider ? { divider } : {}) });
       if (m.at !== undefined) prevAt = m.at;
       continue;
     }

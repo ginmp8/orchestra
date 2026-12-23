@@ -106,8 +106,9 @@ export function listProcsByHome(home) {
 }
 
 /** Boot a BUILT app (appDir; the pinned Electron is read from appDir/node_modules) in my own sway at w×h with a scratch world. */
-export async function launch(ctx, { appDir, armDir, tag, w, h, args = [], extraEnv = {} }) {
+export async function launch(ctx, { appDir, armDir, tag, w, h, args = [], extraEnv = {}, seed }) {
   const world = seedWorld(ctx, path.join(armDir, 'world'), tag);
+  seed?.(world); // files the app must find at boot
   sh('swaymsg', ['output', 'HEADLESS-1', 'resolution', `${w}x${h}`]);
   sh('swaymsg', ['default_border', 'none']);
   const port = await freePort();

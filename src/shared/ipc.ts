@@ -7,6 +7,7 @@ import type { MemoryGuardSettings, MemoryGuardSetResult, MemoryGuardView } from 
 import type { CapSwitchSummary } from './memory-cap-view.ts';
 import type { AccesMobileSettings, AccesMobileSetResult, AccesMobileView } from './acces-mobile.ts';
 import type { SlackBotSettings, SlackBotSetResult, SlackBotSettingsView } from './slack-bot.ts';
+import type { SlackEcouteSnapshot } from './slack-ecoute-view.ts';
 import type { EffortDefaults } from './effort-defaults.ts';
 import type { HumanGateView, HumanGateResolveResult } from './human-gates.ts';
 import type { PauseMode } from './pause-lifecycle.ts';
@@ -721,6 +722,9 @@ export interface OrchestraAPI {
   vagueDelays: () => Promise<VagueDelays>;
   /** Persist both delays (validated: whole minutes, 1 … 1440). Applies at the sweep's next pass — no restart. An invalid value writes nothing and resolves `{ok:false,error}`. */
   setVagueDelays: (next: VagueDelays) => Promise<{ ok: true; delays: VagueDelays } | { ok: false; error: string }>;
+  /** #351 — hours before the host releases a forgotten worker (0 = off, default 24). */
+  congeDelayHours: () => Promise<number>;
+  setCongeDelayHours: (hours: number) => Promise<{ ok: true; hours: number } | { ok: false; error: string }>;
   /** The marks of the asleep vagues the human was told about (#429) — the boot / reload pull; later changes ride `onVagueMarks`. */
   vagueMarks: () => Promise<VagueMarks>;
   /** The whole set, pushed (`vague:update`) whenever it changes: a mark appears, a member resumes, the pending count moves. */
@@ -743,6 +747,12 @@ export interface OrchestraAPI {
   slackBot: () => Promise<SlackBotSettingsView>;
   /** Patch the settings (enabling without a Slack user id is refused); a valid patch (re)starts or stops the process at once. */
   setSlackBot: (next: Partial<SlackBotSettings>) => Promise<SlackBotSetResult>;
+  /** #1079: the open écoutes of every workspace and whether Slack hears anything — the boot / reload pull; changes ride `onSlackEcoutes`. */
+  slackEcoutes: () => Promise<SlackEcouteSnapshot>;
+  /** #1079: the whole set, pushed (`slack:ecoutes`) on every open / change / close and every Slack health change. */
+  onSlackEcoutes: (cb: (snapshot: SlackEcouteSnapshot) => void) => () => void;
+  /** #1079: the human's Stop — closes the écoute on the host. False when it was not open. */
+  stopSlackEcoute: (id: string) => Promise<boolean>;
   /** Store (or, blank, clear) one token in the keyring: `bot` = `xoxb-…`, `app` = `xapp-…`. */
   setSlackBotToken: (kind: 'bot' | 'app', token: string) => Promise<SlackBotSetResult>;
   /** Re-fetch every pinned ticket from Linear in ONE batched request and

@@ -2,7 +2,7 @@
 // against this table, and that every Slack Web API method the sources call is listed here, so a new call cannot ship without its scope.
 
 /** Bumped whenever the manifest changes in a way an installed app must be updated for (the wizard says so). */
-export const SLACK_MANIFEST_VERSION = 6;
+export const SLACK_MANIFEST_VERSION = 7;
 
 /** Bot-token scope each Web API method needs (docs.slack.dev/reference/methods/<method>). `connections:write` is the APP-level token's. */
 export const SLACK_METHOD_SCOPES: Readonly<Record<string, readonly string[]>> = {
@@ -15,8 +15,8 @@ export const SLACK_METHOD_SCOPES: Readonly<Record<string, readonly string[]>> = 
   // An écoute in a public channel where the bot is absent (#1076).
   'conversations.join': ['channels:join'],
   'conversations.replies': ['channels:history', 'groups:history', 'im:history', 'mpim:history'],
-  // DM and group DM channels only (im:read / mpim:read); a channel / group id would need channels:read / groups:read — do not call it for those.
-  'conversations.info': ['im:read', 'mpim:read'],
+  // DM / group DM: im:read / mpim:read; a channel / private channel (the écoute views name it): channels:read / groups:read.
+  'conversations.info': ['im:read', 'mpim:read', 'channels:read', 'groups:read'],
   'users.info': ['users:read'],
   'users.list': ['users:read'],
   // An awaited bot given by its bot id (#1076).

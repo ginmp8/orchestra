@@ -353,10 +353,22 @@ test('5. a message received during a turn is delivered on the next one; the same
     await say(t2, BOB, what, at);
     await until(() => fake.reactionsOn(CHAN, at).join() === 'eyes', 'taken');
     await sdk.sdkSend(two.id, `follow-up ${what}`, undefined, undefined, undefined, false, false, 'human');
+    // #1075-op3, a slow disk: the write of the écoute turn's pending copy is still in flight when the turn is thrown away, so the
+    // withdrawal of that copy waits behind it — the recovery must not read the list before it.
+    const save = store.save;
+    let written!: () => void;
+    const disk = new Promise<void>((r) => { written = r; });
+    const owed = (): boolean => !!store.getWorkspace(two.id)?.sdkPendingPrompts?.some((p) => typeof p !== 'string' && parseSlackEcoutePrompt(p.text)?.some((m) => m.text === what));
+    store.save = async () => {
+      if (owed()) await disk;
+      await save.call(store);
+    };
     finish(two.id); // the follow-up runs; the écoute turn is queued behind it
-    await until(() => turnsOf(two.id).length === before_ + 2 && sdk.sdkPauseActivity(two.id)?.queued === 1, 'the écoute turn to be queued');
+    await until(() => turnsOf(two.id).length === before_ + 2 && sdk.sdkPauseActivity(two.id)?.queued === 1 && owed(), 'the écoute turn to be queued');
     holding.delete(two.id);
+    setTimeout(written, 300);
     await throwAway();
+    store.save = save;
     const carrying = (): number => turnsOf(two.id).filter((x) => parseSlackEcoutePrompt(x.text)?.some((m) => m.text === what)).length;
     await until(() => carrying() === 1, `the message ${what}`);
     await sleep(3000);
@@ -713,7 +725,7 @@ test('W7. the manifest, its tables and the wizard carry the new permission; a mi
   }
   for (const method of ['conversations.join', 'bots.info']) assert.ok(method in SLACK_METHOD_SCOPES, method);
   assert.ok(granted.includes('channels:join'));
-  assert.equal(SLACK_MANIFEST_VERSION, 6);
+  assert.ok(SLACK_MANIFEST_VERSION >= 6, 'bumped past the manifest without channels:join'); // later tickets bump it again (#1079: 7)
   assert.match(fs.readFileSync(path.join(ROOT, 'scripts/slack-bot-wizard.sh'), 'utf8'), /v6 adds channels:join/);
 });
 

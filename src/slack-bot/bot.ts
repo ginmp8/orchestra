@@ -219,6 +219,15 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
       const r = await d.api.call('chat.update', sent);
       return void (await respond(r.ok ? { ok: true, result: { ts } } : { ok: false, error: slackErrorText('chat.update', r, sent) }));
     }
+    if (m.op === 'channel-name') {
+      // #1079: the écoute views name the place « #channel ».
+      const channel = String(m.body?.channel ?? '');
+      if (!/^[CG][A-Z0-9]+$/.test(channel)) return void (await respond({ ok: false, error: 'bad channel' }));
+      const sent = { channel };
+      const r = await d.api.call('conversations.info', sent);
+      const name = (r.channel as { name?: unknown } | undefined)?.name;
+      return void (await respond(r.ok && typeof name === 'string' ? { ok: true, result: name } : { ok: false, error: slackErrorText('conversations.info', r, sent) }));
+    }
     if (m.op === 'check-thread') {
       // #1075/#1076: can the bot hear this channel (joining a public one) and, for a thread, read it? Its answer says who « the bot » is
       // and which team the events will name.
