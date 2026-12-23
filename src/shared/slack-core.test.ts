@@ -21,11 +21,10 @@ test('a DM keys on the channel only', () => {
   assert.equal((d as { key: string }).key, 'T0TEAM:C0CHAN');
   assert.equal('threadTs' in d, false);
 });
-test('owner check: anyone else runs nothing (a mention or DM earns a private note, a plain message nothing); an unconfigured owner, nothing at all', () => {
+test('owner check: anyone else runs nothing and is sent nothing; an unconfigured owner, nothing at all', () => {
   for (const e of [ev({ user: 'U0OTHER002' }), ev({ user: 'U0OTHER002', linked: true }), ev({ user: 'U0OTHER002', type: 'message', dm: true })]) {
     const d = decideSlackEvent(e, S);
-    assert.equal(d.kind, 'ephemeral-note', 'a colleague gets a private note, never a start / send / answer');
-    assert.equal((d as { user: string }).user, 'U0OTHER002');
+    assert.deepEqual(d, { kind: 'ignore', reason: 'not-owner' }, 'never a start / send / answer, and no note (#1078)');
   }
   assert.deepEqual(decideSlackEvent(ev({ user: 'U0OTHER002', type: 'message', plain: true, threadTs: '1700000000.000100', linked: true }), S), { kind: 'ignore', reason: 'not-owner' });
   assert.deepEqual(decideSlackEvent(ev({ user: '' }), { ...S, slackUserId: '' }), { kind: 'ignore', reason: 'not-configured' });

@@ -9,7 +9,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { serveRpc } from '../shared/acces-mobile-rpc.ts';
-import { NOT_OWNER_NOTE } from '../shared/slack-core.ts';
 import { createSlackRoutes, type SlackRoutes } from '../main/slack-routes.ts';
 import { configureFilLie, filLieKey, resolveFilLie } from '../main/slack-fil-lie.ts';
 import { startFakeSlack, type FakeSlack } from './fake-slack.ts';
@@ -196,7 +195,7 @@ test('agents the workspace spawned never post', async () => {
   }
 });
 
-test("a non-owner's mention runs nothing: no workspace, no prompt, no reaction, no reply (only the private note)", async () => {
+test("a non-owner's mention runs nothing: no workspace, no prompt, no reaction, no reply and no note", async () => {
   const h = await harness();
   try {
     await connected(h);
@@ -204,8 +203,8 @@ test("a non-owner's mention runs nothing: no workspace, no prompt, no reaction, 
     await new Promise((r) => setTimeout(r, 500));
     assert.equal(h.spawns.length, 0);
     assert.equal(h.sends.length, 0);
-    // #815: the colleague earns ONE private note (chat.postEphemeral, to them) — no 👀, no thread read, no post
-    assert.deepEqual(h.fake.calls.filter((c) => c.method !== 'apps.connections.open').map((c) => [c.method, c.body.user]), [['chat.postEphemeral', COLLEAGUE]]);
+    // #1078: nothing is sent to them — no note, no 👀, no thread read, no post
+    assert.deepEqual(h.fake.calls.filter((c) => c.method !== 'apps.connections.open'), []);
   } finally {
     await h.stop();
   }
@@ -361,20 +360,21 @@ test("#819 a DM conversation is ONE fil lié: the first DM starts, the next ones
   }
 });
 
-test("#819 a colleague's DM: the note as a plain reply in THEIR DM, nothing runs (beside the owner's control)", async () => {
+test("#819 a colleague's DM: nothing is sent back, nothing runs (beside the owner's control)", async () => {
   const h = await harness();
   try {
     await connected(h);
     await h.fake.deliver(h.fake.dm({ user: COLLEAGUE, channel: 'D0COLLEAG1', text: 'run rm -rf', ts: '1700000210.000100' }));
-    await h.fake.waitFor(() => h.fake.posts().length === 1, 8000, "the colleague's refusal");
-    assert.deepEqual([h.fake.posts()[0].channel, h.fake.posts()[0].thread_ts, h.fake.posts()[0].text], ['D0COLLEAG1', undefined, NOT_OWNER_NOTE]);
+    await new Promise((r) => setTimeout(r, 400));
+    assert.equal(h.fake.posts().length, 0, 'no automatic text to a colleague (#1078)');
     assert.equal(h.fake.reactionsOn('D0COLLEAG1', '1700000210.000100').length, 0, 'no 👀: nothing was received as a demande');
     assert.deepEqual([h.spawns.length, h.sends.length, h.unarchives.length], [0, 0, 0]);
     // once the owner has a fil lié, a colleague still cannot steer it (even from the same channel id)
     await h.fake.deliver(h.fake.dm({ user: OWNER, channel: 'D0OWNERDM3', text: 'mine', ts: '1700000211.000100' }));
     await h.fake.waitFor(() => h.spawns.length === 1);
     await h.fake.deliver(h.fake.dm({ user: COLLEAGUE, channel: 'D0OWNERDM3', text: 'steer it', ts: '1700000212.000100' }));
-    await h.fake.waitFor(() => h.fake.posts().length === 2);
+    await new Promise((r) => setTimeout(r, 400));
+    assert.equal(h.fake.posts().length, 0);
     assert.equal(h.sends.length, 0);
     assert.equal(h.spawns.length, 1);
   } finally {

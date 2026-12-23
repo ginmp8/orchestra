@@ -31,7 +31,7 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
   let botUserId: string | undefined;
 
   /** #1075: `channel:ts` → did an écoute take it? (a redelivery, or the `app_mention` + `message` pair of one message, is offered once) */
-  const offered = new Map<string, Promise<boolean>>();
+  const offered = new Map<string, Promise<void>>();
 
   const react = async (method: 'reactions.add' | 'reactions.remove', name: string, channel: string, ts: string): Promise<void> => {
     const r = await d.api.call(method, { name, channel, timestamp: ts });
@@ -57,32 +57,29 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
   }
 
   /** #1075: every message the bot sees is offered to main's écoutes (main decides who it wakes); one an écoute takes gets 👀. */
-  function offerToEcoutes(payload: unknown): Promise<boolean> {
+  function offerToEcoutes(payload: unknown): Promise<void> {
     const m = slackListenedMessageFrom(payload);
-    if (!m) return Promise.resolve(false);
+    if (!m) return Promise.resolve();
     const id = `${m.channel}:${m.ts}`;
-    let listened = offered.get(id);
-    if (!listened) {
-      listened = withBotUser(m).then((heard) => d.rpc.call('/slack/ecoute', { ...heard })).then(
+    let done = offered.get(id);
+    if (!done) {
+      done = withBotUser(m).then((heard) => d.rpc.call('/slack/ecoute', { ...heard })).then(
         async (r) => {
-          const answer = r as { taken?: boolean; listened?: boolean } | undefined;
-          if (answer?.taken === true) await react('reactions.add', 'eyes', m.channel, m.ts);
-          return answer?.listened === true;
+          if ((r as { taken?: boolean } | undefined)?.taken === true) await react('reactions.add', 'eyes', m.channel, m.ts);
         },
         (e) => {
           offered.delete(id); // main did not answer: a redelivery asks again
           d.log(`écoute offer failed: ${e instanceof Error ? e.message : String(e)}`);
-          return false;
         },
       );
-      offered.set(id, listened);
+      offered.set(id, done);
       if (offered.size > SEEN_MAX) offered.delete(offered.keys().next().value as string);
     }
-    return listened;
+    return done;
   }
 
   async function onEvent(payload: unknown): Promise<void> {
-    const listened = await offerToEcoutes(payload);
+    await offerToEcoutes(payload);
     // A group DM mention is read out of `message.mpim`, which needs the bot's own id (asked once; without it the message is dropped).
     if (!botUserId && isGroupDmPayload(payload)) {
       const who = await d.api.call('auth.test', {});
@@ -103,25 +100,13 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
     // anywhere, 👀 included.
     let linked = false;
     if (ev.user === settings.slackUserId) {
-      const looked = (await d.rpc.call('/slack/lookup', { key: eventKey(ev) })) as { linked?: boolean };
-      linked = looked?.linked === true;
+      const looked = (await d.rpc.call('/slack/lookup', { key: eventKey(ev) })) as { linked?: boolean; listener?: boolean };
+      // #1078: a MENTION in a thread one workspace listens to is a later demande of it (main links the thread); a plain message is not.
+      linked = looked?.linked === true || (looked?.listener === true && !ev.plain && !ev.dm);
     }
     const decision = decideSlackEvent({ ...ev, linked }, settings);
     if (decision.kind === 'ignore') {
       if (decision.reason !== 'not-owner' && decision.reason !== 'not-linked') d.log(`event ignored: ${decision.reason}`);
-      return;
-    }
-    // A colleague's mention runs nothing and earns a private note (#815: only they see it); a colleague's DM gets the note
-    // as a plain reply in THEIR DM (#819): their own conversation with the bot, nobody else sees it.
-    if (decision.kind === 'ephemeral-note') {
-      if (listened) return; // #1075: an awaited person, seen (👀) — « your message ran nothing » would be wrong
-      if (ev.dm) {
-        const r = await d.api.call('chat.postMessage', { channel: decision.channel, text: decision.note, unfurl_links: false, unfurl_media: false });
-        if (!r.ok) d.log(`chat.postMessage (dm refusal): ${r.error ?? 'failed'}`);
-      } else {
-        const r = await d.api.call('chat.postEphemeral', { channel: decision.channel, user: decision.user, text: decision.note, ...(decision.threadTs ? { thread_ts: decision.threadTs } : {}) });
-        if (!r.ok) d.log(`chat.postEphemeral: ${r.error ?? 'failed'}`);
-      }
       return;
     }
     if (decision.kind === 'answer') {

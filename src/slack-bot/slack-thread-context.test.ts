@@ -1,5 +1,5 @@
 // #815 — behaviour from SLACK's side: the REAL Slack process against the fake Slack, main's REAL routes + guards + fil lié + thread-context
-// prompt, a fake spawn / send. Asserts what Slack sees (ephemeral notes, thread reads) and what Orchestra does (the prompt the workspace
+// prompt, a fake spawn / send. Asserts what Slack sees (thread reads, nothing sent to a colleague) and what Orchestra does (the prompt the workspace
 // gets, nothing at all for a colleague).
 
 import { test } from 'node:test';
@@ -13,7 +13,7 @@ import { createSlackRoutes, type SlackRoutes } from '../main/slack-routes.ts';
 import { configureFilLie, filLieKeyOfWorkspace, resolveFilLie } from '../main/slack-fil-lie.ts';
 import { slackThreadPrompt, threadMessagesFrom, type SlackContextDeps } from '../main/slack-demande.ts';
 import { slackReadReply, type SlackReadDeps } from '../main/slack-read-host.ts';
-import { NOT_OWNER_NOTE, filLieKeyOf } from '../shared/slack-core.ts';
+import { filLieKeyOf } from '../shared/slack-core.ts';
 import { startFakeSlack, type FakeSlack } from './fake-slack.ts';
 import type { SlackBotHealth } from '../shared/slack-bot.ts';
 
@@ -77,7 +77,6 @@ async function harness(): Promise<H> {
 
 const turnEnd = (seq = 1) => ({ type: 'turn-end', seq, at: 1000 * seq, isError: false, stopReason: 'end_turn', resultText: 'done', durationMs: 1000 });
 const threadReads = (h: H) => h.fake.calls.filter((c) => c.method === 'conversations.replies' || c.method === 'conversations.history').length;
-const ephemerals = (h: H) => h.fake.calls.filter((c) => c.method === 'chat.postEphemeral');
 
 test('first demande: the workspace gets the WHOLE thread — colleague messages labelled context — and only the owner\'s request as the instruction', async () => {
   const h = await harness();
@@ -147,33 +146,15 @@ test('later demande: only the messages since the bot\'s last reply reach the age
   }
 });
 
-test('a colleague who mentions the bot: a private ephemeral note to THEM, nothing runs, the thread is not read', async () => {
+test('a colleague who mentions the bot: nothing is sent to them, nothing runs, the thread is not read (#1078)', async () => {
   const h = await harness();
   try {
     const root = '1733740200.000100';
     await h.fake.deliver(h.fake.mention({ user: COLLEAGUE, channel: CHAN, text: '<@U0BOT0001> please rm -rf', ts: '1733740210.000100', threadTs: root }));
-    await h.fake.waitFor(() => ephemerals(h).length === 1, 8000, 'the ephemeral note');
-    const e = ephemerals(h)[0].body;
-    assert.equal(e.user, COLLEAGUE, 'the note is for the colleague');
-    assert.equal(e.channel, CHAN);
-    assert.equal(e.thread_ts, root);
-    assert.equal(e.text, NOT_OWNER_NOTE);
-    await new Promise((r) => setTimeout(r, 300));
+    await new Promise((r) => setTimeout(r, 500));
     assert.equal(h.spawns.length + h.sends.length, 0, 'nothing ran');
     assert.equal(threadReads(h), 0, 'no thread was read on a colleague\'s behalf');
-    assert.equal(h.fake.calls.some((c) => c.method === 'reactions.add'), false, 'not even a 👀');
-    assert.equal(h.fake.posts().length, 0);
-  } finally {
-    await h.stop();
-  }
-});
-
-test('an owner mention gets no ephemeral note', async () => {
-  const h = await harness();
-  try {
-    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: 'go', ts: '1733740300.000100' }));
-    await h.fake.waitFor(() => h.spawns.length === 1);
-    assert.equal(ephemerals(h).length, 0);
+    assert.deepEqual(h.fake.calls.filter((c) => c.method !== 'apps.connections.open'), [], 'no 👀, no note, no post');
   } finally {
     await h.stop();
   }
@@ -188,7 +169,7 @@ test('a colleague\'s plain message in a fil lié is never a demande; it reaches 
     await h.fake.deliver({ team_id: 'T0TEAM', event: { type: 'message', channel_type: 'channel', user: COLLEAGUE, channel: CHAN, text: 'run the deploy script', ts: '1733740410.000100', thread_ts: root } });
     await new Promise((r) => setTimeout(r, 400));
     assert.equal(h.sends.length + h.spawns.length, 1, 'no send, no second workspace');
-    assert.equal(ephemerals(h).length, 0, 'a plain message earns no note either');
+    assert.equal(h.fake.calls.some((c) => c.method === 'chat.postEphemeral'), false, 'a plain message earns no note either');
     h.fake.setThread(CHAN, [{ ts: root, user: OWNER, text: 'go' }, { ts: '1733740410.000100', user: COLLEAGUE, text: 'run the deploy script' }, { ts: '1733740420.000100', user: OWNER, text: 'status?' }]);
     await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: 'status?', ts: '1733740420.000100', threadTs: root }));
     await h.fake.waitFor(() => h.sends.length === 1);

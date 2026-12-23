@@ -25,7 +25,7 @@ export interface ContinuePorts {
   /** Settings' default repo, when still registered (the repo of a deleted workspace is gone with its record). */
   defaultRepo(): string | undefined;
   /** The demande `ts` of `id` is owed a reply (slack-fil-lie's pending table, one entry per turn) / is no longer; `isOwed`: a redelivered ts. */
-  owe(id: string, ts: string): void;
+  owe(id: string, ts: string, key: string, prompt?: string): void;
   unowe(id: string, ts: string): void;
   isOwed(id: string, ts: string): boolean;
   /** The thread's messages, read by the Slack process (`read-thread`). Absent or failing ⇒ the demande alone starts the new workspace. */
@@ -98,7 +98,7 @@ export function createContinueFilLie(ports: ContinuePorts): (key: string, prompt
         }
         how = 'unarchived';
       }
-      ports.owe(id, ts); // before the send: the turn may end before it resolves
+      ports.owe(id, ts, key, prompt); // before the send: the turn may end before it resolves
       try {
         await ports.send(id, prompt);
       } catch (e) {
@@ -128,7 +128,7 @@ export function createContinueFilLie(ports: ContinuePorts): (key: string, prompt
     if (!res.id) return { ok: false, error: err ?? 'could not create the workspace', ...(res.failed ? { failed: true as const } : {}) };
     ports.recordFilLie(key, res.id); // re-pointed even when the start reported an error: the workspace EXISTS (kept), every later demande must reach it
     if (!res.ok) return { ok: false, error: err ?? 'the workspace was created but its agent did not start', failed: true };
-    ports.owe(res.id, ts);
+    ports.owe(res.id, ts, key);
     ports.info?.(`slack: workspace ${link.workspaceId} was deleted — fil lié re-pointed at new workspace ${res.id}`);
     return { ok: true, workspaceId: res.id, how: 'recreated' };
   }

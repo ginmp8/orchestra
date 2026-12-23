@@ -26,7 +26,7 @@ export const HOST_HOOK_SCRIPTS: readonly string[] = [
   'rename-instruction.sh', 'orchestra-hook.sh', 'comms-resurface.sh', 'inbox-instruction.sh', 'orchestrator-instruction.sh',
   'orchestrator-guard.sh', 'home-root-guard.sh', 'role-guard.sh', 'tmp-guard.sh', 'subagent-model-guard.sh',
   'self-modify-instruction.sh', 'bus-switches-instruction.sh', 'bloc-html-instruction.sh', 'slack-fil-lie-instruction.sh',
-  'fieldguide-instruction.sh',
+  'fieldguide-instruction.sh', 'slack-ecoute-rules.sh',
   // written by earlier builds, still on disk in an old worktree
   'spawn-instruction.sh', 'comms-instruction.sh', 'repo-routes-instruction.sh', 'spawn-resurface.sh', 'link-instruction.sh',
 ];

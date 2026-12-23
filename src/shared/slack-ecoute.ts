@@ -2,6 +2,7 @@
 // awaited, a thread link read, and the wake turn's text (built and read back). Electron-free, I/O-free.
 
 import { cleanName, compareTs, fenceFor, isSlackTs, replaceMentions, sharedTextOf } from './slack-thread-prompt.ts';
+import { slackEcouteRules } from './slack-ecoute-rules.ts';
 
 export interface SlackAwaited {
   id: string;
@@ -206,6 +207,7 @@ export function buildSlackEcoutePrompt(ecoute: SlackEcoute, messages: SlackEcout
     parts.push(`${ITEM_HEADING}\nauthor: ${oneLine(m.author)}\nplace: ${oneLine(m.place)}\nts: ${m.ts} · ${isoOf(m.ts)}\n${f}text\n${body}${clipped ? '\n[… message clipped]' : ''}\n${f}`);
   }
   parts.push(`The écoute stays open. Close it when you have what you need: \`orchestra slack close ${ecoute.id}\`.`);
+  parts.push(slackEcouteRules(ecoute)); // #1078: after the items, which parseSlackEcoutePrompt reads
   return parts.join('\n\n');
 }
 

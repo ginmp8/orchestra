@@ -10,8 +10,10 @@ export interface SlackEditDeps {
   verify(id: string, key: string): 'ok' | 'superseded' | 'unregistered';
   isLiveWorkspace(id: string): boolean;
   filLieKeyOf(workspaceId: string): string | undefined;
+  /** #1078: the workspace has an open écoute Slack. */
+  listens?(workspaceId: string): boolean;
   /** Edit the message (refuses a ts the workspace did not post, the feature off, the Slack process down). */
-  edit(workspaceId: string, ts: string, text: string): Promise<{ ok: true } | { ok: false; error: string }>;
+  edit(workspaceId: string, ts: string, text: string, to?: string): Promise<{ ok: true } | { ok: false; error: string }>;
 }
 
 export async function slackEditReply(msg: Record<string, unknown>, deps: SlackEditDeps): Promise<SlackEditReply> {
@@ -25,8 +27,9 @@ export async function slackEditReply(msg: Record<string, unknown>, deps: SlackEd
   const ts = typeof msg.ts === 'string' ? msg.ts.trim() : '';
   if (!ts) return { ok: false, code: 'bad-request', error: 'which message? pass the ts `orchestra slack reply` printed after "posted"' };
   if (typeof msg.text !== 'string' || !msg.text.trim()) return { ok: false, code: 'bad-request', error: 'nothing to post: the text is empty' };
-  if (!deps.filLieKeyOf(id)) return { ok: false, code: 'no-fil-lie', error: 'this workspace is not linked to a Slack thread — only the workspace a Slack demande started can edit there' };
-  const r = await deps.edit(id, ts, msg.text);
+  if (!deps.filLieKeyOf(id) && !deps.listens?.(id)) return { ok: false, code: 'no-fil-lie', error: 'this workspace is not linked to a Slack thread — only the workspace a Slack demande started can edit there' };
+  const to = typeof msg.to === 'string' && msg.to.trim() ? msg.to.trim() : undefined;
+  const r = await deps.edit(id, ts, msg.text, to);
   return r.ok ? r : { ok: false, code: 'unavailable', error: r.error };
 }
 

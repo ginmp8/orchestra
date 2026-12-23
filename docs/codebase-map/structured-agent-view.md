@@ -208,6 +208,11 @@ recovers the one provable case immediately. Rig:
 `scripts/wedge90-rigs/upstream-cause.mjs` enumerates the wedge CLASS (which SDK
 messages abandon a turn without a `result`, WEDGE vs SELF-RECOVER).
 
+**Another turn's `result` does not release it (#1078).** A turn the CLI starts itself (task notification, cron) ends on its own `result`, naming no sent message
+(`user_message_uuid(s)`, measured on claude 2.1.355); with a turn already handed over behind it, `consume()` keeps the gate and that turn's pending copy
+(`resultEndsAnotherTurn`, `shared/session-wedge.ts`; `sdkCliTurn` reads true for it). A queued message folded into the CLI turn is named, so it releases.
+A prompt the interrupt cancels inside the CLI (`cancelled` on the receipt, Escape or Pause) gets no `result` at all: `releaseCancelledTurn` releases its gate and drops its pending copy.
+
 **Remote Control (parity with Claude Code's `/remote-control`).** The structured
 view carries a Remote Control toggle in the deck bar
 (`components/agent/RemoteControl.tsx`) that connects the session to Anthropic's

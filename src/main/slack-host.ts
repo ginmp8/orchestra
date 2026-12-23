@@ -15,13 +15,13 @@ import { CLOSE_INHERITED_FDS } from '../shared/acces-mobile';
 import { projectSlackRepos } from '../shared/slack-repo';
 import { createSlackRoutes, type SlackRoutes, type SlackRoutesDeps } from './slack-routes';
 import { configureFilLie, filLieKeyOfWorkspace } from './slack-fil-lie';
+import { configureSlackEcoutes, listSlackEcoutes } from './slack-ecoute';
 import { slackThreadPrompt, threadMessagesFrom, type SlackContextDeps } from './slack-demande';
 import { setSlackReadDeps } from './slack-read-host';
 import { setSlackReplyDeps } from './slack-reply-host';
 import { setSlackEditDeps } from './slack-edit-host';
 import { setSlackListenDeps, type SlackThreadCheck } from './slack-ecoute-host';
 import { configureSlackEcouteTurn } from './slack-ecoute-turn';
-import { configureSlackEcoutes } from './slack-ecoute';
 import { recordEmploi } from './feature-store';
 import { pauseRefusalById } from './pause-gate';
 import { wakeHeldForMemory } from './admission-wake';
@@ -35,7 +35,7 @@ import { slackTokenVerdict } from '../shared/host-sidecars';
 import { dispatchSpawnRequest, unarchiveWorkspace } from './workspaces';
 import type { AgentEvent } from '../shared/types';
 import { noteClientsChanged } from './host-clients';
-import { sdkAnswerAskUserQuestion, sdkAnswerPermission, sdkLiveAnswerables, sdkParkedByWorkspace, sdkSend, sdkLastTurnInput, sdkRunningTurn, sdkWakeUntilStarted } from './agent-sdk';
+import { sdkAnswerAskUserQuestion, sdkAnswerPermission, sdkLiveAnswerables, sdkParkedByWorkspace, sdkSend, sdkCliTurn, sdkQueuedTexts, sdkLastTurnInput, sdkRunningTurn, sdkWakeUntilStarted } from './agent-sdk';
 import {
   patchSlackBotSettings,
   redactSlackTokens,
@@ -122,7 +122,7 @@ export function askSlackProcess(op: string, body: Record<string, unknown>, timeo
 let questions: SlackQuestionBridge | null = null;
 function getQuestions(): SlackQuestionBridge {
   questions ??= createSlackQuestionBridge({
-    filLieKeyOf: filLieKeyOfWorkspace,
+    filLieKeyOf: (id) => getRoutes().askKey(id),
     postInThread: async (key, text) => void getRoutes().postNote(key, text),
     ownerAllows: (op) => {
       const s = settings();
@@ -159,7 +159,8 @@ function registerSlackRead(): void {
       const ws = store.getWorkspace(id);
       return !!ws && !ws.archived;
     },
-    filLieKeyOf: filLieKeyOfWorkspace,
+    // #1078: with several linked threads, `slack read` reads the one the current demande came from.
+    filLieKeyOf: (id) => getRoutes().askKey(id) ?? filLieKeyOfWorkspace(id),
     readThread: contextDeps.readThread,
     ownerId: () => (settings().enabled ? settings().slackUserId || undefined : undefined),
   });
@@ -179,7 +180,8 @@ function registerSlackReply(): void {
       return !!ws && !ws.archived;
     },
     filLieKeyOf: filLieKeyOfWorkspace,
-    post: (id, text) => getRoutes().postFromAgent(id, text),
+    listens: (id) => listSlackEcoutes(id).length > 0,
+    post: (id, text, to) => getRoutes().postFromAgent(id, text, to),
   });
 }
 
@@ -192,7 +194,8 @@ function registerSlackEdit(): void {
       return !!ws && !ws.archived;
     },
     filLieKeyOf: filLieKeyOfWorkspace,
-    edit: (id, ts, text) => getRoutes().editFromAgent(id, ts, text),
+    listens: (id) => listSlackEcoutes(id).length > 0,
+    edit: (id, ts, text, to) => getRoutes().editFromAgent(id, ts, text, to),
   });
 }
 
@@ -242,6 +245,8 @@ function getRoutes(): SlackRoutes {
     send: async (id, text) => {
       await sdkSend(id, text, undefined, undefined, undefined, false, false, 'human');
     },
+    cliTurn: sdkCliTurn,
+    queuedInputs: sdkQueuedTexts,
     workspaceState: (id) => {
       const ws = store.getWorkspace(id);
       return !ws ? 'gone' : ws.archived ? 'archived' : 'live';

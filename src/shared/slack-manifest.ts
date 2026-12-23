@@ -10,7 +10,6 @@ export const SLACK_METHOD_SCOPES: Readonly<Record<string, readonly string[]>> = 
   'reactions.add': ['reactions:write'],
   'reactions.remove': ['reactions:write'],
   'chat.postMessage': ['chat:write'],
-  'chat.postEphemeral': ['chat:write'],
   'chat.update': ['chat:write'],
   'conversations.history': ['channels:history', 'groups:history', 'im:history', 'mpim:history'],
   // An écoute in a public channel where the bot is absent (#1076).

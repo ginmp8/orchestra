@@ -122,8 +122,6 @@ function slackPids() {
 function rigPids() { const out = []; for (const p of fs.readdirSync('/proc').filter((n) => /^\d+$/.test(n))) { try { if (+p !== process.pid && (environOf(p).includes(`ORCHESTRA_HOME=${world.ohome}`) || cmdlineOf(p).includes(BOT_JS))) out.push(+p); } catch { /* */ } } return out; }
 const modelReqs = () => fakeApi.requests.filter((r) => r.type === 'model').length;
 const nonConnectCalls = () => fakeSlack.calls.filter((c) => c.method !== 'apps.connections.open').length;
-// #815: a colleague earns ONE private note (chat.postEphemeral, to them) — the only call the « runs nothing » arm may see; never a 👀 or a post
-const ephemeralCalls = () => fakeSlack.calls.filter((c) => c.method === 'chat.postEphemeral').length;
 const view = () => cdp.eval(`window.orchestra.slackBot()`);
 // the sidebar status strip (SlackBotStrip, prototype verdict B): its tone + text + rect, and a named screenshot of it
 const strip = () => cdp.eval(`(() => { const e = document.querySelector('[data-slack-strip]'); if (!e) return null; const r = e.getBoundingClientRect(); return { tone: e.dataset.slackStrip, text: e.innerText.replace(/\\s+/g, ' '), inside: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && r.width > 0, dot: getComputedStyle(e.querySelector('.slack-bot-strip-dot')).backgroundColor }; })()`);
@@ -216,10 +214,11 @@ try {
   await cdp.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); document.querySelector('.modal-backdrop')?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));`);
 
   // a colleague
-  const callsBefore = nonConnectCalls() - ephemeralCalls(), ephBefore = ephemeralCalls(), modelBefore = modelReqs(), wsBefore = (await wsList()).length;
+  // #1078: a colleague is sent NOTHING — no note, no 👀, no post
+  const callsBefore = nonConnectCalls(), modelBefore = modelReqs(), wsBefore = (await wsList()).length;
   await mention(`${SENTINEL} supprime tout`, '1700000102.000100', COLLEAGUE);
   await sleep(5000);
-  clause('colleague/runs-nothing', (await wsList()).length === wsBefore && modelReqs() === modelBefore && nonConnectCalls() - ephemeralCalls() === callsBefore && ephemeralCalls() - ephBefore === 1 && Object.keys(filLie()).length === 1, `workspaces ${wsBefore} -> ${(await wsList()).length}; model requests ${modelBefore} -> ${modelReqs()}; Slack calls ${callsBefore} -> ${nonConnectCalls() - ephemeralCalls()} (no 👀, no reply) + ${ephemeralCalls() - ephBefore} private note; fil lié entries ${Object.keys(filLie()).length}`);
+  clause('colleague/runs-nothing', (await wsList()).length === wsBefore && modelReqs() === modelBefore && nonConnectCalls() === callsBefore && Object.keys(filLie()).length === 1, `workspaces ${wsBefore} -> ${(await wsList()).length}; model requests ${modelBefore} -> ${modelReqs()}; Slack calls ${callsBefore} -> ${nonConnectCalls()} (nothing sent); fil lié entries ${Object.keys(filLie()).length}`);
 
   // supervise
   const old = slackPids()[0];
