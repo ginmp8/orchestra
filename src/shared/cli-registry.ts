@@ -90,10 +90,18 @@ export const CLI_REGISTRY: readonly CliRegistryEntry[] = [
   e('workspace', 'create-orchestrator', 'createOrchestratorWorkspace', 'Create an orchestrator workspace (its own run)', { writes: true }),
   e('workspace', 'archive', 'archiveWorkspace', 'Archive a workspace and its subtree (kept, hidden, session stopped)', { writes: true, target: true }),
   e('workspace', 'unarchive', 'unarchiveWorkspace', 'Restore an archived workspace and its subtree', { writes: true, target: true }),
-  e('workspace', 'rename', 'renameBranch', 'Rename a workspace (pins the name like the sidebar rename)', {
+  e('workspace', 'rename', 'renameBranch', 'Rename a workspace (its git branch)', {
     writes: true,
     target: true,
     args: [{ name: 'name', type: 'string', required: true, positional: true }],
+  }),
+  e('workspace', 'name', 'setSpaceName', "Set the name the human reads (the git branch stays); only when the human asks", {
+    writes: true,
+    target: true,
+    args: [
+      { name: 'name', type: 'string', required: true, positional: true },
+      { name: 'ticket', type: 'string', required: false, positional: false, default: null },
+    ],
   }),
   e('workspace', 'reorder', 'reorderWorkspaces', 'Set the sidebar order: the listed workspaces, first to last', {
     writes: true,

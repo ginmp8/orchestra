@@ -9,6 +9,7 @@ import './vague-endormie.css';
 import './boucle-phase.css';
 // Orca-style sidebar (layout C, 2026-10-31) — overrides styles.css's older sidebar rules.
 import './sidebar-orca.css';
+import './space-name.css';
 // Structured agent-view styles — three cascade layers, LAST WINS:
 //   1. agent-view-defaults.css   (A3) component structural defaults
 //   2. agent-view-structure.css  (A2) layout / DOM scaffolding

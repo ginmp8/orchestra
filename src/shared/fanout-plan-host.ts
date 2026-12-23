@@ -157,7 +157,7 @@ export interface PlanHostDeps {
   /** #682 — a read-only checkout of each target repo at the run's target, made BEFORE the plan agent is spawned, so its brief names real paths and it can read the code the tickets name. Absent = the agent reads its working directory. A throw ends the call `[plan-checkout-failed]`. */
   checkouts?: (i: { run: string; repos: string[]; target: string }) => Promise<PlanCheckout[]>;
   /** The agent spawn route: the role table pins the explorer role from the `explo-` prefix. */
-  spawn: (i: { from?: string; name: string; task: string; repoPath?: string }) => Promise<{ ok: boolean; id?: string; error?: string }>;
+  spawn: (i: { from?: string; name: string; task: string; repoPath?: string; ticket?: string }) => Promise<{ ok: boolean; id?: string; error?: string }>;
   /** Did the host vouch `id` with this session key (the live session of that workspace)? Absent = nobody is vouched and the op is refused. */
   vouches?: (id: string, key: string | undefined) => boolean;
   /** #629 — archive a workspace (the app's `archiveWorkspace`): the plan agent is released once its plan is accepted. Absent = `plan-release` is not wired. */

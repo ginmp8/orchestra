@@ -85,7 +85,7 @@ const liveBefore = liveFingerprint();
 
 // ── world ──
 const CHILD = 'SPAWN-NAME-CHILD-SENTINEL-1a2b', CHILD2 = 'SPAWN-NAME-CHILD-SECOND-3c4d', CHILD3 = 'SPAWN-NAME-CHILD-THIRD-5e6f', CTL = 'SPAWN-NAME-CONTROL-SENTINEL-7a8b';
-const fakeApi = await startFakeApi({ markers: { nudge: 'Rename it NOW', refine: 'REFINE the branch name', autoBranch: 'auto-generated branch', child: CHILD, child2: CHILD2, child3: CHILD3, ctl: CTL }, reply: () => ({ text: 'ok' }) });
+const fakeApi = await startFakeApi({ markers: { nudge: 'Name it NOW', refine: 'REFINE the branch name', autoBranch: 'auto-generated branch', child: CHILD, child2: CHILD2, child3: CHILD3, ctl: CTL }, reply: () => ({ text: 'ok' }) });
 const world = (() => {
   const d = path.join(RIG_DIR, 'world');
   const fakeHome = path.join(d, 'home'), ohome = path.join(d, 'oh'), cfg = path.join(d, 'cfg'), repo = path.join(d, 'repo-nom'), wt = path.join(d, 'wt-ops');

@@ -177,6 +177,22 @@ test('spawn: a QUOTED multi-word task is one argument and still accepted (the co
   assert.equal(r.seen[0].body.task, 'do a thing with spaces');
 });
 
+test('--space-name and --ticket travel beside the branch name; a bad one is refused before the socket', needsBuild, (t) => {
+  const home = freshHome(t);
+  const base = ['spawn', '--name', 'impl-x-1', '--task', 't'];
+  const r = viaStub(home, [...base, '--space-name', '  Export   comptable ', '--ticket', 'NMC-1'], { ok: true, id: 'ws-new', branch: 'impl-x-1' });
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(r.seen[0].body.name, 'impl-x-1');
+  assert.equal(r.seen[0].body.spaceName, 'Export comptable');
+  assert.equal(r.seen[0].body.ticket, 'NMC-1');
+  const none = viaStub(home, base, { ok: true, id: 'ws-new', branch: 'impl-x-1' });
+  assert.equal('spaceName' in none.seen[0].body || 'ticket' in none.seen[0].body, false, 'absent = not sent');
+  const long = viaStub(home, [...base, '--space-name', 'x'.repeat(41)], { ok: true });
+  assert.equal(long.code, 1);
+  assert.match(long.stderr, /41 characters long \(40 max\)/);
+  assert.deepEqual(long.seen, []);
+});
+
 test('spawn without --task prints the usage line with --name first (the usage a refused caller reads)', needsBuild, (t) => {
   const home = freshHome(t);
   const r = viaStub(home, ['spawn', '--name', 'impl-x-1'], { ok: true });

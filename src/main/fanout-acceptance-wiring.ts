@@ -18,6 +18,9 @@ import path from 'node:path';
 import { ensureTicketBranch } from '../shared/fanout-ticket-branch.ts';
 import { sessionKeys } from './session-identity-host.ts';
 import { idleClockOf } from './idle-clock.ts';
+import { PLAN_AGENT_PREFIX } from '../shared/fanout-plan-brief.ts';
+import { planArchiveFile } from '../shared/fanout-plan-host.ts';
+import { parsePlanNames } from '../shared/noagent-pane.ts';
 import { archiveWorkspace, dispatchAgentSpawnRequest, installOrchestraHooks, resolveWaveRunId } from './workspaces';
 import { sdkGateProbe, sdkTurnClock, transcriptDirOfWorkspace } from './agent-sdk';
 import { sdkHasBackgroundTasks, sdkStartAndDeliver } from './sdk-delivery';
@@ -50,6 +53,16 @@ async function workingByNow(id: string): Promise<'process' | null> {
   return null;
 }
 
+/** What the sidebar reads on an agent of the loop: its ticket, and the short name the plan gave that ticket. */
+function loopNaming(run: string | undefined, name: string, ticket: string | undefined): { spaceName?: string; ticket?: string } {
+  if (name.startsWith(PLAN_AGENT_PREFIX)) return { spaceName: 'Découper la vague' };
+  if (!run || !ticket) return {};
+  let text = '';
+  try { text = fs.readFileSync(planArchiveFile(orchestraHome(), run), 'utf8'); } catch { /* a run launched from a ticket list has no plan */ }
+  const spaceName = parsePlanNames(text)[ticket];
+  return { ticket, ...(spaceName ? { spaceName } : {}) };
+}
+
 const productionDeps: AcceptanceHostDeps = {
   get home() { return orchestraHome(); },
   now: () => new Date().toISOString(),
@@ -61,7 +74,7 @@ const productionDeps: AcceptanceHostDeps = {
   },
   // The role table does the rest: the `accept-` prefix pins the model (Opus 5.5) and freezes spawnRole='acceptor' (#465/#489).
   spawn: async (i) => {
-    const r = await dispatchAgentSpawnRequest({ from: i.from, repoPath: i.repoPath, task: i.task, agent: 'claude', name: i.name });
+    const r = await dispatchAgentSpawnRequest({ from: i.from, repoPath: i.repoPath, task: i.task, agent: 'claude', name: i.name, ...loopNaming(i.from, i.name, i.ticket) });
     return { ok: r.ok, id: r.id, error: r.error };
   },
   verifyCaller: (id, key) => sessionKeys().verify(id, key), // #588: `op: review` is re-proved here, not only by the CLI
@@ -94,7 +107,7 @@ const productionDeps: AcceptanceHostDeps = {
   // #587 PR B: `fanout start` — the implementer spawn (the one `impl-` door of a seatRecords run), and liveness = the workspace exists and is not archived
   implementerLive: (id) => { const w = store.getWorkspace(id); return !!w && !w.archived; },
   spawnImplementer: async (i) => {
-    const r = await dispatchAgentSpawnRequest({ from: i.from, repoPath: i.repoPath, task: i.task, agent: 'claude', name: i.name, ...(i.baseBranch ? { baseBranch: i.baseBranch } : {}), ...(i.reuseBranch ? { reuseBranch: true } : {}) }, { viaFanoutStart: true });
+    const r = await dispatchAgentSpawnRequest({ from: i.from, repoPath: i.repoPath, task: i.task, agent: 'claude', name: i.name, ...loopNaming(i.from, i.name, i.ticket), ...(i.baseBranch ? { baseBranch: i.baseBranch } : {}), ...(i.reuseBranch ? { reuseBranch: true } : {}) }, { viaFanoutStart: true });
     return { ok: r.ok, id: r.id, branch: r.branch, held: r.held, error: r.error };
   },
   vouches: (id, key) => !!key && sessionKeys().verify(id, key) === 'ok',

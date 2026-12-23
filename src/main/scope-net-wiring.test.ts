@@ -99,7 +99,7 @@ test('W9 (D-pick B) the Resources page hands the room to the chip, to the MEM to
   const view = src('../renderer/components/ResourcesView.tsx');
   assert.ok(live(view, '<SessionChips sessions={row.sessions} containers={row.containers} reliquats={row.reliquats} browsers={browsers} room={row.room} browser={row.browser} />'));
   assert.ok(live(view, '<CapBar cap={row.cap} levels={capLevels} room={row.room} />'));
-  assert.ok(live(view, "capLine={capSummaryLine(rows.map((r) => ({ key: r.key, name: r.ws ? r.ws.branch : r.fallbackName, cap: r.cap, room: r.room })))}"));
+  assert.ok(live(view, "capLine={capSummaryLine(rows.map((r) => ({ key: r.key, name: r.ws ? spaceLabel(r.ws) : r.fallbackName, cap: r.cap, room: r.room })))}"));
   assert.match(view, /\{roomChip && \(\s*<span className=\{`res-chip room tone-\$\{roomChip\.tone\}`\} data-res-room=\{room\?\.pct\} data-res-room-tone=\{roomChip\.tone\} title=\{roomChip\.title\}>/);
   assert.ok(live(src('../renderer/components/CapBar.tsx'), 'const tip = capTooltip(cap, levels, room); // #343: the tooltip also says how close keeper + CLI are to the room'));
 });

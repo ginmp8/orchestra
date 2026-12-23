@@ -221,7 +221,7 @@ function TicketTimeline({ rows, timing, end, running }: { rows: BoardRow[]; timi
 }
 
 export function NoAgentPane({ workspaceId, isActive }: { workspaceId: string; isActive: boolean }) {
-  const name = useStore((s) => s.workspaces.find((w) => w.id === workspaceId)?.name ?? '');
+  const name = useStore((s) => { const w = s.workspaces.find((x) => x.id === workspaceId); return w ? w.spaceName ?? w.name : ''; });
   const [data, setData] = useState<NoAgentPaneData | null>(null);
   const [failed, setFailed] = useState(false);
 

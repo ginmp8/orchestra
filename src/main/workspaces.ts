@@ -156,6 +156,7 @@ import {
 import { resolveSpawnRoleDefaults } from '../shared/fleet-roles.ts';
 import { loadRoleConfig } from './fleet-roles-config.ts';
 import { formerBranchPatch } from '../shared/former-branch.ts';
+import { SPACE_NAME_MAX, TICKET_ID_SHAPE, checkSpaceName } from '../shared/space-name.ts';
 import { syncAccountInheritance } from './account-inherit';
 import { sameDir } from './same-dir.ts';
 import { moveProjectTranscripts, type MoveReport } from './transcript-move.ts';
@@ -361,7 +362,7 @@ export async function createWorkspace(
   defaultKind: ModelDefaultKind = 'workspace',
   /** #382: `namedBy` = the id of the agent that NAMED this workspace at `orchestra spawn --name` (→ `namedByParent`). Absent → today's record.
    *  `exactName` = the agent route: when the requested name and all its suffixes are taken, REFUSE instead of falling back to a random branch. */
-  naming?: { namedBy?: string; exactName?: boolean; /** #587 PR B: a respawn on the ticket's branch — the requested name IS the existing branch (no suffix pick). Set only by `fanout start`. */ reuseBranch?: boolean; /** #612: a no-agent workspace — `orchestra workspace spawn --no-agent --run-command`. Main-side only (never a renderer field). */ noAgent?: { runCommand: string }; /** #850: a Slack demande's workspace (a fil lié) — carries the `orchestra slack reply` session notice from its first start. */ slackFilLie?: boolean },
+  naming?: { spaceName?: string; ticket?: string; namedBy?: string; exactName?: boolean; /** #587 PR B: a respawn on the ticket's branch — the requested name IS the existing branch (no suffix pick). Set only by `fanout start`. */ reuseBranch?: boolean; /** #612: a no-agent workspace — `orchestra workspace spawn --no-agent --run-command`. Main-side only (never a renderer field). */ noAgent?: { runCommand: string }; /** #850: a Slack demande's workspace (a fil lié) — carries the `orchestra slack reply` session notice from its first start. */ slackFilLie?: boolean },
   /** #401: asks the agent spawn route which profil navigateur this workspace inherits. Called SYNCHRONOUSLY at the record build — after the worktree
    *  exists (the slow part), with no `await` before the first upsert — so a human detach / switch of the parent meanwhile is honoured. Deliberately not
    *  a {@link CreateWorkspaceInput} field: that type crosses the renderer IPC. */
@@ -461,6 +462,8 @@ export async function createWorkspace(
     agent,
     lastTask: input.task,
     ...initialNaming({ namedBy: naming?.namedBy, ...(naming?.exactName ? { spawnName: branch } : {}) }), // #489: the agent route (exactName) freezes the name's role
+    ...(naming?.spaceName ? { spaceName: naming.spaceName } : {}),
+    ...(naming?.ticket ? { ticket: naming.ticket } : {}),
     // Pin the repo's currently-assigned account at creation. The agent's
     // conversation will live in that account's CLAUDE_CONFIG_DIR, so the
     // workspace must keep using it even if the repo's account changes later.
@@ -1238,9 +1241,25 @@ export async function renameWorkspaceBranch(
   return updated;
 }
 
+/** Write the nom d'espace (the sidebar's edit, `orchestra workspace name`, the first rename). The branch is not touched. */
+export async function setSpaceName(id: string, raw: string, /** null / absent = its ticket stays; 'none' = it has none */ ticket?: string | null): Promise<Workspace> {
+  const checked = checkSpaceName(raw);
+  if (!checked.ok) throw new Error(checked.error);
+  if (ticket && !TICKET_ID_SHAPE.test(ticket)) throw new Error(`"${ticket}" is not a ticket id (e.g. NMC-8131 or 1045)`);
+  const ws = store.getWorkspace(id);
+  if (!ws) throw new Error('workspace not found');
+  const next = ticket === 'none' ? undefined : ticket || ws.ticket;
+  if (ws.spaceName === checked.name && ws.ticket === next) return ws;
+  const updated: Workspace = { ...ws, spaceName: checked.name, ticket: next };
+  await store.upsertWorkspace(updated);
+  platform.broadcast('workspace:update', updated);
+  return updated;
+}
+
 export interface RenameResult {
   ok: boolean;
   branch?: string;
+  spaceName?: string;
   error?: string;
 }
 
@@ -1256,6 +1275,8 @@ export async function dispatchRenameRequest(
   id: string,
   rawNewBranch: string,
   from?: string,
+  /** `--space-name`: written only while the workspace has none (the name never moves by itself; `workspace name` is the human's word). */
+  rawSpaceName?: string,
 ): Promise<RenameResult> {
   const ws = store.getWorkspace(id);
   if (!ws || ws.archived) return { ok: false, error: 'unknown workspace' };
@@ -1267,6 +1288,8 @@ export async function dispatchRenameRequest(
   const decision = decideRename(ws, { kind: 'agent', id: from }, { parentName });
   if (!decision.allow) return { ok: false, error: decision.error };
   const { pin } = decision;
+  const spaceName = rawSpaceName === undefined || ws.spaceName ? null : checkSpaceName(rawSpaceName);
+  if (spaceName && !spaceName.ok) return { ok: false, error: spaceName.error };
   try {
     let updated: Workspace;
     // A scratch session has no branch namespace to dedupe against, so skip the
@@ -1285,6 +1308,7 @@ export async function dispatchRenameRequest(
       if (!target) return { ok: false, error: 'invalid branch name' };
       updated = await renameWorkspaceBranch(id, target, pin);
     }
+    if (spaceName?.ok) updated = await setSpaceName(id, spaceName.name);
     // Record the new auto-rename count in a worktree sentinel so the in-session
     // nudge picks up the fresh stage immediately — before the next pty restart
     // refreshes ORCHESTRA_AUTO_RENAME_COUNT in the env. The hook reads this to
@@ -1294,7 +1318,8 @@ export async function dispatchRenameRequest(
     // A parent-named child is never nudged again: spend the sentinel budget so a LIVE session's hook (its env still
     // says ORCHESTRA_BRANCH_AUTO=1 until restart) retires on the next prompt instead of asking the child to rename.
     else if (pin.namedByParent) await writeRenameProgress(ws.worktreePath, MAX_AUTO_RENAMES);
-    return { ok: true, branch: updated.branch };
+    else if (spaceName) await writeRenameProgress(ws.worktreePath, MAX_AUTO_RENAMES); // a branch pinned mid-session: the live hook must still retire
+    return { ok: true, branch: updated.branch, ...(updated.spaceName ? { spaceName: updated.spaceName } : {}) };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : 'rename failed', ...brokeFlag(e) };
   }
@@ -1532,6 +1557,9 @@ export async function dispatchSpawnRequest(
     /** #382: the agent route's name is EXACT — refuse (nothing created) instead of a random branch when it and its suffixes are all taken.
      *  Set ONLY by {@link dispatchAgentSpawnRequest}; the human paths keep the random fallback byte-identical. */
     exactName?: boolean;
+    /** The child's nom d'espace and ticket (`--space-name` / `--ticket`), checked by {@link dispatchAgentSpawnRequest}. */
+    spaceName?: string;
+    ticket?: string;
     /** #375: 'human' for a launch typed by the human on the phone (the accès mobile) — the agent's start is a human act, as a composer send
      *  (a pause bypass by decision, listed in pause-gates-wiring). Absent → today's behaviour (AUTO). */
     origin?: PauseOrigin;
@@ -1639,7 +1667,7 @@ export async function dispatchSpawnRequest(
       branch: input.branch,
       ...(input.account ? { account: input.account } : {}),
       ...(input.from ? { accountFrom: input.from } : {}), // #480: also for --detached (it skips only the parent nesting)
-    }, input.defaultKind, { namedBy: input.namedBy, exactName: input.exactName, ...(input.noAgent ? { noAgent: { runCommand: input.noAgent.runCommand.trim() } } : {}), ...(input.reuseBranch ? { reuseBranch: true } : {}), ...(input.slackFilLie ? { slackFilLie: true } : {}) }, input.profile !== undefined ? decideProfile : undefined);
+    }, input.defaultKind, { namedBy: input.namedBy, exactName: input.exactName, ...(input.spaceName ? { spaceName: input.spaceName } : {}), ...(input.ticket ? { ticket: input.ticket } : {}), ...(input.noAgent ? { noAgent: { runCommand: input.noAgent.runCommand.trim() } } : {}), ...(input.reuseBranch ? { reuseBranch: true } : {}), ...(input.slackFilLie ? { slackFilLie: true } : {}) }, input.profile !== undefined ? decideProfile : undefined);
     created = { id: ws.id, branch: ws.branch };
     if (input.noAgent) {
       // #612: no agent, so no dispatch and no start funnel — the HOST starts the command (detached, vouched). A start that fails removes the workspace again: a refusal creates nothing.
@@ -1684,6 +1712,12 @@ export async function dispatchAgentSpawnRequest(
 ): Promise<SpawnResult> {
   const checked = checkSpawnName(input.name, { noAgent: !!input.noAgent }); // #976: a --no-agent spawn is boucle-<objet>, an agent spawn refuses boucle-
   if (!checked.ok) return { ok: false, error: `refusing to spawn: ${checked.error}. Nothing was created.` };
+  if (input.spaceName !== undefined) {
+    const named = checkSpaceName(input.spaceName);
+    if (!named.ok) return { ok: false, error: `refusing to spawn: ${named.error}. Nothing was created.` };
+    input = { ...input, spaceName: named.name };
+  }
+  if (input.ticket !== undefined && !TICKET_ID_SHAPE.test(input.ticket)) return { ok: false, error: `refusing to spawn: --ticket "${input.ticket}" is not a ticket id (e.g. NMC-8131 or 1045). Nothing was created.` };
   const fromWs = input.from ? store.getWorkspace(input.from) : undefined;
   const handSpawn = handSpawnRefusalFor(orchestraHome(), fromWs ? resolveWaveRunId(fromWs) : input.from, checked.name, opts.viaFanoutStart === true); // #587 PR B: under seatRecords=on an `impl-` spawn by the run's coordinator goes through `fanout start`
   if (handSpawn) return { ok: false, error: handSpawn };
@@ -2787,6 +2821,8 @@ export async function dispatchStatusRequest(input: {
 export interface PeerInfo {
   id: string;
   branch: string;
+  /** The nom d'espace the human reads. Absent = he reads the branch. */
+  spaceName?: string;
   repo: string;
   status: WorkspaceStatus;
   lastTask?: string;
@@ -2835,6 +2871,7 @@ export async function dispatchPeersRequest(input: {
     status: w.status,
     lastTask: w.lastTask ? w.lastTask.slice(0, 200) : undefined,
     statusText: w.statusText,
+    ...(w.spaceName ? { spaceName: w.spaceName } : {}),
     ...(w.formerBranch ? { formerBranch: w.formerBranch } : {}),
     ...(erroredInfoOf(w.id) ? { errored: erroredInfoOf(w.id) as { since: number; message: string } } : {}),
     ...(heldStartFor(w.id) ? { heldForMemory: heldStartFor(w.id) as { kind: HeldStartKind; since: number } } : {}),
@@ -3537,13 +3574,10 @@ const HOOK_SLACK_FIL_LIE_CMD =
 const isRetiredReadyCmd = (cmd: string): boolean => cmd.includes('ORCHESTRA_READY_FILE');
 
 const RENAME_INSTRUCTION_SCRIPT = `#!/usr/bin/env bash
-# Auto-installed by orchestra. Nudges the agent to progressively rename its
-# auto-generated branch, in two stages:
-#   stage 0 → push HARD for an early provisional name on the very first prompt.
-#   stage 1 → once the work is well-defined, push to REFINE the name to match.
-# After the second rename the nudge retires (further renames are on-demand only,
-# e.g. when the user explicitly asks). Runs on SessionStart AND every
-# UserPromptSubmit so the nudge re-surfaces the moment the work scope sharpens.
+# Auto-installed by orchestra. Asks the agent, on its first prompt, to name its
+# auto-generated branch and to give the workspace the name the human reads. ONCE:
+# a name that keeps moving loses the person reading it. Runs on SessionStart AND
+# UserPromptSubmit until the rename lands.
 #
 # Gated on ORCHESTRA_BRANCH_AUTO=1 (orchestra sets it only while a human hasn't
 # pinned the name and auto-renames remain). The live stage comes from the
@@ -3567,23 +3601,16 @@ branch="\$(git -C "\$worktree" rev-parse --abbrev-ref HEAD 2>/dev/null)"
 # Budget spent → retire the nudge mid-session (belt-and-braces; the env gate
 # also flips off on the next pty restart).
 [ "\$count" -ge ${MAX_AUTO_RENAMES} ] 2>/dev/null && exit 0
-if [ "\$count" -ge 1 ]; then
 cat <<EOF
-[orchestra] The work for this workspace should now be coming into focus. Its branch is '\$branch', named early before the task was fully defined. Now that the work to implement is well-defined, REFINE the branch name to match it precisely. Run this exact command (do NOT use 'git branch -m'):
+[orchestra] This workspace is on the auto-generated branch '\$branch' and has no name yet. Name it NOW, on this very first prompt, with this exact command (do NOT use 'git branch -m'):
 
-  orchestra workspace rename "\\\$ORCHESTRA_WS_ID" "<refined-branch-name>"
+  orchestra workspace rename "\\\$ORCHESTRA_WS_ID" "<new-branch-name>" --space-name "<name the human reads>"
 
-On success it prints "Renamed to <final-name>". Pick a short kebab-case name (3-6 words) reflecting the concrete task, e.g. fix-checkout-double-charge, add-stripe-webhook-retry. This is the final auto-rename — after it, only rename again if the user explicitly asks.
+- <new-branch-name>: short kebab-case (3-6 words), e.g. add-stripe-webhook-retry.
+- <name the human reads>: what the work is ABOUT, in the language the human writes to you, a few plain words (${SPACE_NAME_MAX} characters max), e.g. "Relance des webhooks Stripe". No kebab-case, no ticket id, no skill or command name. It is written ONCE and stays for the life of the workspace, so name the subject, not the first step.
+
+On success it prints "Renamed to <final-name>"; on failure it prints an error. Later, change the human's name only if he asks: orchestra workspace name <workspace-id> "<name>".
 EOF
-else
-cat <<EOF
-[orchestra] This workspace is on the auto-generated branch '\$branch'. Rename it NOW, on this very first prompt, to a provisional name reflecting your best current understanding of the work — do not wait until the task is fully specified. You'll get one more chance to refine the name once the work is well-defined. Run this exact command (do NOT use 'git branch -m'):
-
-  orchestra workspace rename "\\\$ORCHESTRA_WS_ID" "<new-branch-name>"
-
-On success it prints "Renamed to <final-name>" (orchestra renames the real git branch for you — do NOT also run 'git branch -m'); on failure it prints an error. Pick a short kebab-case name (3-6 words), e.g. fix-checkout-typo, add-stripe-webhook-retry, route-demande-accessoire. Name it the moment you can — an approximate name now beats a perfect name later.
-EOF
-fi
 `;
 
 // ---------- Capability skills ----------
@@ -3654,7 +3681,7 @@ Run this exact command (the \`orchestra\` CLI reads \$ORCHESTRA_SOCK /
 
 \`\`\`bash
 # nested under me (default) — I am tracking this child's work
-orchestra workspace spawn --name impl-politique-nommage-381 --task "<full self-contained instructions for the new agent>"
+orchestra workspace spawn --name impl-politique-nommage-381 --task "<full self-contained instructions for the new agent>" --space-name "Politique de nommage" --ticket 381
 
 # top-level — the user asked for a standalone/independent/separate workspace
 orchestra workspace spawn --detached --name explo-lenteur-sidebar --task "<full self-contained instructions>"
@@ -3713,7 +3740,7 @@ tree, and the first agent the NEW workspace spawns makes it an OPS (it owns a
 run of its own):
 
 \`\`\`bash
-orchestra workspace spawn --name "ops-<milestone-in-human-words>" --task "<milestone brief: spawn your own agents for the pieces, report back to me>"   # prints the new <workspace-id>
+orchestra workspace spawn --name "ops-<milestone-in-human-words>" --task "<milestone brief: spawn your own agents for the pieces, report back to me>" --space-name "<milestone, in the human's language>"   # prints the new <workspace-id>
 \`\`\`
 
 Its branch becomes the milestone's integration branch, the agents IT spawns
@@ -4039,10 +4066,10 @@ orchestra workspace delete <workspace-id> --yes
 
 const RENAME_SKILL = `---
 name: orchestra-rename
-description: Rename THIS workspace's auto-generated git branch to a meaningful name. Use as soon as the work the conversation is about becomes clear, so the branch reflects the actual task. NOT for an agent spawned by another agent — its parent named it.
+description: Name THIS workspace: its git branch and the name the human reads in the sidebar. Use once, on the first prompt, or when the human asks for another name. NOT for an agent spawned by another agent — its parent named it.
 ---
 
-# Rename this workspace's branch
+# Name this workspace
 
 If another agent spawned you, your branch was named by that agent (it starts with a
 rôle: \`ops-\`, \`impl-\`, \`verif-\`, \`review-\`, \`explo-\` or \`scribe-\`): leave it, and ask your parent if
@@ -4055,8 +4082,13 @@ Run this exact command (the \`orchestra\` CLI reads \$ORCHESTRA_SOCK /
 \$ORCHESTRA_WS_ID from your env, so it renames THIS workspace):
 
 \`\`\`bash
-orchestra workspace rename "\$ORCHESTRA_WS_ID" "<new-branch-name>"
+orchestra workspace rename "\$ORCHESTRA_WS_ID" "<new-branch-name>" --space-name "<name the human reads>"
 \`\`\`
+
+The space name is what the human reads everywhere: a few plain words about the
+SUBJECT, in his language, ${SPACE_NAME_MAX} characters at most ("Export comptable"). It is written once:
+a later \`rename\` moves the branch and leaves it. When the human asks for another
+name: \`orchestra workspace name <workspace-id> "<name>"\`.
 
 Prints \`Renamed to <final-name>\` on success, or an error if the name was refused
 (e.g. already taken). Examples: fix-checkout-typo, add-stripe-webhook-retry,

@@ -21,13 +21,13 @@ test('released: the vague starts — « en cours — N/M fusionnés » from the 
   const evs = [start(), check(5, [965]), { kind: 'deferred', phase: 'release', reason: 'conditions-held', ts: T(9) }, { kind: 'plan', reason: 'applied', ts: T(10), tickets: ['A', 'B', 'C'] }];
   assert.equal(phase(fold(evs), true)!.text, 'en cours — 0/3 fusionnés');
   const merged = fold([...evs, { kind: 'merge', ticket: 'A', ts: T(30), pr: 1 }, { kind: 'merge', ticket: 'B', ts: T(31), pr: 2 }]);
-  assert.deepEqual(phase(merged, true), { kind: 'running', text: 'en cours — 2/3 fusionnés' });
+  assert.deepEqual(phase(merged, true), { kind: 'running', text: 'en cours — 2/3 fusionnés', merged: ['A', 'B'] });
   assert.equal(phase(fold([{ kind: 'pass', pass: 1, ts: T(1) }]), true)!.text, 'en cours — démarrage', 'a plain Boucle with no plan yet');
 });
 
 test('an end event = « terminée — <exit reason> »; a pause is told as such; the next start of the process clears it', () => {
   const done = fold([{ kind: 'plan', reason: 'applied', ts: T(1), tickets: ['A'] }, { kind: 'merge', ticket: 'A', ts: T(5), pr: 1 }, { kind: 'end', phase: 'exit', exit: 0, reason: 'all-settled', ts: T(6) }]);
-  assert.deepEqual(phase(done, false), { kind: 'done', text: 'terminée — all-settled' });
+  assert.deepEqual(phase(done, false), { kind: 'done', text: 'terminée — all-settled', merged: ['A'] });
   assert.equal(phase(done, true)!.kind, 'done', 'the process may still be tearing down: the journal said it ended');
   const stalled = fold([{ kind: 'end', phase: 'exit', exit: 3, reason: 'stalled 240 min: A waiting', ts: T(6) }]);
   assert.equal(phase(stalled, false)!.text, 'terminée — exit 3: stalled 240 min: A waiting');

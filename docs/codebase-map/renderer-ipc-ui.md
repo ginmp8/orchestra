@@ -238,6 +238,11 @@ Workspace list with orchestrator nesting, drag-reorder, archive, delete.
   selected row's whole subtree unfold, every other spawn subtree folds; a chevron click flips one row until the
   selection changes (`foldToggles`). Folded rows stay MOUNTED with `.ws-folded` + `inert` so height animates (240ms,
   `interpolate-size`). `rowTreeClass` (`:1423`) marks every row of the selected row's tree `.ws-in-selected-tree`.
+- **Row name + ticket headers** — `components/SpaceName.tsx`, `space-name.css`, rules in `src/shared/space-name.ts` (workspaces.md § Branch
+  management). A row reads: rôle word (colour = its family) + nom d'espace + ticket; double-click edits the nom d'espace, the branch stays (it is in
+  the tooltip). Under one parent the rows are in `orderByTicket` order (`buildSpawnForest`), and two or more agents of one ticket get a `TicketHeader`
+  above them, whose name they no longer repeat. A ticket the Boucle merged folds to its header (« ✓ fusionné », click = its agents): the merged ids
+  come from the row's own phase poll (`BouclePhaseNote onMerged` ← `BouclePhase.merged`). A merged fold opens by itself around the active row.
 - **One selection frame** — `components/SelectionFrame.tsx`: an absolutely-positioned rounded surface inside
   `.ws-list` wrapping the selected tree (or the selected row alone); re-measured on every render, eased in JS on a
   selection change toward the END-STATE rect (row transitions fast-forwarded for one sync measure — aiming at the

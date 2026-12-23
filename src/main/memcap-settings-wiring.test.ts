@@ -36,7 +36,7 @@ test('RESOURCES: the snapshot carries the levels NOW; the table gets them and th
   const r = codeOf('src/main/resources.ts');
   assert.ok(/capLevels: \(\(\) => \{\s*const s = store\.getMemoryGuardSettings\(\);\s*return \{ softGb: s\.capSoftGb, hardGb: s\.capHardGb \};\s*\}\)\(\),/.test(r));
   const v = codeOf('src/renderer/components/ResourcesView.tsx');
-  assert.ok(/capLine=\{capSummaryLine\(rows\.map\(\(r\) => \(\{ key: r\.key, name: r\.ws \? r\.ws\.branch : r\.fallbackName, cap: r\.cap, room: r\.room \}\)\)\)\}/.test(v)); // #343: the room rides along to the grey line
+  assert.ok(/capLine=\{capSummaryLine\(rows\.map\(\(r\) => \(\{ key: r\.key, name: r\.ws \? spaceLabel\(r\.ws\) : r\.fallbackName, cap: r\.cap, room: r\.room \}\)\)\)\}/.test(v)); // #343: the room rides along to the grey line
   assert.ok(/capLevels=\{snap\?\.capLevels \?\? null\}/.test(v));
   assert.ok(/\{row\.cap \? \(\s*<span className="res-cell res-mem">\s*\{formatBytes\(row\.memBytes\)\}\s*<CapBar cap=\{row\.cap\} levels=\{capLevels\} room=\{row\.room\} \/>\s*<\/span>\s*\) : row\.capNote === 'not-applied' \? \(\s*<span className="res-cell res-mem-nocap"[^>]*>\s*\{formatBytes\(row\.memBytes\)\}\s*<\/span>\s*\) : row\.capNote === 'unprotected' \? \(\s*<span className="res-cell res-mem-nocap res-mem-unprotected"[^>]*>\s*\{formatBytes\(row\.memBytes\)\}\s*<\/span>\s*\) : \(\s*<span className="res-cell">\{formatBytes\(row\.memBytes\)\}<\/span>\s*\)\}/.test(v), 'capped ⇒ figure + bar; not applied ⇒ figure + dim tooltip; else today\'s cell');
   assert.ok(/<CapBar cap=\{row\.cap\} levels=\{capLevels\} room=\{row\.room\} \/>/.test(v) && !/<CapBar[^>]*scopeOnly/.test(v));

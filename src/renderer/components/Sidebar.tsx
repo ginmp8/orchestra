@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { followUp } from '../usage-gestures';
 import { SelectionFrame } from './SelectionFrame';
+import { SpaceName, TicketHeader } from './SpaceName';
+import { orderByTicket, spaceLabel, ticketGroups, type TicketGroup } from '../../shared/space-name';
 import { EmptyReposFold } from './EmptyReposFold';
 import { GearIcon, GitHubIcon } from './icons';
 import { SidebarAppearanceSettings } from './SidebarAppearanceSettings';
@@ -100,6 +102,11 @@ function HiddenAgentsDots({ hidden }: { hidden: Workspace[] }) {
 }
 
 /** Name tooltip + the agent's status note (the note no longer has its own line on the title-only row). */
+/** The whole name (the row may cut it) and the branch it no longer shows. */
+function nameTip(w: Workspace): string {
+  return w.spaceName ? `${w.spaceName} · ${w.branch}` : w.branch;
+}
+
 function withStatusNote(title: string, w: Workspace): string {
   return w.statusText ? `${title}\n${statusNoteTitle(w)}` : title;
 }
@@ -349,7 +356,7 @@ function UnreadToggle({
           ? 'Clear the unread tag'
           : 'Tag as unread — leave a come-back-to-this-later marker'
       }
-      aria-label={w.markedUnread ? `Clear unread tag on ${w.branch}` : `Tag ${w.branch} as unread`}
+      aria-label={w.markedUnread ? `Clear unread tag on ${spaceLabel(w)}` : `Tag ${spaceLabel(w)} as unread`}
       aria-pressed={!!w.markedUnread}
       onClick={(e) => onToggle(e, w)}
     >
@@ -625,7 +632,7 @@ interface TreeRow {
  * points outside the set (parent deleted/archived) — dangling parents degrade
  * gracefully to roots. */
 interface SpawnForest {
-  /** parentId → its direct children, in store order. */
+  /** parentId → its direct children, in reading order (`orderByTicket`). */
   childrenOf: Map<string, Workspace[]>;
   /** Workspaces with no live parent, in store order. */
   roots: Workspace[];
@@ -649,6 +656,7 @@ function buildSpawnForest(list: Workspace[]): SpawnForest {
       roots.push(ws);
     }
   }
+  for (const [id, kids] of childrenOf) childrenOf.set(id, orderByTicket(kids)); // the agents of one ticket read as its story
   const rootOf = new Map<string, Workspace>();
   for (const ws of list) {
     let cur = ws;
@@ -781,7 +789,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
   // run's pointers to this workspace's agent (live SDK turn / wake).
   const onFixChecks = async (w: Workspace) => {
     const ok = await dialog.confirm({
-      title: `CI is failing on ${w.branch}`,
+      title: `CI is failing on ${spaceLabel(w)}`,
       message: "Hand the failing run's logs to this workspace's agent to investigate and fix?",
       confirmLabel: 'Hand to agent',
     });
@@ -856,6 +864,9 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
   const [foldToggles, setFoldToggles] = useState<Set<string>>(() => new Set());
   useEffect(() => setFoldToggles(new Set()), [activeId]);
   const isFolded = (id: string) => isRowFolded(id, activeId, parentOf, foldToggles);
+  const [mergedByRun, setMergedByRun] = useState<Record<string, string[]>>({}); // run id → the tickets its Boucle merged
+  const [openTickets, setOpenTickets] = useState<Set<string>>(() => new Set()); // merged tickets the human unfolded
+  const onMergedTickets = useCallback((wsId: string, tickets: string[]) => setMergedByRun((prev) => ((prev[wsId] ?? []).join() === tickets.join() ? prev : { ...prev, [wsId]: tickets })), []);
   const [soundSettingsOpen, setSoundSettingsOpen] = useState(false);
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const density = useSidebarDensity();
@@ -1117,17 +1128,17 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
   const startRename = (e: React.MouseEvent, ws: Workspace) => {
     e.stopPropagation();
     setRenamingId(ws.id);
-    setRenameDraft(ws.branch);
+    setRenameDraft(spaceLabel(ws));
   };
 
   const commitRename = async (ws: Workspace) => {
     const next = renameDraft.trim();
     setRenamingId(null);
-    if (!next || next === ws.branch) return;
+    if (!next || next === spaceLabel(ws)) return;
     try {
-      await window.orchestra.renameBranch(ws.id, next);
+      await window.orchestra.setSpaceName(ws.id, next);
     } catch (err) {
-      alert(`Could not rename branch: ${(err as Error).message}`);
+      alert(`Could not rename: ${(err as Error).message}`);
     }
   };
 
@@ -1486,11 +1497,33 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
    * chrome for both sections, only the hover-title wording differs. */
   // Rows hidden by a fold stay MOUNTED (collapsed by CSS) so folding animates; `inert` keeps them out of
   // focus/AT. Every row of the selected row's tree is marked so SelectionFrame wraps root + children as one.
-  const foldedRows = new Set<string>(); // filled by the fold walks below, read by rowTreeClass
+  // Ticket groups: a header above the agents of one ticket (two or more, or merged); a merged one folds to its header.
+  const ticketOf = new Map<string, { group: TicketGroup; headed: boolean; merged: boolean; open: boolean; first: boolean }>();
+  const mergedRows = new Set<string>();
+  for (const [parentId, kids] of forest.childrenOf) {
+    for (const group of ticketGroups(kids)) {
+      const merged = mergedByRun[parentId]?.includes(group.ticket) ?? false;
+      const open = openTickets.has(`${parentId} ${group.ticket}`) || (!!activeId && group.ids.includes(activeId));
+      group.ids.forEach((id, i) => ticketOf.set(id, { group, headed: merged || group.ids.length > 1, merged, open, first: i === 0 }));
+      if (merged && !open) for (const id of group.ids) [id, ...collectDescendants(id, forest.childrenOf).map((d) => d.id)].forEach((x) => mergedRows.add(x));
+    }
+  }
+  const foldedByTree = new Set<string>(); // the fold walks' own rows: a header goes with them, not with a merged fold
+  const foldedRows = new Set<string>(mergedRows); // filled by the fold walks below, read by rowTreeClass
+  const ticketHeader = (w: Workspace, depth: number) => {
+    const t = ticketOf.get(w.id);
+    if (!t?.first || !t.headed || foldedByTree.has(w.id)) return null;
+    const key = `${w.parentId} ${t.group.ticket}`;
+    return (
+      <TicketHeader group={t.group} depth={depth} merged={t.merged} open={t.open} inTree={selTreeHasKids && forest.rootOf.get(w.id)?.id === selRoot}
+        onToggle={() => setOpenTickets((prev) => { const next = new Set(prev); if (!next.delete(key)) next.add(key); return next; })} />
+    );
+  };
   const selRoot = activeId ? (forest.rootOf.get(activeId)?.id ?? null) : null;
   const selTreeHasKids = !!selRoot && (forest.childrenOf.get(selRoot)?.length ?? 0) > 0;
   const rowTreeClass = (id: string) =>
     (foldedRows.has(id) ? ' ws-folded' : '') +
+    (ticketOf.has(id) && !ticketOf.get(id)!.headed ? ' ticket-alone' : '') +
     (selTreeHasKids && forest.rootOf.get(id)?.id === selRoot ? ' ws-in-selected-tree' : '');
   const repoPaths = repos.map((r) => r.path);
   const { shown: shownRepos, empty: emptyRepoPaths } = splitEmptyRepos(repoOrder, (p) => activeGroups.get(p)?.length ?? 0);
@@ -1512,6 +1545,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
       for (const row of rows) {
         if (skipBelow !== null && row.depth > skipBelow) {
           foldedRows.add(row.ws.id);
+          foldedByTree.add(row.ws.id);
           visibleRows.push(row);
           continue;
         }
@@ -1537,8 +1571,9 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
         // repo it lives in for git kids.
         const childIsGit = isChild && !isScratchLike(w);
         return (
+          <Fragment key={w.id}>
+          {ticketHeader(w, depth)}
           <div
-            key={w.id}
             inert={foldedRows.has(w.id)}
             className={`ws-item ${activeId === w.id ? 'active' : ''}${rowTreeClass(w.id)}${isChild ? ' ws-child' : ''}${isDeleting ? ' deleting' : ''}${w.markedUnread ? ' unread' : ''}${pauseDimClass(pauseOverview, w.id)}${vagueDimClass(vagueMarks, w.id)}${dragWs?.id === w.id ? ' dragging' : attachTo === w.id ? ' attach-target' : ''}`}
             style={isChild ? ({ '--ws-depth': depth } as React.CSSProperties) : undefined}
@@ -1570,8 +1605,8 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                       <button
                         className="ws-icon-btn danger"
                         title={depth === 0 ? `Delete ${rootNoun}` : 'Delete session'}
-                        aria-label={`Delete ${w.branch}`}
-                        onClick={(e2) => { rowActions.hideNow(); onDeleteScratch(e2, w.id, w.branch); }}
+                        aria-label={`Delete ${spaceLabel(w)}`}
+                        onClick={(e2) => { rowActions.hideNow(); onDeleteScratch(e2, w.id, spaceLabel(w)); }}
                       >
                         <TrashIcon />
                       </button>
@@ -1655,16 +1690,16 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                       withExLabel(
                         depth === 0
                           ? variant === 'orchestrator' // run-position: non-run — section variant
-                            ? `${w.branch} — orchestrator · double-click to rename`
-                            : `${w.branch} — scratch session (not tracked by git) · double-click to rename`
-                          : `${w.branch} — spawned by this ${rootNoun} · double-click to rename`,
+                            ? `${nameTip(w)} — orchestrator · double-click to rename`
+                            : `${nameTip(w)} — scratch session (not tracked by git) · double-click to rename`
+                          : `${nameTip(w)} — spawned by this ${rootNoun} · double-click to rename`,
                         w.formerBranch,
                       ),
                       w,
                     )}
                     onDoubleClick={(e) => startRename(e, w)}
                   >
-                    {w.branch}
+                    <SpaceName w={w} group={ticketOf.get(w.id)?.headed ? ticketOf.get(w.id)!.group : undefined} />
                   </div>
                 )}
                 {childIsGit && <RepoChip label={repoLabel(w.repoPath)} color={repoColor(w.repoPath, repoPaths)} />}
@@ -1672,7 +1707,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                   <span
                     className="ws-hidden-count"
                     title={`${hidden.length} hidden agent${hidden.length === 1 ? '' : 's'}: ${hidden
-                      .map((h) => (h.markedUnread ? `${h.branch} (unread)` : h.branch))
+                      .map((h) => (h.markedUnread ? `${spaceLabel(h)} (unread)` : spaceLabel(h)))
                       .join(', ')}`}
                   >
                     <HiddenAgentsDots hidden={hidden} />
@@ -1710,7 +1745,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
               {/* Title-only row: the status note moved into the name tooltip; a fleet-pause note still gets a line. */}
               <PauseRowNote wsId={w.id}>{null}</PauseRowNote>
               <VagueRowNote wsId={w.id} />
-              <BouclePhaseNote w={w} />
+              <BouclePhaseNote w={w} onMerged={onMergedTickets} />
             </div>
             {/* Collapse control, right-aligned. It sits OUTSIDE
                 `.ws-row-actions` (which is absolutely positioned and only
@@ -1722,7 +1757,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
               <button
                 className="ws-chevron"
                 aria-expanded={!isCollapsed}
-                aria-label={`${isCollapsed ? 'Expand' : 'Collapse'} agents spawned by ${w.branch}`}
+                aria-label={`${isCollapsed ? 'Expand' : 'Collapse'} agents spawned by ${spaceLabel(w)}`}
                 title={
                   isCollapsed
                     ? `Show ${hidden.length} spawned agent${hidden.length === 1 ? '' : 's'}`
@@ -1741,6 +1776,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
             )}
             <PauseRowBar wsId={w.id} />
           </div>
+          </Fragment>
         );
           })}
         </div>
@@ -2269,8 +2305,9 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
               const isChild = depth > 0;
               const crossRepoChild = isChild && w.repoPath !== repoPath;
               return (
+                <Fragment key={w.id}>
+                {ticketHeader(w, depth)}
                 <div
-                  key={w.id}
                   inert={foldedRows.has(w.id)}
                   className={`ws-item ${activeId === w.id ? 'active' : ''}${rowTreeClass(w.id)} ${w.mergedAt && !w.divergedFromBase ? 'merged' : ''}${isChild ? ' ws-child' : ''}${w.markedUnread ? ' unread' : ''}${pauseDimClass(pauseOverview, w.id)}${vagueDimClass(vagueMarks, w.id)}${wsDnd}`}
                   style={isChild ? ({ '--ws-depth': depth } as React.CSSProperties) : undefined}
@@ -2411,15 +2448,15 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                           title={withStatusNote(
                             withExLabel(
                               w.branchManuallySet
-                                ? `${w.branch} (locked)`
-                                : `${w.branch} — double-click to rename`,
+                                ? `${nameTip(w)} (locked)`
+                                : `${nameTip(w)} — double-click to rename`,
                               w.formerBranch,
                             ),
                             w,
                           )}
                           onDoubleClick={(e) => startRename(e, w)}
                         >
-                          {w.branch}
+                          <SpaceName w={w} group={ticketOf.get(w.id)?.headed ? ticketOf.get(w.id)!.group : undefined} />
                         </div>
                       )}
                       <PauseRowBadge wsId={w.id} />
@@ -2439,7 +2476,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                         <span
                           className="ws-hidden-count"
                           title={`${hiddenKids.length} hidden agent${hiddenKids.length === 1 ? '' : 's'}: ${hiddenKids
-                            .map((h) => (h.markedUnread ? `${h.branch} (unread)` : h.branch))
+                            .map((h) => (h.markedUnread ? `${spaceLabel(h)} (unread)` : spaceLabel(h)))
                             .join(', ')}`}
                         >
                           <HiddenAgentsDots hidden={hiddenKids} />
@@ -2489,7 +2526,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                     </div>
                     <PauseRowNote wsId={w.id}>{null}</PauseRowNote>
               <VagueRowNote wsId={w.id} />
-              <BouclePhaseNote w={w} />
+              <BouclePhaseNote w={w} onMerged={onMergedTickets} />
                   </div>
                   {/* Right-edge collapse control — mirrors the pinned-tree
                       rows. An OPS worktree gets its chevron here. */}
@@ -2497,7 +2534,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                     <button
                       className="ws-chevron"
                       aria-expanded={!isCollapsed}
-                      aria-label={`${isCollapsed ? 'Expand' : 'Collapse'} agents nested under ${w.branch}`}
+                      aria-label={`${isCollapsed ? 'Expand' : 'Collapse'} agents nested under ${spaceLabel(w)}`}
                       title={
                         isCollapsed
                           ? `Show ${hiddenKids.length} nested agent${hiddenKids.length === 1 ? '' : 's'}`
@@ -2513,6 +2550,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                   )}
                   <PauseRowBar wsId={w.id} />
                 </div>
+                </Fragment>
               );
                 }; // end renderWs
 
@@ -2526,6 +2564,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                 for (const row of items) {
                   if (skipBelow !== null && row.depth > skipBelow) {
                     foldedRows.add(row.ws.id);
+                    foldedByTree.add(row.ws.id);
                     visibleItems.push(row);
                     continue;
                   }
@@ -2732,7 +2771,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                       </label>
                       <div className={`ws-dot ${w.status as WorkspaceStatus}`} />
                       <div className="ws-meta">
-                        <div className="ws-name" title={w.formerBranch ? withExLabel(w.branch, w.formerBranch) : undefined}>{w.branch}</div>
+                        <div className="ws-name" title={w.formerBranch || w.spaceName ? withExLabel(nameTip(w), w.formerBranch) : undefined}>{spaceLabel(w)}</div>
                         <div className="ws-sub">
                           {repoLabel(w.repoPath)} · {w.agent}
                         </div>

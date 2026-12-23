@@ -1,3 +1,4 @@
+import { spaceLabel } from '../../shared/space-name';
 import { gatewayText } from '../../shared/usage-gateway';
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
@@ -226,7 +227,7 @@ function AgentRowView({
   const [open, setOpen] = useState(false);
   const procs = row.sessions.flatMap((s) => s.processes).sort((a, b) => b.memBytes - a.memBytes);
   const reliquatProcs = row.reliquats?.procs ?? []; // #328: the member's heaviest Reliquats (outside its process tree), shown after the tree's processes
-  const name = row.ws ? row.ws.branch : row.fallbackName;
+  const name = row.ws ? spaceLabel(row.ws) : row.fallbackName;
   const repo = row.ws?.repoPath ? row.ws.repoPath.split('/').pop() : row.ws ? 'scratch' : '';
   return (
     <>
@@ -645,7 +646,7 @@ export function ResourcesView() {
 
   const live = workspaces.filter((w) => !w.archived);
   const wsById = new Map(live.map((w) => [w.id, w]));
-  const nameById = new Map(workspaces.map((w) => [w.id, w.branch])); // archived ones too: a Reliquat-only row of an archived workspace reads its branch, not a raw id
+  const nameById = new Map(workspaces.map((w) => [w.id, spaceLabel(w)])); // archived ones too: a Reliquat-only row of an archived workspace reads its branch, not a raw id
 
   // Group the sampled sessions into per-workspace rows + login PTYs. #293: each owning row's memory figure includes its attributed containers (ONE figure, no new element).
   const grouped = groupSnapshot(snap); // sessions + container accounting (#293) + member scope report (#328: a tracked member's row reads its scope, + its Reliquat chip / scope-only row)
@@ -829,7 +830,7 @@ export function ResourcesView() {
             accountLabelFor={accountLabelFor}
             warning={unattributedWarning(snap?.containers)}
             reliquatsLine={reliquatsNote(snap?.members)}
-            capLine={capSummaryLine(rows.map((r) => ({ key: r.key, name: r.ws ? r.ws.branch : r.fallbackName, cap: r.cap, room: r.room })))}
+            capLine={capSummaryLine(rows.map((r) => ({ key: r.key, name: r.ws ? spaceLabel(r.ws) : r.fallbackName, cap: r.cap, room: r.room })))}
             capLevels={snap?.capLevels ?? null}
             browsersOf={(row) => browsersChipFor(snap?.browserReliquats, row)}
           />
@@ -898,7 +899,7 @@ export function ResourcesView() {
                     : `${c.workspaces.length} workspace${c.workspaces.length === 1 ? '' : 's'}: ` +
                       c.workspaces
                         .slice(0, 3)
-                        .map((w) => w.branch)
+                        .map((w) => spaceLabel(w))
                         .join(', ') +
                       (c.workspaces.length > 3 ? ` +${c.workspaces.length - 3} more` : '')}
                 </div>

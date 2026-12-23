@@ -361,6 +361,8 @@ export interface OrchestraAPI {
    *  a cycle. Idempotent. */
   setWorkspaceParent: (id: string, parentId: string | null) => Promise<Workspace>;
   renameBranch: (id: string, newBranch: string) => Promise<Workspace>;
+  /** Set the nom d'espace the human reads; the git branch is not touched. */
+  setSpaceName: (id: string, name: string, ticket?: string | null) => Promise<Workspace>;
   /** Persist a new ordering of workspaces. Pass the full list of workspace
    *  ids in the desired order; any unknown id is ignored. */
   reorderWorkspaces: (orderedIds: string[]) => Promise<void>;

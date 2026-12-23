@@ -58,7 +58,7 @@ const RANDOM_NAME = /^[a-z]+-[a-z]+$/; // the generated adjective-noun branch: r
 const normalise = (ws) => {
   const { id, createdAt, worktreePath, port, repoPath, ...rest } = ws;
   void id; void createdAt; void port; void repoPath;
-  const nudge = !ws.branchManuallySet && !ws.namedByParent && (ws.autoRenameCount ?? 0) < 2;
+  const nudge = !ws.branchManuallySet && !ws.namedByParent && (ws.autoRenameCount ?? 0) < 1;
   const out = { ...Object.fromEntries(Object.entries(rest).sort()), _nudgeActive: nudge, _worktreeBase: path.basename(worktreePath).replace(/-[0-9a-f]{8}$/, '-<id8>') };
   if (RANDOM_NAME.test(ws.branch)) {
     const mask = (v) => String(v).split(ws.branch).join('<generated>');

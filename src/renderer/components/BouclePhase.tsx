@@ -23,8 +23,10 @@ export function useBouclePhase(wsId: string | null): BouclePhase | null {
 }
 
 /** The one-line note under the name of a no-agent row; nothing for a workspace that owns no Boucle. */
-export function BouclePhaseNote({ w }: { w: Pick<Workspace, 'id' | 'noAgent'> }) {
+export function BouclePhaseNote({ w, onMerged }: { w: Pick<Workspace, 'id' | 'noAgent'>; /** told the merged tickets when they change: their rows fold */ onMerged?: (wsId: string, tickets: string[]) => void }) {
   const phase = useBouclePhase(w.noAgent === true ? w.id : null);
+  const merged = phase?.merged?.join('\n') ?? '';
+  useEffect(() => { if (w.noAgent && phase) onMerged?.(w.id, merged ? merged.split('\n') : []); }, [w.id, w.noAgent, phase === null, merged, onMerged]);
   if (!phase) return null;
   return (
     <div className={`ws-status-note boucle-phase boucle-phase-${phase.kind}`} data-boucle-phase={phase.kind} data-ws={w.id} title={`Boucle — ${phase.text}`}>

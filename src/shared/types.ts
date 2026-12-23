@@ -519,6 +519,11 @@ export interface Workspace {
   /** The branch name this workspace carried before its latest rename (parent rename or migration) — shown as
    * "ex-…" in `orchestra peers` and the sidebar tooltip (#380/#384). Absent = never renamed. Persisted. */
   formerBranch?: string;
+  /** The nom d'espace a human reads (GLOSSARY.md), apart from the branch: written once at the first rename / spawn, changed only on the human's
+   *  word. Absent = every surface shows the branch (`spaceLabel`, space-name.ts). Persisted. */
+  spaceName?: string;
+  /** The ticket this agent works on, GIVEN at spawn (`--ticket`, or by the Boucle) — never guessed from the name. Groups the sidebar rows. */
+  ticket?: string;
   /** Id of the {@link Account} this workspace's agent logs in as, snapshotted
    * from its repo's `accountId` at creation. Pinned for the workspace's life:
    * Claude Code stores conversation history inside the account's

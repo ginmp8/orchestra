@@ -72,6 +72,7 @@ export const HOST_API_METHODS: readonly string[] = [
   'setUnread',
   'setWorkspaceParent',
   'renameBranch',
+  'setSpaceName',
   'reorderWorkspaces',
   'queuePrompt',
   'removeQueuedPrompt',

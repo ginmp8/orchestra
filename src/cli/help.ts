@@ -159,14 +159,18 @@ with "--" after a "--" separator; --body-file <path> (- = stdin) reads a long bo
     name: 'spawn',
     group: 'Workspaces',
     summary: 'Spawn a new worktree + agent',
-    detail: `usage: orchestra workspace spawn --name <name> --task <text> [--repo <path>] [--base <branch>] [--model <model>] [--effort <level>] [--profile <id|name>] [--account <id|label|default>] [--detached]
-       orchestra workspace spawn --no-agent --name boucle-<object> --run-command "<cmd>" [--repo <path>] [--base <branch>] [--detached]
+    detail: `usage: orchestra workspace spawn --name <name> --task <text> [--repo <path>] [--base <branch>] [--model <model>] [--effort <level>] [--profile <id|name>] [--account <id|label|default>] [--space-name <words>] [--ticket <id>] [--detached]
+       orchestra workspace spawn --no-agent --name boucle-<object> --run-command "<cmd>" [--repo <path>] [--base <branch>] [--space-name <words>] [--detached]
 
 Spawn a new worktree + agent, nested under the caller by default.
   --name <name>     the child's name (required): ${NAME_CONVENTION}.
-                    It becomes the child's branch and sidebar name; the child is not asked to
+                    It becomes the child's branch (and its sidebar name without --space-name); the child is not asked to
                     rename itself (you can later: 'rename'). A name already taken is
                     suffixed (-2, -3…): the final branch is printed. No wave codes (h1, q9, fu…).
+  --space-name <words>  the name the human reads: the object in a few plain words, in HIS language
+                    (40 characters max), e.g. "Export comptable". No rôle, no ticket: shown beside it.
+  --ticket <id>     the ticket it works on (NMC-8131, 1045). The sidebar groups the agents of one
+                    ticket; it is never guessed from --name.
   --task <text>     the agent's brief (required; quote it — a stray extra word is refused)
   --repo <path>     repo to branch from (default: the caller's)
   --base <branch>   base branch
@@ -202,9 +206,11 @@ Spawn a new worktree + agent, nested under the caller by default.
     name: 'rename',
     group: 'Workspaces',
     summary: "Rename a workspace's branch",
-    detail: `usage: orchestra workspace rename <id> <branch>
+    detail: `usage: orchestra workspace rename <id> <branch> [--space-name <words>]
 
 Rename a workspace's git branch (do not also run 'git branch -m').
+--space-name gives the workspace the name the human reads, once: ignored when it already has
+one. To change it because the human asked: orchestra workspace name <id> "<words>".
 
 Who may rename (human > parent > child): the name of a spawned agent is given by
 its parent, so the agent cannot rename ITSELF (refused: "named by your parent

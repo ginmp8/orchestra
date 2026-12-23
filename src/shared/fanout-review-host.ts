@@ -13,7 +13,7 @@ export interface ReviewHostDeps {
   /** Is this workspace alive (exists, not archived)? Absent = `isWorkspace`. */
   isLive?: (id: string) => boolean;
   repoPath: (i: { run: string; ticket: string; from?: string; repo: string | null; implementer: string | null }) => string | undefined;
-  spawn: (i: { from?: string; name: string; task: string; repoPath?: string }) => Promise<{ ok: boolean; id?: string; error?: string }>;
+  spawn: (i: { from?: string; name: string; task: string; repoPath?: string; ticket?: string }) => Promise<{ ok: boolean; id?: string; error?: string }>;
   post: (i: { to: string; sender: string; body: string }) => void;
   /** Production only: does `key` belong to the LIVE session of workspace `id` (the host's session-key registry, #379)? Absent = no check (tests / rigs). */
   verifyCaller?: (id: string, key: string) => 'ok' | 'superseded' | 'unregistered';
@@ -105,7 +105,7 @@ export async function dispatchReview(input: Record<string, unknown>, deps: Revie
     let res: Awaited<ReturnType<ReviewHostDeps['spawn']>>;
     try {
       const repoPath = deps.repoPath({ run, ticket, from, repo: claimed.repo, implementer: claimed.tickets[ticket].implementer });
-      res = await deps.spawn({ ...(parent ? { from: parent } : {}), name, task, repoPath });
+      res = await deps.spawn({ ...(parent ? { from: parent } : {}), name, ticket, task, repoPath });
     } catch (e) {
       res = { ok: false, error: e instanceof Error ? e.message : String(e) };
     }

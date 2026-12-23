@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { SPACE_NAME_MAX } from '../shared/space-name.ts';
 import { initialNaming, MAX_AUTO_RENAMES, NAME_CONVENTION, nudgeActive } from '../shared/naming-policy.ts';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -81,7 +82,7 @@ test('D4 — the HUMAN paths reusing dispatchSpawnRequest pass NO name and NO na
 test('D4 — dispatchSpawnRequest itself never demands a name: the requirement is NOT keyed on defaultKind', () => {
   const body = bodyOf(workspacesSrc, 'export async function dispatchSpawnRequest(');
   assert.doesNotMatch(body, /checkSpawnName/);
-  assert.match(body, /\{ namedBy: input\.namedBy, exactName: input\.exactName, \.\.\.\(input\.noAgent \? \{ noAgent: \{ runCommand: input\.noAgent\.runCommand\.trim\(\) \} \} : \{\}\), \.\.\.\(input\.reuseBranch \? \{ reuseBranch: true \} : \{\}\), \.\.\.\(input\.slackFilLie \? \{ slackFilLie: true \} : \{\}\) \}/); // #850: + the Slack bot's fil lié flag // #612: noAgent first // #587 PR B: + the in-process reuseBranch // forwarded only when the agent route set them
+  assert.match(body, /\{ namedBy: input\.namedBy, exactName: input\.exactName, \.\.\.\(input\.spaceName \? \{ spaceName: input\.spaceName \} : \{\}\), \.\.\.\(input\.ticket \? \{ ticket: input\.ticket \} : \{\}\), \.\.\.\(input\.noAgent \? \{ noAgent: \{ runCommand: input\.noAgent\.runCommand\.trim\(\) \} \} : \{\}\), \.\.\.\(input\.reuseBranch \? \{ reuseBranch: true \} : \{\}\), \.\.\.\(input\.slackFilLie \? \{ slackFilLie: true \} : \{\}\) \}/); // #850: + the Slack bot's fil lié flag // #612: noAgent first // #587 PR B: + the in-process reuseBranch // forwarded only when the agent route set them
   assert.doesNotMatch(body, /namedBy: input\.from/); // dispatchSpawnRequest never invents a namer from `from`
 });
 
@@ -138,7 +139,7 @@ function renameHookOutput(branchAuto: string): string {
   assert.notEqual(i, -1);
   const start = workspacesSrc.indexOf('`', i) + 1;
   const end = workspacesSrc.indexOf('\n`;\n', start);
-  const script = new Function('MAX_AUTO_RENAMES', `return \`${workspacesSrc.slice(start, end)}\n\`;`)(MAX_AUTO_RENAMES) as string;
+  const script = new Function('MAX_AUTO_RENAMES', 'SPACE_NAME_MAX', `return \`${workspacesSrc.slice(start, end)}\n\`;`)(MAX_AUTO_RENAMES, SPACE_NAME_MAX) as string;
   const dir = fs.mkdtempSync(path.join(process.env.TMPDIR ?? '/var/tmp', 'orch-hook-'));
   try {
     const file = path.join(dir, 'rename-instruction.sh');
@@ -161,7 +162,7 @@ test('end to end — a child born named-by-parent: policy off ⇒ env 0 ⇒ the 
   assert.equal(nudgeActive(named), false);
   assert.equal(nudgeActive(human), true); // must-FAIL arm of the clause: without !namedByParent this would also be true for `named`
   // control: the hook DOES speak when the gate is open (the template evaluated and ran)
-  assert.match(renameHookOutput(nudgeActive(human) ? '1' : '0'), /Rename it NOW/);
+  assert.match(renameHookOutput(nudgeActive(human) ? '1' : '0'), /Name it NOW[\s\S]*--space-name/);
   // the child's gate: closed ⇒ silent, on SessionStart and on every later UserPromptSubmit alike (same script, same gate)
   assert.equal(renameHookOutput(nudgeActive(named) ? '1' : '0'), '');
 });

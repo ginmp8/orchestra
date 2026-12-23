@@ -3,6 +3,7 @@
 // transpile step errors on an in-source shebang once the banner is also added.
 import http from 'node:http';
 import fs from 'node:fs';
+import { checkSpaceName } from '../shared/space-name.ts';
 import { resolveHandoffSummary } from './handoff.ts';
 import os from 'node:os';
 import path from 'node:path';
@@ -1494,7 +1495,9 @@ async function main(rawArgv: string[]): Promise<void> {
       const { value: account, rest: r4e } = takeFlag(r4d, '--account');
       const { present: detached, rest: r4f } = takeBoolFlag(r4e, '--detached');
       const { present: noAgent, rest: r4g } = takeBoolFlag(r4f, '--no-agent'); // #612
-      const { value: runCommand, rest: r5 } = takeFlag(r4g, '--run-command'); // #612
+      const { value: runCommand, rest: r4h } = takeFlag(r4g, '--run-command'); // #612
+      const { value: spaceName, rest: r4i } = takeFlag(r4h, '--space-name');
+      const { value: ticket, rest: r5 } = takeFlag(r4i, '--ticket');
       if (account !== undefined && !account.trim()) fail('refusing to spawn: --account needs a value (an account id or label, or `default`).\nNothing was created.');
       if (noAgent) {
         // #612 — a no-agent workspace: its command (started by the host, detached) owns a fan-out run; no agent ever reads a task, a model, a profile or an account.
@@ -1505,13 +1508,13 @@ async function main(rawArgv: string[]): Promise<void> {
       } else if (runCommand !== undefined) fail('refusing to spawn: --run-command belongs to --no-agent (a normal workspace\'s agent takes --task).\nNothing was created.');
       else if (!task)
         fail(
-          'usage: orchestra workspace spawn --name <name> --task <text> [--repo <path>] [--base <branch>] [--model <model>] [--effort <level>] [--profile <id|name>] [--account <id|label|default>] [--detached]\n       orchestra workspace spawn --no-agent --name boucle-<object> --run-command "<cmd>" [--repo <path>] [--base <branch>] [--detached]   (#612: no agent session; the command owns the run)',
+          'usage: orchestra workspace spawn --name <name> --task <text> [--repo <path>] [--base <branch>] [--model <model>] [--effort <level>] [--profile <id|name>] [--account <id|label|default>] [--space-name <words>] [--ticket <id>] [--detached]\n       orchestra workspace spawn --no-agent --name boucle-<object> --run-command "<cmd>" [--repo <path>] [--base <branch>] [--space-name <words>] [--detached]   (#612: no agent session; the command owns the run)',
         );
       // A value option with no value (last on the line) or whose "value" is exactly the NEXT option was swallowed by the parser: `--repo` last silently
       // spawned in the caller's repo, `--model --detached` lost the detach. Refused before the socket. A value that merely STARTS with `--` (a brief
       // beginning `--- notes`) is still a value. (`--name` has its own, convention-restating refusal.)
-      const SPAWN_OPTIONS = ['--task', '--repo', '--base', '--model', '--effort', '--name', '--profile', '--account', '--detached', '--no-agent', '--run-command'];
-      for (const f of ['--task', '--repo', '--base', '--model', '--effort', '--profile', '--account', '--run-command']) {
+      const SPAWN_OPTIONS = ['--task', '--repo', '--base', '--model', '--effort', '--name', '--profile', '--account', '--detached', '--no-agent', '--run-command', '--space-name', '--ticket'];
+      for (const f of ['--task', '--repo', '--base', '--model', '--effort', '--profile', '--account', '--run-command', '--space-name', '--ticket']) {
         const i = args.indexOf(f);
         if (i !== -1 && (args[i + 1] === undefined || SPAWN_OPTIONS.includes(args[i + 1])))
           fail(`refusing to spawn: ${f} needs a value (got ${args[i + 1] === undefined ? 'nothing' : JSON.stringify(args[i + 1])}).\nNothing was created.`);
@@ -1545,6 +1548,12 @@ async function main(rawArgv: string[]): Promise<void> {
       // `from` is always sent (it also drives repo inheritance server-side);
       // `detached` tells the server to skip only the parent nesting.
       const body: Record<string, unknown> = noAgent ? { noAgent: true, runCommand: runCommand!.trim(), name: named.name, from: selfWorkspaceId() } : { task, from: selfWorkspaceId(), name: named.name };
+      if (spaceName !== undefined) {
+        const checked = checkSpaceName(spaceName);
+        if (!checked.ok) fail(`refusing to spawn: ${checked.error}\nNothing was created.`);
+        body.spaceName = checked.name;
+      }
+      if (ticket !== undefined) body.ticket = ticket;
       if (repo !== undefined) body.repoPath = path.resolve(repo);
       if (base !== undefined) body.baseBranch = base;
       if (model !== undefined) body.model = model;
@@ -1604,13 +1613,14 @@ async function main(rawArgv: string[]): Promise<void> {
     }
 
     case 'rename': {
-      const id = args[0];
-      const branch = args[1];
-      if (!id || !branch) fail('usage: orchestra workspace rename <id> <branch>');
+      const { value: spaceName, rest: renameArgs } = takeFlag(args, '--space-name');
+      const [id, branch] = renameArgs;
+      if (!id || !branch) fail('usage: orchestra workspace rename <id> <branch> [--space-name "<name the human reads>"]');
       // `from` = the caller (#383 authority human > parent > child). A plain shell has none -> an unknown caller.
-      const res = await request('/rename', { id, branch, from: selfWorkspaceId() });
+      const res = await request('/rename', { id, branch, from: selfWorkspaceId(), ...(spaceName !== undefined ? { spaceName } : {}) });
       if (!res.ok) fail(res.error ?? 'failed to rename workspace');
       process.stdout.write(`Renamed to ${res.branch as string}\n`);
+      if (typeof res.spaceName === 'string') process.stdout.write(`The human reads: ${res.spaceName}\n`);
       return;
     }
 

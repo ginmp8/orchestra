@@ -255,7 +255,7 @@ export function projectMobileWorkspaces(
     const row: MobileWorkspaceRow = {
       id: ws.id,
       name: ws.name,
-      displayName: mobileDisplayName(ws),
+      displayName: ws.spaceName || mobileDisplayName(ws),
       branch: ws.branch,
       group: repo?.name ?? ORCHESTRATORS_GROUP,
       account: accountId ? (labelOf.get(accountId) ?? accountId) : 'default',

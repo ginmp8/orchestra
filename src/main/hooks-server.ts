@@ -237,7 +237,7 @@ export async function startHooksServer(): Promise<void> {
           if (route === '/rename') {
             if (typeof msg.id === 'string' && typeof msg.branch === 'string') {
               // `from` = the caller's ORCHESTRA_WS_ID (as /spawn); absent (old CLI, plain shell) = unknown caller (#383).
-              send(200, await dispatchRenameRequest(msg.id, msg.branch, typeof msg.from === 'string' ? msg.from : undefined));
+              send(200, await dispatchRenameRequest(msg.id, msg.branch, typeof msg.from === 'string' ? msg.from : undefined, typeof msg.spaceName === 'string' ? msg.spaceName : undefined));
             } else {
               send(200, { ok: false, error: 'missing id or branch' });
             }
@@ -297,6 +297,8 @@ export async function startHooksServer(): Promise<void> {
                   model: typeof msg.model === 'string' ? msg.model : undefined,
                   effort: typeof msg.effort === 'string' ? msg.effort : undefined,
                   name: typeof msg.name === 'string' ? msg.name : undefined,
+                  ...(typeof msg.spaceName === 'string' ? { spaceName: msg.spaceName } : {}),
+                  ...(typeof msg.ticket === 'string' ? { ticket: msg.ticket } : {}),
                   // #401: the profile REQUEST + the caller's session key; what the caller holds is read host-side (never sent).
                   profile: typeof msg.profile === 'string' ? msg.profile : undefined,
                   key: typeof msg.key === 'string' ? msg.key : undefined,

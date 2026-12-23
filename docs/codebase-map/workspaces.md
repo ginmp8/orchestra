@@ -578,7 +578,7 @@ governed by the flags of the **innermost** run of its two parties).
 - `randomBranchName` ~`:249` (1024 adjective-noun combos).
 - **The naming rule is ONE pure module — `src/shared/naming-policy.ts`** (#381, no Electron
   import; vague #380 grows it). `nudgeActive(ws)` (`:30`) — `!branchManuallySet && !namedByParent && !spawnRole && autoRenameCount < MAX_AUTO_RENAMES`
-  (`:16`, =2) — is the single gate for the `ORCHESTRA_BRANCH_AUTO` env flag (`buildSdkEnv`, `agent-sdk.ts:882`) and the
+  (`:16`, =1) — is the single gate for the `ORCHESTRA_BRANCH_AUTO` env flag (`buildSdkEnv`, `agent-sdk.ts:882`) and the
   `${MAX_AUTO_RENAMES}` baked into the nudge hook script. `initialNaming()` (`:36`) is what
   `createWorkspace` / `createScratchLikeWorkspace` spread for a fresh record (`branchManuallySet:false`).
   **#489 `spawnRole`**: `initialNaming({ spawnName })` freezes `roleOfName(name)` on the record — passed ONLY by the agent spawn route
@@ -616,11 +616,18 @@ governed by the flags of the **innermost** run of its two parties).
   (requested name == live branch, stored name stale). The out-of-band reconciler
   `detectAndUpdateBranchName` (`activity.ts`, a hand-run `git branch -m`) records too. NOT recorded, on purpose:
   `switchWorkspaceBranch` (checks out a DIFFERENT branch — not a rename of this workspace) and a same-name no-op.
-- **Progressive auto-rename** — the agent gets **two** staged auto-renames: an early provisional name, then a
-  refined name once the work is well-defined. `dispatchRenameRequest` (`:1101`, `from?`) asks
-  `decideRename(ws, {kind:'agent', id: from})` — the rename counts only while the nudge is active. After the budget
-  is spent the nudge retires, but an unnamed workspace's agent can still rename on demand; a spawned agent named by
-  its parent cannot (below).
+- **One auto-rename** (`MAX_AUTO_RENAMES` = 1; it was two until v0.5.473) — the nudge asks once, on the first prompt, for the branch AND the nom
+  d'espace; then it retires. `dispatchRenameRequest` (`from?`, `rawSpaceName?`) asks `decideRename(ws, {kind:'agent', id: from})` — the rename
+  counts only while the nudge is active. An unnamed workspace's agent can still rename on demand; a spawned agent named by its parent cannot (below).
+- **Nom d'espace, ticket, rôle affiché — `src/shared/space-name.ts`** (pure; GLOSSARY « Nom d'espace », « Famille de rôles »). `Workspace.spaceName`
+  is what the human reads, apart from the branch: `spaceLabel(ws)` = `spaceName || branch` on every surface (sidebar, palette, inbox, Resources, Pause,
+  phone). `checkSpaceName` = one line, 40 characters max, refused and never cut. Writers: the spawn (`orchestra workspace spawn --space-name`), the first
+  rename (`workspace rename … --space-name`, ignored once there is a name), the human (sidebar double-click, or `orchestra workspace name <id> "<name>"`
+  — host method `setSpaceName(id, name, ticket?)`). None of them touches the git branch.
+  `Workspace.ticket` is RECORDED at launch, never read out of a name: always by the Boucle (`loopNaming`, `fanout-acceptance-wiring.ts`: ticket + the
+  accepted plan's `name`, else its title through `shortenTitle`), optional elsewhere (`--ticket`; later `workspace name … --ticket <id>|none`).
+  `roleLook(ws)` = the role's word + colour family. `orderByTicket(kids)` = the children's order (no ticket first, then each ticket by its first agent,
+  inside a ticket by launch); `ticketGroups` = the headers (renderer-ipc-ui.md « Ticket headers »). Tests: `space-name.test.ts`.
 - **`branchManuallySet`** = human-pinned (UI edit, out-of-band `git branch -m` adopted by
   `detectAndUpdateBranchName` in activity.ts, `switchWorkspaceBranch` — all three pin through
   `decideRename(…, {kind:'human'})` + `pinFields`); hard-stops the nudge for

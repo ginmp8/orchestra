@@ -23,7 +23,7 @@ export interface StartDeps {
   /** #599 — does `ref` resolve to a commit in the worktree repository (what `git branch <b> <ref>` needs)? Absent = no check. */
   refExists?: (i: { run: string; repoPath: string | undefined; ref: string }) => Promise<boolean>;
   /** The agent spawn: `held` = accepted but held by Admission (the workspace exists, its start is released later). `baseBranch` = the base of the worktree AND its diff / merge base: the run target when it lives in the worktree repository, ABSENT (= the repo's default branch) when the run's target is in another repository (#599). `reuseBranch` = a respawn: `name` IS the ticket's existing branch and the new worktree is put ON it (never a suffixed copy). */
-  spawn: (i: { from: string; name: string; task: string; repoPath?: string; baseBranch?: string; reuseBranch?: boolean }) => Promise<{ ok: boolean; id?: string; branch?: string; held?: { since: number }; error?: string }>;
+  spawn: (i: { from: string; name: string; ticket?: string; task: string; repoPath?: string; baseBranch?: string; reuseBranch?: boolean }) => Promise<{ ok: boolean; id?: string; branch?: string; held?: { since: number }; error?: string }>;
 }
 
 export interface StartResult {
@@ -133,7 +133,7 @@ export function startRun(run: string, caller: string | undefined, deps: StartDep
       const task = renderImplementerBrief({ state: cur, ticket, ...(prepared ? { ticketBranch } : {}), ...(deps.loop !== undefined ? { loop: deps.loop } : {}), ...(onBranch ? { continueFrom: { branch: t.branch!, head: t.head } } : {}), ...(base.kind === 'cross' ? { crossRepo: { targetRepo: base.targetRepo, defaultBranch: base.defaultBranch } } : {}) });
       let res: Awaited<ReturnType<StartDeps['spawn']>>;
       try {
-        res = await deps.spawn({ from: run, name: onBranch ? t.branch! : implementerName(ticket), task, repoPath: deps.repoPath({ run, ticket, repo: cur.repo }), baseBranch: base.base, ...(onBranch ? { reuseBranch: true } : {}) }); // same repo: the worktree is cut from the run target; another repo (#599): from the worktree repo's default branch, the brief names the target
+        res = await deps.spawn({ from: run, name: onBranch ? t.branch! : implementerName(ticket), ticket, task, repoPath: deps.repoPath({ run, ticket, repo: cur.repo }), baseBranch: base.base, ...(onBranch ? { reuseBranch: true } : {}) }); // same repo: the worktree is cut from the run target; another repo (#599): from the worktree repo's default branch, the brief names the target
       } catch (e) { res = { ok: false, error: e instanceof Error ? e.message : String(e) }; }
       if (!res.id || !res.branch) { out.failed.push({ ticket, error: res.error ?? 'spawn failed' }); continue; } // no workspace: nothing to record, a second call retries
       const id = res.id, branch = onBranch ? t.branch! : prepared ? ticketBranch : res.branch, // #683: the name the loop tracks is the one it created in the target repo

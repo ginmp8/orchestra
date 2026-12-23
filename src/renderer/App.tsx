@@ -1,3 +1,4 @@
+import { spaceLabel } from '../shared/space-name';
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from './store';
 import { Sidebar, OrchestratorIcon, ZapIcon } from './components/Sidebar';
@@ -479,7 +480,7 @@ export function App() {
     if (active.status === 'running') {
       const ok = await dialog.confirm({
         title: 'Restart agent?',
-        message: `${active.branch} is mid-turn. Restarting will kill the current response.`,
+        message: `${spaceLabel(active)} is mid-turn. Restarting will kill the current response.`,
         detail: 'The conversation resumes from its transcript, but in-flight output is lost.',
         tone: 'danger',
       });

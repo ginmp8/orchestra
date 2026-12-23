@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { COMMANDS } from '../cli/help.ts';
+import { SPACE_NAME_MAX } from '../shared/space-name.ts';
 import { checkSpawnName, NAME_CONVENTION } from '../shared/naming-policy.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -23,7 +24,7 @@ function template(name: string): string {
   const start = ws.indexOf('`', i) + 1;
   const end = ws.indexOf('\n`;\n', start);
   assert.ok(end > start, `end of ${name} not found`);
-  return new Function('NAME_CONVENTION', `return \`${ws.slice(start, end)}\n\`;`)(NAME_CONVENTION) as string;
+  return new Function('NAME_CONVENTION', 'SPACE_NAME_MAX', `return \`${ws.slice(start, end)}\n\`;`)(NAME_CONVENTION, SPACE_NAME_MAX) as string;
 }
 /** `const ORCHESTRATOR_BRIEF_HEAD = "…" + "…" + \`…\`;` evaluated. */
 function briefHead(): string {

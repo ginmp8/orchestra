@@ -28,7 +28,7 @@ export interface AcceptanceHostDeps {
   /** #682 — the plan agent's read-only checkouts of the target repos (see PlanHostDeps.checkouts). */
   checkouts?: PlanHostDeps['checkouts'];
   /** The agent spawn route (`dispatchAgentSpawnRequest`): the role table pins the model from the name's `accept-` prefix. */
-  spawn: (i: { from?: string; name: string; task: string; repoPath?: string }) => Promise<{ ok: boolean; id?: string; error?: string }>;
+  spawn: (i: { from?: string; name: string; task: string; repoPath?: string; ticket?: string }) => Promise<{ ok: boolean; id?: string; error?: string }>;
   /** #538 — the facts the harness discovery reads, from the TARGET ref of the repo at `repoPath` (null = cannot inspect). Default: git on that path (fanout-harness-facts.ts). */
   repoFacts?: (repoPath: string | undefined, target: string) => RepoFacts | null;
   /** #554 (review T3 m1) — the workspaces the run's owner spawned (direct children): the bus/host-side first-spawn signal, beside the state-side one. Absent = none known. */
@@ -60,7 +60,7 @@ export interface AcceptanceHostDeps {
   /** #587 PR B — `fanout start`: is this implementer workspace live (exists, not archived)? Absent = `start` is not wired in this host. */
   implementerLive?: (id: string) => boolean;
   /** #587 PR B — the implementer spawn of `fanout start` (the ONLY door `handSpawnRefusal` leaves open for an `impl-` name of a seatRecords run). */
-  spawnImplementer?: (i: { from: string; name: string; task: string; repoPath?: string; baseBranch?: string; reuseBranch?: boolean }) => Promise<{ ok: boolean; id?: string; branch?: string; held?: { since: number }; error?: string }>;
+  spawnImplementer?: (i: { from: string; name: string; ticket?: string; task: string; repoPath?: string; baseBranch?: string; reuseBranch?: boolean }) => Promise<{ ok: boolean; id?: string; branch?: string; held?: { since: number }; error?: string }>;
   /** #587 PR B — did the host vouch `id` with this session key (the live session of that workspace)? Absent = nobody is vouched and `start` is refused. */
   vouches?: (id: string, key: string | undefined) => boolean;
   /** #587 PR B — see StartDeps.orphanImplementer. */
@@ -231,7 +231,7 @@ export async function dispatchFanoutAcceptance(input: Record<string, unknown>, d
       try {
         const repoPath = deps.repoPath({ run, ticket, from, repo: claimed.repo, implementer: t.implementer });
         const task = acceptorBrief({ run, ticket, spec, repo: claimed.repo, target: claimed.target, harness: harnessFor(claimed, repoPath, deps) });
-        res = await deps.spawn({ ...(parent ? { from: parent } : {}), name, task, repoPath });
+        res = await deps.spawn({ ...(parent ? { from: parent } : {}), name, ticket, task, repoPath });
       } catch (e) {
         res = { ok: false, error: e instanceof Error ? e.message : String(e) };
       }

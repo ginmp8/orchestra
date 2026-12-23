@@ -1,3 +1,4 @@
+import { spaceLabel } from '../../shared/space-name';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../store';
 import { rankJumpTargets } from '../../shared/jump-rank';
@@ -34,7 +35,7 @@ export function JumpPalette({ onClose }: { onClose: () => void }) {
     () =>
       live.map((w) => ({
         id: w.id,
-        branch: w.branch,
+        branch: w.spaceName ? `${w.spaceName} ${w.branch}` : w.branch, // both are searchable
         repoLabel: jumpRepoLabel(w),
         createdAt: w.createdAt,
       })),
@@ -119,7 +120,7 @@ export function JumpPalette({ onClose }: { onClose: () => void }) {
                   stopReason={isActionableStopReason(w.lastStopReason) ? w.lastStopReason : undefined}
                   title={statusGlyphTitle(w)}
                 />
-                <span className="jump-branch">{t.branch}</span>
+                <span className="jump-branch">{spaceLabel(w)}</span>
                 <span className="jump-repo">{t.repoLabel}</span>
                 {w.statusText && <span className="jump-note">{w.statusText}</span>}
               </div>

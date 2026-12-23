@@ -79,7 +79,7 @@ test('W8 the Resources page (D-Q3 option A): the call site hands the snapshot\'s
   assert.match(view, /<SessionChips sessions=\{row\.sessions\} containers=\{row\.containers\} reliquats=\{row\.reliquats\} browsers=\{browsers\} room=\{row\.room\} browser=\{row\.browser\} \/>/); // #343 adds the keeper-leaf room, #394 the tabs chip
   assert.match(view, /\) : row\.containerOnly \|\| row\.scopeOnly \|\| row\.browserOnly \? \(/);
   assert.match(view, /reliquatsLine=\{reliquatsNote\(snap\?\.members\)\}/);
-  assert.match(view, /const nameById = new Map\(workspaces\.map\(\(w\) => \[w\.id, w\.branch\]\)\);/);
+  assert.match(view, /const nameById = new Map\(workspaces\.map\(\(w\) => \[w\.id, spaceLabel\(w\)\]\)\);/);
   assert.match(view, /fallbackName: nameById\.get\(g\.key\) \?\? g\.key \}\)\);/, 'a Reliquat-only row of an ARCHIVED workspace reads its branch, never a raw id');
   assert.match(view, /\{reliquatsLine && \(\s*\n\s*<div className="res-reliquats-note" role="note" data-res-reliquats-note="">/);
   assert.match(css, /\.res-chip\.reliquat \{ color: var\(--yellow\);/);

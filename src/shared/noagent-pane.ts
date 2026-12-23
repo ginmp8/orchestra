@@ -1,5 +1,6 @@
 // The pane of a NO-AGENT workspace (#612): a dashboard of its fan-out run (journal → ticket rows) above its raw log (Chromium noise hidden, tail only).
 // Pure — no fs, no Electron: `src/main/noagent-pane.ts` reads the files and feeds this; the renderer only draws the result. Prototype: variant B « Tableau de bord ».
+import { shortenTitle } from './space-name.ts';
 import { waitingText } from './boucle-wait.ts';
 import { emptyTiming, foldTiming, type BoucleTiming, type PastBoucle } from './boucle-timing.ts';
 
@@ -310,6 +311,19 @@ export function parsePlanTitles(text: string): Record<string, string> {
   } catch { return {}; }
 }
 
+/** The short names of an accepted plan (ticket id → the name the sidebar reads): the plan's own `name`, else its title cut to one line. */
+export function parsePlanNames(text: string): Record<string, string> {
+  try {
+    const p = JSON.parse(text) as { tickets?: Array<{ id?: unknown; name?: unknown; title?: unknown }> };
+    const out: Record<string, string> = {};
+    for (const t of Array.isArray(p.tickets) ? p.tickets : []) {
+      const name = typeof t?.name === 'string' ? t.name : typeof t?.title === 'string' ? shortenTitle(t.title) : '';
+      if (typeof t?.id === 'string' && name) out[t.id] = name;
+    }
+    return out;
+  } catch { return {}; }
+}
+
 export interface BoardRow extends TicketRow { title: string }
 export interface BoardView {
   rows: BoardRow[];
@@ -338,18 +352,19 @@ export function boardView(b: Board, titles: Record<string, string>): BoardView {
 }
 
 /** #977 — the Boucle's phase on its workspace's row: `deferred` (waits for its conditions) / `running` (N/M merged) / `done` (the journal said its end) / `stopped` (the process is gone, no end said). */
-export interface BouclePhase { kind: 'deferred' | 'running' | 'done' | 'stopped'; text: string }
+export interface BouclePhase { kind: 'deferred' | 'running' | 'done' | 'stopped'; text: string; /** the tickets already merged: the sidebar folds their rows into one line */ merged?: string[] }
 
 /** The phase, read from the run's JOURNAL (the folded board) + whether the command process lives. null = no journal = no Boucle: the row stays what it is today. The log and the process record never decide it. */
 export function bouclePhase(b: Board | null, running: boolean, o: { utc?: boolean } = {}): BouclePhase | null {
   if (!b) return null;
-  if (b.end) return { kind: 'done', text: `terminée — ${b.end.exit !== null && b.end.exit !== 0 ? `exit ${b.end.exit}: ` : ''}${b.end.reason.slice(0, 90) || 'terminée'}` };
-  if (!running) return { kind: 'stopped', text: 'arrêtée' };
+  const ids = b.order.filter((id) => b.rows[id].state === 'merged');
+  const merged = ids.length ? { merged: ids } : {}; // kept past the end: a paused or killed Boucle's merged rows stay folded
+  if (b.end) return { kind: 'done', ...merged, text: `terminée — ${b.end.exit !== null && b.end.exit !== 0 ? `exit ${b.end.exit}: ` : ''}${b.end.reason.slice(0, 90) || 'terminée'}` };
+  if (!running) return { kind: 'stopped', ...merged, text: 'arrêtée' };
   const d = b.deferred;
   if (d && !d.released) return { kind: 'deferred', text: `différée — ${waitingText(d, { dateHeld: d.dateHeld, open: d.open }, o) || 'conditions'}` };
   const total = b.order.length;
-  const merged = b.order.filter((id) => b.rows[id].state === 'merged').length;
-  return { kind: 'running', text: total > 0 ? `en cours — ${merged}/${total} fusionnés` : 'en cours — démarrage' };
+  return { kind: 'running', ...merged, text: total > 0 ? `en cours — ${ids.length}/${total} fusionnés` : 'en cours — démarrage' };
 }
 
 /** What the pane gets per refresh (the host answers `noAgentPane`). */

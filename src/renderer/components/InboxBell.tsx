@@ -1,3 +1,4 @@
+import { spaceLabel } from '../../shared/space-name';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useStore } from '../store';
@@ -97,7 +98,7 @@ export function InboxBell() {
         stopReason={isActionableStopReason(w.lastStopReason) ? w.lastStopReason : undefined}
         title={statusGlyphTitle(w)}
       />
-      <span className="inbox-branch">{w.branch}</span>
+      <span className="inbox-branch">{spaceLabel(w)}</span>
       <span className="inbox-repo">{rowRepoLabel(w)}</span>
       <span className={`inbox-reason ${reasonClass}`}>{reason}</span>
     </button>

@@ -1,5 +1,5 @@
 // #381 — the naming policy pins TODAY's rule (no behaviour change): the rename nudge is active until a human pins
-// the name or the agent used its two progressive auto-renames; a human rename pins, an agent rename bumps the counter.
+// the name or the agent used its one auto-rename; a human rename pins, an agent rename bumps the counter.
 // Table-driven; every row names its clause so a mutant of that clause turns exactly that row red.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -21,8 +21,8 @@ const ws = (o: Partial<NamingFields> = {}): NamingFields & { id: string; branch:
 });
 
 describe('MAX_AUTO_RENAMES', () => {
-  it('is two progressive renames (provisional, then refined)', () => {
-    assert.equal(MAX_AUTO_RENAMES, 2);
+  it('is one: a name that keeps moving loses the human reading it', () => {
+    assert.equal(MAX_AUTO_RENAMES, 1);
   });
 });
 
@@ -31,13 +31,13 @@ describe('nudgeActive — counter × human pin', () => {
   const rows: Array<[string, Partial<NamingFields>, boolean]> = [
     ['counter absent (pre-upgrade record) = 0 ⇒ active', {}, true],
     ['counter 0 ⇒ active', { autoRenameCount: 0 }, true],
-    ['counter 1 ⇒ active (refine stage)', { autoRenameCount: 1 }, true],
-    ['counter 2 ⇒ retired', { autoRenameCount: 2 }, false],
+    ['counter 1 ⇒ retired', { autoRenameCount: 1 }, false],
+    ['counter 2 (a record of the two-rename days) ⇒ retired', { autoRenameCount: 2 }, false],
     ['counter above the budget ⇒ retired', { autoRenameCount: 5 }, false],
     ['human pin, counter 0 ⇒ off', { branchManuallySet: true, autoRenameCount: 0 }, false],
     ['human pin, counter absent ⇒ off', { branchManuallySet: true }, false],
     ['human pin, counter 1 ⇒ off', { branchManuallySet: true, autoRenameCount: 1 }, false],
-    ['human pin explicitly false, counter 1 ⇒ active', { branchManuallySet: false, autoRenameCount: 1 }, true],
+    ['human pin explicitly false, counter 0 ⇒ active', { branchManuallySet: false, autoRenameCount: 0 }, true],
   ];
   for (const [clause, fields, expected] of rows) {
     it(clause, () => assert.equal(nudgeActive(ws(fields)), expected));
@@ -70,10 +70,10 @@ describe('decideRename — today\'s rule on an unnamed workspace (no parent/name
     ['human rename of an already-pinned name', { branchManuallySet: true }, { kind: 'human' }, { manual: true, bumpAutoCount: false }],
     ['agent rename, counter 0 ⇒ counted, no pin', { autoRenameCount: 0 }, { kind: 'agent' }, { manual: false, bumpAutoCount: true }],
     ['agent rename, counter absent ⇒ counted', {}, { kind: 'agent' }, { manual: false, bumpAutoCount: true }],
-    ['agent rename, counter 1 ⇒ counted (the refine)', { autoRenameCount: 1 }, { kind: 'agent' }, { manual: false, bumpAutoCount: true }],
+    ['agent rename, counter 1 ⇒ on-demand, not counted', { autoRenameCount: 1 }, { kind: 'agent' }, { manual: false, bumpAutoCount: false }],
     ['agent rename, counter 2 ⇒ on-demand, not counted', { autoRenameCount: 2 }, { kind: 'agent' }, { manual: false, bumpAutoCount: false }],
     ['agent rename after a human pin ⇒ lands, not counted, never pins', { branchManuallySet: true, autoRenameCount: 0 }, { kind: 'agent' }, { manual: false, bumpAutoCount: false }],
-    ['agent with an id behaves like an anonymous agent (today)', { autoRenameCount: 1 }, { kind: 'agent', id: 'someone' }, { manual: false, bumpAutoCount: true }],
+    ['agent with an id behaves like an anonymous agent (today)', { autoRenameCount: 0 }, { kind: 'agent', id: 'someone' }, { manual: false, bumpAutoCount: true }],
     ['agent with an id, budget spent', { autoRenameCount: 2 }, { kind: 'agent', id: 'someone' }, { manual: false, bumpAutoCount: false }],
   ];
   for (const [clause, fields, caller, pin] of rows) {
@@ -112,7 +112,7 @@ describe('pinFields — what an allowed rename writes', () => {
     assert.equal('namedByParent' in pinFields(ws(), { manual: false, bumpAutoCount: false }), false);
     assert.equal(pinFields(ws(), { manual: false, bumpAutoCount: false, namedByParent: 'p1' }).namedByParent, 'p1');
   });
-  it('a decision fed through pinFields: the end-to-end budget — three agent renames count two, then stop', () => {
+  it('a decision fed through pinFields: the end-to-end budget — three agent renames count one, then stop', () => {
     let f: NamingFields = {};
     const counted: boolean[] = [];
     for (let i = 0; i < 3; i++) {
@@ -122,8 +122,8 @@ describe('pinFields — what an allowed rename writes', () => {
       counted.push(d.pin.bumpAutoCount);
       f = { ...f, ...pinFields(f, d.pin) };
     }
-    assert.deepEqual(counted, [true, true, false]);
-    assert.equal(f.autoRenameCount, 2);
+    assert.deepEqual(counted, [true, false, false]);
+    assert.equal(f.autoRenameCount, 1);
     assert.equal(nudgeActive(f), false);
   });
   it('a human rename retires the nudge for good, whatever the counter', () => {

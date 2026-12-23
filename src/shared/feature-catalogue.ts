@@ -66,7 +66,7 @@ export const FEATURE_CATALOGUE: readonly Feature[] = [
   feature(3, 'orchestrator', 'Orchestrator', { host: 'createOrchestratorWorkspace', cli: 'workspace create-orchestrator, workspace adopt-repo, workspace set-repo' }), // run-position: non-run — a feature id of the report, not a workspace kind
   feature(4, 'archive-delete', 'Archive / delete',
     { host: 'archiveWorkspace unarchiveWorkspace deleteWorkspace deleteWorkspaces removeRepo', cli: 'workspace archive, workspace unarchive, workspace delete, workspace delete-many, repo remove', phone: '/mobile/archive' }),
-  feature(5, 'rename', 'Rename', { host: 'renameBranch', cli: 'workspace rename' }),
+  feature(5, 'rename', 'Rename', { host: 'renameBranch setSpaceName', cli: 'workspace rename, workspace name' }),
   feature(6, 'attach-detach', 'Attach / detach', { host: 'setWorkspaceParent', cli: 'workspace attach, workspace detach, workspace reparent' }),
   feature(7, 'status-note', 'Status note', { cli: 'workspace status' }),
   feature(8, 'jump-palette', 'Jump palette', { frontend: 'jumpPalette' }), // a window gesture with no method: #1046 reports it under this name

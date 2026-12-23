@@ -21,8 +21,8 @@ export const NO_AGENT_ROLE = 'boucle';
 export const NO_AGENT_NAME_CONVENTION =
   "boucle-<objet en mots humains>[-<ticket>] (ex. boucle-vague-nommage-976)";
 
-/** The agent may auto-rename its own branch this many times before the nudge retires. Moved here by #381. */
-export const MAX_AUTO_RENAMES = 2;
+/** The agent may auto-rename its own branch this many times before the nudge retires. One: a name that keeps moving loses the human reading it. */
+export const MAX_AUTO_RENAMES = 1;
 
 /** Branch-name allow-list (moved verbatim from workspaces.ts by #381). */
 export function sanitizeBranchName(raw: string): string {

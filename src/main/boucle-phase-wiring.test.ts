@@ -9,7 +9,7 @@ const src = (f: string): string => fs.readFileSync(path.join(root, f), 'utf8');
 
 test('S1 both row renderers of the sidebar carry the phase note, and only for a no-agent workspace', () => {
   const sb = src('src/renderer/components/Sidebar.tsx');
-  assert.equal(sb.split('<BouclePhaseNote w={w} />').length - 1, 2, 'the pinned-tree rows AND the repo-section rows');
+  assert.equal(sb.split('<BouclePhaseNote w={w} onMerged={onMergedTickets} />').length - 1, 2, 'the pinned-tree rows AND the repo-section rows');
   const c = src('src/renderer/components/BouclePhase.tsx');
   assert.match(c, /useBouclePhase\(w\.noAgent === true \? w\.id : null\)/, 'a workspace with no Boucle / a normal agent asks nothing');
   assert.match(c, /if \(!phase\) return null;/, 'no phase = the row is today\'s row');

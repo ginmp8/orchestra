@@ -34,7 +34,7 @@ const between = (src: string, from: string, to: string): string => {
 };
 
 // The route passes the caller's id through; a bare `(msg.id, msg.branch)` is the pre-#383 shape.
-const PASSES_FROM_HOOKS = /dispatchRenameRequest\(\s*msg\.id,\s*msg\.branch,\s*typeof msg\.from === 'string' \? msg\.from : undefined\s*\)/;
+const PASSES_FROM_HOOKS = /dispatchRenameRequest\(\s*msg\.id,\s*msg\.branch,\s*typeof msg\.from === 'string' \? msg\.from : undefined,/;
 const PASSES_FROM_SANDBOX = /dispatchRenameRequest\(\s*p\.id,\s*p\.branch,\s*typeof p\.from === 'string' \? p\.from : undefined\s*\)/;
 // An inline authority copy: a comparison of the target's/caller's identity or pin fields, or a re-read of the nudge rule.
 const INLINE_AUTHORITY = /(parentId|namedByParent|branchManuallySet|caller\.id|\bfrom)\s*[!=]==|[!=]==\s*[\w.]*(parentId|namedByParent|\bfrom\b)|autoRenameActive\(|nudgeActive\(|ws\.branchManuallySet|ws\.autoRenameCount/;
@@ -65,7 +65,7 @@ test('the sandbox transport route passes the caller identity too (a remote agent
 
 test('the CLI sends `from` on rename (the built-CLI test pins the wire; this pins the source)', () => {
   const block = between(cliSrc, "case 'rename': {", "case 'set-base': {");
-  assert.match(block, /request\('\/rename', \{ id, branch, from: selfWorkspaceId\(\) \}\)/);
+  assert.match(block, /request\('\/rename', \{ id, branch, from: selfWorkspaceId\(\), /);
   assert.doesNotMatch("request('/rename', { id, branch })", /from: selfWorkspaceId\(\)/);
 });
 

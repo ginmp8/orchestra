@@ -251,7 +251,7 @@ async function main() {
     // ── K1: a human-created workspace keeps today's self-naming: 2 counted renames, then on-demand, never refused ──
     const k1 = [rename(IDS.human, IDS.human, 'nudge-second-name'), rename(IDS.human, IDS.human, 'on-demand-third-name')];
     const k1s = await settle('human', (w) => w.branch === 'on-demand-third-name', 'human self-rename #3'); const k1n = await snap('human');
-    clause('K1/human-created-self-renames-as-today', k1.every((r) => r.rc === 0) && k1n.git === 'on-demand-third-name' && k1s.autoRenameCount === 2 && !k1s.namedByParent && !k1s.branchManuallySet,
+    clause('K1/human-created-self-renames-as-today', k1.every((r) => r.rc === 0) && k1n.git === 'on-demand-third-name' && k1s.autoRenameCount === 1 && !k1s.namedByParent && !k1s.branchManuallySet,
       `3 self-renames (first in ctl/cli-reaches-app): ${START.human} -> ${k1n.git}; ${fmt(k1n)} (counter 1,2,then not counted; never pinned)`);
 
     // ── A8-A10: a legacy child (state U) renamed by its parent becomes parent-named (what the migration #385 relies on); the nudge retires ──
@@ -267,7 +267,7 @@ async function main() {
     clause('A10/pinned-legacy-child-now-refused', a10.rc !== 0 && /named by your parent \(ops-rename-drive\)/.test(a10.err) && a10n.git === 'review-legacy-named-by-parent', `rc=${a10.rc} stderr=${JSON.stringify(a10.err.trim())}; branch stays ${a10n.git}`);
     const sentinel = path.join(W.wts.legacy, '.orchestra', '.branch-renamed');
     const sent = fs.existsSync(sentinel) ? fs.readFileSync(sentinel, 'utf8').trim() : null;
-    clause('A11/live-nudge-retired-by-parent-pin', sent === '2', `${sentinel} = ${JSON.stringify(sent)} (MAX_AUTO_RENAMES=2 -> the live session's rename hook exits)`);
+    clause('A11/live-nudge-retired-by-parent-pin', sent === '1', `${sentinel} = ${JSON.stringify(sent)} (MAX_AUTO_RENAMES=1 -> the live session's rename hook exits)`);
     // ── A12 / K4 (D6): a legacy child (state U) the HUMAN renamed from the sidebar — its PARENT is refused, the agent itself is not ──
     const typed2 = await sidebarRename(START.legacy2, 'legacy-agent-y-human-typed');
     const l2s = await settle('legacy2', (w) => w.branch === 'legacy-agent-y-human-typed' && w.branchManuallySet === true, 'sidebar rename of legacy2');

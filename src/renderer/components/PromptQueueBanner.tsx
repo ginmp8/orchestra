@@ -1,3 +1,4 @@
+import { spaceLabel } from '../../shared/space-name';
 import { useEffect, useState } from 'react';
 import { useStore } from '../store';
 import { formatResetsIn } from './UsageBars';
@@ -146,7 +147,7 @@ export function PromptQueueBanner({ workspace }: Props) {
               void onQueue();
             }
           }}
-          placeholder={`Prompt for ${workspace.branch} — queued until the limit resets…`}
+          placeholder={`Prompt for ${spaceLabel(workspace)} — queued until the limit resets…`}
           rows={2}
           spellCheck={false}
         />

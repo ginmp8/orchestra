@@ -19,7 +19,7 @@ const cli = read('cli/index.ts');
 
 test('Sidebar: both row title paths go through withExLabel(…, w.formerBranch)', () => {
   // The name title may be wrapped by withStatusNote (the status note moved into the tooltip, 2026-10-31).
-  const calls = sidebar.match(/title=\{(?:withStatusNote\(\s*)?withExLabel\(/g) ?? [];
+  const calls = sidebar.match(/title=\{withStatusNote\(\s*withExLabel\(/g) ?? [];
   assert.equal(calls.length, 2, 'exactly the two row render paths call the helper');
   const args = sidebar.match(/w\.formerBranch,\n\s*\)[,}]/g) ?? [];
   assert.equal(args.length, 2, 'each call passes w.formerBranch');
@@ -28,12 +28,12 @@ test('Sidebar: both row title paths go through withExLabel(…, w.formerBranch)'
 });
 
 test('Sidebar: the ARCHIVED row (a third render path) shows it only for a renamed workspace — an unrenamed archived row keeps its DOM', () => {
-  assert.match(sidebar, /<div className="ws-name" title=\{w\.formerBranch \? withExLabel\(w\.branch, w\.formerBranch\) : undefined\}>\{w\.branch\}<\/div>/);
+  assert.match(sidebar, /<div className="ws-name" title=\{w\.formerBranch \|\| w\.spaceName \? withExLabel\(nameTip\(w\), w\.formerBranch\) : undefined\}>\{spaceLabel\(w\)\}<\/div>/);
 });
 
 test('Sidebar: the existing "(locked)" / "double-click to rename" tooltip text is kept on both paths', () => {
-  assert.match(sidebar, /`\$\{w\.branch\} \(locked\)`/);
-  assert.match(sidebar, /`\$\{w\.branch\} — double-click to rename`/);
+  assert.match(sidebar, /`\$\{nameTip\(w\)\} \(locked\)`/);
+  assert.match(sidebar, /`\$\{nameTip\(w\)\} — double-click to rename`/);
   assert.match(sidebar, /— orchestrator · double-click to rename/);
   assert.match(sidebar, /— spawned by this \$\{rootNoun\} · double-click to rename/);
 });

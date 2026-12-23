@@ -53,6 +53,7 @@ import {
   wakeAgentWithPrompt,
   getWorktreeSizes,
   renameWorkspaceBranch,
+  setSpaceName,
   runSetupScript,
   switchWorkspaceBranch,
   unarchiveWorkspace,
@@ -333,6 +334,7 @@ export const METHOD_IPC_CHANNELS: Record<keyof ApiHandlerTable, string> = {
   setUnread: 'workspaces:setUnread',
   setWorkspaceParent: 'workspaces:setParent',
   renameBranch: 'workspaces:renameBranch',
+  setSpaceName: 'workspaces:setSpaceName',
   reorderWorkspaces: 'workspaces:reorder',
   queuePrompt: 'queue:add',
   removeQueuedPrompt: 'queue:remove',
@@ -850,6 +852,8 @@ export const apiHandlers: ApiHandlerTable = {
     if (!decision.allow) throw new Error(decision.error);
     return renameWorkspaceBranch(id, newBranch, decision.pin);
   },
+
+  setSpaceName: (id, name, ticket) => setSpaceName(id, name, ticket),
 
   reorderWorkspaces: (orderedIds) => store.reorderWorkspaces(orderedIds),
 

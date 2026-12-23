@@ -378,7 +378,7 @@ function fireFinished(id: string, stopReason?: AgentStopReason): void {
     // recurring". A loop that parks on a QUESTION still notifies: that path is
     // fireNeedsInput, untouched.
     if (seen || ws.loopingSince || child) return;
-    const { title, body } = finishedToast(stopReason, ws.name);
+    const { title, body } = finishedToast(stopReason, ws.spaceName ?? ws.name);
     platform.notify({ wsId: id, kind: 'finished', title, body });
   });
 }
@@ -550,7 +550,7 @@ export function fireNeedsInput(id: string): void {
       wsId: id,
       kind: 'needsInput',
       title: 'Agent needs input',
-      body: `${ws.name} is waiting for your answer`,
+      body: `${ws.spaceName ?? ws.name} is waiting for your answer`,
     });
   });
 }

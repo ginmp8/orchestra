@@ -2,6 +2,7 @@
 // #723 — a plan is a STRICT OBJECT checked in two passes. SHAPE: one Zod schema (the single source of the check, of the stored state and of the JSON Schema the plan brief embeds); an unknown key is refused,
 // every refusal carries the JSON path, the rule and the value received. MEANING: pure functions over (plan, ctx) — ctx = the run's tickets + a SNAPSHOT of the base tree; no `src/` or extension guess anywhere.
 // Pure (no fs, no Electron). The submit flow (attempts, the agent, the git snapshot) is fanout-plan-host.ts.
+import { SPACE_NAME_MAX } from './space-name.ts';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { CONTRACT_ID, CONTRACT_MUST_MAX, CONTRACT_SCOPE_MAX, SPEC_TEXT_MAX, SeatRefusal, applyTicketPatchCore, planMissing, setPlan, stampDefaults, switchesLockedWhy, type FanoutState } from './fanout-state.ts';
@@ -23,6 +24,7 @@ const oneLineOf = (max: number) => z.string().trim().min(1).max(max).regex(PRINT
 export const PlanTicketSchema = z.strictObject({
   id: TicketIdSchema.describe('the ticket id, exactly as listed above'),
   title: oneLineOf(PLAN_TITLE_MAX).describe('a label, one line'),
+  name: oneLineOf(SPACE_NAME_MAX).optional().describe('the short name a human reads in the sidebar: the object in a few words, in the language the human uses'),
   spec: oneLineOf(PLAN_SPEC_MAX).describe('where the ticket text is (file, URL, section)'),
   specText: z.string().min(1).max(SPEC_TEXT_MAX).regex(PRINTABLE_TEXT, { message: 'must be printable text' }).refine((s) => s.trim().length > 0, { message: 'must not be blank' }).describe("the ticket's FULL description, verbatim"),
   dependsOn: z.array(TicketIdSchema).max(200).describe('the tickets it depends on, as the tickets declare ([] = none)'),
@@ -363,7 +365,7 @@ export function validatePlan(raw: unknown, ctx: PlanCtx): { ok: boolean; plan: P
 export function planHash(plan: Plan): string {
   const entry = (e: InterfaceEntry) => ({ name: e.name, kind: e.kind, shape: e.shape, where: { path: e.where.path, new: e.where.new } });
   const trig = (t: ContractTrigger) => (t.kind === 'state' ? { kind: t.kind, name: t.name, ...(t.read ? { read: t.read } : {}) } : { kind: t.kind, name: t.name, emitters: t.emitters.map((x) => ({ path: x.path, line: x.line })), ...(t.read ? { read: t.read } : {}) });
-  const norm = { version: plan.version, tickets: plan.tickets.map((t) => ({ id: t.id, title: t.title, spec: t.spec, specText: t.specText, dependsOn: t.dependsOn })), interfaces: Object.fromEntries(Object.keys(plan.interfaces).sort().map((k) => [k, plan.interfaces[k].map(entry)])), ...(plan.contracts?.length ? { contracts: plan.contracts.map((c) => ({ id: c.id, owner: c.owner, must: c.must, consumers: c.consumers, trigger: trig(c.trigger), ...(c.scope !== undefined ? { scope: c.scope } : {}) })) } : {}), ...(plan.noSharedBehaviour?.length ? { noSharedBehaviour: plan.noSharedBehaviour } : {}) };
+  const norm = { version: plan.version, tickets: plan.tickets.map((t) => ({ id: t.id, title: t.title, spec: t.spec, specText: t.specText, dependsOn: t.dependsOn, ...(t.name ? { name: t.name } : {}) })), interfaces: Object.fromEntries(Object.keys(plan.interfaces).sort().map((k) => [k, plan.interfaces[k].map(entry)])), ...(plan.contracts?.length ? { contracts: plan.contracts.map((c) => ({ id: c.id, owner: c.owner, must: c.must, consumers: c.consumers, trigger: trig(c.trigger), ...(c.scope !== undefined ? { scope: c.scope } : {}) })) } : {}), ...(plan.noSharedBehaviour?.length ? { noSharedBehaviour: plan.noSharedBehaviour } : {}) };
   return createHash('sha256').update(JSON.stringify(norm)).digest('hex');
 }
 

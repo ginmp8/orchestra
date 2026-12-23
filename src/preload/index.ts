@@ -154,6 +154,7 @@ const api: OrchestraAPI = {
   setActiveWorkspace: (id) => ipcRenderer.invoke('workspaces:setActive', id),
   setUnread: (id, unread) => ipcRenderer.invoke('workspaces:setUnread', id, unread),
   setWorkspaceParent: (id, parentId) => ipcRenderer.invoke('workspaces:setParent', id, parentId),
+  setSpaceName: (id, name, ticket) => ipcRenderer.invoke('workspaces:setSpaceName', id, name, ticket),
   renameBranch: (id, newBranch) => ipcRenderer.invoke('workspaces:renameBranch', id, newBranch),
   reorderWorkspaces: (ids) => ipcRenderer.invoke('workspaces:reorder', ids),
 

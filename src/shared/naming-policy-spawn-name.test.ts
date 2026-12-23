@@ -115,9 +115,9 @@ test('nudgeActive — must-FAIL: a child named by its parent (counter 0, no huma
   assert.equal(nudgeActive({ branchManuallySet: false, namedByParent: 'spawner-1' }), false);
 });
 
-test('nudgeActive — must-PASS: a human-created workspace is nudged exactly as before, until two renames or a human pin', () => {
+test('nudgeActive — must-PASS: a human-created workspace is nudged exactly as before, until one rename or a human pin', () => {
   assert.equal(nudgeActive({ branchManuallySet: false }), true);
-  assert.equal(nudgeActive({ branchManuallySet: false, autoRenameCount: 1 }), true);
+  assert.equal(nudgeActive({ branchManuallySet: false, autoRenameCount: 1 }), false);
   assert.equal(nudgeActive({ branchManuallySet: false, autoRenameCount: 2 }), false);
   assert.equal(nudgeActive({ branchManuallySet: true, autoRenameCount: 0 }), false);
 });

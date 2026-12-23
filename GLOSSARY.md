@@ -311,16 +311,29 @@ launches from the accès mobile.
 _Avoid_: child (only meaningful under an orchestrator), worker (a fleet role)
 
 **Nom d'espace** (workspace name):
-The name a human reads to recognise a workspace. A spawned agent's name is
-given by the agent that spawned it, never by itself; any other workspace names
-itself. A human rename overrides both, for good. Shape for a spawned agent:
-its **rôle**, then the object in the human's own words, then the ticket.
-_Avoid_: branch name (an implementation detail), label, title
+The name a human reads to recognise a workspace: a few words in the human's own
+language, written once and never changed when the work drifts. It is not the
+branch, which can move without it. A spawned agent's name is given by the agent
+that spawned it, never by itself; any other workspace names itself. Only the
+human changes it afterwards, directly or by asking the agent, and that choice
+is final. A spawned agent's **rôle** and ticket are read beside its name, not in
+it. Settled with the user 2026-12-23.
+_Avoid_: branch name (a separate thing), label, title
 
 **Rôle** (role):
-What a spawned agent is there to do, the first word of its name: `ops`,
-`impl`, `verif`, `review`, `explo` (research, spike), or `scribe` (mechanical steps: ledger writes, polling; Haiku).
+What a spawned agent is there to do, given by its spawner and fixed for its
+life. The human reads it as a verb: `ops` pilote, `impl` code, `review` relit,
+`verif` vérifie, `accept` teste (writes the acceptance tests), `explo` explore
+(research, spike), `scribe` note (mechanical steps: ledger writes, polling). The
+agent that cuts a vague into tickets is an `explo` read as « planifie ». A Boucle
+is read as « boucle » in the same place, though it is not an agent and has no rôle.
 _Avoid_: kind, type
+
+**Famille de rôles** (role family):
+The question a rôle answers for the human: organise (planifie, pilote, boucle),
+code, contrôle (relit, vérifie, teste), explore. `scribe` belongs to none.
+Settled with the user 2026-12-23.
+_Avoid_: category, group, stage (a quality check)
 
 **Default model**:
 The model a new workspace is pinned to when nobody names one. There are two:

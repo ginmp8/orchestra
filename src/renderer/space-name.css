@@ -1,0 +1,40 @@
+/* A row's rôle, name and ticket, and the ticket headers (SpaceName.tsx). Own sheet: styles.css is appended to by every wave.
+   No green / yellow / orange for a family: those are the status dot's. */
+.sn { display: flex; align-items: baseline; gap: 7px; min-width: 0; }
+.sn-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sn-role { flex: none; font-style: normal; }
+.sn-organise { color: #f29ac0; }
+.sn-code { color: #7db7ff; }
+.sn-controle { color: #b9a2ff; }
+.sn-explore { color: #6fd3dc; }
+.sn-autre { color: var(--o-muted); }
+.sn-ticket { flex: none; margin-left: auto; padding-left: 8px; color: var(--o-muted); font-size: calc(var(--sb-font) - 1px); font-variant-numeric: tabular-nums; }
+.sidebar .ws-name:has(.sn-ticket) { flex: 1 1 0; }
+.sidebar .ticket-head,
+.sidebar .ticket-head:hover {
+  position: relative; /* above the selection frame, like the rows */
+  box-sizing: border-box;
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  width: auto;
+  margin: 6px 6px 0 8px;
+  padding: 4px 8px 4px calc(12px + min(var(--ws-depth, 1), 3) * 18px);
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--o-fg);
+  font: inherit;
+  font-size: var(--sb-font);
+  font-weight: 600;
+  line-height: var(--sb-line);
+  text-align: left;
+}
+.sidebar .ticket-head .sn-ticket { font-weight: 400; }
+.sidebar button.ticket-head { width: calc(100% - 14px); cursor: pointer; }
+.sidebar button.ticket-head .sn-text { color: var(--o-muted); }
+.sidebar button.ticket-head:hover .sn-text { color: var(--o-fg); }
+.sidebar button.ticket-head:focus-visible { outline: 1px solid var(--accent); border-radius: 8px; }
+.sn-merged { flex: none; color: var(--green); font-weight: 400; font-size: calc(var(--sb-font) - 1px); }
+/* A ticket with one agent keeps its place among the groups; the gap says it is not part of the one above. */
+.sidebar .ws-item.ticket-alone:not(.ws-folded) { margin-top: 8px; }

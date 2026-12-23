@@ -1,6 +1,7 @@
 // Fleet Pause, option A (#257) — the floating panel hung off the hovered row: the Pause douce / dure choice, or a refusal / info EXPLAINED. Portalled to <body> beside the sidebar,
 // like the row-actions pill it follows (RowActionsPopover.tsx) — the sidebar clips, so nothing laid out inside it can paint past its right edge.
 
+import { spaceLabel } from '../../../shared/space-name';
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useStore } from '../../store';
@@ -38,7 +39,7 @@ export function PauseMenuHost() {
   const left = (sidebar?.right ?? panel.anchor.right) + OFFSET_X;
   const top = Math.min(panel.anchor.bottom + 4, Math.max(8, window.innerHeight - 340));
   const ws = workspaces.find((w) => w.id === panel.wsId);
-  const name = ws?.branch ?? ws?.name ?? panel.wsId.slice(0, 8);
+  const name = (ws && spaceLabel(ws)) ?? panel.wsId.slice(0, 8);
   return createPortal(
     <div className="pause-panel" data-pause-panel={panel.kind} data-pause-for={panel.wsId} style={{ left, top, width: PANEL_W }} role="dialog" aria-label={panel.kind === 'choose' ? `Mettre ${name} en pause` : 'Pause — résultat'}>
       {panel.kind === 'choose' ? (

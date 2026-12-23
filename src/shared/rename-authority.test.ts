@@ -294,7 +294,7 @@ describe('lifecycle — decide → apply, the acceptance criteria end to end', (
     assert.equal(childAfter.rec.branch, 'impl-human-381');
   });
 
-  it('AC4: a human-created workspace keeps today\'s self-naming — two counted renames, then on-demand, always allowed', () => {
+  it('AC4: a human-created workspace keeps today\'s self-naming — one counted rename, then on-demand, always allowed', () => {
     let rec: Rec = { id: CHILD, branch: 'witty-falcon' };
     const counted: boolean[] = [];
     for (const name of ['first', 'second', 'third']) {
@@ -303,7 +303,7 @@ describe('lifecycle — decide → apply, the acceptance criteria end to end', (
       counted.push(r.rec.autoRenameCount !== rec.autoRenameCount);
       rec = r.rec;
     }
-    assert.deepEqual(counted, [true, true, false]);
+    assert.deepEqual(counted, [true, false, false]);
     assert.equal(rec.branch, 'third');
     assert.equal(rec.namedByParent, undefined, 'a self-rename never pins P');
     assert.equal(nudgeActive(rec), false);
