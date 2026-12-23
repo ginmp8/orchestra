@@ -15,7 +15,8 @@ export interface SlackEcouteSnapshot {
   ecoutes: SlackEcouteView[];
 }
 
-export const newerEcoutes = (cur: SlackEcouteSnapshot | null, next: SlackEcouteSnapshot): SlackEcouteSnapshot => (cur && cur.rev > next.rev ? cur : next);
+/** An answer that is no snapshot (a host or a test stub that does not serve écoutes) is ignored. */
+export const newerEcoutes = (cur: SlackEcouteSnapshot | null, next: SlackEcouteSnapshot | null): SlackEcouteSnapshot | null => (!Array.isArray(next?.ecoutes) || (cur && cur.rev > next.rev) ? cur : next);
 
 /** « Alice », « Alice et Bob », « Alice, Bob et Chloé ». */
 export function whoText(e: Pick<SlackEcoute, 'awaited'>): string {
@@ -29,7 +30,7 @@ export function placeText(e: Pick<SlackEcouteView, 'channelName' | 'threadTs'>):
 }
 
 /** Every channel name seen so far: a woken turn keeps naming its channel after the écoute closed. */
-export const channelNames = (known: Record<string, string>, s: SlackEcouteSnapshot): Record<string, string> => ({ ...known, ...Object.fromEntries(s.ecoutes.filter((e) => e.channelName !== e.channel).map((e) => [e.channel, e.channelName])) });
+export const channelNames = (known: Record<string, string>, s: SlackEcouteSnapshot | null): Record<string, string> => ({ ...known, ...Object.fromEntries((s?.ecoutes ?? []).filter((e) => e.channelName !== e.channel).map((e) => [e.channel, e.channelName])) });
 
 /** The place of a wake turn as written by #1075 (`channel C…, thread <link>`) in the views' words; any other text stays as it is. */
 export function wakePlace(place: string, names: Record<string, string> = {}): { text: string; link?: string } {

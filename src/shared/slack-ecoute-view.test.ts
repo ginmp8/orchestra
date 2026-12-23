@@ -28,6 +28,8 @@ test('an older pull never overwrites a newer push', () => {
   const push = { rev: 5, down: false, ecoutes: [] };
   assert.equal(newerEcoutes(push, { rev: 4, down: true, ecoutes: [] }), push);
   assert.equal(newerEcoutes(null, push), push);
+  assert.equal(newerEcoutes(null, [] as never), null, 'an answer that is no snapshot is ignored');
+  assert.equal(newerEcoutes(push, null), push);
 });
 
 test('a turn started by an écoute is its own row with the Slack message (author, place, text); a human turn is not', () => {

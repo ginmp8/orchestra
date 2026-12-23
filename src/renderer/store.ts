@@ -492,8 +492,8 @@ export const useStore = create<State>((set, get) => ({
       memoryBanner: memoryBanner ? newerBanner(get().memoryBanner, memoryBanner) : get().memoryBanner,
       watchers: watchers ? newerWatchers(get().watchers, watchers) : get().watchers,
       vagueMarks: vagueMarks ? newerVagueMarks(get().vagueMarks, vagueMarks) : get().vagueMarks,
-      slackEcoutes: slackEcoutes ? newerEcoutes(get().slackEcoutes, slackEcoutes) : get().slackEcoutes,
-      slackChannelNames: slackEcoutes ? channelNames(get().slackChannelNames, slackEcoutes) : get().slackChannelNames,
+      slackEcoutes: newerEcoutes(get().slackEcoutes, slackEcoutes),
+      slackChannelNames: channelNames(get().slackChannelNames, newerEcoutes(get().slackEcoutes, slackEcoutes)),
       blocHtmlEnabled,
       loaded: true,
       // Reopen the workspace the user was on before the app closed (localStorage), else the first live row.
