@@ -2,6 +2,7 @@
 // Counting never breaks a feature: nothing here throws out of a `record*`, and a write that fails is noted once a day in `feature-gaps.log`.
 // Privacy: a row holds a day, a feature id, a catalogue part name and enums — nothing a caller typed (see docs/codebase-map/feature-report.md).
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type Database from 'better-sqlite3';
 import { loadDatabaseCtor } from './bus-binding.ts';
@@ -121,8 +122,12 @@ function recordGap(home: string, now: number): void {
   }
 }
 
+/** A `node --test` run (its children inherit NODE_TEST_CONTEXT) that set no scratch home: its commands are not the owner's emplois. */
+const testRunOnTheRealHome = (home: string): boolean => Boolean(process.env.NODE_TEST_CONTEXT) && !process.env.ORCHESTRA_HOME && path.resolve(home) === path.join(os.homedir(), '.orchestra');
+
 /** One write transaction; never throws — a failed write is noted as a gap, and answers false. */
 export function writeFeatureStore(home: string, now: number, run: (db: FeatureDb) => void): boolean {
+  if (testRunOnTheRealHome(home)) return false;
   try {
     const db = openFeatureStore(home, { now });
     try {

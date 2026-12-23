@@ -1,6 +1,7 @@
 // #1045 — the store's own promises to its later callers (window, phone, mécanismes, import): never throws, abandons apart, rebuilt apart and never moving countedSince.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -91,4 +92,17 @@ test('a thrown refusal and a breakage are told apart', () => {
   assert.equal(thrownIsRefusal(Object.assign(new Error('ENOTDIR'), { code: 'ENOTDIR' })), false);
   assert.equal(thrownIsRefusal(new TypeError('x is not a function')), false);
   assert.equal(thrownIsRefusal(new Error('git worktree add failed: …')), false);
+});
+
+test('a test run never writes the default home; outside a test run the same write counts', () => {
+  const fakeHome = home();
+  const write = (env: NodeJS.ProcessEnv) =>
+    execFileSync(process.execPath, ['--no-warnings', '--experimental-strip-types', '--input-type=module', '-e',
+      `const { recordEmploi } = await import(${JSON.stringify(new URL('./feature-store.ts', import.meta.url).href)});
+       recordEmploi(${JSON.stringify(path.join(fakeHome, '.orchestra'))}, { feature: 'bus', part: 'bus send', source: 'human' });`], { env });
+  const { NODE_TEST_CONTEXT: _ctx, ORCHESTRA_HOME: _home, ...outside } = process.env;
+  write({ ...outside, HOME: fakeHome, NODE_TEST_CONTEXT: 'child-v8' });
+  assert.equal(fs.existsSync(path.join(fakeHome, '.orchestra')), false);
+  write({ ...outside, HOME: fakeHome });
+  assert.equal(reportOf(path.join(fakeHome, '.orchestra'), 'bus').windows[7].ok, 1);
 });
