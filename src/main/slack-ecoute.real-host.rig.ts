@@ -63,6 +63,8 @@ const cwdToWs = new Map<string, string>();
 /** #1078: workspaces whose CLI frames the test writes itself, through `streams`. */
 const scripted = new Set<string>();
 const streams = new Map<string, (m: unknown) => void>();
+/** #1078: what the CLI of a workspace answers to an interrupt (the receipt). */
+const receipts = new Map<string, () => Promise<{ still_queued: string[]; cancelled?: string[] }>>();
 
 sdk.__setQueryFactoryForTests((({ prompt, options }: { prompt: AsyncIterable<{ message?: { content?: unknown } }>; options?: { cwd?: string } }) => {
   const ws = cwdToWs.get(options?.cwd ?? '') ?? '?';
@@ -91,7 +93,12 @@ sdk.__setQueryFactoryForTests((({ prompt, options }: { prompt: AsyncIterable<{ m
     },
     close: () => { closed = true; notify?.(); },
     // As the CLI: an interrupted turn ends on `error_during_execution`.
-    interrupt: async () => { if (running.delete(ws)) push({ type: 'result', subtype: 'error_during_execution', session_id: `s-${ws}`, is_error: true, num_turns: 1, duration_ms: 1, total_cost_usd: 0 }); },
+    interrupt: async () => {
+      if (running.delete(ws)) push({ type: 'result', subtype: 'error_during_execution', session_id: `s-${ws}`, is_error: true, num_turns: 1, duration_ms: 1, total_cost_usd: 0 });
+      return receipts.get(ws)?.();
+    },
+    // The raw control channel (`cancel_queued`): the receipt comes wrapped, as measured on claude 2.1.355.
+    request: async () => ({ subtype: 'success', response: await receipts.get(ws)?.() }),
     setModel: async () => {}, setPermissionMode: async () => {}, applyFlagSettings: async () => {},
     mcpServerStatus: async () => [], supportedCommands: async () => [], supportedModels: async () => [],
     getContextUsage: async () => { await new Promise(() => {}); },
@@ -813,6 +820,78 @@ test("13. a turn the CLI starts itself neither hands the next turn over nor post
   output();
   end('folded', { origin: { kind: 'task-notification' }, user_message_uuid: turn(4).uuid, user_message_uuids: [turn(4).uuid] });
   await handed(5);
+  scripted.delete(w.id);
+});
+
+// #1078: measured on claude 2.1.355 (fake API): Escape during a turn the CLI started cancels the prompt waiting behind it (`cancel_queued`), and the CLI
+// then emits ONE result, task-notification, naming nothing. A plain interrupt leaves the prompt queued (`still_queued`) and it runs afterwards.
+test('14. Escape or a Pause that cancels the prompt waiting behind a CLI-started turn ends its turn: the next one runs; a prompt that survives keeps the gate', async () => {
+  const w = await workspace('escape');
+  scripted.add(w.id);
+  const say_ = (m: Record<string, unknown>): void => streams.get(w.id)!({ session_id: `s-${w.id}`, ...m });
+  const output = (uuid?: string): void => say_({ type: 'assistant', ...(uuid ? { user_message_uuids: [uuid] } : {}), message: { role: 'assistant', content: [{ type: 'text', text: '…' }] } });
+  const own = (uuid: string): void => { output(uuid); say_({ type: 'result', subtype: 'success', is_error: false, num_turns: 1, duration_ms: 1, total_cost_usd: 0, result: 'ok', user_message_uuids: [uuid] }); };
+  const aborted = (): void => say_({ type: 'result', subtype: 'error_during_execution', is_error: true, num_turns: 1, duration_ms: 1, total_cost_usd: 0, origin: { kind: 'task-notification' } });
+  const typed = (text: string): Promise<unknown> => sdk.sdkSend(w.id, text, undefined, undefined, undefined, false, false, 'human');
+  const turn = (i: number): Turn => turnsOf(w.id)[i];
+  const handed = (i: number): Promise<void> => until(() => turnsOf(w.id).length === i + 1, `turn ${i}`);
+  const owed = (i: number): boolean => !!store.getWorkspace(w.id)?.sdkPendingPrompts?.some((p) => typeof p !== 'string' && p.id === turn(i).uuid);
+  /** The CLI's own turn streams; the human types `text`, which the host hands over at once. */
+  const behindCliTurn = async (text: string, i: number): Promise<void> => {
+    output();
+    await sleep(100);
+    await typed(text);
+    await handed(i);
+    await until(() => owed(i), 'its pending copy');
+  };
+
+  await typed('start a background task');
+  await handed(0);
+  say_({ type: 'system', subtype: 'init', tools: [], slash_commands: [], capabilities: ['interrupt_cancel_queued_v1'] });
+  own(turn(0).uuid!);
+  await sleep(100);
+
+  // Escape: the receipt first, then the CLI turn's aborted result (the measured order)
+  await behindCliTurn('cancelled by Escape', 1);
+  receipts.set(w.id, async () => ({ still_queued: [], cancelled: [turn(1).uuid!] }));
+  await sdk.sdkInterrupt(w.id);
+  aborted();
+  await typed('after the Escape');
+  await handed(2);
+  assert.equal(sdk.sdkLastTurnInput(w.id), 'after the Escape');
+  await until(() => !owed(1), 'the cancelled prompt not to be replayed by a Restart');
+  own(turn(2).uuid!);
+  await sleep(100);
+
+  // the other order: the CLI turn's result is read before the receipt
+  await behindCliTurn('cancelled late', 3);
+  receipts.set(w.id, async () => { aborted(); await sleep(200); return { still_queued: [], cancelled: [turn(3).uuid!] }; });
+  await sdk.sdkInterrupt(w.id);
+  await typed('after the late receipt');
+  await handed(4);
+  await until(() => !owed(3), 'the late-cancelled prompt not to be replayed by a Restart');
+  own(turn(4).uuid!);
+  await sleep(100);
+
+  // the Pause interrupt: a prompt the CLI keeps still owns the gate, one it cancelled does not
+  await behindCliTurn('survives the Pause', 5);
+  receipts.set(w.id, async () => ({ still_queued: [turn(5).uuid!] }));
+  assert.equal(await sdk.sdkInterruptForPause(w.id), 'interrupted');
+  aborted();
+  await typed('parked behind the survivor');
+  await sleep(400);
+  assert.equal(turnsOf(w.id).length, 6, 'the survivor still runs first');
+  own(turn(5).uuid!);
+  await handed(6);
+  own(turn(6).uuid!);
+  await sleep(100);
+  await behindCliTurn('cancelled under the Pause', 7);
+  receipts.set(w.id, async () => ({ still_queued: [], cancelled: [turn(7).uuid!] }));
+  assert.equal(await sdk.sdkInterruptForPause(w.id), 'interrupted');
+  aborted();
+  await typed('after the Pause');
+  await handed(8);
+  receipts.delete(w.id);
   scripted.delete(w.id);
 });
 

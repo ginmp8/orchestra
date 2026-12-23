@@ -3868,6 +3868,18 @@ type ControlRequester = {
   request?: (req: { subtype: 'interrupt'; cancel_queued?: boolean }) => Promise<unknown>;
 };
 
+/** #1078: a prompt the interrupt cancelled inside the CLI never runs and gets no `result` of its own (the CLI turn's names none): end its turn here. */
+function releaseCancelledTurn(session: Session, receipt: unknown): void {
+  const uuid = session.gateTurnUuid;
+  if (!uuid || !(receipt as { cancelled?: string[] } | undefined)?.cancelled?.includes(uuid)) return;
+  session.lastTurnInput = undefined; // it never ran: neither a Slack reply's input nor a retry's
+  void mutatePendingPrompts(session.wsId, (pending) => {
+    const keep = pending.filter((p) => p.id !== uuid);
+    return keep.length === pending.length ? null : keep;
+  });
+  releaseTurnGate(session);
+}
+
 /** Stop means stop: when the CLI advertises `interrupt_cancel_queued_v1`, the
  *  interrupt ALSO cancels queued/pending-dispatch messages (peer deliveries,
  *  task notifications) instead of letting them start a fresh turn the instant
@@ -3896,7 +3908,8 @@ async function interruptCancellingQueued(session: Session): Promise<void> {
   const req = (session.q as unknown as ControlRequester).request;
   if (supported && typeof req === 'function') {
     try {
-      await req.call(session.q, { subtype: 'interrupt', cancel_queued: true });
+      // The raw control response wraps the receipt; `interrupt()` unwraps it.
+      releaseCancelledTurn(session, ((await req.call(session.q, { subtype: 'interrupt', cancel_queued: true })) as { response?: unknown } | undefined)?.response);
       return;
     } catch (err) {
       // The capability was advertised but the request failed — fall through to
@@ -3904,7 +3917,7 @@ async function interruptCancellingQueued(session: Session): Promise<void> {
       log.warn(`agent-sdk: cancel_queued interrupt failed, falling back`, err);
     }
   }
-  await session.q.interrupt();
+  releaseCancelledTurn(session, await session.q.interrupt());
 }
 
 /** #1078: the turn about to end was started by the CLI itself (background task, /loop), not by a queued prompt. */
@@ -4043,7 +4056,8 @@ export async function sdkInterruptForPause(wsId: string): Promise<PauseInterrupt
   if (!attached && session.turnGate === null && session.unexplainedTurnSeen !== true) return 'idle';
   session.interruptRequested = true;
   try {
-    await session.q.interrupt(); // plain interrupt: no cancel_queued, no queue clearing
+    const receipt = await session.q.interrupt(); // plain interrupt: no cancel_queued, no queue clearing
+    releaseCancelledTurn(session, receipt);
     return attached ? 'attached-then-interrupted' : 'interrupted';
   } catch (err) {
     log.warn(`agent-sdk: pause interrupt failed for ${wsId}`, err);
