@@ -254,7 +254,7 @@ completion, relaunch reattach + transcript, explicit-stop kill).
     A withdrawal is queued behind the appends' disk writes: the result boundary
     therefore filters INSIDE the chain (`mutatePendingPrompts`; a list read
     outside and written later restores the withdrawn entry), and
-    `recoverPendingPromptsInner` awaits the chain before it reads. Either one
+    `recoverPendingPromptsInner` drains the chain before it reads. Either one
     missing replays a turn its owner also retries (rig
     `slack-ecoute.real-host.rig.ts` test 5, slow-disk arm).
     Gates: `src/main/spawn-prompt-duplication.test.ts` (12 tests — the pure

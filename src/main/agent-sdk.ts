@@ -3514,8 +3514,8 @@ export function recoverPendingPrompts(wsId: string, history: AgentEvent[]): Prom
 }
 
 async function recoverPendingPromptsInner(wsId: string, history: AgentEvent[]): Promise<void> {
-  // #1075: a turn thrown away unrun is withdrawn through the write chain — reading before it lands replays a turn its owner retries.
-  await pendingPromptWrites.get(wsId);
+  // #1075: read with the write chain DRAINED (no await between here and the write-back): a withdrawal still queued would be replayed, a queued append erased.
+  for (let w = pendingPromptWrites.get(wsId); w; w = pendingPromptWrites.get(wsId)) await w;
   const ws = store.getWorkspace(wsId);
   const pending = normalizePendingPrompts(ws?.sdkPendingPrompts);
   if (pending.length === 0) return;
