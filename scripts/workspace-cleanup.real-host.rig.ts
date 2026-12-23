@@ -238,7 +238,13 @@ test('5. a workspace the human created is never a candidate', async () => {
   const rename = await ws$.dispatchRenameRequest(renamed.id, 'impl-named-by-parent', parent.id);
   assert.equal(rename.ok, true, JSON.stringify(rename));
   assert.equal(store.getWorkspace(renamed.id)!.namedByParent, parent.id, 'control: the rename pinned a namer');
-  const humans = [window, terminal, renamed];
+  // typed by a human in a terminal (a role is frozen), then renamed by the parent: the rename's namer is still no spawn mark
+  const both = await spawned('human-cli-renamed', main.repo, { namedBy: null, exactName: true });
+  await apiHandlers.setWorkspaceParent(both.id, parent.id);
+  const again = await ws$.dispatchRenameRequest(both.id, 'impl-renamed-twice', parent.id);
+  assert.equal(again.ok, true, JSON.stringify(again));
+  assert.ok(store.getWorkspace(both.id)!.namedByParent && store.getWorkspace(both.id)!.spawnRole, 'control: it carries both marks');
+  const humans = [window, terminal, renamed, both];
   for (const h of humans) await ws$.archiveWorkspace(h.id);
   const report = (await cli('workspace', 'cleanup-report')).stdout;
   for (const h of humans) assert.ok(!report.includes(h.id.slice(0, 8)), report);
