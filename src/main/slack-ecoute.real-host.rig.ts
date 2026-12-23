@@ -218,6 +218,10 @@ test('1. open, list and close are commands of the slack noun; the caller is reso
   for (let i = 0; i < 20 && (await failedSince()) === 0; i++) await sleep(200);
   assert.equal(await failedSince(), 1, 'the failed wake counts as a failure');
   assert.equal(ecoutes.listSlackEcoutes(a.id)[0].lastDeliveredTs, undefined, 'and is not marked delivered');
+  // the cause repaired: the same message is delivered by a retry, nobody has to write again
+  fs.mkdirSync(a.dir, { recursive: true });
+  await until(() => turnsOf(a.id).length === 1 && ecoutes.listSlackEcoutes(a.id)[0].lastDeliveredTs !== undefined, 'the retried wake');
+  assert.equal(await failedSince(), 1, 'still one failure for one message');
   assert.equal((await cli(a, ['slack', 'close', id])).code, 0);
   assert.deepEqual(openOnes(a), []);
 });
@@ -318,6 +322,47 @@ test('5. a message received during a turn is delivered on the next one; the same
   await restartSlackProcess();
   await say(t, ALICE, 'first', first);
   await say(t, ALICE, 'second, while you work', second);
+  // two écoutes (two threads), both answered while the agent works: both go in the ONE next turn
+  const two = await workspace('two-threads');
+  const [t1, t2] = [thread(), thread()];
+  await open(two, t1.link, 'Alice');
+  await open(two, t2.link, 'Bob');
+  holding.add(two.id);
+  await say(t1, ALICE, 'starts a long turn', t1.next());
+  await until(() => turnsOf(two.id).length === 1, 'the long turn');
+  await say(t1, ALICE, 'alice answers', t1.next());
+  const bobs = t2.next();
+  await say(t2, BOB, 'bob answers', bobs);
+  await until(() => fake.reactionsOn(CHAN, bobs).join() === 'eyes', 'taken');
+  finish(two.id);
+  await until(() => turnsOf(two.id).length === 2, 'the next turn');
+  assert.deepEqual(parseSlackEcoutePrompt(turnsOf(two.id)[1].text)!.map((m) => m.text), ['alice answers', 'bob answers']);
+  holding.delete(two.id);
+  await sdk.sdkInterrupt(two.id);
+  // a turn queued behind the human's follow-up and thrown away by Escape, then by a Restart: delivered once, with nobody writing again
+  for (const [what, throwAway] of [
+    ['after the Escape', () => sdk.sdkInterrupt(two.id)],
+    // the recipe of a stalled Restart and of the watchdog's recycle: stop the session, then replay the pending prompts
+    ['after the Restart', async () => { await sdk.sdkStop(two.id); await sdk.recoverPendingPrompts(two.id, []); }],
+  ] as const) {
+    holding.add(two.id);
+    const before_ = turnsOf(two.id).length;
+    await sdk.sdkSend(two.id, `long ${what}`, undefined, undefined, undefined, false, false, 'human');
+    await until(() => turnsOf(two.id).length === before_ + 1, 'the running turn');
+    const at = t2.next();
+    await say(t2, BOB, what, at);
+    await until(() => fake.reactionsOn(CHAN, at).join() === 'eyes', 'taken');
+    await sdk.sdkSend(two.id, `follow-up ${what}`, undefined, undefined, undefined, false, false, 'human');
+    finish(two.id); // the follow-up runs; the écoute turn is queued behind it
+    await until(() => turnsOf(two.id).length === before_ + 2 && sdk.sdkPauseActivity(two.id)?.queued === 1, 'the écoute turn to be queued');
+    holding.delete(two.id);
+    await throwAway();
+    const carrying = (): number => turnsOf(two.id).filter((x) => parseSlackEcoutePrompt(x.text)?.some((m) => m.text === what)).length;
+    await until(() => carrying() === 1, `the message ${what}`);
+    await sleep(3000);
+    assert.equal(carrying(), 1, `${what}: once, never replayed on top of the retry`);
+    assert.equal(ecoutes.listSlackEcoutes(two.id)[1].lastDeliveredTs, at);
+  }
   // one message as an `app_mention` + `message` pair is one wake too
   const third = t.next();
   await fake.deliver(fake.mention({ user: ALICE, channel: CHAN, text: '<@U0BOT> third', ts: third, threadTs: t.ts }));

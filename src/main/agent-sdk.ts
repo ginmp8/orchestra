@@ -3147,6 +3147,8 @@ export async function sdkSendAwaitingStart(
   peerOrigin: PeerOrigin | undefined,
   timeoutMs: number,
   origin: PauseOrigin = 'auto', // #252: 'human' = the inbox tray's release click
+  /** Runs at the instant the queued turn is thrown away unrun, before any recovery can read the pending prompts. */
+  onDropped?: (uuid: string) => void,
 ): Promise<SdkDeliveryOutcome | 'timeout'> {
   // The registrar is passed DOWN to sdkSend rather than parked in a module
   // global: concurrent senders must not be able to alias each other's watcher.
@@ -3157,6 +3159,7 @@ export async function sdkSendAwaitingStart(
   const outcome = new Promise<SdkDeliveryOutcome>((resolve) => {
     const register = (id: string) => {
       deliveryWatchers.set(id, (started) => {
+        if (!started) onDropped?.(id);
         settled = true;
         resolve(started ? 'started' : 'dropped');
       });
@@ -3938,7 +3941,13 @@ export async function sdkInterrupt(wsId: string): Promise<void> {
 /** #1075: wake with `text` and resolve once it BECAME the session's turn; false = refused, or thrown away unrun (Escape, session end, stop). */
 export async function sdkWakeUntilStarted(wsId: string, text: string): Promise<boolean> {
   await adoptTerminalTranscript(wsId);
-  return (await sdkSendAwaitingStart(wsId, text, undefined, 2 ** 31 - 1)) === 'started';
+  // The écoute retries a thrown-away turn itself: its pending-prompt copy must go, or a Restart / recycle would replay it on top.
+  const withdraw = (uuid: string): void =>
+    void mutatePendingPrompts(wsId, (pending) => {
+      const keep = pending.filter((p) => p.id !== uuid);
+      return keep.length === pending.length ? null : keep;
+    });
+  return (await sdkSendAwaitingStart(wsId, text, undefined, 2 ** 31 - 1, 'auto', withdraw)) === 'started';
 }
 
 /** #1075: identity of the turn in flight in the live session (the app's turn uuid, or a CLI-started one), null when idle. */

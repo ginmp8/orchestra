@@ -19,7 +19,7 @@ function world(over: Partial<{ paused: boolean; memory: boolean; accepts: boolea
   configureSlackEcouteTurn({
     workspaceState: () => 'live', paused: () => w.paused, heldForMemory: async () => w.memory,
     start: async (_ws, text) => { if (w.accepts) w.turns.push(text); return w.accepts; },
-    runningTurn: () => w.running, onFailed: () => void w.failed++, log: () => {}, heldRetryMs: 20, busyPollMs: 5,
+    runningTurn: () => w.running, onFailed: () => void w.failed++, log: () => {}, heldRetryMs: 20, retryMs: 20, busyPollMs: 5,
   });
   return w;
 }
@@ -57,19 +57,38 @@ test('a Pause or a memory hold keeps the message, unmarked, and it is delivered 
   }
 });
 
-test('a refused start counts one failure per message, marks nothing, and the message goes with the next one', async () => {
+test('a refused start is retried with a growing delay, with nobody writing again; one failure per message, marked only once it started', async () => {
+  let attempts = 0;
   const w = world({ accepts: false });
+  configureSlackEcouteTurn({
+    workspaceState: () => 'live', paused: () => false, heldForMemory: async () => false, runningTurn: () => null,
+    start: async (_ws, text) => { attempts++; if (w.accepts) w.turns.push(text); return w.accepts; },
+    onFailed: () => void w.failed++, log: () => {}, retryMs: 40,
+  });
   const id = open();
   wakeSlackEcoute(id, item('1700000001.000000'));
-  await sleep(30);
+  await sleep(200); // tries at 0, 40, 120
+  assert.ok(attempts >= 2 && attempts <= 3, `${attempts} attempts: retried, and not in a tight loop`);
   assert.deepEqual([w.failed, listSlackEcoutes()[0].lastDeliveredTs], [1, undefined]);
   w.accepts = true;
-  wakeSlackEcoute(id, item('1700000002.000000'));
-  await sleep(30);
+  await sleep(350);
+  assert.deepEqual([w.turns.length, listSlackEcoutes()[0].lastDeliveredTs], [1, '1700000001.000000']);
+  closeSlackEcoute(id);
+});
+
+test('the messages of two écoutes of one workspace received during a turn go in the ONE next turn', async () => {
+  const w = world();
+  w.running = 'turn-1';
+  const [a, b] = [open(), open()];
+  wakeSlackEcoute(a, item('1700000001.000000'));
+  wakeSlackEcoute(b, item('1700000002.000000'));
+  await sleep(40);
+  w.running = null;
+  await sleep(60);
   assert.equal(w.turns.length, 1);
   assert.equal(w.turns[0].match(/### Slack message/g)!.length, 2);
-  assert.equal(listSlackEcoutes()[0].lastDeliveredTs, '1700000002.000000');
-  closeSlackEcoute(id);
+  assert.deepEqual(listSlackEcoutes().map((e) => e.lastDeliveredTs), ['1700000001.000000', '1700000002.000000']);
+  for (const id of [a, b]) closeSlackEcoute(id);
 });
 
 test('a running turn is waited out: everything received during it goes in ONE turn, and a later turn does not starve the écoute', async () => {

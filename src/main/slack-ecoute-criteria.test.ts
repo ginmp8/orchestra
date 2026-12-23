@@ -50,8 +50,8 @@ const ARMS: [string, [string, string, string][]][] = [
     'a message wakes twice',
     [
       ['src/shared/slack-ecoute.ts', '&& !(e.lastDeliveredTs && compareTs(message.ts, e.lastDeliveredTs) <= 0),', ','],
-      ['src/main/slack-ecoute-turn.ts', 'messages.filter((m) => !(ecoute.lastDeliveredTs && compareTs(m.ts, ecoute.lastDeliveredTs) <= 0))', 'messages.filter(() => true)'],
-      ['src/main/slack-ecoute-turn.ts', 'fresh.filter((m) => !accepted.has(keyOf(m)))', 'fresh.filter(() => true)'],
+      ['src/main/slack-ecoute-turn.ts', 'share.messages.filter((m) => !(ecoute.lastDeliveredTs && compareTs(m.ts, ecoute.lastDeliveredTs) <= 0))', 'share.messages.filter(() => true)'],
+      ['src/main/slack-ecoute-turn.ts', '!accepted.has(keyOf(ecoute, m)) && !claimed.has(keyOf(ecoute, m))', 'true'],
     ],
   ],
   [
