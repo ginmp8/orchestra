@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SPACE_NAME_MAX, checkSpaceName, nameUnderHeader, orderByTicket, roleLook, shortenTitle, spaceLabel, ticketGroups } from './space-name.ts';
+import { SPACE_NAME_MAX, checkSpaceName, nameUnderHeader, orderByTicket, roleLook, shortenTitle, spaceLabel, ticketGroups, ticketRow } from './space-name.ts';
 import { parsePlanNames } from './noagent-pane.ts';
 
 const row = (id: string, branch: string, createdAt: number, ticket?: string, spaceName?: string) => ({ id, branch, createdAt, parentId: 'p', ...(ticket ? { ticket } : {}), ...(spaceName ? { spaceName } : {}) });
@@ -41,7 +41,17 @@ test('children: no-ticket rows first in their own order, then each ticket as it 
 test('a ticket is never guessed from a name, and its header reads the first coder', () => {
   assert.deepEqual(ticketGroups([row('a', 'impl-901', 1)]), []);
   const g = ticketGroups([row('t', 'accept-901', 1, '901', 'Critères'), row('c', 'impl-901', 2, '901', 'Bouton de remboursement')]);
-  assert.deepEqual(g, [{ ticket: '901', name: 'Bouton de remboursement', ids: ['t', 'c'] }]);
+  assert.deepEqual(g, [{ ticket: '901', name: 'Bouton de remboursement', firstName: 'Critères', ids: ['t', 'c'] }]);
+});
+
+test('a running ticket reads the same with one agent or several: its first row has the name and the number', () => {
+  const coder = row('c', 'impl-901', 1, '901', 'Export');
+  const [alone] = ticketGroups([coder]);
+  const [two] = ticketGroups([coder, row('r', 'review-901', 2, '901', 'Export')]);
+  assert.deepEqual(ticketRow(alone, 'c', false), { showTicket: true, first: true });
+  assert.deepEqual(ticketRow(two, 'c', false), ticketRow(alone, 'c', false));
+  assert.deepEqual(ticketRow(two, 'r', false), { above: 'Export', showTicket: false, first: false });
+  assert.deepEqual(ticketRow(two, 'c', true), { above: 'Export', showTicket: false, first: true });
 });
 
 test('under its header a row says only what the header does not', () => {

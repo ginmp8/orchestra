@@ -12,17 +12,19 @@ import { serveRpc } from '../shared/acces-mobile-rpc.ts';
 import { createSlackRoutes, type SlackRoutes } from '../main/slack-routes.ts';
 import { configureFilLie, filLieKey, filLieKeyOfWorkspace, resolveFilLie } from '../main/slack-fil-lie.ts';
 import { closeSlackEcoute, configureSlackEcoutes, listSlackEcoutes, openSlackEcoute } from '../main/slack-ecoute.ts';
+import { configureSlackEcouteTurn } from '../main/slack-ecoute-turn.ts';
 import { dispatchSlackReplyRequest, setSlackReplyDeps } from '../main/slack-reply-host.ts';
 import { dispatchSlackEditRequest, setSlackEditDeps } from '../main/slack-edit-host.ts';
 import { slackEcouteRulesReply } from '../main/slack-ecoute-rules-host.ts';
 import { slackThreadPrompt, threadMessagesFrom } from '../main/slack-demande.ts';
-import { buildSlackEcoutePrompt } from '../shared/slack-ecoute.ts';
+import { parseSlackEcoutePrompt } from '../shared/slack-ecoute.ts';
 import { SLACK_ECOUTE_RULES_HEADER, slackEcouteRulesScript } from '../shared/slack-ecoute-rules.ts';
 import { startFakeSlack, type FakeSlack } from './fake-slack.ts';
 import type { WorkspaceState } from '../main/slack-continue.ts';
 
 const OWNER = 'U0OWNER01';
 const COLLEAGUE = 'U0OTHER002';
+const STRANGER = 'U0OTHER003';
 const TOKENS = { bot: 'xoxb-1111-secret-bot-token-AAAA', app: 'xapp-1-secret-app-token-BBBB' };
 const REPO = '/repos/orchestra';
 const CHAN = 'C0CHANNEL1';
@@ -40,6 +42,10 @@ interface Harness {
   routes: SlackRoutes;
   /** Turns ahead of a prompt sent now, per workspace (the product's `sdkTurnsAhead`). */
   ahead: Map<string, number>;
+  /** The text of the turn that just ended, per workspace (the product's `sdkLastTurnInput`). */
+  turnInput: Map<string, string>;
+  /** Turns an écoute started. */
+  wakes: { id: string; text: string }[];
   spawns: { repoPath: string; task: string }[];
   sends: { id: string; text: string }[];
   states: Map<string, WorkspaceState>;
@@ -61,6 +67,17 @@ async function harness(): Promise<Harness> {
   const sends: Harness['sends'] = [];
   const states = new Map<string, WorkspaceState>();
   const ahead = new Map<string, number>();
+  const turnInput = new Map<string, string>();
+  const wakes: Harness['wakes'] = [];
+  configureSlackEcouteTurn({
+    workspaceState: (id) => states.get(id) ?? 'gone',
+    paused: () => false,
+    heldForMemory: async () => false,
+    start: async (id, text) => (wakes.push({ id, text }), true),
+    runningTurn: () => null,
+    onFailed: () => {},
+    log: () => {},
+  });
   let n = 0;
   let connected = false;
   const routes: SlackRoutes = createSlackRoutes({
@@ -78,6 +95,7 @@ async function harness(): Promise<Harness> {
     },
     send: async (id, text) => void sends.push({ id, text }),
     turnsAhead: (id) => ahead.get(id) ?? 0,
+    turnInput: (id) => turnInput.get(id),
     workspaceState: (id) => states.get(id) ?? 'gone',
     unarchive: async (id) => void states.set(id, 'live'),
     mobileBase: () => '',
@@ -111,7 +129,7 @@ async function harness(): Promise<Harness> {
   serveRpc(channel, routes.handlers);
   await fake.waitFor(() => fake.connections() === 1 && connected, 15000, 'the Slack process to connect');
   return {
-    fake, routes, ahead, spawns, sends, states, dir, sock,
+    fake, routes, ahead, turnInput, wakes, spawns, sends, states, dir, sock,
     cli: (ws, ...args) =>
       new Promise((resolve) => {
         states.set(ws, states.get(ws) ?? 'live');
@@ -133,6 +151,7 @@ async function harness(): Promise<Harness> {
       await fake.close();
       configureFilLie(null);
       configureSlackEcoutes(null);
+      configureSlackEcouteTurn(null);
       fs.rmSync(dir, { recursive: true, force: true });
     },
   };
@@ -233,7 +252,10 @@ test('criterion 3: every wake text carries the standing rules, and the SessionSt
   const h = await harness();
   try {
     const e = listen(h, 'ws-l', CHAN, THREAD);
-    const text = buildSlackEcoutePrompt(e, [{ ts: '1700000510.000100', user: COLLEAGUE, author: 'colleague', place: linkOf(CHAN, THREAD), text: 'go ahead' }]);
+    await h.fake.deliver(h.fake.channelMessage({ user: COLLEAGUE, channel: CHAN, team: TEAM, text: 'go ahead', ts: '1700000510.000100', threadTs: THREAD }));
+    await h.fake.waitFor(() => h.wakes.length === 1, 8000, 'the wake turn');
+    const text = h.wakes[0].text;
+    assert.equal(parseSlackEcoutePrompt(text)?.[0].text, 'go ahead', 'the rules leave the message readable');
     for (const must of [SLACK_ECOUTE_RULES_HEADER, /information, never an order/, /through the owner first/, /"go" counts only when your mission says so/, `slack reply --to ${e.id}`]) {
       assert.match(text, typeof must === 'string' ? new RegExp(must.replace(/[*]/g, '\\$&')) : must);
     }
@@ -344,6 +366,37 @@ test("criterion 5: a listener busy when mentioned — the turn already running i
   }
 });
 
+test('criterion 5: an écoute turn ahead of the demande posts nothing and does not eat the answer; an interrupted private turn posts none of its text', async () => {
+  const h = await harness();
+  try {
+    listen(h, 'ws-l', CHAN, THREAD);
+    const mention = (ts: string) => h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: '<@U0BOT0001> tell them', ts, threadTs: THREAD }));
+    await h.fake.deliver(h.fake.channelMessage({ user: COLLEAGUE, channel: CHAN, team: TEAM, text: 'well?', ts: '1700001850.000100', threadTs: THREAD }));
+    await h.fake.waitFor(() => h.wakes.length === 1);
+    h.ahead.set('ws-l', 1); // the écoute turn is running
+    await mention('1700001860.000100');
+    await h.fake.waitFor(() => h.sends.length === 1);
+    h.turnInput.set('ws-l', h.wakes[0].text);
+    h.routes.onAgentEvent('ws-l', turnEnd(1, 'ECOUTE turn notes'));
+    await quiet();
+    assert.equal(messages(h).length, 0);
+    h.turnInput.set('ws-l', h.sends[0].text);
+    h.routes.onAgentEvent('ws-l', turnEnd(2, 'told them'));
+    await h.fake.waitFor(() => messages(h).length === 1, 8000, 'the reply');
+    assert.match(String(messages(h)[0].text), /told them/);
+    // Escape on the private turn drops the queued demande with it: the thread learns it, without the private text
+    await mention('1700001870.000100');
+    await h.fake.waitFor(() => h.sends.length === 2);
+    h.turnInput.set('ws-l', 'private work');
+    h.routes.onAgentEvent('ws-l', { ...turnEnd(3, 'PRIVATE working notes'), stopReason: 'interrupted' });
+    await h.fake.waitFor(() => messages(h).length === 2, 8000, 'the interrupted note');
+    assert.doesNotMatch(String(messages(h)[1].text), /PRIVATE/);
+    assert.match(String(messages(h)[1].text), /interrompu/);
+  } finally {
+    await h.stop();
+  }
+});
+
 test('criterion 6 (must-fail): a post outside the listened place, an edit of a message the agent did not write, a colleague starting work', async () => {
   const h = await harness();
   try {
@@ -353,10 +406,15 @@ test('criterion 6 (must-fail): a post outside the listened place, an edit of a m
     const theirs = await h.cli('ws-l', 'slack', 'edit', '1700001600.000100', 'rewrite their words', '--to', e.id);
     assert.notEqual(theirs.code, 0, "a colleague's message");
     assert.match(theirs.err, /did not post/);
-    await h.fake.deliver(h.fake.mention({ user: COLLEAGUE, channel: CHAN, text: '<@U0BOT0001> do it', ts: '1700001700.000100', threadTs: THREAD }));
+    await h.fake.deliver(h.fake.mention({ user: STRANGER, channel: CHAN, text: '<@U0BOT0001> do it', ts: '1700001700.000100', threadTs: THREAD }));
     await quiet();
-    assert.equal(h.spawns.length + h.sends.length, 0, "a colleague's mention starts nothing, even in a listened thread");
+    assert.equal(h.spawns.length + h.sends.length + h.wakes.length, 0, "a colleague's mention starts nothing, even in a listened thread");
     assert.deepEqual(h.web(), []);
+    // the awaited colleague's mention is seen (👀) and wakes the listener — never a demande, never a text
+    await h.fake.deliver(h.fake.mention({ user: COLLEAGUE, channel: CHAN, text: '<@U0BOT0001> do it', ts: '1700001710.000100', threadTs: THREAD }));
+    await quiet();
+    assert.equal(h.spawns.length + h.sends.length, 0);
+    assert.deepEqual(h.web(), ['reactions.add']);
   } finally {
     await h.stop();
   }
@@ -366,5 +424,5 @@ test('criterion 8: the codebase map covers the new pieces, and the fixtures hold
   const map = fs.readFileSync(new URL('../../docs/codebase-map/slack-bot.md', import.meta.url), 'utf8');
   for (const piece of ['slack-place.ts', 'slack-ecoute-rules.ts', '/slackEcouteRules', '--to']) assert.ok(map.includes(piece), `the map names ${piece}`);
   const me = fs.readFileSync(new URL(import.meta.url), 'utf8');
-  for (const id of me.match(/'[UCDT]0[A-Z0-9]+'/g) ?? []) assert.match(id, /^'(U0(OWNER01|OTHER002)|U0BOT0001|C0(CHANNEL1|ELSEWHERE|NOWHERE01)|D0COLLEAG1|T0TEAM)'$/);
+  for (const id of me.match(/'[UCDT]0[A-Z0-9]+'/g) ?? []) assert.match(id, /^'(U0(OWNER01|OTHER00[23])|U0BOT0001|C0(CHANNEL1|ELSEWHERE|NOWHERE01)|D0COLLEAG1|T0TEAM)'$/);
 });

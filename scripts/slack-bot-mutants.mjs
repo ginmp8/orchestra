@@ -55,8 +55,9 @@ const MUTANTS = [
   ['M41-several-listeners-pick-one', 'src/main/slack-routes.ts', [["return ids.size === 1 ? [...ids][0] : undefined;", "return [...ids][0];"]], 'with several listeners the mention goes to one of them (#1078)'],
   ['M42-listener-not-linked', 'src/main/slack-routes.ts', [["recordFilLie(c.key, listener);", ""]], 'the thread is not linked to the listening workspace (#1078)'],
   ['M43-reply-first-thread', 'src/main/slack-routes.ts', [["const key = target.key ?? link.key;", "const key = link.key;"]], "a second thread's demande is answered in the first thread (#1078)"],
-  ['M44-no-rules-in-wake', 'src/shared/slack-ecoute.ts', [["\\n\\n${slackEcouteRules(ecoute)}", ""]], 'a wake turn carries no standing rules (#1078)'],
-  ['M46-earlier-turn-posted', 'src/main/slack-routes.ts', [["if (earlier) return pending.set(workspaceId, owed);", ""]], "the private turn running when the owner mentions a listener is posted into the colleague's thread (#1078)"],
+  ['M44-no-rules-in-wake', 'src/shared/slack-ecoute.ts', [["parts.push(slackEcouteRules(ecoute));", ""]], 'a wake turn carries no standing rules (#1078)'],
+  ['M46-earlier-turn-posted', 'src/main/slack-routes.ts', [["if (foreign && !cut) return void pending.set(workspaceId, owed);", ""]], 'a turn that is not the demande\'s own is posted as its answer (#1078)'],
+  ['M47-cut-turn-text', 'src/main/slack-routes.ts', [["(foreign ? null : ev.resultText)", "ev.resultText"]], 'an interrupted private turn\'s text is posted in the thread (#1078)'],
   ['M45-rules-hook-silent', 'src/main/slack-ecoute-rules-host.ts', [["listening: !!id && listSlackEcoutes(id).length > 0", "listening: false"]], 'the SessionStart hook never re-injects the rules (#1078)'],
 ];
 
