@@ -1525,6 +1525,7 @@ input:focus, textarea:focus, select:focus {
   padding: 0;
   background: none;
   border: none;
+  box-shadow: none; /* the global `button` shadow draws a dark box behind it */
   border-radius: 3px;
   color: var(--text-dim);
   cursor: pointer;

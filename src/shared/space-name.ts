@@ -50,10 +50,10 @@ const LOOKS: Record<FleetRole, RoleLook> = {
 };
 const PLANNER = /^explo-plan-/;
 
-/** The rôle as the human reads it; null = a workspace nobody spawned. */
+/** The rôle as the human reads it; null = a top-level workspace (never spawned, or its parent is gone): there it sets nothing apart. */
 export function roleLook(ws: Named): RoleLook | null {
   if (ws.noAgent) return { word: 'boucle', family: 'organise' };
-  if (!ws.spawnRole && !ws.parentId) return null;
+  if (!ws.parentId) return null;
   const role = workspaceRole(ws);
   if (!role) return null;
   return role === 'explorer' && PLANNER.test(ws.branch) ? { word: 'planifie', family: 'organise' } : LOOKS[role];
