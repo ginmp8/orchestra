@@ -138,7 +138,7 @@ export function classifyConsumeTermination(input: {
   // Restart marker WINS over `interrupted` (D-H2) — deterministic, timing-free.
   if (input.restartRequested) return { kind: 'restarted', trigger: input.restartRequested };
   // An idle-hibernate stop is intentional whatever exit code the CLI's graceful close produced
-  // (the "zZ" chip already says so): no row (#198 D14; field: `exited with code 1` in 11/126).
+  // (the grey dot already says so): no row (#198 D14; field: `exited with code 1` in 11/126).
   if (input.hibernating) return { kind: 'suppress' };
   // A -1 preempt of an already-stopping session is the stop it is, not a crash
   // (D1). Precedes `interrupted` so it wins its own quiet label; scoped to

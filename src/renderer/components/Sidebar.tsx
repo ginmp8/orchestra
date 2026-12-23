@@ -128,26 +128,6 @@ function statusNoteTitle(w: Workspace): string {
   return `${w.statusText}${age} (agent-reported)`;
 }
 
-/** Quiet "zZ" chip on a hibernated row — the agent's process was stopped by the
- * idle sweeper to reclaim memory (src/main/hibernation.ts). Deliberately
- * HOUSEKEEPING, not an alert: no color, no badge count, no inbox entry (
- * `computeAttention` ignores `hibernatedAt` entirely). The conversation is
- * intact, so the tooltip's job is to say "nothing is wrong, and you don't have
- * to do anything" — opening the row or typing restores it. */
-function HibernatedChip({ w }: { w: Workspace }) {
-  if (w.hibernatedAt === undefined) return null;
-  const age = formatAgeShort(Date.now() - w.hibernatedAt);
-  return (
-    <span
-      className="ws-hibernated"
-      title={`Hibernated ${age} ago — the idle agent's process was stopped to free memory. Opens instantly and resumes on input; the conversation is kept.`}
-      aria-label={`Hibernated ${age} ago`}
-    >
-      zZ
-    </span>
-  );
-}
-
 /** Red CI pill — rendered ONLY when the branch's newest run set is failing
  * (green/running CI is quiet by design; failures are the signal). Clicking
  * hands the failing run to the workspace's agent ("fix broken checks"). */
@@ -1730,7 +1710,6 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                 <PauseRowBadge wsId={w.id} />
                 <VagueRowBadge wsId={w.id} />
                 {isCollapsed && <VagueFoldHint hidden={hidden} />}
-                <HibernatedChip w={w} />
                 {/* #88 — "N deliveries waiting, no turn started in X". Renders
                     null unless this workspace is actually stalled, so it costs
                     nothing on the ordinary row. */}
@@ -2462,7 +2441,6 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                       <PauseRowBadge wsId={w.id} />
                 <VagueRowBadge wsId={w.id} />
                       {isCollapsed && <VagueFoldHint hidden={hiddenKids} />}
-                      <HibernatedChip w={w} />
                       {/* #88 — same badge on the repo-section render path.
                           Both paths render the same component so the two can
                           never drift apart. */}

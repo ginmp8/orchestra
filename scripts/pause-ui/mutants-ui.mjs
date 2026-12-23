@@ -65,7 +65,7 @@ export const MUTANTS = [
   { id: 'view-auto-owner-hidden', file: VIEW, find: "const by = run.auto ? 'posée par l\\'hôte (limite d\\'usage)'", rep: "const by = false ? 'posée par l\\'hôte (limite d\\'usage)'", tests: [VT], expect: /runHeadline/ },
   { id: 'view-douce-no-deadline', file: VIEW, find: "const left = run.deadlineAt !== null ? ` · dure dans ${countdown(run.deadlineAt, now)}` : '';", rep: "const left = '';", tests: [VT], expect: /rowNoteText/ },
   // ── wiring
-  { id: 'sb-badge-missing-pinned-path', file: SB, find: '\n                <PauseRowBadge wsId={w.id} />\n                <HibernatedChip w={w} />', rep: '\n                <HibernatedChip w={w} />', tests: [WIRING], expect: /SIDEBAR: both row render paths/ },
+  { id: 'sb-badge-missing-pinned-path', file: SB, find: '\n                <PauseRowBadge wsId={w.id} />\n                <VagueRowBadge wsId={w.id} />', rep: '\n                <VagueRowBadge wsId={w.id} />', tests: [WIRING], expect: /SIDEBAR: both row render paths/ },
   { id: 'sb-bar-missing-repo-path', file: SB, find: '                  <PauseRowBar wsId={w.id} />\n                </div>', rep: '                </div>', tests: [WIRING], expect: /SIDEBAR: both row render paths/ },
   { id: 'sb-menu-host-unmounted', file: SB, find: '      <PauseMenuHost />\n', rep: '', tests: [WIRING], expect: /SIDEBAR: both row render paths/ },
   { id: 'app-no-pause-slot', file: APP, find: '<BusPane pauseSlot={<BusPauseSection />} />', rep: '<BusPane />', tests: [WIRING], expect: /BUS PAGE/ },

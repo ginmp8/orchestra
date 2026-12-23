@@ -1829,31 +1829,13 @@ input:focus, textarea:focus, select:focus {
 
 /* Hibernated — the idle sweeper stopped this agent's process to free memory
    (src/main/hibernation.ts). HOUSEKEEPING, not an alert: the dot only fades
-   further (it is already the dim idle grey), and the chip is the same muted
-   treatment as .ws-hidden-count with no color of its own. Placed AFTER
+   further (it is already the dim idle grey) and its tooltip says why. Placed AFTER
    .ws-dot.unread so an explicit user bookmark still wins the dot — a
    come-back-to-this marker outranks a memory optimisation. */
 .ws-dot.hibernated { opacity: 0.3; animation: none; }
 .ws-dot.unread.hibernated {
   background: var(--accent);
   opacity: 1;
-}
-.ws-hibernated {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  margin-left: 6px;
-  padding: 0 4px;
-  border-radius: 4px;
-  font-size: 8px;
-  font-weight: 700;
-  letter-spacing: 0.4px;
-  line-height: 13px;
-  color: var(--text-dim);
-  background: var(--bg-3);
-  border: 1px solid var(--border);
-  opacity: 0.75;
-  cursor: default;
 }
 
 @keyframes ws-dot-pulse {
@@ -2355,12 +2337,10 @@ input:focus, textarea:focus, select:focus {
    (`margin-left:auto` on the first metadata element), so context/account/badges
    form a right-aligned column that scans vertically down the list instead of
    floating at a different x on every row depending on name length. */
-.ws-item .ws-pills + .ws-hibernated,
 .ws-item .ws-pills:first-of-type,
 .ws-item .ws-context,
 .ws-item .ws-login { flex: 0 0 auto; }
 .ws-item .ws-name + .ws-pills,
-.ws-item .ws-name + .ws-hibernated,
 .ws-item .ws-name + .ws-context,
 .ws-item .ws-name + .ws-login,
 .ws-item .ws-name-input + .ws-pills { margin-left: auto; }

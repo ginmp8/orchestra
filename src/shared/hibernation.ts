@@ -144,8 +144,8 @@ export function resolveHibernateSweepMs(raw: string | undefined): number {
  * ALL conditions must hold. Each one is a safety rule, not a heuristic:
  *
  *  - **A process is actually live.** Nothing to reclaim otherwise, and
- *    recording `hibernatedAt` on an already-stopped workspace would put a "zZ"
- *    chip on a row that never had a process.
+ *    recording `hibernatedAt` on an already-stopped workspace would grey the dot
+ *    on a row that never had a process.
  *  - **Status is `idle`.** Never `running` (a turn is in flight — killing it
  *    loses the work), never `waiting` (the agent is blocked on the user; the
  *    orange dot and the inbox entry are a standing request for attention and
@@ -202,7 +202,7 @@ export function shouldHibernate(ws: Workspace, signals: HibernationSignals): boo
   // `waiting` is. Before the three-state split those rows WERE `waiting` and
   // this status check protected them; now they resolve to `idle` + the
   // auto-unread bell, so without this line the sweeper would hibernate the very
-  // workspaces whose output the user has not read yet — and the "zZ" chip would
+  // workspaces whose output the user has not read yet — and the hibernated dot would
   // replace the bell on a row that still owes them a look.
   // Fleet members (parentId) are exempt: read over the bus, their bell never clears and
   // pinned ~8 GB on 2026-10-07. The inbox entry survives (computeAttention ignores hibernatedAt).

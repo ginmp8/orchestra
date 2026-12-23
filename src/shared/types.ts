@@ -450,10 +450,10 @@ export interface Workspace {
    * {@link sdkSessionId}), the status stays `idle`, and the row is NOT an
    * attention signal — `computeAttention` deliberately ignores this field, so a
    * hibernated agent never appears in the Needs-You inbox. Purely a quiet
-   * sidebar affordance (the "zZ" chip) plus the timestamp its tooltip ages.
+   * sidebar affordance (the grey dot and its tooltip).
    *
    * CLEARED on any restart/wake path (sdkSend/sdkWake,
-   * wakeAgentWithPrompt, workspace activation) so the chip disappears the
+   * wakeAgentWithPrompt, workspace activation) so the grey dot clears the
    * moment a process comes back. */
   hibernatedAt?: number;
   /** Epoch ms since this workspace's agent has been running a recurring loop

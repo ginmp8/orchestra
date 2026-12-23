@@ -135,7 +135,7 @@ export function clearHibernated(wsId: string): void {
   // Set the key to `undefined` EXPLICITLY — do NOT rest-spread it away. The
   // renderer's `workspace:update` reducer MERGES (`{...old, ...incoming}`), so
   // a record with the key simply ABSENT cannot clear the value already in the
-  // renderer's copy: main goes correct, the row keeps its "zZ" chip forever.
+  // renderer's copy: main goes correct, the row keeps its hibernated dot forever.
   // (Verified e2e: main reported hibernatedAt:null while the DOM still showed
   // the chip.) An explicit `undefined` survives the spread and overwrites it —
   // the same reason `setUnread` sends `markedUnread: unread || undefined`.

@@ -725,7 +725,7 @@ long-idle agents and lets the existing resume paths bring them back.
   (the one funnel every start/resume/wake/activate passes through) bumps a
   per-workspace `wakeEpoch` BEFORE its no-chip early return; the sweep snapshots
   it before the stops and SKIPS `markHibernated` if it moved (else a live,
-  woken coordinator wears a stale "zZ"), and marks from a fresh
+  woken coordinator wears a stale hibernated dot), and marks from a fresh
   `store.getWorkspace` rather than the pre-await `ws`. **Delete serialization
   (#205):** `teardownWorkspace` → `forgetHibernationActivity` adds the id to
   `hibernation-activity.ts`'s `deleting` set; the sweep skips `isBeingDeleted`
@@ -817,7 +817,7 @@ long-idle agents and lets the existing resume paths bring them back.
   import, no mutating fs call, and the activity leaf stays import-free), each
   assertion carrying a positive control and the whole guard mutation-tested.
 - **Status is never touched.** A hibernated workspace stays `idle` — that IS its
-  state. `hibernatedAt` carries the distinction, for the sidebar chip alone.
+  state. `hibernatedAt` carries the distinction, for the sidebar dot alone.
 - **Last activity** lives in `src/main/hibernation-activity.ts`, a
   DEPENDENCY-FREE leaf: `applyAgentEvent` (activity.ts) stamps `noteActivity`
   for every lifecycle event — the one funnel the spool-tailed hook events pass through — and activity.ts
@@ -840,9 +840,9 @@ long-idle agents and lets the existing resume paths bring them back.
   is a restore intent that drops the chip immediately.
 - **Not an attention signal.** `computeAttention` (shared/attention.ts) ignores
   `hibernatedAt` entirely, guarded by a regression test — a hibernated agent must
-  never fill the Needs-You inbox. The UI is one quiet `.ws-hibernated` "zZ" chip
-  on the sidebar row plus a further-dimmed `.ws-dot.hibernated` (an explicit user
-  bookmark still wins the dot), with a tooltip aging `hibernatedAt`.
+  never fill the Needs-You inbox. The UI is the grey dot
+  alone (`.ws-glyph.hibernated`, never the green idle one) and its tooltip
+  (`statusGlyphTitle`); the "zZ" chip that repeated it was removed.
 
 ## Removed: the agent terminal (`Terminal.tsx`, deleted in #231)
 
