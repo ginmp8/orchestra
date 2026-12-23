@@ -226,6 +226,25 @@ test('a dispatch from above reaches a released descendant whose parent stays arc
   assert.match(await r.ran(['bus', 'check', '--run', r.made.lead!.id], 'impl-child'), /only you: one more fix/);
 });
 
+test('a released descendant brought back under a released parent reports to its dispatcher', { skip }, async () => {
+  const r = await rig([...TEAM, { name: 'impl-b', parent: 'lead', agent: true }, { name: 'impl-child', parent: 'impl-a', agent: true }]);
+  assert.equal((await r.released('impl-a')).outcome, 'archived');
+  await r.archived('impl-child');
+  const sent = await r.dispatch('impl-child', 'one more fix');
+  assert.equal(sent.exit, 0, sent.err);
+  const token = sent.out.trim().split('\n')[1]!;
+  await until('impl-child back', async () => (await r.ws('impl-child')).archived !== true);
+  const report = (kind: string, to: string, body: string, ...extra: string[]) =>
+    r.cli(['bus', 'send', '--type', kind, '--to', r.made[to]!.id, ...extra, body], 'impl-child');
+  for (const o of [await report('status', 'lead', 'halfway'), await report('worker_done', 'lead', 'fixed', '--cap', token)]) assert.equal(o.exit, 0, o.err);
+  const read = await r.ran(['bus', 'check'], 'lead');
+  assert.match(read, /halfway/);
+  assert.match(read, /"kind":"worker_done"[^}]*fixed/);
+  const other = await report('status', 'impl-b', 'not my dispatcher');
+  assert.notEqual(other.exit, 0, 'only the dispatcher is reachable without --run');
+  assert.match(other.err, /is CLOSED/);
+});
+
 test('a sandbox descendant does not keep the Congé pending', { skip }, async () => {
   const r = await rig([...TEAM, { name: 'impl-remote', parent: 'impl-a', agent: true, sandbox: true }]);
   assert.equal((await r.released('impl-a')).outcome, 'archived');

@@ -59,6 +59,8 @@ export const MUTANTS = [
   ['M39-its-parents-closed-run-refuses-the-dispatch', BV, [["...(a.toReleased ? [] : [a.toRunId, a.to])", "...(a.toReleased ? [a.toRunId === a.to ? null : a.toRunId] : [a.toRunId, a.to])"]]],
   ['M40-an-earlier-dispatch-resurrects-a-descendant', WS, [["outcome: 'archived' }, congeBusSeq: busSeq() };", "outcome: 'archived' }, congeBusSeq: given.congeBusSeq };"]]],
   ['M41-a-sandbox-descendant-never-settles', CO, [["if (!w.host && !(await", "if (!(await"]]],
+  ['M42-it-cannot-report-to-its-dispatcher', BV, [["return sent ? { ...ctx,", "return sent && a.kind === ('never' as string) ? { ...ctx,"]]],
+  ['M43-anyone-is-reached-through-a-dispatch', BV, [["recipient = ? AND sender = ?", "recipient = ? AND ? IS NOT NULL"]]],
   // the record
   ['M32-outcome-never-archived', WS, [["outcome: given ? 'archived' : 'cancelled' }", "outcome: 'cancelled' }"]]],
   ['M33-manual-archive-reads-as-applied', WS, [["outcome: given ? 'archived' : 'cancelled' }", "outcome: 'archived' }"]]],
@@ -74,7 +76,7 @@ const PROVES = {
   M12: 'inTurn: running', M13: 'inTurn: running', M14: HOLDS, M15: 'waits for a descendant in a turn', M16: PAUSED, M17: PAUSED, M18: 'a live Reliquat is waited for', M19: HOLDS, M20: HOLDS, M21: HOLDS,
   M22: 'a Boucle workspace whose command runs', M23: 'startHostServices starts', M24: SENT, M25: SENT, M26: 'forwarded by a re-parent', M27: BACK, M28: BACK, M29: BACK, M30: BACK, M31: BACK,
   M32: IDLE, M33: MANUAL, M34: MANUAL, M35: DEEP, M36: DEEP, M37: BACK, M38: 'a turn that starts while the sessions',
-  M39: 'a dispatch from above reaches', M40: 'had before the archive', M41: 'a sandbox descendant', E01: IDLE,
+  M39: 'a dispatch from above reaches', M40: 'had before the archive', M41: 'a sandbox descendant', M42: 'reports to its dispatcher', M43: 'reports to its dispatcher', E01: IDLE,
 };
 
 const editsOf = ([, file, edits]) => edits.map(([from, to]) => [file, from, to]);
