@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { execFile, spawn } from 'node:child_process';
+import { execFile, spawn, spawnSync } from 'node:child_process';
 import { serveRpc } from '../shared/acces-mobile-rpc.ts';
 import { createSlackRoutes, type SlackRoutes } from '../main/slack-routes.ts';
 import { configureFilLie, filLieKey, filLieKeyOfWorkspace, resolveFilLie } from '../main/slack-fil-lie.ts';
@@ -40,8 +40,10 @@ const RUN_CLI = 'const { runCli } = await import(process.argv[1]); await runCli(
 interface Harness {
   fake: FakeSlack;
   routes: SlackRoutes;
-  /** Turns ahead of a prompt sent now, per workspace (the product's `sdkTurnsAhead`). */
-  ahead: Map<string, number>;
+  /** Workspaces whose turn about to end was started by the CLI itself (the product's `sdkCliTurn`). */
+  cliTurns: Set<string>;
+  /** Texts still queued, per workspace (the product's `sdkQueuedTexts`). */
+  queued: Map<string, string[]>;
   /** The text of the turn that just ended, per workspace (the product's `sdkLastTurnInput`). */
   turnInput: Map<string, string>;
   /** Turns an écoute started. */
@@ -66,7 +68,8 @@ async function harness(): Promise<Harness> {
   const spawns: Harness['spawns'] = [];
   const sends: Harness['sends'] = [];
   const states = new Map<string, WorkspaceState>();
-  const ahead = new Map<string, number>();
+  const cliTurns = new Set<string>();
+  const queued = new Map<string, string[]>();
   const turnInput = new Map<string, string>();
   const wakes: Harness['wakes'] = [];
   configureSlackEcouteTurn({
@@ -94,7 +97,8 @@ async function harness(): Promise<Harness> {
       return { ok: true, id };
     },
     send: async (id, text) => void sends.push({ id, text }),
-    turnsAhead: (id) => ahead.get(id) ?? 0,
+    cliTurn: (id) => cliTurns.has(id),
+    queuedInputs: (id) => queued.get(id) ?? [],
     turnInput: (id) => turnInput.get(id),
     workspaceState: (id) => states.get(id) ?? 'gone',
     unarchive: async (id) => void states.set(id, 'live'),
@@ -129,7 +133,7 @@ async function harness(): Promise<Harness> {
   serveRpc(channel, routes.handlers);
   await fake.waitFor(() => fake.connections() === 1 && connected, 15000, 'the Slack process to connect');
   return {
-    fake, routes, ahead, turnInput, wakes, spawns, sends, states, dir, sock,
+    fake, routes, cliTurns, queued, turnInput, wakes, spawns, sends, states, dir, sock,
     cli: (ws, ...args) =>
       new Promise((resolve) => {
         states.set(ws, states.get(ws) ?? 'live');
@@ -312,6 +316,7 @@ test('criterion 5: the owner mentioning the bot in a listened thread — one lis
     assert.match(h.sends[0].text, /what did they say\?/);
     assert.equal(h.spawns.length, 0, 'no new workspace');
     assert.equal(resolveFilLie(key(THREAD))?.workspaceId, 'ws-l', 'the thread is linked');
+    h.turnInput.set('ws-l', h.sends[0].text);
     h.routes.onAgentEvent('ws-l', turnEnd(1, 'they said the vault'));
     await h.fake.waitFor(() => messages(h).length === 1, 8000, 'the reply');
     assert.deepEqual([messages(h)[0].channel, messages(h)[0].thread_ts], [CHAN, THREAD]);
@@ -330,7 +335,13 @@ test('criterion 5: the owner mentioning the bot in a listened thread — one lis
     await mention('1700001410.000100', '1700001400.000100', 'and here?');
     await h.fake.waitFor(() => h.sends.length === 2);
     assert.equal(h.sends[1].id, 'ws-new-1');
-    h.routes.onAgentEvent('ws-new-1', turnEnd(1, 'first demande'));
+    h.routes.onAgentEvent('ws-new-1', turnEnd(1, 'first demande')); // the workspace's opening turn
+    h.turnInput.set('ws-new-1', h.sends[1].text);
+    // several threads: a question goes to the running demande's thread, never to another audience's
+    assert.equal(h.routes.askKey('ws-new-1'), key('1700001400.000100'));
+    h.turnInput.set('ws-new-1', 'private work');
+    assert.equal(h.routes.askKey('ws-new-1'), undefined);
+    h.turnInput.set('ws-new-1', h.sends[1].text);
     h.routes.onAgentEvent('ws-new-1', turnEnd(2, 'second demande'));
     await h.fake.waitFor(() => messages(h).length === 3, 8000, 'both replies');
     assert.deepEqual(messages(h).slice(1).map((m) => m.thread_ts), ['1700001150.000100', '1700001400.000100']);
@@ -348,50 +359,75 @@ test('criterion 5: the owner mentioning the bot in a listened thread — one lis
   }
 });
 
-test("criterion 5: a listener busy when mentioned — the turn already running is never posted as the answer", async () => {
+test('criterion 5: only the turn that carries the demande is posted — not a CLI-started, écoute, queued or merged-away one', async () => {
   const h = await harness();
   try {
     listen(h, 'ws-l', CHAN, THREAD);
-    h.ahead.set('ws-l', 1); // a private turn is running
-    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: '<@U0BOT0001> tell them', ts: '1700001800.000100', threadTs: THREAD }));
+    await h.fake.deliver(h.fake.channelMessage({ user: COLLEAGUE, channel: CHAN, team: TEAM, text: 'well?', ts: '1700001850.000100', threadTs: THREAD }));
+    await h.fake.waitFor(() => h.wakes.length === 1);
+    const mention = (ts: string, text: string) => h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: `<@U0BOT0001> ${text}`, ts, threadTs: THREAD }));
+    await mention('1700001860.000100', 'tell them');
     await h.fake.waitFor(() => h.sends.length === 1);
-    h.routes.onAgentEvent('ws-l', turnEnd(1, 'PRIVATE working notes'));
+    let seq = 0;
+    const end = (input: string, result: string) => {
+      h.turnInput.set('ws-l', input);
+      h.routes.onAgentEvent('ws-l', turnEnd(++seq, result));
+    };
+    h.cliTurns.add('ws-l'); // a background-task turn: the session still names the demande as its last input
+    end(h.sends[0].text, 'PRIVATE background task');
+    h.cliTurns.delete('ws-l');
+    end(h.wakes[0].text, 'PRIVATE écoute turn');
+    end('a queued private prompt', 'PRIVATE queued turn');
     await quiet();
-    assert.equal(messages(h).length, 0, 'the earlier turn answers nothing');
-    h.routes.onAgentEvent('ws-l', turnEnd(2, 'told them'));
+    assert.equal(messages(h).length, 0);
+    end(`<local-command-stdout>ls</local-command-stdout>\n\n${h.sends[0].text}\n\nalso this`, 'told them'); // merged turn: still the demande's
     await h.fake.waitFor(() => messages(h).length === 1, 8000, 'the reply');
     assert.match(String(messages(h)[0].text), /told them/);
+    end('private again', 'PRIVATE after');
+    await quiet();
+    assert.equal(messages(h).length, 1);
   } finally {
     await h.stop();
   }
 });
 
-test('criterion 5: an écoute turn ahead of the demande posts nothing and does not eat the answer; an interrupted private turn posts none of its text', async () => {
+test('criterion 5: a queued entry that disappears — removed from the tray, or dropped by Escape — never lets a private turn through', async () => {
   const h = await harness();
   try {
     listen(h, 'ws-l', CHAN, THREAD);
-    const mention = (ts: string) => h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: '<@U0BOT0001> tell them', ts, threadTs: THREAD }));
-    await h.fake.deliver(h.fake.channelMessage({ user: COLLEAGUE, channel: CHAN, team: TEAM, text: 'well?', ts: '1700001850.000100', threadTs: THREAD }));
-    await h.fake.waitFor(() => h.wakes.length === 1);
-    h.ahead.set('ws-l', 1); // the écoute turn is running
-    await mention('1700001860.000100');
+    const mention = (ts: string, text: string) => h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: `<@U0BOT0001> ${text}`, ts, threadTs: THREAD }));
+    let seq = 0;
+    const end = (input: string, result: string, stopReason = 'end_turn') => {
+      h.turnInput.set('ws-l', input);
+      h.routes.onAgentEvent('ws-l', { ...turnEnd(++seq, result), stopReason });
+    };
+    // a private prompt queued ahead is removed from the tray: the next turn is the demande's
+    await mention('1700001900.000100', 'first');
     await h.fake.waitFor(() => h.sends.length === 1);
-    h.turnInput.set('ws-l', h.wakes[0].text);
-    h.routes.onAgentEvent('ws-l', turnEnd(1, 'ECOUTE turn notes'));
+    end(h.sends[0].text, 'answer one');
+    await h.fake.waitFor(() => messages(h).length === 1);
+    assert.match(String(messages(h)[0].text), /answer one/);
+    // two demandes queued behind a private turn, then Escape: both are told, neither lingers
+    await mention('1700001910.000100', 'second');
+    await mention('1700001920.000100', 'third');
+    await h.fake.waitFor(() => h.sends.length === 3);
+    end('private work', 'PRIVATE notes', 'interrupted');
+    await h.fake.waitFor(() => messages(h).length === 3, 8000, 'both notes');
+    for (const m of messages(h).slice(1)) assert.match(String(m.text), /interrompu/);
+    end('private later', 'PRIVATE later');
     await quiet();
-    assert.equal(messages(h).length, 0);
-    h.turnInput.set('ws-l', h.sends[0].text);
-    h.routes.onAgentEvent('ws-l', turnEnd(2, 'told them'));
-    await h.fake.waitFor(() => messages(h).length === 1, 8000, 'the reply');
-    assert.match(String(messages(h)[0].text), /told them/);
-    // Escape on the private turn drops the queued demande with it: the thread learns it, without the private text
-    await mention('1700001870.000100');
-    await h.fake.waitFor(() => h.sends.length === 2);
-    h.turnInput.set('ws-l', 'private work');
-    h.routes.onAgentEvent('ws-l', { ...turnEnd(3, 'PRIVATE working notes'), stopReason: 'interrupted' });
-    await h.fake.waitFor(() => messages(h).length === 2, 8000, 'the interrupted note');
-    assert.doesNotMatch(String(messages(h)[1].text), /PRIVATE/);
-    assert.match(String(messages(h)[1].text), /interrompu/);
+    assert.equal(messages(h).length, 3);
+    // a turn cut while the demande stays queued (a Pause): still owed, posted when it runs
+    await mention('1700001930.000100', 'fourth');
+    await h.fake.waitFor(() => h.sends.length === 4);
+    h.queued.set('ws-l', [h.sends[3].text]);
+    end('private work', 'PRIVATE notes', 'interrupted');
+    await quiet();
+    assert.equal(messages(h).length, 3);
+    end(h.sends[3].text, 'answer four');
+    await h.fake.waitFor(() => messages(h).length === 4);
+    assert.match(String(messages(h)[3].text), /answer four/);
+    assert.ok(!messages(h).some((m) => /PRIVATE/.test(String(m.text))));
   } finally {
     await h.stop();
   }
@@ -401,6 +437,8 @@ test('criterion 6 (must-fail): a post outside the listened place, an edit of a m
   const h = await harness();
   try {
     const e = listen(h, 'ws-l', CHAN, THREAD);
+    assert.equal((await h.cli('ws-l', 'slack', 'reply', '--to', e.id, 'mine')).code, 0); // the agent has a message of its own there
+    const asked = h.web().length;
     const outside = await h.cli('ws-l', 'slack', 'reply', '--to', linkOf(OTHER_CHAN, THREAD), 'out');
     assert.notEqual(outside.code, 0, 'a post outside the listened place');
     const theirs = await h.cli('ws-l', 'slack', 'edit', '1700001600.000100', 'rewrite their words', '--to', e.id);
@@ -409,14 +447,58 @@ test('criterion 6 (must-fail): a post outside the listened place, an edit of a m
     await h.fake.deliver(h.fake.mention({ user: STRANGER, channel: CHAN, text: '<@U0BOT0001> do it', ts: '1700001700.000100', threadTs: THREAD }));
     await quiet();
     assert.equal(h.spawns.length + h.sends.length + h.wakes.length, 0, "a colleague's mention starts nothing, even in a listened thread");
-    assert.deepEqual(h.web(), []);
+    assert.equal(h.web().length, asked, 'Slack was asked for none of it');
     // the awaited colleague's mention is seen (👀) and wakes the listener — never a demande, never a text
     await h.fake.deliver(h.fake.mention({ user: COLLEAGUE, channel: CHAN, text: '<@U0BOT0001> do it', ts: '1700001710.000100', threadTs: THREAD }));
     await quiet();
     assert.equal(h.spawns.length + h.sends.length, 0);
-    assert.deepEqual(h.web(), ['reactions.add']);
+    assert.deepEqual(h.web().slice(asked), ['reactions.add']);
   } finally {
     await h.stop();
+  }
+});
+
+/** The ticket's must-fail arms, each as the source edit that breaks it. */
+const ARMS: [string, [string, string, string][]][] = [
+  ['a post outside the listened place', [
+    ['src/shared/slack-place.ts', 'const e = ecoutes.find((x) => x.channel === link.channel && (!x.threadTs || x.threadTs === root));', 'const e = ecoutes[0];'],
+    ['src/shared/slack-place.ts', 'if (filLieKeys.includes(place.key)) return true;', 'return true;'],
+  ]],
+  ['an edit of a message the agent did not write', [['src/main/slack-fil-lie.ts', 'x.workspaceId === workspaceId && x.ts === ts', 'x.workspaceId === workspaceId']]],
+  ["a colleague's mention starting work", [
+    ['src/shared/slack-core.ts', "if (event.user !== ownerUserId) return { kind: 'ignore', reason: 'not-owner' };", ''],
+    ['src/main/slack-routes.ts', "if (body.user !== s.slackUserId) return { ok: false, error: 'not-owner' };", ''],
+  ]],
+];
+
+test('criterion 7: through the real Slack process, the fake Slack and the real host routes, each must-fail arm turns a test red', { timeout: 300_000 }, () => {
+  const root = path.join(here, '..', '..');
+  const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'slack-talk-mutants-'));
+  const run = () =>
+    spawnSync(process.execPath, ['--experimental-strip-types', '--disable-warning=ExperimentalWarning', '--test', '--test-force-exit', '--test-name-pattern=^criterion 6', 'src/slack-bot/slack-ecoute-talk.test.ts'], {
+      cwd: copy, encoding: 'utf8', timeout: 90_000, env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: copy }, // a child `--test` must not inherit NODE_TEST_CONTEXT
+    });
+  try {
+    fs.cpSync(path.join(root, 'src'), path.join(copy, 'src'), { recursive: true });
+    fs.copyFileSync(path.join(root, 'package.json'), path.join(copy, 'package.json'));
+    fs.symlinkSync(path.join(root, 'node_modules'), path.join(copy, 'node_modules'));
+    const control = run();
+    assert.equal(control.status, 0, `control\n${control.stdout.slice(-2500)}`);
+    for (const [arm, edits] of ARMS) {
+      const originals = new Map<string, string>();
+      for (const [file, from, to] of edits) {
+        const src = fs.readFileSync(path.join(copy, file), 'utf8');
+        if (!originals.has(file)) originals.set(file, src);
+        assert.equal(src.split(from).length, 2, `${arm}: the anchor is not exactly once in ${file}`);
+        fs.writeFileSync(path.join(copy, file), src.replace(from, to));
+      }
+      const r = run();
+      assert.match(r.stdout, /^not ok \d+ - criterion 6/m, `${arm}: criterion 6 stayed green\n${r.stdout.slice(-2500)}`);
+      assert.match(r.stdout, /ERR_ASSERTION/, `${arm}: red for another reason\n${r.stdout.slice(-2500)}`);
+      for (const [file, src] of originals) fs.writeFileSync(path.join(copy, file), src);
+    }
+  } finally {
+    fs.rmSync(copy, { recursive: true, force: true });
   }
 });
 

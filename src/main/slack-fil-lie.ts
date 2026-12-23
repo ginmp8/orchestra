@@ -18,8 +18,8 @@ export interface PendingDemande {
   at: number;
   /** #1078: the thread the reply goes to — a workspace may be linked to several (absent in a file written before: its one link). */
   key?: string;
-  /** #1078: turns that end before this demande's own (a listening workspace busy when it arrived): they answer nothing. */
-  skip?: number;
+  /** #1078: the prompt sent — set where private turns exist (a listening workspace): only the turn that carries it is posted. */
+  prompt?: string;
 }
 
 /** #850: a message the fil lié agent asked to post (`orchestra slack reply`) and Slack has not confirmed — persisted so an app restart still delivers it (until `/slack/replied`). */
@@ -96,7 +96,7 @@ function load(): Map<string, FilLie> {
         for (const [ws, list] of Object.entries(parsed.pending)) {
           if (!Array.isArray(list)) continue;
           const ok = list.filter((d): d is PendingDemande => !!d && typeof d.ts === 'string' && !!d.ts && typeof d.at === 'number' && Date.now() - d.at < PENDING_MAX_AGE_MS);
-          if (ok.length) pendingTable.set(ws, ok.map((d) => ({ ts: d.ts, at: d.at, ...(typeof d.key === 'string' && parseFilLieKey(d.key) ? { key: d.key } : {}), ...(typeof d.skip === 'number' && d.skip > 0 ? { skip: d.skip } : {}) })));
+          if (ok.length) pendingTable.set(ws, ok.map((d) => ({ ts: d.ts, at: d.at, ...(typeof d.key === 'string' && parseFilLieKey(d.key) ? { key: d.key } : {}), ...(typeof d.prompt === 'string' && d.prompt ? { prompt: d.prompt } : {}) })));
         }
       }
       if (Array.isArray(parsed?.agentPosts)) {

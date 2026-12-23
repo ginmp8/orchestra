@@ -3893,10 +3893,14 @@ async function interruptCancellingQueued(session: Session): Promise<void> {
   await session.q.interrupt();
 }
 
-/** #1078: the turns that will end before a prompt sent NOW gets its own: the running one and those queued ahead of it. */
-export function sdkTurnsAhead(wsId: string): number {
-  const session = sessions.get(wsId);
-  return session ? (session.turnGate !== null ? 1 : 0) + session.queue.length : 0;
+/** #1078: the turn about to end was started by the CLI itself (background task, /loop), not by a queued prompt. */
+export function sdkCliTurn(wsId: string): boolean {
+  return sessions.get(wsId)?.unexplainedTurnSeen === true;
+}
+
+/** #1078: the texts of the turns still queued (not started). */
+export function sdkQueuedTexts(wsId: string): string[] {
+  return sessions.get(wsId)?.queue.map(queueEntryText) ?? [];
 }
 
 /** #1046: the human's queued prompts that Interrupt / Clear would throw away unrun — read BEFORE calling either. */

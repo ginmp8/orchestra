@@ -25,7 +25,7 @@ export interface ContinuePorts {
   /** Settings' default repo, when still registered (the repo of a deleted workspace is gone with its record). */
   defaultRepo(): string | undefined;
   /** The demande `ts` of `id` is owed a reply (slack-fil-lie's pending table, one entry per turn) / is no longer; `isOwed`: a redelivered ts. */
-  owe(id: string, ts: string, key: string): void;
+  owe(id: string, ts: string, key: string, prompt?: string): void;
   unowe(id: string, ts: string): void;
   isOwed(id: string, ts: string): boolean;
   /** The thread's messages, read by the Slack process (`read-thread`). Absent or failing ⇒ the demande alone starts the new workspace. */
@@ -98,7 +98,7 @@ export function createContinueFilLie(ports: ContinuePorts): (key: string, prompt
         }
         how = 'unarchived';
       }
-      ports.owe(id, ts, key); // before the send: the turn may end before it resolves
+      ports.owe(id, ts, key, prompt); // before the send: the turn may end before it resolves
       try {
         await ports.send(id, prompt);
       } catch (e) {
