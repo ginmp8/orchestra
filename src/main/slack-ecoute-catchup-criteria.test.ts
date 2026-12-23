@@ -90,6 +90,14 @@ function mustTurnRed(arms: typeof ARMS): void {
     fs.mkdirSync(path.join(copy, 'scripts'));
     for (const f of fs.readdirSync(path.join(ROOT, 'scripts'))) if (f.startsWith('.r2-')) fs.copyFileSync(path.join(ROOT, 'scripts', f), path.join(copy, 'scripts', f));
     for (const f of ['package.json', 'tsconfig.json']) fs.copyFileSync(path.join(ROOT, f), path.join(copy, f));
+    fs.mkdirSync(path.join(copy, 'scripts', 'lib'));
+    fs.copyFileSync(path.join(ROOT, 'scripts/lib/rig-bus.mjs'), path.join(copy, 'scripts/lib/rig-bus.mjs'));
+    // The SQLite binding for this node's ABI: in CI only build/bus-abi has it.
+    const abi = path.join(ROOT, 'build', 'bus-abi');
+    if (fs.existsSync(abi)) {
+      fs.mkdirSync(path.join(copy, 'build'));
+      fs.symlinkSync(abi, path.join(copy, 'build', 'bus-abi'));
+    }
     fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(copy, 'node_modules'));
     for (const [arm, n, edits] of arms) {
       const originals = new Map<string, string>();

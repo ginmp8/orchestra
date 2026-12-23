@@ -105,6 +105,8 @@ const until = async (pred: () => boolean, what: string, ms = 15_000): Promise<vo
 
 const admission = await import('./admission.ts');
 const bus = await import('./bus.ts');
+// The throwaway bus is booted from scripts/: src/ non-test code never migrates one (#459 gate).
+const { bootRigBus } = await import(path.join(ROOT, 'scripts/lib/rig-bus.mjs'));
 const busRuns = await import('./bus-runs.ts');
 const { DEFAULT_BUS_SWITCHES } = await import('../shared/bus-switches.ts');
 const turnModule = await import('./slack-ecoute-turn.ts');
@@ -208,7 +210,7 @@ before(async () => {
     { id: DEPLOYER, name: 'deploy-bot', profile: { display_name: 'Deploy Bot' } },
   ]);
   fake.setBots([{ id: 'B0DEPLOY01', name: 'Deploy Bot', user_id: DEPLOYER }]);
-  bus.initBus();
+  bootRigBus();
   await hooks.startHooksServer();
   host.setSlackBotScriptForTest(path.join(ROOT, 'src/slack-bot/index.ts'), ['--experimental-strip-types', '--disable-warning=ExperimentalWarning']);
   host.startSlackBotHost();
