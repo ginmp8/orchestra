@@ -63,7 +63,7 @@ export function roleLook(ws: Named): RoleLook | null {
 export const ticketText = (id: string): string => (/^\d+$/.test(id) ? `#${id}` : id);
 
 /** The rows of one ticket under one parent. */
-export interface TicketGroup { ticket: string; /** the header's name */ name: string; ids: string[] }
+export interface TicketGroup { ticket: string; /** the merged header's name */ name: string; /** what its first row says */ firstName: string; ids: string[] }
 
 /** One parent's children in reading order: the rows with no ticket first (their order kept), then each ticket by its first agent,
  *  and inside a ticket the order its agents were started. A new agent lands at the end of its ticket: no row ever jumps. */
@@ -74,18 +74,26 @@ export function orderByTicket<T extends { ticket?: string; createdAt: number }>(
   return [...kids.filter((k) => !k.ticket), ...[...byTicket.values()].flat()];
 }
 
-/** The ticket groups of one parent's children (already ordered). The header reads the first coder's name, else the first agent's. */
+/** The ticket groups of one parent's children (already ordered). A merged ticket's header reads the first coder's name, else the first agent's. */
 export function ticketGroups(kids: readonly (Named & Pick<Workspace, 'id'>)[]): TicketGroup[] {
   const groups = new Map<string, (Named & Pick<Workspace, 'id'>)[]>();
   for (const k of kids) if (k.ticket) groups.set(k.ticket, [...(groups.get(k.ticket) ?? []), k]);
   return [...groups].map(([ticket, rows]) => ({
     ticket,
     name: spaceLabel(rows.find((r) => workspaceRole(r) === 'implementer') ?? rows[0]),
+    firstName: spaceLabel(rows[0]),
     ids: rows.map((r) => r.id),
   }));
 }
 
-/** What a row still says under its ticket's header: nothing when it repeats it, the rest when it extends it. */
+/** How a ticket's row reads: the first carries name + ticket, the next ones only what `above` (its name, or the merged header's) does not say. */
+export function ticketRow(group: TicketGroup, id: string, headed: boolean): { above?: string; showTicket: boolean; first: boolean } {
+  const first = group.ids[0] === id;
+  if (headed) return { above: group.name, showTicket: false, first };
+  return first ? { showTicket: true, first } : { above: group.firstName, showTicket: false, first };
+}
+
+/** What a row still says under a name printed above it: nothing when it repeats it, the rest when it extends it. */
 export function nameUnderHeader(own: string, header: string): string {
   if (own === header) return '';
   const rest = own.startsWith(header) ? own.slice(header.length) : '';
