@@ -727,6 +727,9 @@ export interface OrchestraAPI {
   vagueDelays: () => Promise<VagueDelays>;
   /** Persist both delays (validated: whole minutes, 1 … 1440). Applies at the sweep's next pass — no restart. An invalid value writes nothing and resolves `{ok:false,error}`. */
   setVagueDelays: (next: VagueDelays) => Promise<{ ok: true; delays: VagueDelays } | { ok: false; error: string }>;
+  /** #351 — hours before the host releases a forgotten worker (0 = off, default 24). */
+  congeDelayHours: () => Promise<number>;
+  setCongeDelayHours: (hours: number) => Promise<{ ok: true; hours: number } | { ok: false; error: string }>;
   /** The marks of the asleep vagues the human was told about (#429) — the boot / reload pull; later changes ride `onVagueMarks`. */
   vagueMarks: () => Promise<VagueMarks>;
   /** The whole set, pushed (`vague:update`) whenever it changes: a mark appears, a member resumes, the pending count moves. */

@@ -865,3 +865,14 @@ One worktree per workspace · `accountId` pinned for life · `parentId` only
 persisted if parent exists (dangling → child floats to repo section) · setup is
 async/non-blocking · hooks idempotent (version stamp) · store writes atomic ·
 scrollback ring-buffered at 2 MB · all cleanup best-effort.
+
+## The automatic Congé and the reminder (#351)
+
+A **Congé** (#350) releases a finished worker; this is the host's cover for a launcher that forgets it. « Finished » = `readReleasedDone` (`src/main/bus-liveness.ts`), the same predicate as the liveness roster: a `worker_done` with no later `dispatch`.
+
+- **Reminder** — no message and no turn: `bus check` renders one `reminder` line under a covered worker's `worker_done`, to its launcher, on the FIRST showing of that message (`congeReminder`, `src/shared/conge-auto.ts`; `lotToOutput`, `src/cli/bus-verbs.ts`; the CLI reads the store file).
+- **Automatic Congé** — `sweepAutoConge` (`src/main/conge-auto.ts`, every 60 s, wired by `conge-auto-host.ts` from `host-services.ts`) calls `giveConge(id, 'host')` once the delay has passed since `max(worker_done, last turn start)`. Held while: a turn runs or is queued, an open question (asked by it) or gate (by it or to it) in ANY open run, a non-archived descendant not finished, a Pause. One automatic Congé per `worker_done` (`conge.at >= doneAt`), so a human's unarchive is not undone.
+- **Delay** — `orchestra settings set conge.delay-hours <h>` (default 24, 0 = off; `conge-delay-setting.ts`).
+- **Visible** — the record's `by` is `host`; `orchestra bus status` prints `conge: N finished worker(s) waiting for a Congé (M in this run)`.
+- The host only GIVES the Congé: #350's sweeper carries it out, with its own holds (Run terminal, background task, Reliquats). A host Congé still `pending` when a turn, a question, a descendant or « off » overtakes it is taken back (`hostCongeLapsed`, asked inside #350's `step` / `stillFree` through `setHostCongeLapsed`; `congeWithdrawnAt` lets it be given again). A launcher's release over it replaces it.
+- Tests `src/{shared,main}/conge-auto*.test.ts`, `src/cli/conge-cli.test.ts`, the `#351` tests of `src/main/conge.test.ts` (real host process); mutants `pnpm run test:conge-auto-mutants`.

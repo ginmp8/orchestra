@@ -297,6 +297,8 @@ const api: OrchestraAPI = {
   setBlocHtmlEnabled: (next) => ipcRenderer.invoke('settings:setBlocHtmlEnabled', next),
   vagueDelays: () => ipcRenderer.invoke('settings:vagueDelays'),
   setVagueDelays: (next) => ipcRenderer.invoke('settings:setVagueDelays', next),
+  congeDelayHours: () => ipcRenderer.invoke('settings:congeDelayHours'),
+  setCongeDelayHours: (hours) => ipcRenderer.invoke('settings:setCongeDelayHours', hours),
   vagueMarks: () => ipcRenderer.invoke('vague:marks'),
   onVagueMarks: (cb) => {
     const listener = (_e: unknown, payload: unknown) => cb(payload as VagueMarks);

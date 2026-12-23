@@ -241,6 +241,8 @@ export interface BusVerbCtx {
   refuse?: FailFn;
   /** #724 — does this reader's inbox admit a message from `sender`? A member of a fanout run reads only its loop coordinator's orders. Unwired = everything. */
   inboxAdmits?: (m: { sender: string }) => boolean;
+  /** #351 — the line under a worker's `worker_done` in its launcher's `check` (null = none). Unwired = none. */
+  congeReminder?: (m: { sender: string; kind: string }) => string | null;
 }
 
 /** The slice of src/main/bus.ts the verbs use (injected so a test can drive the
@@ -718,6 +720,8 @@ export interface CheckOutput {
     thread_id: string | null;
     body: string;
     created_at: number;
+    /** #351 — under a covered worker's `worker_done`: release it or give it more work. */
+    reminder?: string;
   }>;
   /**
    * Open decision gates addressed to this reader (#119). Surfaced HERE because
@@ -741,6 +745,7 @@ export function lotToOutput(
   lot: BusLot,
   gates: readonly BusDecisionGate[] = [],
   admits: (m: { sender: string }) => boolean = () => true,
+  reminderOf: (m: { sender: string; kind: string }) => string | null = () => null,
 ): CheckOutput {
   const messages = lot.messages.filter((m: BusMessage) => admits(m)); // #724: a fanout member's inbox holds the loop's orders only (the lot itself is acked whole)
   return {
@@ -761,6 +766,7 @@ export function lotToOutput(
       thread_id: m.thread_id,
       body: summarizeReply(m.body), // #420: the reader's context gets a bloc's title, not its markup
       created_at: m.created_at,
+      ...((r) => (r ? { reminder: r } : {}))(m.sequence > lot.freshAbove ? reminderOf(m) : null), // #351: first showing only — one reminder per report
     })),
     gates: gates.map((g) => ({
       id: g.id,
@@ -795,7 +801,7 @@ export function renderLotMarkdown(o: CheckOutput): string {
   const body = o.messages
     .map(
       (m) =>
-        `\n### ${m.sequence}${o.replay ? (m.new ? ' · NEW' : ' · replay') : ''} · ${m.kind} · from ${m.sender}${m.recipient ? ` → ${m.recipient}` : ''}${m.thread_id ? ` · thread ${m.thread_id}` : ''}\n${m.body}\n`,
+        `\n### ${m.sequence}${o.replay ? (m.new ? ' · NEW' : ' · replay') : ''} · ${m.kind} · from ${m.sender}${m.recipient ? ` → ${m.recipient}` : ''}${m.thread_id ? ` · thread ${m.thread_id}` : ''}\n${m.body}\n${m.reminder ? `${m.reminder}\n` : ''}`,
     )
     .join('');
   return `${head}${body}\nAck it when you have acted on it: orchestra bus ack ${o.lot}\n${gatesMd}`;
@@ -838,7 +844,7 @@ export function verbCheck(ctx: BusVerbCtx, a: CheckArgs): void {
     if (out) ctx.bus.ack(ctx.db, ctx.id.runId, ctx.id.handle, out.id);
   }
   const lot = ctx.bus.check(ctx.db, ctx.id.runId, ctx.id.handle, a.limit);
-  ctx.out(emit(ctx, a, lotToOutput(ctx.id, lot, gates, ctx.inboxAdmits)));
+  ctx.out(emit(ctx, a, lotToOutput(ctx.id, lot, gates, ctx.inboxAdmits, ctx.congeReminder)));
 }
 
 function emit(_ctx: BusVerbCtx, a: CheckArgs, o: CheckOutput): string {

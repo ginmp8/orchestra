@@ -75,6 +75,8 @@ interface StoreShape {
   cleanupDelayDays?: number;
   /** Vague endormie delays (#429), in minutes — raw, shared/vague-human.ts normalizes. Absent → 10 / 15. */
   vagueDelays?: { asleepMin?: unknown; humanMin?: unknown };
+  /** #351 — hours before the host gives a forgotten Congé; 0 = off, absent → 24. Raw, shared/conge-auto.ts normalizes. */
+  congeDelayHours?: unknown;
 }
 
 const DEFAULT: StoreShape = { repos: [], workspaces: [], accounts: [] };
@@ -508,6 +510,15 @@ class Store {
 
   async setVagueDelays(next: { asleepMin: number; humanMin: number }): Promise<void> {
     this.data.vagueDelays = next;
+    await this.save();
+  }
+
+  getCongeDelayHours(): unknown {
+    return this.data.congeDelayHours;
+  }
+
+  async setCongeDelayHours(next: number): Promise<void> {
+    this.data.congeDelayHours = next;
     await this.save();
   }
 

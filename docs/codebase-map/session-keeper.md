@@ -250,6 +250,13 @@ completion, relaunch reattach + transcript, explicit-stop kill).
     ⚠️ **The turn-`result` clear in `consume()` is no longer blanket either**
     (same issue): it keeps entries whose turns are STILL in `session.queue`
     behind the one that just ended, which a full clear used to delete unrun.
+    ⚠️ **The stored list lags the in-memory intent by the write chain (#1075).**
+    A withdrawal is queued behind the appends' disk writes: the result boundary
+    therefore filters INSIDE the chain (`mutatePendingPrompts`; a list read
+    outside and written later restores the withdrawn entry), and
+    `recoverPendingPromptsInner` drains the chain before it reads. Either one
+    missing replays a turn its owner also retries (rig
+    `slack-ecoute.real-host.rig.ts` test 5, slow-disk arm).
     Gates: `src/main/spawn-prompt-duplication.test.ts` (12 tests — the pure
     decision executed, an explicit control reproducing the pre-fix
     misclassification, plus source assertions pinning all three wiring points;

@@ -26,6 +26,8 @@ export const SETTINGS_ENTRIES: CliRegistryEntry[] = [
   s('set-vague-delays', 'setVagueDelays', 'set both Vague endormie delays', [pos('delays', 'json')], { writes: true }),
   s('cleanup-delay', 'cleanupDelayDays', 'days after an archive before the automatic delete (0 = off)'),
   s('set-cleanup-delay', 'setCleanupDelayDays', 'set the automatic-delete delay in days (0 = off)', [pos('days', 'number')], { writes: true }),
+  s('conge-delay', 'congeDelayHours', 'hours before the host releases a forgotten worker (0 = off)'),
+  s('set-conge-delay', 'setCongeDelayHours', 'set the delay before the host releases a forgotten worker', [pos('hours', 'number')], { writes: true }),
   s('memory-guard', 'memoryGuard', 'the memory guard: thresholds, state, live MemAvailable'),
   s('set-memory-guard', 'setMemoryGuard', 'patch the memory guard settings', [PATCH('guard')], { writes: true }),
   s('acces-mobile', 'accesMobile', 'Accès mobile: settings, health, pairing'),

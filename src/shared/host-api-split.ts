@@ -137,6 +137,8 @@ export const HOST_API_METHODS: readonly string[] = [
   'setBlocHtmlEnabled',
   'vagueDelays',
   'setVagueDelays',
+  'congeDelayHours',
+  'setCongeDelayHours',
   'vagueMarks',
   'relanceVague',
   'memoryGuard',

@@ -169,6 +169,7 @@ import { memoryGuardView, setMemoryGuardSettings } from './memory-guard-settings
 import { isBlocHtmlEnabled, setBlocHtmlEnabled } from './bloc-html-setting.ts';
 import { cleanupReport, getCleanupDelayDays, setCleanupDelayDays } from './workspace-cleanup.ts';
 import { getVagueDelays, setVagueDelays } from './vague-delays-setting.ts';
+import { getCongeDelayHours, setCongeDelayHours } from './conge-delay-setting.ts';
 import { accesMobileView, regenerateAccesMobileToken, setAccesMobileSettings } from './acces-mobile-host.ts';
 import { setSlackBotSettings, setSlackBotToken, slackBotSettingsView } from './slack-host.ts';
 import { markWorkspaceSeen } from './mark-seen.ts';
@@ -419,6 +420,8 @@ export const METHOD_IPC_CHANNELS: Record<keyof ApiHandlerTable, string> = {
   setBlocHtmlEnabled: 'settings:setBlocHtmlEnabled',
   vagueDelays: 'settings:vagueDelays',
   setVagueDelays: 'settings:setVagueDelays',
+  congeDelayHours: 'settings:congeDelayHours',
+  setCongeDelayHours: 'settings:setCongeDelayHours',
   memoryGuard: 'settings:memoryGuard',
   setMemoryGuard: 'settings:setMemoryGuard',
   cleanupDelayDays: 'settings:cleanupDelayDays',
@@ -1265,6 +1268,8 @@ export const apiHandlers: ApiHandlerTable = {
   // Vague endormie delays (#429): live settings — the sweep reads them at every pass, a write asks for a pass at once (no restart).
   vagueDelays: async () => getVagueDelays(),
   setVagueDelays: async (next) => setVagueDelays(next),
+  congeDelayHours: async () => getCongeDelayHours(),
+  setCongeDelayHours: async (hours) => setCongeDelayHours(hours),
 
   cleanupDelayDays: async () => getCleanupDelayDays(),
   setCleanupDelayDays: async (days) => setCleanupDelayDays(days),

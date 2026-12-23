@@ -72,7 +72,7 @@ test('1. each call lives where its class says: host → host-services.ts only, f
 });
 
 test('1. a start*/init*/register*/install* call added later, in neither file\'s table, fails (no silent window-path start)', () => {
-  const known = new Set([...Object.keys(PRE_SPLIT), 'startHostServices', 'startWorkspaceCleanup', 'startRepoSync', 'acquireClientLock', 'startHostdAttachServer', 'installForwarders', 'startHostSidecars', 'startDaemonBeforeHosting', 'startFeatureMechanisms', 'installWindowUsage', 'startCongeSweeper']); // #350: the Congé sweep, a host start // #461: the app role, before the lock, starts the daemon's systemd UNIT (no host service in this process) // #457: the daemon's attach server + the client's forwarders
+  const known = new Set([...Object.keys(PRE_SPLIT), 'startHostServices', 'startWorkspaceCleanup', 'startRepoSync', 'acquireClientLock', 'startHostdAttachServer', 'installForwarders', 'startHostSidecars', 'startDaemonBeforeHosting', 'startFeatureMechanisms', 'installWindowUsage', 'startCongeSweeper', 'startCongeAuto']); // #350/#351: the Congé sweeps, host starts // #461: the app role, before the lock, starts the daemon's systemd UNIT (no host service in this process) // #457: the daemon's attach server + the client's forwarders
   const own = new Set([...declared(INDEX), ...declared(HOST)]);
   for (const [file, src] of [['index.ts', INDEX], ['host-services.ts', HOST]] as const) {
     for (const n of new Set(callsOf(src))) {
