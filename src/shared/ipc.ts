@@ -60,6 +60,7 @@ import type {
   SandboxControlState,
   UsageSnapshot,
   Workspace,
+  Conge,
   WorkspaceAccount,
 } from './types';
 import type { ResourceSnapshot } from './resources';
@@ -323,6 +324,8 @@ export interface OrchestraAPI {
   createOrchestratorWorkspace: () => Promise<Workspace>;
   archiveWorkspace: (id: string) => Promise<void>;
   unarchiveWorkspace: (id: string) => Promise<void>;
+  /** #350: the launcher's Congé — the host archives the worker once it is between turns; returns the pending or applied Congé. */
+  releaseWorkspace: (id: string) => Promise<Conge>;
   deleteWorkspace: (id: string) => Promise<void>;
   /** Hard-delete many workspaces in one call: reaps each worktree/dir
    * sequentially, then drops all records in a single store write and emits a

@@ -465,6 +465,8 @@ export interface SendArgs {
   to?: string | null;
   /** #221 — the recipient's wave run id (store-derived, see `routeMail`). */
   toRunId?: string | null;
+  /** #350: `to` is archived on its Congé — its closed run(s) do not refuse the `dispatch` that brings it back. */
+  toReleased?: boolean;
   thread?: string | null;
   body: string;
   /** #129 — the capability token a `worker_done` completion carries, minted by
@@ -580,6 +582,17 @@ function filedWithCoordinator(ctx: BusVerbCtx, a: SendArgs): BusVerbCtx {
   return { ...ctx, id: { ...ctx.id, runId: m }, generation: null, fencingOn: false };
 }
 
+/** #350: a worker brought back alone under a still-released parent reports to its dispatcher in that dispatch's run — its own run is closed. */
+function filedWhereDispatched(ctx: BusVerbCtx, a: SendArgs): BusVerbCtx {
+  if (!a.to || (a.kind !== 'status' && a.kind !== 'worker_done') || ctx.ownRunId === undefined || ctx.id.runId !== ctx.ownRunId) return ctx;
+  const own = ctx.bus.getRun(ctx.db, ctx.id.runId);
+  if (!own || own.closed_at === null || own.closed_at === undefined) return ctx;
+  const sent = ctx.db
+    .prepare(`SELECT run_id FROM messages WHERE kind = 'dispatch' AND recipient = ? AND sender = ? ORDER BY sequence DESC LIMIT 1`)
+    .get(ctx.id.handle, a.to) as { run_id: string } | undefined;
+  return sent ? { ...ctx, id: { ...ctx.id, runId: sent.run_id }, generation: null, fencingOn: false } : ctx;
+}
+
 export function verbSend(ctx: BusVerbCtx, a: SendArgs): void {
   if (!a.kind) ctx.fail('usage: orchestra bus send --type <kind> [--to <handle>] [--thread <id>] [--cap <token>] [--request-id <id>] <body...>');
   // Validated HERE as well as in bus.send(), because the CLI can say what the
@@ -588,11 +601,14 @@ export function verbSend(ctx: BusVerbCtx, a: SendArgs): void {
     ctx.fail(`orchestra bus send: unknown --type ${JSON.stringify(a.kind)} (one of: ${BUS_KINDS.join(', ')})`);
   }
   if (!a.body.trim()) ctx.fail('orchestra bus send: the message body is empty');
-  assertRunsOpen(ctx, 'send', ctx.id.runId, a.toRunId, a.to); // #437: a closed run is refused, not parked
+  // #437: a closed run is refused, not parked. #350: a released recipient's runs are closed by its release — the row lands in the
+  // sender's (open) run, which the recipient's wake reads once it is back.
+  const back = filedWhereDispatched(ctx, a);
+  assertRunsOpen(ctx, 'send', back.id.runId, ...(a.toReleased ? [] : [a.toRunId, a.to]));
   const star = ctx.memberSendRefusal?.({ kind: a.kind!, to: a.to ?? null }); // #724: a fanout member writes to its loop and nobody else
   if (star) (ctx.refuse ?? ctx.fail)(star);
   // #436 — route by the recipient's run (cross-run status/ask → ITS run; dispatch/gate/other refused) BEFORE any write.
-  const wctx = filedWithCoordinator(a.to ? routeMail(ctx, 'send', a.kind!, a.to, a.toRunId) : ctx, a);
+  const wctx = back !== ctx ? back : filedWithCoordinator(a.to ? routeMail(ctx, 'send', a.kind!, a.to, a.toRunId) : ctx, a);
 
   // #129 — capability verification BEFORE the write, so a rejected (fired)
   // completion never lands at all. Independent of #128's fence: fencing gates on
