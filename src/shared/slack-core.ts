@@ -88,7 +88,9 @@ export function slackEventFrom(payload: unknown, botUserId?: string): SlackEvent
   if (threadTs !== undefined && !SLACK_TS.test(threadTs)) return null;
   if (type === 'app_mention') return { type, team, channel, user, ts, ...(threadTs ? { threadTs } : {}), text, dm: false };
   if (type === 'message') {
-    if (e.subtype !== undefined || e.bot_id !== undefined) return null; // edits, deletions, bot posts (including our own)
+    // #1080: a DM with a file, or « also send as direct message », is still the owner's reply.
+    const sentToDm = str(e.channel_type) === 'im' && (e.subtype === 'file_share' || e.subtype === 'thread_broadcast');
+    if ((e.subtype !== undefined && !sentToDm) || e.bot_id !== undefined) return null; // edits, deletions, bot posts (including our own)
     if (str(e.channel_type) === 'im') return { type, team, channel, user, ts, ...(threadTs ? { threadTs } : {}), text, dm: true };
     // A group DM: Slack documents no `app_mention` there, so a `message.mpim` that mentions THE BOT is the mention (if both arrive, the
     // process's seen-set runs it once). Without the bot's id nothing is a mention: fail closed.

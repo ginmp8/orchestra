@@ -52,7 +52,7 @@ export interface FakeSlack {
   setUsers: (users: { id: string; name?: string; real_name?: string; deleted?: boolean; profile?: { display_name?: string; real_name?: string; bot_id?: string } }[]) => void;
   /** #1075: make `conversations.replies` / `.history` of a channel fail with Slack's code (`not_in_channel` = the bot is not there). */
   setChannelError: (channel: string, error: string | null) => void;
-  dm: (m: { user: string; channel: string; text: string; ts: string; threadTs?: string; team?: string }) => unknown;
+  dm: (m: { user: string; channel: string; text: string; ts: string; threadTs?: string; team?: string; subtype?: string }) => unknown;
   /** #1080: the bot's direct conversations (`conversations.list` types=im): the channel and the other person. None by default. */
   setIms: (ims: { id: string; user: string }[]) => void;
   /** #1075: Slack unreachable — sockets dropped and `apps.connections.open` refused until `false`. */
@@ -225,7 +225,7 @@ export async function startFakeSlack(tokens: { bot: string; app: string }): Prom
     setBots: (list) => void (bots = list),
     setUsers: (list) => void (users = list),
     setChannelError: (channel, error) => void (error ? channelErrors.set(channel, error) : channelErrors.delete(channel)),
-    dm: (m) => event('message', m.team ?? 'T0TEAM', { user: m.user, channel: m.channel, channel_type: 'im', text: m.text, ts: m.ts, ...(m.threadTs ? { thread_ts: m.threadTs } : {}) }),
+    dm: (m) => event('message', m.team ?? 'T0TEAM', { user: m.user, channel: m.channel, channel_type: 'im', text: m.text, ts: m.ts, ...(m.threadTs ? { thread_ts: m.threadTs } : {}), ...(m.subtype ? { subtype: m.subtype } : {}) }),
     setIms: (list) => void (ims = list),
     setDown(next) {
       down = next;

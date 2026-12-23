@@ -339,6 +339,13 @@ test('#1080 a DM outside a thread starts a workspace keyed by that message; a re
     await h.fake.deliver(h.fake.dm({ user: OWNER, channel: DM, text: 'elsewhere', ts: '1700000202.000100' }));
     await h.fake.waitFor(() => h.spawns.length === 2);
     assert.equal(h.sends.length, 1);
+    // a reply with a screenshot, or also sent to the DM, is a reply too
+    for (const [i, subtype] of ['file_share', 'thread_broadcast'].entries()) {
+      await h.fake.deliver(h.fake.dm({ user: OWNER, channel: DM, text: `with ${subtype}`, ts: `170000020${4 + i}.000100`, threadTs: first, subtype }));
+      await h.fake.waitFor(() => h.sends.length === 2 + i, 8000, `the ${subtype} reply sent`);
+      assert.deepEqual(h.sends.at(-1), { id: 'ws-1', text: `with ${subtype}` });
+    }
+    assert.equal(h.spawns.length, 2);
   } finally {
     await h.stop();
   }
