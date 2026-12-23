@@ -221,13 +221,13 @@ test('state set --park / --unpark journals the dependents it moved (park `upstre
   assert.deepEqual(evs().filter((e) => e.kind === 'park').map((e) => [e.ticket, e.reason, e.upstream ?? null]), [['A', 'manual-park', null], ['B', 'upstream-parked', 'A'], ['C', 'upstream-parked', 'A']]);
   const b = emptyBoard();
   foldJournal(b, fs.readFileSync(eventsFile(w.home, 'r1'), 'utf8'));
-  assert.deepEqual(['A', 'B', 'C', 'D'].map((id) => b.rows[id]?.state), ['parked', 'parked', 'parked', 'started']);
+  assert.deepEqual(['A', 'B', 'C', 'D'].map((id) => b.rows[id]?.state), ['parked', 'parked', 'parked', 'coding']);
   assert.equal(b.rows.C.why, 'blocked by A');
   assert.equal(w.set('A', '--unpark').code, 0);
   assert.deepEqual(evs().filter((e) => e.kind === 'unpark').map((e) => [e.ticket, e.reason]), [['A', 'manual-unpark'], ['B', 'upstream-released'], ['C', 'upstream-released']]);
   const c = emptyBoard();
   foldJournal(c, fs.readFileSync(eventsFile(w.home, 'r1'), 'utf8'));
-  assert.deepEqual(['A', 'B', 'C'].map((id) => c.rows[id].state), ['started', 'started', 'started']);
+  assert.deepEqual(['A', 'B', 'C'].map((id) => c.rows[id].state), ['coding', 'coding', 'coding']);
 });
 
 test('fanout resume\'s write-back journals what reality moved: a ticket found merged is adopted, its released dependents are told', async (t) => {

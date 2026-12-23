@@ -2,15 +2,14 @@
 import type { Workspace } from '../../shared/types';
 import { BackgroundScriptsCount } from './BackgroundScripts';
 import { SlackEcouteMark } from './SlackEcoutes';
-import { nameUnderHeader, roleLook, spaceLabel, ticketText, type TicketGroup } from '../../shared/space-name';
+import { roleLook, rowName, ticketText, type TicketGroup } from '../../shared/space-name';
 
 export function SpaceName({ w, above }: { w: Workspace; /** the ticket's name when a line above already prints it */ above?: string }) {
   const role = roleLook(w);
-  const own = spaceLabel(w);
   return (
     <span className="sn">
       {role && <em className={`sn-role sn-${role.family}`}>{role.word}</em>}
-      <span className="sn-text">{above === undefined ? own : nameUnderHeader(own, above)}</span>
+      <span className="sn-text">{rowName(w, above)}</span>
     </span>
   );
 }
@@ -33,8 +32,9 @@ export function TicketHeader({ group, depth, open, onToggle, inTree }: {
   return (
     <button className={`ticket-head${inTree ? ' ws-in-selected-tree' : ''}`} style={{ '--ws-depth': depth } as React.CSSProperties} aria-expanded={open}
       title={`${group.name} — ${open ? 'hide' : 'show'} its ${group.ids.length} agent${group.ids.length === 1 ? '' : 's'}`} onClick={onToggle}>
+      <span className="sn-check" aria-hidden>✓</span>
       <span className="sn-text">{group.name}</span>
-      <span className="sn-merged">✓ fusionné</span>
+      <span className="sn-merged">fusionné</span>
       <span className="sn-ticket">{ticketText(group.ticket)}</span>
     </button>
   );
