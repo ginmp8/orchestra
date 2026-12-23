@@ -256,6 +256,8 @@ pause "Press Enter once the app exists."
 stage "Install it and copy the bot token"
 step "In the app's page: 'Install App' (left menu) → 'Install to Workspace' → Allow."
 step "Still on 'Install App': copy the 'Bot User OAuth Token' (starts xoxb-)."
+note "Updating an app installed before manifest v5: 'App Manifest' → paste the new manifest → Save → 'Install App' → 'Reinstall to Workspace'."
+note "v5 adds channels:join: the bot joins a public channel by itself when an agent listens there. Until then such a command is refused and names the permission."
 ask_matching BOT_TOKEN "Paste the bot token (hidden, checked here, NOT saved):" '^xoxb-[A-Za-z0-9-]{10,}$' "a bot token (xoxb-…)" secret
 
 stage "Create the app-level token"
@@ -265,6 +267,7 @@ ask_matching APP_TOKEN "Paste the app-level token (hidden, checked here, NOT sav
 
 stage "Invite the bot to a channel"
 say "A mention only reaches the bot in a channel it is a member of. Direct messages need no invite."
+say "An agent that listens to a PUBLIC channel makes the bot join it by itself; a PRIVATE channel needs this invitation."
 say "A group DM: add Orchestra from its member list (an app installed before manifest v4 must be updated and reinstalled first — stage 2)."
 step "In Slack, open the channel (public or private) where you will mention the bot."
 step "Type /invite @Orchestra and send (or: channel name → Integrations → Add apps)."
