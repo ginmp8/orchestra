@@ -1,12 +1,26 @@
 // How long a Boucle took and where its tickets' time went — a pure fold of the run journal (events.jsonl) beside `noagent-pane.ts`'s board. Wall clock: a loop stopped then led again counts its stop.
 // Prototype: branch prototype/boucle-duration.
 
-/** `wait` = nominated, no reviewer on it yet (its CI, or the ticket it is behind). `fix` lasts until the reviewer is on the corrected head, so it holds that head's CI. */
+/** `wait` = handed in or held, no reviewer at work (its CI, or the ticket it is behind). `fix` ends when the corrected head is handed in. */
 export type TimingPhase = 'impl' | 'wait' | 'review' | 'fix' | 'merge';
 export const TIMING_PHASES: readonly TimingPhase[] = ['impl', 'wait', 'review', 'fix', 'merge'];
 
 export interface TimingSegment { phase: TimingPhase; from: string; /** null = still in it */ to: string | null }
-export interface TicketTiming { start: string; /** merged / parked / dropped; null = open */ end: string | null; segments: TimingSegment[] }
+/** Where an open ticket stands: the ONE state the pane's label and bar both read (`PHASE_OF`), so they cannot disagree. */
+export type Stage = 'coding' | 'waiting' | 'ci' | 'review' | 'fixing' | 'approved';
+export const PHASE_OF: Record<Stage, TimingPhase> = { coding: 'impl', waiting: 'wait', ci: 'wait', review: 'review', fixing: 'fix', approved: 'merge' };
+export interface TicketTiming {
+  start: string;
+  /** merged / parked / dropped; null = open */
+  end: string | null;
+  segments: TimingSegment[];
+  stage: Stage;
+  /** The tickets awaited (`waiting`; `approved` behind an unmerged upstream). */
+  waitsFor: string[];
+  /** Head the last reviewer was briefed on / head the implementer was last ordered to move (12 chars, '' = none). */
+  briefed: string;
+  owed: string;
+}
 export interface BoucleTiming {
   /** The run's first event; a Boucle différée starts at its release, not when it began to wait. */
   start: string | null;
@@ -19,7 +33,46 @@ export interface PastBoucle { id: string; start: string; ms: number; tickets: nu
 
 export const emptyTiming = (): BoucleTiming => ({ start: null, last: null, tickets: {} });
 
-interface Ev { kind?: unknown; ts?: unknown; ticket?: unknown; reason?: unknown; verdict?: unknown; status?: unknown; phase?: unknown }
+interface Ev { kind?: unknown; ts?: unknown; ticket?: unknown; reason?: unknown; verdict?: unknown; status?: unknown; phase?: unknown; head?: unknown; order?: unknown; role?: unknown; tickets?: unknown }
+
+const txt = (v: unknown): string => (typeof v === 'string' ? v : '');
+/** Two cuts (8 / 12 chars) of one head. */
+const sameHead = (a: string, b: string): boolean => !!a && !!b && (a.startsWith(b) || b.startsWith(a));
+const fresh = (ts: string): TicketTiming => ({ start: ts, end: null, segments: [{ phase: 'impl', from: ts, to: null }], stage: 'coding', waitsFor: [], briefed: '', owed: '' });
+
+/** Move an open ticket to `stage`; a new segment only when its phase changes. */
+function move(x: TicketTiming | undefined, stage: Stage, ts: string, waitsFor: string[] = []): void {
+  if (!x || x.end) return;
+  x.stage = stage;
+  x.waitsFor = waitsFor;
+  const cur = x.segments[x.segments.length - 1];
+  if (cur.phase === PHASE_OF[stage]) return;
+  cur.to = ts;
+  x.segments.push({ phase: PHASE_OF[stage], from: ts, to: null });
+}
+
+/** One line of a `pass` event, the loop's own reading of a ticket (`passSummaryOf`): `T status@head waits <turn state> <who>`. */
+function foldPassLine(t: BoucleTiming, line: string, ts: string): void {
+  const m = /^(\S+) \S+@(\S+) waits ([a-z-]+)(?: (\S+))?/.exec(line);
+  if (!m) return;
+  const [, id, head, turn, who] = m;
+  const x = t.tickets[id];
+  if (!x) return;
+  const ordered = sameHead(x.owed, head);
+  switch (turn) {
+    case 'implementing': case 'nomination': case 'connect': move(x, 'coding', ts); return;
+    case 'connect-wait': move(x, 'waiting', ts, who ? who.split(',') : []); return;
+    // a reviewer is at work only once BRIEFED on this head: a corrected head keeps its reviewer while its CI runs
+    case 'nominated-read': case 'open-pr': case 'review-spawn': case 'review':
+      move(x, turn === 'review' && sameHead(x.briefed, head) ? 'review' : ordered ? 'fixing' : 'ci', ts); return;
+    case 'reread': move(x, 'review', ts); return;
+    case 'corrections': case 'order': case 'order-replace': case 'ci-red': move(x, 'fixing', ts); return;
+    case 'open-point': move(x, ordered ? 'fixing' : 'approved', ts); return;
+    case 'upstream': move(x, 'approved', ts, who ? who.split(',') : []); return;
+    case 'ci': move(x, 'approved', ts); return;
+    default: // `start`: no implementer yet, the stage stands
+  }
+}
 
 /** Fold ONE journal event (mutates `t`). */
 export function foldTiming(t: BoucleTiming, e: Ev): void {
@@ -29,16 +82,15 @@ export function foldTiming(t: BoucleTiming, e: Ev): void {
   if (e.kind === 'deferred' && e.phase === 'release') t.start = ts;
   t.start ??= ts;
   t.last = ts;
-  const id = typeof e.ticket === 'string' ? e.ticket : '';
+  if (e.kind === 'pass') {
+    if (Array.isArray(e.tickets)) for (const line of e.tickets) if (typeof line === 'string') foldPassLine(t, line, ts);
+    return;
+  }
+  const id = txt(e.ticket);
   if (!id) return;
   const x = t.tickets[id];
-  const to = (phase: TimingPhase): void => {
-    if (!x || x.end) return;
-    const cur = x.segments[x.segments.length - 1];
-    if (cur.phase === phase) return;
-    cur.to = ts;
-    x.segments.push({ phase, from: ts, to: null });
-  };
+  const head = txt(e.head);
+  const status = txt(e.status);
   const close = (): void => {
     if (!x || x.end) return;
     x.segments[x.segments.length - 1].to = ts;
@@ -46,18 +98,36 @@ export function foldTiming(t: BoucleTiming, e: Ev): void {
   };
   switch (e.kind) {
     case 'start': // a respawned implementer journals `start` again: the ticket goes on
-      if (!x) t.tickets[id] = { start: ts, end: null, segments: [{ phase: 'impl', from: ts, to: null }] };
+      if (!x) t.tickets[id] = fresh(ts);
       return;
-    case 'nominate': // the loop re-journals it on later heads: only the first ends the implementation
-      if (x?.segments[x.segments.length - 1].phase === 'impl') to('wait');
+    // `implementer-nominated` is the verb's own record: the head may still wait for another ticket, only the loop's reading says so
+    case 'nominate': if (e.reason !== 'implementer-nominated') move(x, 'ci', ts); return; // the loop journals it only for a NEW head
+    case 'head': if (e.reason === 'new-head' && (status === 'nominated' || status === 'gated')) move(x, 'ci', ts); return;
+    case 'pr-open': if (x && (x.stage === 'coding' || x.stage === 'waiting')) move(x, 'ci', ts); return;
+    case 'review-brief': if (x) x.briefed = head; move(x, 'review', ts); return;
+    case 'replace': if (e.role === 'reviewer') { if (x && head) x.briefed = head; move(x, 'review', ts); } return;
+    case 'reread': move(x, 'review', ts); return;
+    case 'record': move(x, e.verdict === 'approve' ? 'approved' : 'fixing', ts); return;
+    case 'approval-carried': move(x, 'approved', ts); return;
+    case 'order': {
+      const order = txt(e.order);
+      if (order === 'connect') move(x, 'coding', ts);
+      else if (order === 'corrections' || order === 'ci' || order === 'sync' || order === 'fix' || order === 'point' || order === 'contract' || (order === 'push' && e.reason !== 'empty-head')) {
+        if (x && head) x.owed = head;
+        move(x, 'fixing', ts);
+      }
       return;
-    case 'review-brief': to('review'); return;
-    case 'record': to(e.verdict === 'approve' ? 'merge' : 'fix'); return;
+    }
+    case 'state': if ((status === 'nominated' || status === 'gated') && x && (x.stage === 'coding' || x.stage === 'waiting')) move(x, 'ci', ts); return;
     case 'adopt': if (e.reason === 'merged-on-forge' || e.reason === 'merged-outside-the-loop' || e.reason === 'reconcile-verb') close(); return;
-    case 'command': if (e.status === 'merged' || e.status === 'dropped') close(); return;
+    case 'command':
+      if (status === 'merged' || status === 'dropped') close();
+      else if (status === 'nominated' || status === 'gated') move(x, 'ci', ts);
+      else if (status === 'started') move(x, 'coding', ts);
+      return;
     case 'merge': case 'park': case 'drop': close(); return;
     case 'unpark': case 'reopen': // the parked time stays a hole between two segments
-      if (x?.end && e.reason !== 'refused') { x.end = null; x.segments.push({ phase: 'impl', from: ts, to: null }); }
+      if (x?.end && e.reason !== 'refused') { x.end = null; x.stage = 'coding'; x.waitsFor = []; x.segments.push({ phase: 'impl', from: ts, to: null }); }
       return;
     default:
   }
