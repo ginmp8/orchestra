@@ -339,6 +339,8 @@
    "src/shared/shell-commands.ts",
    "src/shared/slack-bot.ts",
    "src/shared/slack-core.ts",
+   "src/shared/slack-ecoute-catchup.ts",
+   "src/shared/slack-ecoute.ts",
    "src/shared/slack-fil-lie-instruction.ts",
    "src/shared/slack-question.ts",
    "src/shared/slack-repo.ts",
@@ -920,6 +922,8 @@
    "src/shared/shell-commands.ts",
    "src/shared/slack-bot.ts",
    "src/shared/slack-core.ts",
+   "src/shared/slack-ecoute-catchup.ts",
+   "src/shared/slack-ecoute.ts",
    "src/shared/slack-fil-lie-instruction.ts",
    "src/shared/slack-question.ts",
    "src/shared/slack-repo.ts",
@@ -975,6 +979,7 @@
    "src/shared/model-defaults.ts",
    "src/shared/pending-prompts.ts",
    "src/shared/slack-core.ts",
+   "src/shared/slack-ecoute-catchup.ts",
    "src/shared/slack-fil-lie-instruction.ts",
    "src/shared/slack-repo.ts",
    "src/shared/slack-start-route.ts",
@@ -982,6 +987,7 @@
    "src/shared/types.ts",
    "src/slack-bot/api.ts",
    "src/slack-bot/bot.ts",
+   "src/slack-bot/history.ts",
    "src/slack-bot/index.ts",
    "src/slack-bot/socket.ts",
    "vite.slack-bot.config.ts"
@@ -1335,6 +1341,9 @@
     "src/main/session-identity.ts",
     "src/main/slack-continue.ts",
     "src/main/slack-demande.ts",
+    "src/main/slack-ecoute-catchup.ts",
+    "src/main/slack-ecoute-turn.ts",
+    "src/main/slack-ecoute.ts",
     "src/main/slack-edit-host.ts",
     "src/main/slack-fil-lie.ts",
     "src/main/slack-host.ts",
@@ -1613,6 +1622,8 @@
     "src/shared/session-wedge.ts",
     "src/shared/slack-bot.ts",
     "src/shared/slack-core.ts",
+    "src/shared/slack-ecoute-catchup.ts",
+    "src/shared/slack-ecoute.ts",
     "src/shared/slack-fil-lie-instruction.ts",
     "src/shared/slack-question.ts",
     "src/shared/slack-repo.ts",
@@ -2591,7 +2602,7 @@
     "src/cli/fanout-record.test.ts"
    ],
    "parallel": true,
-   "group": 12
+   "group": 1
   },
   {
    "id": "test:fanout-checks",
@@ -2842,7 +2853,7 @@
    ],
    "parallel": true,
    "slots": 2,
-   "group": 32
+   "group": 33
   },
   {
    "id": "test:fanout-run-mutants-2",
@@ -2875,7 +2886,7 @@
    ],
    "parallel": true,
    "slots": 2,
-   "group": 35
+   "group": 36
   },
   {
    "id": "test:fanout-run-mutants-3",
@@ -2908,7 +2919,7 @@
    ],
    "parallel": true,
    "slots": 2,
-   "group": 15
+   "group": 4
   },
   {
    "id": "test:fanout-run-mutants-4",
@@ -2941,7 +2952,7 @@
    ],
    "parallel": true,
    "slots": 2,
-   "group": 37
+   "group": 2
   },
   {
    "id": "test:fanout-run-mutants-5",
@@ -3007,7 +3018,7 @@
    ],
    "parallel": true,
    "slots": 2,
-   "group": 31
+   "group": 32
   },
   {
    "id": "test:fanout-run-mutants-7",
@@ -3040,7 +3051,7 @@
    ],
    "parallel": true,
    "slots": 2,
-   "group": 10
+   "group": 26
   },
   {
    "id": "test:fanout-run-mutants-8",
@@ -3073,7 +3084,7 @@
    ],
    "parallel": true,
    "slots": 2,
-   "group": 7
+   "group": 6
   },
   {
    "id": "test:acceptance-forced",
@@ -3845,7 +3856,7 @@
     "src/main/transcript-move.test.ts"
    ],
    "parallel": true,
-   "group": 13
+   "group": 21
   },
   {
    "id": "test:pause-trap",
@@ -5627,6 +5638,9 @@
     "src/main/session-identity.ts",
     "src/main/slack-continue.ts",
     "src/main/slack-demande.ts",
+    "src/main/slack-ecoute-catchup.ts",
+    "src/main/slack-ecoute-turn.ts",
+    "src/main/slack-ecoute.ts",
     "src/main/slack-edit-host.ts",
     "src/main/slack-fil-lie.ts",
     "src/main/slack-host.ts",
@@ -5758,6 +5772,8 @@
     "src/shared/session-discovery.ts",
     "src/shared/session-wedge.ts",
     "src/shared/slack-core.ts",
+    "src/shared/slack-ecoute-catchup.ts",
+    "src/shared/slack-ecoute.ts",
     "src/shared/slack-question.ts",
     "src/shared/slack-repo.ts",
     "src/shared/slash-menu.ts",
@@ -5944,6 +5960,9 @@
     "src/main/session-watchdog.ts",
     "src/main/slack-continue.ts",
     "src/main/slack-demande.ts",
+    "src/main/slack-ecoute-catchup.ts",
+    "src/main/slack-ecoute-turn.ts",
+    "src/main/slack-ecoute.ts",
     "src/main/slack-edit-host.ts",
     "src/main/slack-fil-lie.ts",
     "src/main/slack-host.ts",
@@ -6078,6 +6097,8 @@
     "src/shared/session-discovery.ts",
     "src/shared/session-wedge.ts",
     "src/shared/slack-core.ts",
+    "src/shared/slack-ecoute-catchup.ts",
+    "src/shared/slack-ecoute.ts",
     "src/shared/slack-question.ts",
     "src/shared/slack-repo.ts",
     "src/shared/slash-menu.ts",
@@ -6418,7 +6439,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 6
+   "group": 27
   },
   {
    "id": "canary:memhog",
@@ -6877,7 +6898,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 13
+   "group": 16
   },
   {
    "id": "test:turn-boundary",
@@ -7981,7 +8002,7 @@
     "src/shared/memory-scope.test.ts",
     "src/shared/scope-net.test.ts"
    ],
-   "group": 22
+   "group": 31
   },
   {
    "id": "test:pause-containers",
@@ -8581,6 +8602,9 @@
     "src/main/session-identity.ts",
     "src/main/slack-continue.ts",
     "src/main/slack-demande.ts",
+    "src/main/slack-ecoute-catchup.ts",
+    "src/main/slack-ecoute-turn.ts",
+    "src/main/slack-ecoute.ts",
     "src/main/slack-edit-host.ts",
     "src/main/slack-fil-lie.ts",
     "src/main/slack-host.ts",
@@ -8859,6 +8883,8 @@
     "src/shared/session-wedge.ts",
     "src/shared/slack-bot.ts",
     "src/shared/slack-core.ts",
+    "src/shared/slack-ecoute-catchup.ts",
+    "src/shared/slack-ecoute.ts",
     "src/shared/slack-fil-lie-instruction.ts",
     "src/shared/slack-question.ts",
     "src/shared/slack-repo.ts",
@@ -9069,6 +9095,9 @@
     "src/main/session-identity.ts",
     "src/main/slack-continue.ts",
     "src/main/slack-demande.ts",
+    "src/main/slack-ecoute-catchup.ts",
+    "src/main/slack-ecoute-turn.ts",
+    "src/main/slack-ecoute.ts",
     "src/main/slack-edit-host.ts",
     "src/main/slack-fil-lie.ts",
     "src/main/slack-host.ts",
@@ -9347,6 +9376,8 @@
     "src/shared/session-wedge.ts",
     "src/shared/slack-bot.ts",
     "src/shared/slack-core.ts",
+    "src/shared/slack-ecoute-catchup.ts",
+    "src/shared/slack-ecoute.ts",
     "src/shared/slack-fil-lie-instruction.ts",
     "src/shared/slack-question.ts",
     "src/shared/slack-repo.ts",
@@ -11247,7 +11278,7 @@
     "scripts/hermetic-test.mjs",
     "scripts/run-rig-selftest.sh"
    ],
-   "group": 33
+   "group": 36
   },
   {
    "id": "scripts/e2e-memory-banner.sh",
@@ -11453,7 +11484,7 @@
     "src/shared/fanout-report.test.ts"
    ],
    "parallel": true,
-   "group": 5
+   "group": 12
   },
   {
    "id": "scripts/e2e-live-ports-scratch.mjs",
@@ -11504,7 +11535,7 @@
     "src/shared/home-scratch.ts",
     "scripts/role-guard/**"
    ],
-   "group": 33
+   "group": 34
   },
   {
    "id": "test:role-guard-matrix-vf2",
@@ -11525,7 +11556,7 @@
     "src/shared/home-scratch.ts",
     "scripts/role-guard/**"
    ],
-   "group": 26
+   "group": 6
   },
   {
    "id": "test:artifact-env-mutants",
@@ -11542,7 +11573,7 @@
     "src/shared/artifact-env.test.ts"
    ],
    "parallel": true,
-   "group": 27
+   "group": 35
   },
   {
    "id": "test:hostd-focus-mutants",
@@ -11568,7 +11599,7 @@
     "src/main/hostd-focus.test.ts"
    ],
    "parallel": true,
-   "group": 1
+   "group": 8
   },
   {
    "id": "test:accounts-admin",
@@ -11613,7 +11644,7 @@
     "src/shared/accounts-admin.test.ts"
    ],
    "parallel": true,
-   "group": 24
+   "group": 9
   },
   {
    "id": "test:cli-settings",
@@ -11660,7 +11691,7 @@
     "src/shared/cli-secret-args.ts",
     "src/shared/cli-settings-keys.ts"
    ],
-   "group": 37
+   "group": 34
   },
   {
    "id": "test:usage-gateway-mutants",
@@ -11687,7 +11718,7 @@
     "src/shared/usage-gateway.test.ts"
    ],
    "parallel": true,
-   "group": 15
+   "group": 30
   },
   {
    "id": "test:fanout-contract-intent-mutants",
@@ -11802,7 +11833,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 1
+   "group": 8
   },
   {
    "id": "test:fanout-delivery-mutants",
@@ -11923,7 +11954,7 @@
     "src/shared/fanout-loop-delivery.test.ts"
    ],
    "parallel": true,
-   "group": 24
+   "group": 29
   },
   {
    "id": "test:fanout-bus-orders-mutants",
@@ -12093,7 +12124,7 @@
     "src/shared/hook-body-cap.test.ts"
    ],
    "parallel": true,
-   "group": 32
+   "group": 37
   },
   {
    "id": "test:fanout-empty-carrier-mutants",
@@ -12201,7 +12232,7 @@
     "src/shared/fanout-loop-empty-carrier.test.ts"
    ],
    "parallel": true,
-   "group": 18
+   "group": 16
   },
   {
    "id": "test:fanout-reread-mutants",
@@ -12309,7 +12340,7 @@
     "src/shared/fanout-loop-reread.test.ts"
    ],
    "parallel": true,
-   "group": 28
+   "group": 29
   },
   {
    "id": "test:fanout-ci-missing-mutants",
@@ -12435,7 +12466,7 @@
     "src/shared/fanout-loop-ci-missing.test.ts"
    ],
    "parallel": true,
-   "group": 23
+   "group": 24
   },
   {
    "id": "test:fanout-conflicting-mutants",
@@ -12543,7 +12574,7 @@
     "src/shared/fanout-loop-conflicting.test.ts"
    ],
    "parallel": true,
-   "group": 23
+   "group": 34
   },
   {
    "id": "test:fanout-nomination-mutants",
@@ -12649,7 +12680,7 @@
     "src/shared/fanout-loop-nomination.test.ts"
    ],
    "parallel": true,
-   "group": 29
+   "group": 24
   },
   {
    "id": "test:fanout-deferred-mutants",
@@ -12768,7 +12799,7 @@
     "src/shared/boucle-phase.test.ts",
     "src/shared/fanout-loop-deferred.test.ts"
    ],
-   "group": 8
+   "group": 15
   },
   {
    "id": "test:fanout-approval-carry-mutants",
@@ -12878,7 +12909,7 @@
     "src/shared/fanout-own-patch.test.ts"
    ],
    "parallel": true,
-   "group": 9
+   "group": 23
   },
   {
    "id": "test:fanout-run-end-mutants",
@@ -13026,7 +13057,7 @@
     "src/shared/fanout-run-end.test.ts"
    ],
    "parallel": true,
-   "group": 30
+   "group": 21
   },
   {
    "id": "test:fanout-close-prs-mutants",
@@ -13137,7 +13168,7 @@
     "src/shared/fanout-close-prs.test.ts"
    ],
    "parallel": true,
-   "group": 36
+   "group": 10
   },
   {
    "id": "test:fanout-end-notice-mutants",
@@ -13147,7 +13178,6 @@
    "timeoutMin": 20,
    "wallSec": 48,
    "parallel": true,
-   "group": 9,
    "paths": [
     "scripts/fanout-end-notice-mutants.mjs",
     "scripts/mutant-rig-copy.mjs",
@@ -13278,7 +13308,8 @@
     "src/main/fanout-end-notice-wiring.test.ts",
     "src/shared/fanout-end-notice.test.ts",
     "src/shared/fanout-run-skill.test.ts"
-   ]
+   ],
+   "group": 22
   },
   {
    "id": "test:fanout-criteria-tests-mutants",
@@ -13404,7 +13435,7 @@
     "src/shared/fanout-criteria-tests.test.ts"
    ],
    "parallel": true,
-   "group": 22
+   "group": 23
   },
   {
    "id": "test:fanout-preuve-ci-mutants",
@@ -13521,7 +13552,7 @@
     "src/shared/fanout-preuve-ci.test.ts"
    ],
    "parallel": true,
-   "group": 21
+   "group": 22
   },
   {
    "id": "test:fanout-ci-first-mutants",
@@ -13629,7 +13660,7 @@
     "src/shared/fanout-ci-first.test.ts"
    ],
    "parallel": true,
-   "group": 37
+   "group": 5
   },
   {
    "id": "test:fanout-ci-read-mutants",
@@ -13759,7 +13790,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 33
+   "group": 32
   },
   {
    "id": "test:fanout-ci-read-mutants-2",
@@ -13888,7 +13919,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 32
+   "group": 31
   },
   {
    "id": "test:fanout-ci-read-mutants-3",
@@ -14017,7 +14048,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 31
+   "group": 30
   },
   {
    "id": "test:fanout-ci-read-mutants-4",
@@ -14146,7 +14177,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 30
+   "group": 29
   },
   {
    "id": "test:fanout-ci-read-mutants-5",
@@ -14275,7 +14306,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 29
+   "group": 28
   },
   {
    "id": "test:fanout-ci-read-mutants-6",
@@ -14404,7 +14435,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 28
+   "group": 19
   },
   {
    "id": "test:fanout-reprise-mutants",
@@ -14546,7 +14577,7 @@
     "src/shared/fanout-loop-reprise.test.ts"
    ],
    "parallel": true,
-   "group": 34
+   "group": 30
   },
   {
    "id": "test:turn-error-retry-mutants",
@@ -14598,7 +14629,7 @@
     "src/shared/turn-error-retry.test.ts"
    ],
    "parallel": true,
-   "group": 34
+   "group": 13
   },
   {
    "id": "test:fanout-ladder-mutants",
@@ -14710,7 +14741,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 2
+   "group": 32
   },
   {
    "id": "test:fanout-ladder-mutants-2",
@@ -14821,7 +14852,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 20
+   "group": 14
   },
   {
    "id": "test:fanout-ladder-mutants-3",
@@ -14932,7 +14963,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 11
+   "group": 12
   },
   {
    "id": "test:fanout-ladder-mutants-4",
@@ -15043,7 +15074,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 13
+   "group": 12
   },
   {
    "id": "test:fanout-ladder-mutants-5",
@@ -15265,7 +15296,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 37
+   "group": 36
   },
   {
    "id": "test:fanout-ladder-mutants-7",
@@ -15376,7 +15407,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 35
+   "group": 34
   },
   {
    "id": "test:fanout-ladder-mutants-8",
@@ -15487,7 +15518,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 19
+   "group": 18
   },
   {
    "id": "test:fanout-audit-mutants",
@@ -15604,7 +15635,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 6
+   "group": 25
   },
   {
    "id": "test:fanout-audit-mutants-2",
@@ -15721,7 +15752,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 6
+   "group": 10
   },
   {
    "id": "test:fanout-audit-mutants-3",
@@ -15838,7 +15869,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 36
+   "group": 35
   },
   {
    "id": "test:fanout-audit-mutants-4",
@@ -15954,7 +15985,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 18
+   "group": 19
   },
   {
    "id": "test:fanout-audit-mutants-5",
@@ -16070,7 +16101,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 19
+   "group": 1
   },
   {
    "id": "test:fanout-audit-mutants-6",
@@ -16186,7 +16217,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 1
+   "group": 37
   },
   {
    "id": "test:fanout-audit-mutants-7",
@@ -16302,7 +16333,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 25
+   "group": 20
   },
   {
    "id": "test:fanout-audit-mutants-8",
@@ -16418,7 +16449,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 12
+   "group": 11
   },
   {
    "id": "test:fanout-audit-mutants-9",
@@ -16650,7 +16681,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 5
+   "group": 8
   },
   {
    "id": "test:fanout-journal-mutants",
@@ -16772,7 +16803,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 34
+   "group": 35
   },
   {
    "id": "test:fanout-journal-mutants-2",
@@ -17016,7 +17047,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 8
+   "group": 9
   },
   {
    "id": "test:fanout-journal-mutants-4",
@@ -17138,7 +17169,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 4
+   "group": 5
   },
   {
    "id": "test:fanout-journal-mutants-5",
@@ -17259,7 +17290,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 12
+   "group": 13
   },
   {
    "id": "test:fanout-journal-mutants-6",
@@ -17380,7 +17411,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 17
+   "group": 20
   },
   {
    "id": "test:fanout-journal-mutants-7",
@@ -17622,7 +17653,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 27
+   "group": 10
   },
   {
    "id": "test:fanout-journal-mutants-9",
@@ -17743,7 +17774,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 10
+   "group": 15
   },
   {
    "id": "test:fanout-journal-mutants-10",
@@ -17985,7 +18016,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 14
+   "group": 17
   },
   {
    "id": "test:fanout-journal-mutants-12",
@@ -18139,7 +18170,7 @@
    ],
    "parallel": true,
    "slots": 2,
-   "group": 3
+   "group": 14
   },
   {
    "id": "test:fanout-run-mutants-10",
@@ -18172,7 +18203,7 @@
    ],
    "parallel": true,
    "slots": 2,
-   "group": 20
+   "group": 7
   },
   {
    "id": "test:fanout-run-mutants-11",
@@ -18205,7 +18236,7 @@
    ],
    "parallel": true,
    "slots": 2,
-   "group": 2
+   "group": 3
   },
   {
    "id": "test:fanout-run-mutants-12",
@@ -18238,7 +18269,7 @@
    ],
    "parallel": true,
    "slots": 2,
-   "group": 9
+   "group": 11
   },
   {
    "id": "test:fanout-run-mutants-13",
@@ -18271,7 +18302,7 @@
    ],
    "parallel": true,
    "slots": 2,
-   "group": 36
+   "group": 37
   },
   {
    "id": "test:fanout-run-mutants-14",
@@ -18304,7 +18335,7 @@
    ],
    "parallel": true,
    "slots": 2,
-   "group": 16
+   "group": 18
   },
   {
    "id": "test:fanout-run-mutants-15",
@@ -18337,7 +18368,7 @@
    ],
    "parallel": true,
    "slots": 2,
-   "group": 16
+   "group": 13
   },
   {
    "id": "test:fanout-run-mutants-16",
@@ -18438,6 +18469,7 @@
     "src/main/native-pin.ts",
     "src/main/slack-continue.ts",
     "src/main/slack-demande.ts",
+    "src/main/slack-ecoute-catchup.ts",
     "src/main/slack-fil-lie.ts",
     "src/main/slack-read-host.ts",
     "src/main/slack-routes.ts",
@@ -18458,6 +18490,8 @@
     "src/shared/pending-prompts.ts",
     "src/shared/slack-bot.ts",
     "src/shared/slack-core.ts",
+    "src/shared/slack-ecoute-catchup.ts",
+    "src/shared/slack-ecoute.ts",
     "src/shared/slack-fil-lie-instruction.ts",
     "src/shared/slack-repo.ts",
     "src/shared/slack-thread-prompt.ts",
@@ -18470,7 +18504,7 @@
     "src/shared/slack-thread-prompt.test.ts",
     "src/slack-bot/slack-thread-context.test.ts"
    ],
-   "group": 29
+   "group": 28
   },
   {
    "id": "test:browser-forward-mutants",
@@ -18670,7 +18704,7 @@
     "src/shared/verified-fanout-skill-guard.test.ts",
     "src/**"
    ],
-   "group": 14
+   "group": 2
   },
   {
    "id": "test:slack-bot",
@@ -18718,6 +18752,7 @@
     "src/main/platform/index.ts",
     "src/main/secrets.ts",
     "src/main/slack-continue.ts",
+    "src/main/slack-ecoute-catchup.ts",
     "src/main/slack-fil-lie.ts",
     "src/main/slack-host.ts",
     "src/main/slack-reply-host.ts",
@@ -18743,6 +18778,8 @@
     "src/shared/secrets-state.ts",
     "src/shared/slack-bot.ts",
     "src/shared/slack-core.ts",
+    "src/shared/slack-ecoute-catchup.ts",
+    "src/shared/slack-ecoute.ts",
     "src/shared/slack-fil-lie-instruction.ts",
     "src/shared/slack-repo.ts",
     "src/shared/slack-thread-prompt.ts",
@@ -18786,6 +18823,7 @@
     "src/main/platform/index.ts",
     "src/main/secrets.ts",
     "src/main/slack-continue.ts",
+    "src/main/slack-ecoute-catchup.ts",
     "src/main/slack-fil-lie.ts",
     "src/main/slack-host.ts",
     "src/main/slack-reply-host.ts",
@@ -18811,6 +18849,8 @@
     "src/shared/secrets-state.ts",
     "src/shared/slack-bot.ts",
     "src/shared/slack-core.ts",
+    "src/shared/slack-ecoute-catchup.ts",
+    "src/shared/slack-ecoute.ts",
     "src/shared/slack-fil-lie-instruction.ts",
     "src/shared/slack-repo.ts",
     "src/shared/slack-thread-prompt.ts",
@@ -18854,6 +18894,7 @@
     "src/main/platform/index.ts",
     "src/main/secrets.ts",
     "src/main/slack-continue.ts",
+    "src/main/slack-ecoute-catchup.ts",
     "src/main/slack-fil-lie.ts",
     "src/main/slack-host.ts",
     "src/main/slack-reply-host.ts",
@@ -18879,6 +18920,8 @@
     "src/shared/secrets-state.ts",
     "src/shared/slack-bot.ts",
     "src/shared/slack-core.ts",
+    "src/shared/slack-ecoute-catchup.ts",
+    "src/shared/slack-ecoute.ts",
     "src/shared/slack-fil-lie-instruction.ts",
     "src/shared/slack-repo.ts",
     "src/shared/slack-thread-prompt.ts",
@@ -18922,6 +18965,7 @@
     "src/main/platform/index.ts",
     "src/main/secrets.ts",
     "src/main/slack-continue.ts",
+    "src/main/slack-ecoute-catchup.ts",
     "src/main/slack-fil-lie.ts",
     "src/main/slack-host.ts",
     "src/main/slack-reply-host.ts",
@@ -18947,6 +18991,8 @@
     "src/shared/secrets-state.ts",
     "src/shared/slack-bot.ts",
     "src/shared/slack-core.ts",
+    "src/shared/slack-ecoute-catchup.ts",
+    "src/shared/slack-ecoute.ts",
     "src/shared/slack-fil-lie-instruction.ts",
     "src/shared/slack-repo.ts",
     "src/shared/slack-thread-prompt.ts",
@@ -18969,6 +19015,91 @@
    ],
    "timeoutMin": 25,
    "group": 24
+  },
+  {
+   "id": "test:slack-ecoute-catchup-mutants",
+   "command": "pnpm run test:slack-ecoute-catchup-mutants",
+   "class": "RUNS_IN_CI",
+   "wallSec": 360,
+   "paths": [
+    "scripts/slack-ecoute-catchup-mutants.mjs",
+    "src/main/bus-binding.ts",
+    "src/main/bus-pause.ts",
+    "src/main/bus-runs.ts",
+    "src/main/bus.ts",
+    "src/main/feature-remote.ts",
+    "src/main/feature-store.ts",
+    "src/main/host-lock.ts",
+    "src/main/native-pin.ts",
+    "src/main/pause-reprise.ts",
+    "src/main/platform/index.ts",
+    "src/main/slack-continue.ts",
+    "src/main/slack-ecoute-catchup.ts",
+    "src/main/slack-ecoute-turn.ts",
+    "src/main/slack-ecoute.ts",
+    "src/main/slack-fil-lie.ts",
+    "src/main/slack-routes.ts",
+    "src/main/wave-run-id.ts",
+    "src/shared/acces-mobile-rpc.ts",
+    "src/shared/accounts.ts",
+    "src/shared/browser-chip.ts",
+    "src/shared/browser-tab-memory.ts",
+    "src/shared/bus-fencing.ts",
+    "src/shared/bus-pause.ts",
+    "src/shared/bus-switches.ts",
+    "src/shared/child-env.ts",
+    "src/shared/container-accounting.ts",
+    "src/shared/context-usage.ts",
+    "src/shared/disk-space.ts",
+    "src/shared/docker-labels.ts",
+    "src/shared/effort-defaults.ts",
+    "src/shared/fanout-checks.ts",
+    "src/shared/fanout-demonstration.ts",
+    "src/shared/fanout-loop-events.ts",
+    "src/shared/fanout-plan-schema.ts",
+    "src/shared/fanout-state-migrate.ts",
+    "src/shared/fanout-state.ts",
+    "src/shared/feature-catalogue.ts",
+    "src/shared/feature-report.ts",
+    "src/shared/fleet-roles.ts",
+    "src/shared/handoff.ts",
+    "src/shared/host-api-split.ts",
+    "src/shared/host-role.ts",
+    "src/shared/keeper-room.ts",
+    "src/shared/member-memory.ts",
+    "src/shared/memory-guard.ts",
+    "src/shared/memory-scope.ts",
+    "src/shared/memory-size.ts",
+    "src/shared/model-defaults.ts",
+    "src/shared/noagent.ts",
+    "src/shared/pause-auto.ts",
+    "src/shared/pause-consigne.ts",
+    "src/shared/pause-containers.ts",
+    "src/shared/pause-douce.ts",
+    "src/shared/pause-lifecycle.ts",
+    "src/shared/pause-memory.ts",
+    "src/shared/pause-procs.ts",
+    "src/shared/pause-reliquats.ts",
+    "src/shared/pause-reprise-view.ts",
+    "src/shared/pause-resume-turn.ts",
+    "src/shared/pending-prompts.ts",
+    "src/shared/reply-segments.ts",
+    "src/shared/resources.ts",
+    "src/shared/run-position.ts",
+    "src/shared/slack-bot.ts",
+    "src/shared/slack-core.ts",
+    "src/shared/slack-ecoute-catchup.ts",
+    "src/shared/slack-ecoute.ts",
+    "src/shared/slack-repo.ts",
+    "src/shared/types.ts",
+    "src/shared/window-usage.ts",
+    "src/slack-bot/api.ts",
+    "src/slack-bot/fake-slack.ts",
+    "src/slack-bot/history.ts",
+    "src/slack-bot/slack-ecoute-catchup.test.ts"
+   ],
+   "timeoutMin": 10,
+   "group": 31
   },
   {
    "id": "test:fanout-contract-intent-mutants-2",
@@ -19082,7 +19213,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 8
+   "group": 5
   },
   {
    "id": "test:fanout-contract-intent-mutants-3",
@@ -19196,7 +19327,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 5
+   "group": 4
   },
   {
    "id": "test:fanout-contract-intent-mutants-4",
@@ -19310,7 +19441,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 4
+   "group": 27
   },
   {
    "id": "test:role-guard-matrix-vf2-2",
@@ -19331,7 +19462,7 @@
     "src/shared/home-scratch.ts",
     "scripts/role-guard/**"
    ],
-   "group": 36
+   "group": 31
   },
   {
    "id": "test:role-guard-matrix-vf2-3",
@@ -19352,7 +19483,7 @@
     "src/shared/home-scratch.ts",
     "scripts/role-guard/**"
    ],
-   "group": 11
+   "group": 1
   },
   {
    "id": "test:role-guard-matrix-vf2-4",
@@ -19486,7 +19617,7 @@
     "src/shared/fanout-loop-wake.test.ts"
    ],
    "parallel": true,
-   "group": 31
+   "group": 33
   },
   {
    "id": "test:hostd",
@@ -19701,7 +19832,7 @@
     "!**/*.test.mjs",
     "src/shared/session-budget.test.ts"
    ],
-   "group": 10
+   "group": 4
   },
   {
    "id": "test:no-client-mutants",
@@ -19753,7 +19884,7 @@
     "!**/*.test.mjs",
     "src/shared/session-budget.test.ts"
    ],
-   "group": 34
+   "group": 33
   },
   {
    "id": "test:cli-grammar",

@@ -36,6 +36,15 @@ the owner's mention → ONE top-level workspace → the real CLI against the fak
 Traps: the `/bin/bash -c` wrapper sources the SYSTEM bashrc when its stdin is a socketpair, so the process's environ carries a few distro keys (assert what of MAIN's env crosses, not the exact set);
 two Orchestra instances with the same tokens split events at random (ADR 0015) — the dev home must not hold the owner's tokens.
 
+## Écoute Slack — nothing is lost after a gap (#1077, spec #1072)
+
+One lane per écoute (`src/main/slack-ecoute-catchup.ts`, `createSlackEcouteCatchup`), shared by live messages and re-reads; built by `createSlackRoutes` when `deps.ecoutes` is given (`slack-host.ts`: `listSlackEcoutes`, `deliverSlackEcoute`, the Pause check).
+- **Trigger:** `/slack/health` `connected` (every socket `hello`: Slack refresh, silence watchdog after a sleep, process / app / daemon restart) marks each open écoute stale SYNCHRONOUSLY, so a live message right after joins the read's turn — never overtakes it (it would move `lastDeliveredTs` past the missed ones).
+- **Read:** op `read-since` → `src/slack-bot/history.ts`: every cursor page since `lastDeliveredTs` (else the opening time). A whole-channel place also reads threads answered during the gap, their parent searched in the last 2 pages (400 top-level messages) before it: an older parent is MISSED. Reads are `patient` (`api.ts`): the whole `Retry-After`, up to 30 times; one read at a time.
+- **Turn:** matched by `matchSlackEcoutes`, strictly after `lastDeliveredTs`, oldest first, ONE `deliverSlackEcoute` per écoute. `held` / `failed` / a failed read stay owed and retry (5 s doubling to 60 s); a paused workspace is neither read nor delivered, checked every 5 s until the Reprise releases it. Nothing owed lives on disk: after a restart the next connection re-reads.
+- A process that dies rejects what it was asked (`slack-routes.ts` stream unsubscribe), so a re-read never hangs.
+- Tests: `src/slack-bot/slack-ecoute-catchup.test.ts` (real process + fake Slack + real routes + real bus), mutants `pnpm run test:slack-ecoute-catchup-mutants`.
+
 ## The agent posts itself — `orchestra slack reply` (#850)
 
 Decision (owner, 2026-12-10): **nothing is auto-posted beyond the one reply per demande** (`turnEnded`, unchanged — a turn the owner types in Orchestra, a worker's report waking the agent, a Relance post nothing). The fil lié agent decides: `orchestra slack reply "<text>"` (or `--body-file`) posts ONE message in its own thread.

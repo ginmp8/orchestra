@@ -22,6 +22,11 @@ import { setSlackEditDeps } from './slack-edit-host';
 import { sessionKeys } from './session-identity-host';
 import { readLastDemandeIn, recordLastDemandeIn } from './slack-last-demande';
 import { createSlackQuestionBridge, type SlackQuestionBridge } from './slack-question';
+import { configureSlackEcoutes, listSlackEcoutes } from './slack-ecoute';
+import { configureSlackEcouteTurn, deliverSlackEcoute } from './slack-ecoute-turn';
+import { pauseRefusalById } from './pause-gate';
+import { wakeHeldForMemory } from './admission-wake';
+import { sdkStartAndDeliver } from './sdk-delivery';
 import { getSlackTokens, setSlackToken, slackTokensSet, type SlackTokenKind } from './secrets';
 import { slackTokenVerdict } from '../shared/host-sidecars';
 import { dispatchSpawnRequest, unarchiveWorkspace } from './workspaces';
@@ -209,6 +214,7 @@ function getRoutes(): SlackRoutes {
     onDemande: (at) => demandeListener?.(at),
     answerFromSlack: (i) => (answerPort ? answerPort(i) : getQuestions().answerFromSlack(i)),
     featureHome: orchestraHome, // #1047
+    ecoutes: { list: () => listSlackEcoutes(), deliver: deliverSlackEcoute, blocked: (id) => pauseRefusalById(id, 'auto') !== null },
     info: (l) => log.info(l),
   });
   return routes;
@@ -226,6 +232,7 @@ function scheduleRetry(why: string): void {
 }
 
 function stopChild(): void {
+  routes?.stopEcoutes();
   if (retryTimer) {
     clearTimeout(retryTimer);
     retryTimer = null;
@@ -250,6 +257,16 @@ function startChild(): void {
     return;
   }
   configureFilLie(path.join(slackDir(), 'fil-lie.json'));
+  configureSlackEcoutes(path.join(slackDir(), 'ecoutes.json'));
+  // STAND-IN for #1075: the host-triggered turn's gates.
+  configureSlackEcouteTurn({
+    paused: (id) => pauseRefusalById(id, 'auto') !== null,
+    held: async (id) => {
+      const ws = store.getWorkspace(id);
+      return !!ws && wakeHeldForMemory(ws, async () => {}, { site: 'slack-ecoute', reenters: false });
+    },
+    start: (id, text) => sdkStartAndDeliver(id, text),
+  });
   // Allowlisted env: nothing of main's environment (no API key, no token) reaches the network-facing process.
   const env: NodeJS.ProcessEnv = { ELECTRON_RUN_AS_NODE: '1', PATH: process.env.PATH ?? '/usr/bin:/bin' };
   const startedAt = Date.now();

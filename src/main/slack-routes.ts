@@ -10,6 +10,8 @@ import { findFilLieByWorkspace, pendingDemandes, recordFilLie, resolveFilLie, se
 import { configureContinueFilLie, continueFilLie, type ThreadItem, type WorkspaceState } from './slack-continue.ts';
 import type { RpcHandlers } from '../shared/acces-mobile-rpc.ts';
 import { countRemote, recordRemoteEmploi } from './feature-remote.ts';
+import { createSlackEcouteCatchup, type SlackEcouteCatchupDeps } from './slack-ecoute-catchup.ts';
+import type { SlackHistoryMessage } from '../shared/slack-ecoute-catchup.ts';
 
 const SLACK_TS = /^\d{1,12}\.\d{1,9}$/;
 export const SLACK_PROMPT_MAX = 32_000;
@@ -18,6 +20,8 @@ const EARLY_TURN_END_MS = 60_000;
 /** #850: `orchestra slack reply` waits this long for Slack's ts; past it the post stays queued (retried, never re-sent by the caller). */
 const AGENT_POST_WAIT_MS = 25_000;
 export const AGENT_POST_MAX = 12_000;
+/** #1077: a re-read waits out every `Retry-After` Slack asks; a process that dies rejects it at once. */
+const ECOUTE_READ_WAIT_MS = 2 * 3600_000;
 
 export interface SlackTurnEnd {
   seq: number;
@@ -71,6 +75,8 @@ export interface SlackRoutesDeps {
   featureHome: () => string;
   info?: (line: string) => void;
   now?: () => number;
+  /** Écoutes Slack: the open ones, the one way they wake, and the Pause check (#1077 reads each place again on every reconnection). */
+  ecoutes?: Pick<SlackEcouteCatchupDeps, 'list' | 'deliver' | 'blocked' | 'delays'>;
 }
 
 export interface SlackRoutes {
@@ -86,6 +92,8 @@ export interface SlackRoutes {
   /** Feed one `agent:event` of any workspace; only a `turn-end` of a fil lié workspace posts. */
   onAgentEvent(workspaceId: string, event: { type: string } & Partial<SlackTurnEnd>): void;
   pendingReplies(): number;
+  /** #1077: the bot slack stops — the owed retries stop with it (the next connection reads each place again). */
+  stopEcoutes(): void;
 }
 
 export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
@@ -172,6 +180,15 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
       for (const s of subscribers) s({ t: 'request', id, op, body });
     });
   }
+
+  const catchup = deps.ecoutes
+    ? createSlackEcouteCatchup({
+        ...deps.ecoutes,
+        ownerId: () => deps.settings().slackUserId,
+        read: async (place) => (await request('read-since', place, ECOUTE_READ_WAIT_MS)) as { messages: SlackHistoryMessage[]; botUserId?: string },
+        info,
+      })
+    : null;
 
   async function sendInto(body: Record<string, unknown>, announce: boolean): Promise<{ ok: boolean; error?: string; failed?: true }> {
     const gate = ownerGate(body);
@@ -272,7 +289,16 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
           const state = body.state === 'connected' ? 'connected' : 'disconnected';
           const reason = typeof body.reason === 'string' ? body.reason.slice(0, 200) : undefined;
           deps.setHealth(state === 'connected' ? { state } : { state, ...(reason ? { reason } : {}) });
+          if (state === 'connected' && deps.settings().enabled) catchup?.connected(); // #1077
           return { ok: true };
+        }
+        case '/slack/ecoute': {
+          // STAND-IN for #1075: a live message of a listened place, through the same lane as the catch-up (#1077).
+          const str = (k: string): string => (typeof body[k] === 'string' ? (body[k] as string) : '');
+          const threadTs = str('threadTs');
+          if (!deps.settings().enabled || !str('team') || !str('channel') || !SLACK_TS.test(str('ts')) || !str('user')) return { ok: false, error: 'bad message' };
+          const taken = catchup?.live({ team: str('team'), channel: str('channel'), ts: str('ts'), ...(threadTs ? { threadTs } : {}), user: str('user'), text: str('text') }) ?? false;
+          return { ok: true, taken };
         }
         case '/slack/repos': {
           // #816: the registered repos, for the process's repo step (it never reads the store). Owner-gated like every route that serves Orchestra's state.
@@ -378,13 +404,23 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
       subscribers.add(pushMsg);
       // A process that restarted gets every reply it never confirmed.
       for (const item of outbox) pushMsg({ t: 'reply', item });
-      return () => subscribers.delete(pushMsg);
+      return () => {
+        subscribers.delete(pushMsg);
+        if (subscribers.size) return;
+        // The Slack process is gone: what it was asked will never be answered (#1077: a re-read must not hang until its timeout).
+        for (const [id, a] of asks) {
+          asks.delete(id);
+          clearTimeout(a.timer);
+          a.reject(new Error('the Slack process stopped'));
+        }
+      };
     },
   };
 
   return {
     handlers,
     request,
+    stopEcoutes: () => catchup?.stop(),
     postNote(key, text) {
       const where = parseFilLieKey(key);
       if (!where) return false;

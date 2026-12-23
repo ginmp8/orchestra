@@ -21,6 +21,9 @@
     "MUTANTS"
    ]
   },
+  "scripts/slack-ecoute-catchup-mutants.mjs": {
+   "check": "own"
+  },
   "scripts/slack-context-mutants.mjs": {
    "lists": [
     "MUTANTS"

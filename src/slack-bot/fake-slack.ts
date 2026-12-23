@@ -13,6 +13,8 @@ export interface FakeSlackCall {
   body: Record<string, unknown>;
   /** Which token authorised the call (`bot` | `app` | `none` | `wrong`). */
   as: 'bot' | 'app' | 'none' | 'wrong';
+  /** When it arrived (ms): a test reads how long the client waited after a 429. */
+  at: number;
 }
 
 export interface FakeSlack {
@@ -30,7 +32,11 @@ export interface FakeSlack {
   /** Deliver one `events_api` envelope to every connected socket. */
   deliver: (payload: unknown, opts?: { retryAttempt?: number }) => Promise<void>;
   /** What `conversations.replies` / `conversations.history` return for a channel. */
-  setThread: (channel: string, messages: { ts: string; user?: string; bot_id?: string; text: string; attachments?: unknown[] }[]) => void;
+  setThread: (channel: string, messages: { ts: string; user?: string; bot_id?: string; text: string; attachments?: unknown[]; thread_ts?: string; subtype?: string; reply_count?: number; latest_reply?: string }[]) => void;
+  /** The next `times` calls of `method` answer 429 with `Retry-After`. */
+  rateLimit: (method: string, times: number, retryAfterSeconds: number) => void;
+  /** A colleague's message in a thread (`message.channels`). */
+  threadMessage: (m: { user: string; channel: string; text: string; ts: string; threadTs: string; team?: string }) => unknown;
   mention: (m: { user: string; channel: string; text: string; ts: string; threadTs?: string; team?: string }) => unknown;
   dm: (m: { user: string; channel: string; text: string; ts: string; team?: string }) => unknown;
   /** Slack asks the client to reconnect. */
@@ -45,7 +51,20 @@ export async function startFakeSlack(tokens: { bot: string; app: string }): Prom
   const acked: string[] = [];
   let opens = 0;
   const threads = new Map<string, unknown[]>();
+  const limits = new Map<string, { left: number; after: number }>();
   let nextTs = 1_700_000_000;
+  /** Slack's reads: `replies` = one thread, oldest first; `history` = top-level only, newest first; `oldest` / `latest` exclusive, `limit` + cursor. */
+  const page = (method: string, body: Record<string, unknown>, all: { ts: string; thread_ts?: string }[]): Record<string, unknown> => {
+    const replies = method === 'conversations.replies';
+    const scoped = all.filter((m) => (replies ? !m.thread_ts || m.thread_ts === body.ts : !m.thread_ts || m.thread_ts === m.ts));
+    // Like Slack, `replies` always starts with the thread parent, whatever `oldest` says.
+    const within = scoped.filter((m) => (replies && m.ts === body.ts) || ((!body.oldest || Number(m.ts) > Number(body.oldest)) && (!body.latest || Number(m.ts) < Number(body.latest))));
+    within.sort((a, b) => (replies ? 1 : -1) * (Number(a.ts) - Number(b.ts)));
+    const start = Number(body.cursor || 0);
+    const end = start + Number(body.limit || 100);
+    const more = end < within.length;
+    return { ok: true, messages: within.slice(start, end), has_more: more, ...(more ? { response_metadata: { next_cursor: String(end) } } : {}) };
+  };
   let envelope = 1;
   const server = http.createServer((req, res) => {
     const chunks: Buffer[] = [];
@@ -64,7 +83,13 @@ export async function startFakeSlack(tokens: { bot: string; app: string }): Prom
       }
       const auth = String(req.headers.authorization ?? '').replace(/^Bearer /, '');
       const as = auth === tokens.bot ? 'bot' : auth === tokens.app ? 'app' : auth ? 'wrong' : 'none';
-      calls.push({ method, body, as });
+      calls.push({ method, body, as, at: Date.now() });
+      const limit = limits.get(method);
+      if (limit && limit.left > 0) {
+        limit.left--;
+        res.writeHead(429, { 'content-type': 'application/json', 'retry-after': String(limit.after) });
+        return res.end(JSON.stringify({ ok: false, error: 'ratelimited' }));
+      }
       const reply = (o: Record<string, unknown>): void => {
         res.writeHead(200, { 'content-type': 'application/json' });
         res.end(JSON.stringify(o));
@@ -80,7 +105,7 @@ export async function startFakeSlack(tokens: { bot: string; app: string }): Prom
       if (method === 'conversations.replies' || method === 'conversations.history') {
         if (!body.channel) return reply({ ok: false, error: 'invalid_arguments', response_metadata: { messages: ['[ERROR] missing required field: channel'] } });
         if (method === 'conversations.replies' && !body.ts) return reply({ ok: false, error: 'invalid_arguments', response_metadata: { messages: ['[ERROR] missing required field: ts'] } });
-        return reply({ ok: true, messages: threads.get(String(body.channel)) ?? [] });
+        return reply(page(method, body, (threads.get(String(body.channel)) ?? []) as { ts: string; thread_ts?: string }[]));
       }
       if (method === 'auth.test') return reply({ ok: true, user_id: 'U0BOT' });
       return reply({ ok: true });
@@ -140,6 +165,8 @@ export async function startFakeSlack(tokens: { bot: string; app: string }): Prom
       for (const s of sockets) s.send(JSON.stringify({ type: 'disconnect', reason: 'refresh_requested' }));
     },
     setThread: (channel, messages) => void threads.set(channel, messages),
+    rateLimit: (method, times, after) => void limits.set(method, { left: times, after }),
+    threadMessage: (m) => event('message', m.team ?? 'T0TEAM', { user: m.user, channel: m.channel, channel_type: 'channel', text: m.text, ts: m.ts, thread_ts: m.threadTs }),
     waitFor,
     async close() {
       for (const s of sockets) s.terminate();

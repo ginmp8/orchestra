@@ -7,6 +7,7 @@ import { sharedTextOf } from '../shared/slack-thread-prompt.ts';
 import { routeStartDemande } from '../shared/slack-start-route.ts';
 import type { SlackRepoRow } from '../shared/slack-repo.ts';
 import { slackErrorText, type SlackApi } from './api.ts';
+import { readSlackSince } from './history.ts';
 
 export interface BotRpc {
   call(route: string, body: Record<string, unknown>, timeoutMs?: number): Promise<unknown>;
@@ -25,6 +26,15 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
   const seen = new Set<string>();
   let botUserId: string | undefined;
 
+  /** The bot's own user id (asked once): a group DM mention is read from it, and no écoute is woken by the bot's own posts. */
+  const whoAmI = async (): Promise<string | undefined> => {
+    if (botUserId) return botUserId;
+    const who = await d.api.call('auth.test', {});
+    if (who.ok && typeof who.user_id === 'string') botUserId = who.user_id;
+    else d.log(`auth.test: ${who.error ?? 'no user_id'}`);
+    return botUserId;
+  };
+
   const react = async (method: 'reactions.add' | 'reactions.remove', name: string, channel: string, ts: string): Promise<void> => {
     const r = await d.api.call(method, { name, channel, timestamp: ts });
     // « already_reacted » / « no_reaction » are the idempotent outcomes; anything else is worth one line (error code only).
@@ -33,11 +43,7 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
 
   async function onEvent(payload: unknown): Promise<void> {
     // A group DM mention is read out of `message.mpim`, which needs the bot's own id (asked once; without it the message is dropped).
-    if (!botUserId && isGroupDmPayload(payload)) {
-      const who = await d.api.call('auth.test', {});
-      if (who.ok && typeof who.user_id === 'string') botUserId = who.user_id;
-      else d.log(`auth.test: ${who.error ?? 'no user_id'}`);
-    }
+    if (isGroupDmPayload(payload)) await whoAmI();
     const ev = slackEventFrom(payload, botUserId);
     if (!ev) return;
     const id = `${ev.channel}:${ev.ts}`;
@@ -50,6 +56,11 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
     const settings: SlackCoreSettings = { slackUserId: String(s.slackUserId ?? ''), defaultRepo: String(s.defaultRepo ?? '') };
     // Is this thread already linked? Only the owner's events are looked up — the DECISION (and its owner check) is the core's, before anything is sent
     // anywhere, 👀 included.
+    // STAND-IN for #1075: someone else's message may be awaited by an écoute — main decides, and a taken one gets 👀.
+    if (ev.user !== settings.slackUserId) {
+      const heard = (await d.rpc.call('/slack/ecoute', { team: ev.team, channel: ev.channel, ts: ev.ts, ...(ev.threadTs ? { threadTs: ev.threadTs } : {}), user: ev.user, text: ev.text }).catch(() => null)) as { taken?: boolean } | null;
+      if (heard?.taken) return void (await react('reactions.add', 'eyes', ev.channel, ev.ts));
+    }
     let linked = false;
     if (ev.user === settings.slackUserId) {
       const looked = (await d.rpc.call('/slack/lookup', { key: eventKey(ev) })) as { linked?: boolean };
@@ -184,6 +195,22 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
       const sent = { channel, ts, text };
       const r = await d.api.call('chat.update', sent);
       return void (await respond(r.ok ? { ok: true, result: { ts } } : { ok: false, error: slackErrorText('chat.update', r, sent) }));
+    }
+    if (m.op === 'read-since') {
+      // #1077: everything a listened place received since `oldest`, for the catch-up.
+      const channel = String(m.body?.channel ?? '');
+      const oldest = String(m.body?.oldest ?? '');
+      const threadTs = m.body?.threadTs === undefined ? undefined : String(m.body.threadTs);
+      if (!/^[CDG][A-Z0-9]+$/.test(channel) || !/^\d{1,12}\.\d{1,9}$/.test(oldest) || (threadTs !== undefined && !/^\d{1,12}\.\d{1,9}$/.test(threadTs))) {
+        return void (await respond({ ok: false, error: 'bad read request' }));
+      }
+      try {
+        const messages = await readSlackSince(d.api, { channel, oldest, ...(threadTs ? { threadTs } : {}) });
+        const bot = await whoAmI();
+        return void (await respond({ ok: true, result: { messages, ...(bot ? { botUserId: bot } : {}) } }));
+      } catch (e) {
+        return void (await respond({ ok: false, error: e instanceof Error ? e.message : String(e) }));
+      }
     }
     if (m.op !== 'read-thread') return void (await respond({ ok: false, error: 'unknown op' }));
     // The thread (or a DM conversation) as plain items — what `orchestra slack read` and the first prompt are built from.
