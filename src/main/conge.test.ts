@@ -62,7 +62,7 @@ type Spec = { name: string; parent?: string; agent?: boolean; noAgent?: boolean;
 
 const TEAM: Spec[] = [{ name: 'lead' }, { name: 'impl-a', parent: 'lead', agent: true }];
 
-async function rig(specs: Spec[] = TEAM) {
+async function rig(specs: Spec[] = TEAM, sweepMs = 100) {
   await buildHost();
   const dir = mkdtempSync(path.join(tmpRoot, 'r-'));
   const home = path.join(dir, 'home');
@@ -71,7 +71,7 @@ async function rig(specs: Spec[] = TEAM) {
     HOME: dir,
     ORCHESTRA_HOME: home,
     CONGE_RIG_DIR: dir,
-    ORCHESTRA_CONGE_SWEEP_MS: '100',
+    ORCHESTRA_CONGE_SWEEP_MS: String(sweepMs),
     NODE_PATH: path.join(repoRoot, 'node_modules'),
   };
   const repo = path.join(dir, 'repo');
@@ -403,7 +403,8 @@ test('a live Reliquat is waited for under the Veille delay, then stopped', { ski
 });
 
 test('a manual archive cancels a pending Congé; a manual unarchive ends an applied one', { skip }, async () => {
-  const r = await rig([...TEAM, { name: 'impl-b', parent: 'lead', agent: true }]);
+  // no sweep pass here: the archive and unarchive themselves must settle the record
+  const r = await rig([...TEAM, { name: 'impl-b', parent: 'lead', agent: true }], 3_600_000);
   await r.hook('impl-a', 'submit');
   await r.released('impl-a');
   await r.ran(['workspace', 'archive', r.made['impl-a']!.id]);

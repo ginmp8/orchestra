@@ -73,10 +73,7 @@ const PROVES = {
   M32: IDLE, M33: MANUAL, M34: MANUAL, M35: DEEP, M36: DEEP, M37: BACK, M38: 'a turn that starts while the sessions', E01: IDLE,
 };
 
-// M34 is also undone by the sweep's next pass: its second edit removes that net.
-const NET = [CO, "if (conge.outcome === 'archived' ? !ws.archived : ws.archived) return setOutcome(id, 'cancelled');", "if (conge.outcome === 'pending' && ws.archived) return setOutcome(id, 'cancelled');"];
-const ALSO = { 'M34-manual-unarchive-keeps-the-conge': [NET] };
-const editsOf = ([id, file, edits]) => [...edits.map(([from, to]) => [file, from, to]), ...(ALSO[id] ?? [])];
+const editsOf = ([, file, edits]) => edits.map(([from, to]) => [file, from, to]);
 
 function copyTree(from, to) {
   fs.mkdirSync(to, { recursive: true });

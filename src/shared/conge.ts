@@ -1,4 +1,4 @@
-// Congé (#350, ADR 0017): a launcher releases its finished worker; the host archives it between turns. Pure rules only.
+// Congé (#350, ADR 0018): a launcher releases its finished worker; the host archives it between turns. Pure rules only.
 import { namedAtSpawn } from './naming-policy.ts';
 import type { Workspace } from './types.ts';
 

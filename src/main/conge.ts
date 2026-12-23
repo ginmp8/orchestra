@@ -1,4 +1,4 @@
-// Congé (#350, ADR 0017): the ONE path that gives a Congé ({@link giveConge}) and the host sweep that carries it out — archive between turns,
+// Congé (#350, ADR 0018): the ONE path that gives a Congé ({@link giveConge}) and the host sweep that carries it out — archive between turns,
 // with no descendant in a turn, Reliquats waited under the Veille's rule, a paused run held to its Reprise. A `dispatch` sent after it cancels
 // it, or brings the archived worker back. State lives on the workspace record, so a restarted host picks it up.
 import { store } from './store.ts';

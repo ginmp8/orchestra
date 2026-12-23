@@ -523,7 +523,7 @@ export interface Workspace {
   namedByParent?: string;
   /** #350: `namedByParent` was conferred by a parent's RENAME, not by a spawn — {@link isAgentSpawned} reads it (a human-created workspace stays human). */
   namedByRename?: boolean;
-  /** #350 (Congé, ADR 0017): who released this worker, when, and what became of it. Persisted. */
+  /** #350 (Congé, ADR 0018): who released this worker, when, and what became of it. Persisted. */
   conge?: Conge;
   /** #350: the bus's last message sequence when the Congé was given — a `dispatch` above it was sent after. */
   congeBusSeq?: number;
