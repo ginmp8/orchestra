@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { followUp } from '../usage-gestures';
 import { SelectionFrame } from './SelectionFrame';
-import { SpaceName, TicketHeader } from './SpaceName';
+import { RowRight, SpaceName, TicketHeader } from './SpaceName';
 import { orderByTicket, spaceLabel, ticketGroups, type TicketGroup } from '../../shared/space-name';
 import { EmptyReposFold } from './EmptyReposFold';
 import { GearIcon, GitHubIcon } from './icons';
@@ -10,7 +10,6 @@ import { densityVars, useSidebarDensity } from '../sidebar-density';
 import { buildParentOf, hiddenDotKind, isFolded as isRowFolded, repoColor, rollupStatus, rollupTitle, splitEmptyRepos } from '../sidebar-tree';
 import { useStore } from '../store';
 import type {
-  ChecksForBranch,
   EnvStatusItem,
   PinnedTicket,
   RepoEntry,
@@ -67,7 +66,6 @@ import { PauseMenuHost } from './pause/PauseMenu';
 import { pauseDimClass } from '../../shared/pause-ui-view';
 import { vagueDimClass } from '../../shared/vague-human';
 import { VagueFoldHint, VagueRowBadge, VagueRowNote } from './VagueMark';
-import { BackgroundScriptsCount } from './BackgroundScripts';
 import { BouclePhaseNote } from './BouclePhase';
 import { SANDBOX_PAUSED_TICKET } from '../../shared/sandbox-pause';
 import { withExLabel } from '../../shared/former-branch';
@@ -126,26 +124,6 @@ function statusNoteTitle(w: Workspace): string {
   if (!w.statusText) return '';
   const age = w.statusTextAt ? ` — updated ${formatAgeShort(Date.now() - w.statusTextAt)} ago` : '';
   return `${w.statusText}${age} (agent-reported)`;
-}
-
-/** Red CI pill — rendered ONLY when the branch's newest run set is failing
- * (green/running CI is quiet by design; failures are the signal). Clicking
- * hands the failing run to the workspace's agent ("fix broken checks"). */
-function CiBadge({ checks, onFix }: { checks?: ChecksForBranch; onFix: () => void }) {
-  if (!checks || checks.state !== 'fail') return null;
-  return (
-    <button
-      className="ci-badge fail"
-      title={`CI failing${checks.name ? `: ${checks.name}` : ''} — click to hand the failing logs to this workspace's agent`}
-      aria-label="CI failing — hand to agent to fix"
-      onClick={(e) => {
-        e.stopPropagation();
-        onFix();
-      }}
-    >
-      CI ✗
-    </button>
-  );
 }
 
 function ChipIcon() {
@@ -441,16 +419,6 @@ const ICON_PROPS = {
   shapeRendering: 'geometricPrecision',
 };
 
-/** Lucide `arrow-up` — commits made locally that origin has not seen yet. */
-function UnpushedIcon() {
-  return (
-    <svg {...ICON_PROPS}>
-      <path d="m5 12 7-7 7 7" />
-      <path d="M12 19V5" />
-    </svg>
-  );
-}
-
 // Linear's mark, simplified to a single tilted-square glyph at the icon size.
 /** Linear's actual brand mark — a disc sliced by diagonal gaps into four
  * bands that shrink toward the bottom-left. Path from simple-icons (CC0; the
@@ -740,8 +708,6 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
     workspaces,
     repos,
     activeId,
-    stats,
-    checks,
     tickets,
     removeTicket,
     spawnFromTicket,
@@ -765,21 +731,6 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
   } = useStore();
   const [version, setVersion] = useState('');
   const [archivedOpen, setArchivedOpen] = useState(false);
-  // "Fix broken checks" (Orca-style): confirm, then main hands the failing
-  // run's pointers to this workspace's agent (live SDK turn / wake).
-  const onFixChecks = async (w: Workspace) => {
-    const ok = await dialog.confirm({
-      title: `CI is failing on ${spaceLabel(w)}`,
-      message: "Hand the failing run's logs to this workspace's agent to investigate and fix?",
-      confirmLabel: 'Hand to agent',
-    });
-    if (!ok) return;
-    try {
-      await window.orchestra.fixChecks(w.id);
-    } catch (e) {
-      void dialog.error('Could not hand off to the agent', (e as Error).message);
-    }
-  };
   // Per-repo collapse state, persisted across sessions so a repo the user
   // folded away stays folded next launch.
   const [collapsedRepos, setCollapsedRepos] = useState<Set<string>>(() => {
@@ -1693,20 +1644,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                     <HiddenAgentsDots hidden={hidden} />
                   </span>
                 )}
-                {/* Badges stay ON the name line. They used to sit in a
-                    `.ws-pills` strip whose `flex-basis:100%` forced a second
-                    line in the wrapping row, doubling every git child's height.
-                    The repo tag is dropped here (under a pinned tree the repo
-                    is already implied); it is kept in the repo sections, where
-                    it marks a genuinely cross-repo child. */}
-                {/* PR / Linear / agent-count badges are deliberately not
-                    shown on rows (UI clutter, user ask 2026-10-26); the link
-                    data still lives in the store for the toolbar. */}
-                {childIsGit && (
-                  <span className="ws-pills mini">
-                    <CiBadge checks={checks[w.id]} onFix={() => onFixChecks(w)} />
-                  </span>
-                )}
+                {/* No PR / Linear / CI / diff / unpushed marks on rows (UI clutter, user asks 2026-10-26 and 2026-12-23). */}
                 <PauseRowBadge wsId={w.id} />
                 <VagueRowBadge wsId={w.id} />
                 {isCollapsed && <VagueFoldHint hidden={hidden} />}
@@ -1715,11 +1653,11 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                     nothing on the ordinary row. */}
                 <QueueStallBadge w={w} />
                 <BootStallBadge workspaceId={w.id} />
-                <BackgroundScriptsCount wsId={w.id} />
                       <WorkspaceContextBadge workspaceId={w.id} />
                 {/* Login is omitted when it just repeats the parent's — see
                     WorkspaceRowAccountBadge. Root rows always show theirs. */}
                 <WorkspaceRowAccountBadge workspaceId={w.id} parentId={w.parentId} />
+                <RowRight w={w} headed={ticketOf.get(w.id)?.headed} />
               </div>
               {/* Title-only row: the status note moved into the name tooltip; a fleet-pause note still gets a line. */}
               <PauseRowNote wsId={w.id}>{null}</PauseRowNote>
@@ -2256,8 +2194,6 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                 // tree depth so nested children keep their indentation in either
                 // layout.
                 const renderWs = ({ ws: w, depth }: TreeRow) => {
-              const s = stats[w.id];
-              const hasChanges = !!s && (s.additions > 0 || s.deletions > 0);
               const kids = forest.childrenOf.get(w.id) ?? [];
               const collapsible = kids.length > 0;
               const isCollapsed = collapsible && isFolded(w.id);
@@ -2446,7 +2382,6 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                           never drift apart. */}
                       <QueueStallBadge w={w} />
                       <BootStallBadge workspaceId={w.id} />
-                      <BackgroundScriptsCount wsId={w.id} />
                       <WorkspaceContextBadge workspaceId={w.id} />
                       <WorkspaceRowAccountBadge workspaceId={w.id} parentId={w.parentId} />
                       <span className="ws-pills">
@@ -2467,21 +2402,6 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                           title={`Spawned into ${repoLabel(w.repoPath)} (different repo than its orchestrator)`}
                         />
                       )}
-                      {!!w.unpushedAhead && w.unpushedAhead > 0 && (
-                        <span
-                          className="unpushed-pill"
-                          title={`${w.unpushedAhead} commit${w.unpushedAhead === 1 ? '' : 's'} not yet on origin — ready to push`}
-                        >
-                          <UnpushedIcon />
-                          <span className="unpushed-n">{w.unpushedAhead}</span>
-                        </span>
-                      )}
-                      {hasChanges && (
-                        <span className="diff-indicator compact" title={`${s.files} file${s.files === 1 ? '' : 's'} changed`}>
-                          {s.additions > 0 && <span className="add">+{s.additions}</span>}
-                          {s.deletions > 0 && <span className="del">−{s.deletions}</span>}
-                        </span>
-                      )}
                       {w.setupStatus === 'failed' && (
                         <span
                           className="setup-pill failed"
@@ -2499,8 +2419,8 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                           setup…
                         </span>
                       )}
-                      <CiBadge checks={checks[w.id]} onFix={() => onFixChecks(w)} />
                       </span>
+                      <RowRight w={w} headed={ticketOf.get(w.id)?.headed} />
                     </div>
                     <PauseRowNote wsId={w.id}>{null}</PauseRowNote>
               <VagueRowNote wsId={w.id} />
