@@ -13,6 +13,7 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const only = args.includes('--only') ? new Set(args[args.indexOf('--only') + 1].split(',')) : null;
 const RIG = 'scripts/workspace-cleanup.real-host.rig.ts';
+const DL = 'src/shared/workspace-cleanup-delay.ts', PU = 'src/shared/workspace-cleanup.ts';
 const SW = 'src/main/workspace-cleanup.ts', LO = 'src/main/workspace-loss.ts', WS = 'src/main/workspaces.ts';
 
 /** [id, file, [[from, to], …]] — `from` must occur exactly once in `file`. */
@@ -47,6 +48,17 @@ export const MUTANTS = [
   ['M29-a-parent-rename-reads-as-a-spawn', 'src/shared/naming-policy.ts', [['return !!ws.namedByParent && !ws.namedByRename;', 'return !!ws.namedByParent;']]],
   ['M30-a-frozen-role-is-enough', 'src/shared/conge.ts', [['if (!namedAtSpawn(ws)) return false;', 'if (!namedAtSpawn(ws)) return !!ws.spawnRole;']]],
   ['M31-a-pending-dispatch-is-deleted', SW, [["return 'a dispatch is bringing it back';", 'return null;']]],
+  ['M32-report-never-lists-a-delete', SW, [["verdict: reasons.length ? 'keep' : 'delete', reasons });", "verdict: 'keep', reasons });"]]],
+  ['M33-report-drops-the-reasons', SW, [['const reasons = early !== null ? [early] : (await check(ws)).lost;', "const reasons = early !== null ? [early] : (await check(ws)).lost.map(() => 'kept');"]]],
+  ['M34-a-live-workspace-is-a-candidate', SW, [['return !!ws.archived && ws.host', 'return ws.host']]],
+  ['M35-a-sandbox-workspace-is-a-candidate', SW, [["ws.host?.kind !== 'sandbox' && isAgentSpawned", 'isAgentSpawned']]],
+  ['M36-default-is-not-7-days', DL, [['DEFAULT_CLEANUP_DELAY_DAYS = 7;', 'DEFAULT_CLEANUP_DELAY_DAYS = 8;']]],
+  ['M37-the-setting-is-not-stored', SW, [['await store.setCleanupDelayDays(next as number);', '']]],
+  ['M38-kept-is-never-rechecked', PU, [['now - blockedAt < CLEANUP_RECHECK_MS;', 'now >= 0;']]],
+  ['M39-a-missing-directory-is-clean', LO, [['return { lost: [`the workspace directory cannot be read: ${errorLine(e)}`], repos };', 'void e; return { lost: [], repos };']]],
+  ['M40-unarchive-accepted-during-the-removal', WS, [['if (tree.some((w) => removingWorktrees.has(w.id))) throw', 'if (false as boolean) throw']]],
+  ['M41-no-timer', SW, [['timers = [setTimeout(tick, FIRST_SWEEP_MS), setInterval(tick, SWEEP_EVERY_MS)];', 'void tick;']]],
+  ['M42-a-no-agent-row-is-not-agent-spawned', 'src/shared/conge.ts', [['return !!ws.spawnRole || !ws.formerBranch;', 'return !!ws.spawnRole;']]],
   ['M25-two-sweeps-overlap', SW, [['if (sweeping || delayDays === 0', 'if (delayDays === 0']]],
 ];
 

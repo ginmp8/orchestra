@@ -8,23 +8,13 @@ import { COORDINATOR_SENTINEL_FILE } from './run-position.ts';
 import { SUBAGENT_MODEL_FILE } from './subagent-model-guard.ts';
 import { VERIFIED_FANOUT_SKILL_NAME } from './verified-fanout-skill.ts';
 
-export const DEFAULT_CLEANUP_DELAY_DAYS = 7;
-export const CLEANUP_DELAY_MAX_DAYS = 3650;
+import { DEFAULT_CLEANUP_DELAY_DAYS } from './workspace-cleanup-delay.ts';
+
+export * from './workspace-cleanup-delay.ts';
+
 export const DAY_MS = 86_400_000;
 /** A kept workspace is checked again the next day. */
 export const CLEANUP_RECHECK_MS = DAY_MS;
-
-/** Why `v` is not a delay, or null. 0 = off. */
-export function cleanupDelayError(v: unknown): string | null {
-  return typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= CLEANUP_DELAY_MAX_DAYS
-    ? null
-    : `the delay is a whole number of days, 0 (off) to ${CLEANUP_DELAY_MAX_DAYS}`;
-}
-
-/** The stored value, or the default when absent / unreadable. */
-export function normalizeCleanupDelayDays(v: unknown): number {
-  return cleanupDelayError(v) === null ? (v as number) : DEFAULT_CLEANUP_DELAY_DAYS;
-}
 
 /** Is a workspace kept at `blocked.at` still waiting for its next check? A block older than the current archive is stale. */
 export function awaitingRecheck(blockedAt: number | undefined, archivedAt: number, now: number): boolean {

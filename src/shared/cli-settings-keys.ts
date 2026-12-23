@@ -5,7 +5,7 @@ import { BUS_MECHANISMS } from './bus-switches.ts';
 import { EFFORT_LEVELS, MODEL_DEFAULT_EFFORT } from './effort-defaults.ts';
 import { isValidModelArg } from './model-defaults.ts';
 import { VAGUE_DELAY_MAX, VAGUE_DELAY_MIN } from './vague-human.ts';
-import { CLEANUP_DELAY_MAX_DAYS } from './workspace-cleanup.ts';
+import { CLEANUP_DELAY_MAX_DAYS } from './workspace-cleanup-delay.ts';
 
 export type SettingType = 'string' | 'bool' | 'int' | 'number' | 'enum';
 

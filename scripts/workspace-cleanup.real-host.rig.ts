@@ -36,7 +36,7 @@ const { setRunPause } = await import('../src/main/bus-pause.ts');
 const { send } = await import('../src/main/bus.ts');
 const { sweepConges } = await import('../src/main/conge.ts');
 const ws$ = await import('../src/main/workspaces.ts');
-const { runCleanupSweep, cleanupRecordPath } = await import('../src/main/workspace-cleanup.ts');
+const { runCleanupSweep, cleanupRecordPath, startWorkspaceCleanup, stopWorkspaceCleanup } = await import('../src/main/workspace-cleanup.ts');
 const { log } = await import('../src/main/logger.ts');
 const { apiHandlers } = await import('../src/main/api-handlers.ts');
 const { callRouteReply } = await import('../src/main/call-route-host.ts');
@@ -129,9 +129,9 @@ test('1. clean at 7 days: worktree gone, local branches still there, no stale wo
 
   assert.equal((await setting('cleanup.delay-days', '0')).exit, 0);
   assert.deepEqual(await runCleanupSweep(inDays(30)), [], 'delay 0 = off');
-  assert.equal((await setting('cleanup.delay-days', '7')).exit, 0);
+  await store.setCleanupDelayDays(undefined as never); // never set: the default applies
 
-  assert.deepEqual(await runCleanupSweep(inDays(7)), [w.id]);
+  assert.deepEqual(await runCleanupSweep(inDays(7)), [w.id], '7 days is the default');
   assert.equal(fs.existsSync(w.worktreePath), false, 'worktree gone');
   assert.equal(store.getWorkspace(w.id), undefined);
   assert.equal(git(main.repo, 'rev-parse', 'refs/heads/impl-clean'), head, 'the local branch is still there');
@@ -341,6 +341,82 @@ test('rule: a worker released by its Congé is deleted 7 days later, and a dispa
   assert.ok(fs.existsSync(recalled.worktreePath));
   await sweepConges();
   assert.equal(store.getWorkspace(recalled.id)!.archived, false);
+});
+
+test('rule: the dry run lists what would be deleted and what is kept, changes nothing, and never lists a live or sandbox workspace', async () => {
+  const due = await spawned('report-due');
+  const dirty = await spawned('report-dirty');
+  write(path.join(dirty.worktreePath, 'draft.txt'));
+  const live = await spawned('report-live');
+  const remote = await spawned('report-sandbox');
+  for (const w of [due, dirty, remote]) {
+    await ws$.archiveWorkspace(w.id);
+    await store.upsertWorkspace({ ...store.getWorkspace(w.id)!, archivedAt: Date.now() - 8 * DAY });
+  }
+  await store.upsertWorkspace({ ...store.getWorkspace(remote.id)!, host: { kind: 'sandbox' } as never });
+  const out = (await cli('workspace', 'cleanup-report')).stdout;
+  const line = (w: Workspace): string | undefined => out.split('\n').find((l) => l.includes(w.id.slice(0, 8)));
+  assert.match(line(due) ?? '', /^DELETE\s+\S+ .*impl-report-due.* 8d$/, out);
+  assert.match(line(dirty) ?? '', /^KEEP .* — modified or untracked files in \. \(1\): draft\.txt$/, out);
+  assert.equal(line(live), undefined, out);
+  assert.equal(line(remote), undefined, out);
+  assert.ok(fs.existsSync(due.worktreePath) && store.getWorkspace(due.id), 'a dry run deletes nothing');
+  assert.equal(store.getWorkspace(dirty.id)!.cleanupBlocked, undefined);
+  for (const w of [due, dirty, live, remote]) await store.removeWorkspace(w.id);
+});
+
+test('rule: a no-agent Boucle workspace an agent spawned is a candidate', async () => {
+  const w = await ws$.createWorkspace({ repoPath: main.repo, baseBranch: 'main', branch: 'boucle-cleanup' }, 'spawned', { namedBy: 'launcher-ws', exactName: true, noAgent: { runCommand: 'true' } });
+  assert.equal(w.spawnRole, undefined, 'control: it carries no role');
+  await ws$.archiveWorkspace(w.id);
+  assert.deepEqual(await runCleanupSweep(inDays(7)), [w.id], reasons(w.id));
+});
+
+test('rule: a workspace whose directory is gone is kept, with the reason', async () => {
+  const w = await spawned('gone-dir');
+  await ws$.archiveWorkspace(w.id);
+  fs.rmSync(w.worktreePath, { recursive: true, force: true });
+  assert.deepEqual(await runCleanupSweep(inDays(7)), []);
+  assert.match(reasons(w.id), /the workspace directory cannot be read/);
+  await store.removeWorkspace(w.id);
+});
+
+test('rule: an unarchive that arrives while the directory is already being removed is refused', async () => {
+  const w = await spawned('too-late');
+  await ws$.archiveWorkspace(w.id);
+  const remove = store.removeWorkspace.bind(store);
+  let answer = '';
+  // the record is dropped last: the directory is already gone at this point
+  store.removeWorkspace = async (id: string) => {
+    answer = await ws$.unarchiveWorkspace(id).then(() => 'unarchived', (e: Error) => e.message);
+    await remove(id);
+  };
+  try {
+    assert.deepEqual(await runCleanupSweep(inDays(7)), [w.id]);
+  } finally {
+    store.removeWorkspace = remove;
+  }
+  assert.match(answer, /being deleted/);
+});
+
+test('rule: the host runs the first pass 5 minutes after it starts, not before', async (t) => {
+  const w = await spawned('on-timer');
+  await ws$.archiveWorkspace(w.id);
+  await store.upsertWorkspace({ ...store.getWorkspace(w.id)!, archivedAt: Date.now() - 8 * DAY });
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  try {
+    startWorkspaceCleanup();
+    t.mock.timers.tick(5 * 60_000 - 1);
+    for (const end = performance.now() + 500; performance.now() < end; ) await new Promise((r) => setImmediate(r));
+    assert.ok(store.getWorkspace(w.id), 'nothing before 5 minutes');
+    t.mock.timers.tick(1);
+  } finally {
+    t.mock.timers.reset(); // the delete itself waits on real timers
+    stopWorkspaceCleanup();
+  }
+  for (let i = 0; store.getWorkspace(w.id) && i < 2400; i++) await new Promise((r) => setTimeout(r, 25));
+  assert.equal(store.getWorkspace(w.id), undefined, 'deleted by the timer');
+  for (let i = 0; !records().some((r) => r.event === 'deleted' && r.id === w.id) && i < 400; i++) await new Promise((r) => setTimeout(r, 25));
 });
 
 test('rule: one at a time: each delete ends before the next begins, and a second sweep does not overlap', async () => {
