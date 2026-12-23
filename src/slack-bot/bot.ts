@@ -41,11 +41,11 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
 
   /** #1076: a bot posting under a custom name sends its bot id only; an awaited bot user is found through `bots.info` (asked once per bot). */
   const botUsers = new Map<string, string>();
-  async function withBotUser<T extends { user: string; botId?: string }>(m: T): Promise<T> {
+  async function withBotUser<T extends { user: string; botId?: string }>(m: T, patient = false): Promise<T> {
     if (!m.user.startsWith('B')) return m;
     let user = botUsers.get(m.user);
     if (user === undefined) {
-      const r = await d.api.call('bots.info', { bot: m.user });
+      const r = await d.api.call('bots.info', { bot: m.user }, { patient });
       const id = (r.bot as { user_id?: unknown } | undefined)?.user_id;
       user = typeof id === 'string' ? id : '';
       if (r.ok || r.error === 'bot_not_found') botUsers.set(m.user, user);
@@ -281,11 +281,14 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
       // #1077: what a listened place received since `oldest`, read as the live events would have offered it.
       const [team, channel, oldest] = [String(m.body?.team ?? ''), String(m.body?.channel ?? ''), String(m.body?.oldest ?? '')];
       const threadTs = m.body?.threadTs === undefined ? undefined : String(m.body.threadTs);
-      const since = String(m.body?.since ?? '');
-      if (!/^[CDG][A-Z0-9]+$/.test(channel) || !isSlackTs(oldest) || !isSlackTs(since) || (threadTs !== undefined && !isSlackTs(threadTs))) return void (await respond({ ok: false, error: 'bad read request' }));
+      if (!/^[CDG][A-Z0-9]+$/.test(channel) || !isSlackTs(oldest) || (threadTs !== undefined && !isSlackTs(threadTs))) return void (await respond({ ok: false, error: 'bad read request' }));
       try {
-        const raw = await readSlackSince(d.api, { channel, oldest, since, ...(threadTs ? { threadTs } : {}) });
-        const messages = raw.flatMap((r) => slackListenedMessageFrom({ team_id: team, event: { ...r, type: 'message', channel } }) ?? []);
+        const raw = await readSlackSince(d.api, { channel, oldest, ...(threadTs ? { threadTs } : {}) });
+        const messages = [];
+        for (const r of raw) {
+          const heard = slackListenedMessageFrom({ team_id: team, event: { ...r, type: 'message', channel } });
+          if (heard) messages.push(await withBotUser(heard, true)); // one at a time: `bots.info` is asked once per bot
+        }
         if (!botUserId) {
           const who = await d.api.call('auth.test', {});
           if (who.ok && typeof who.user_id === 'string') botUserId = who.user_id;

@@ -30,7 +30,7 @@ const passed = (n: number | string): void => {
 for (const [n, what] of [
   [1, 'on every reconnection each listened place is read from the last delivered message; what was missed wakes the agent, oldest first, in one turn'],
   ['1b', 'a whole-channel écoute is read again too'],
-  ['1c', 'a message read again reads as a live one (/me, a file with no text)'],
+  ['1c', 'a message read again reads as a live one (/me, a file with no text, a custom-name bot)'],
   [2, 'a message seen both live and by the catch-up wakes once'],
   [3, 'a message counts as delivered only once the host accepted the turn; a crash in between delivers it again'],
   [4, 'écoutes survive a restart of the app, the daemon and the Slack process'],
@@ -41,23 +41,21 @@ for (const [n, what] of [
   test(`${n}. ${what}`, () => passed(n));
 }
 
-test('7b. a whole-channel place reads every thread answered during the gap: parents back to the opening, and two pages before it', async () => {
+test('7b. a whole-channel place reads every thread answered during the gap, however old its parent', async () => {
   const fake = await startFakeSlack({ bot: 'xoxb-fake', app: 'xapp-fake' });
   const api = createSlackApi({ botToken: 'xoxb-fake', appToken: 'xapp-fake', base: fake.apiBase });
   const m = (ts: string, extra: Record<string, unknown> = {}) => ({ ts, user: 'U0ALICE01', text: ts, ...extra });
   /** A parent at `ts` answered at `reply`. */
   const answered = (ts: string, reply: string) => [m(ts, { thread_ts: ts, reply_count: 1, latest_reply: reply }), m(reply, { thread_ts: ts })];
-  const filler = Array.from({ length: 450 }, (_, i) => m(`${200 + i}.000001`));
   fake.setThread('C0CHANNEL1', [
-    ...answered('90.000001', '900.000001'), // before the opening
-    ...answered('110.000001', '901.000001'), // seen by the écoute, 450 messages before the last delivered one
-    ...filler,
-    ...answered('700.000001', '902.000001'), // the last delivered message's own thread
-    m('800.000001'),
+    ...answered('100.000001', '2900.000001'), // the oldest message of the channel
+    ...Array.from({ length: 1500 }, (_, i) => m(`${200 + i}.000001`)),
+    ...answered('2000.000001', '2901.000001'), // the last delivered message's own thread
+    m('2500.000001'),
   ]);
   try {
-    const got = await readSlackSince(api, { channel: 'C0CHANNEL1', oldest: '700.000001', since: '100.000001' });
-    assert.deepEqual(got.map((x) => String(x.ts)).sort(), ['800.000001', '900.000001', '901.000001', '902.000001']);
+    const got = await readSlackSince(api, { channel: 'C0CHANNEL1', oldest: '2000.000001' });
+    assert.deepEqual(got.map((x) => String(x.ts)).sort(), ['2500.000001', '2900.000001', '2901.000001']);
   } finally {
     await fake.close();
   }
@@ -124,7 +122,7 @@ test('9. through the real Slack process, the fake Slack and the real host routes
 test('10. the codebase map describes the catch-up, and the fixtures use only invented Slack ids', () => {
   const map = read('docs/codebase-map/slack-bot.md');
   for (const part of ['#1077', 'main/slack-ecoute-catchup.ts', 'slack-bot/history.ts', 'read-since']) assert.ok(map.includes(part), `the map names ${part}`);
-  const invented = /^(U0(OWNER01|ALICE01|BOB0001|OTHER001|BOT)|C0(CHANNEL1)|T0TEAM)$/;
+  const invented = /^(U0(OWNER01|ALICE01|BOB0001|OTHER001|DEPLOY1|BOT)|C0(CHANNEL1)|T0TEAM)$/;
   for (const file of [RIG, 'src/main/slack-ecoute-catchup-criteria.test.ts']) {
     for (const [id] of read(file).matchAll(/\b[UCTGW]0[A-Z0-9]{2,}\b/g)) assert.match(id, invented, `${file}: ${id} is not one of the invented fixture ids`);
   }

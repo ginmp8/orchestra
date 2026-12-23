@@ -47,6 +47,7 @@ const BOB = 'U0BOB0001';
 const STRANGER = 'U0OTHER001';
 const CHAN = 'C0CHANNEL1';
 const TEAM = 'T0TEAM';
+const DEPLOYER = 'U0DEPLOY1';
 
 // ---------- the fake SDK: what a `claude` session would be handed, turn by turn ----------
 
@@ -204,7 +205,9 @@ before(async () => {
     { id: OWNER, name: 'olive', profile: { display_name: 'Olive' } },
     { id: ALICE, name: 'alice.martin', profile: { display_name: 'Alice' } },
     { id: BOB, name: 'bob.durand', profile: { display_name: 'Bob' } },
+    { id: DEPLOYER, name: 'deploy-bot', profile: { display_name: 'Deploy Bot' } },
   ]);
+  fake.setBots([{ id: 'B0DEPLOY01', name: 'Deploy Bot', user_id: DEPLOYER }]);
   bus.initBus();
   await hooks.startHooksServer();
   host.setSlackBotScriptForTest(path.join(ROOT, 'src/slack-bot/index.ts'), ['--experimental-strip-types', '--disable-warning=ExperimentalWarning']);
@@ -239,15 +242,15 @@ test('1. on every reconnection each listened place is read from the last deliver
     const reads = readsOf(a).length;
     const stamps: string[] = [];
     await gap(() => {
-      stamps.push(missed(a, ALICE, `a1 ${round}`), missed(a, STRANGER, `not awaited ${round}`), missed(a, ALICE, `a2 ${round}`), missed(b, BOB, `b1 ${round}`));
+      stamps.push(missed(a, ALICE, `a1 ${round}`), missed(a, STRANGER, `not awaited ${round}`), missed(b, BOB, `b1 ${round}`), missed(a, ALICE, `a2 ${round}`));
     });
     await until(() => turnsOf(w.id).length > turnsBefore, 'the wake');
     await sleep(500);
     assert.equal(turnsOf(w.id).length, turnsBefore + 1, 'one turn for everything missed');
-    assert.deepEqual(textsOf(w, turnsBefore), [`a1 ${round}`, `a2 ${round}`, `b1 ${round}`]);
+    assert.deepEqual(textsOf(w, turnsBefore), [`a1 ${round}`, `b1 ${round}`, `a2 ${round}`], 'oldest first across the places');
     assert.equal(readsOf(a)[reads].oldest, floor, 'read from the last delivered message');
     assert.ok(readsOf(b).length >= 1, 'every listened place is read');
-    await until(() => delivered(w)[0] === stamps[2] && delivered(w)[1] === stamps[3], 'the delivery to be recorded');
+    await until(() => delivered(w)[0] === stamps[3] && delivered(w)[1] === stamps[2], 'the delivery to be recorded');
     await until(() => fake.reactionsOn(CHAN, stamps[0]).join() === 'eyes', '👀 on a message read again');
     assert.deepEqual(fake.reactionsOn(CHAN, stamps[1]), []);
   }
@@ -283,16 +286,18 @@ test('1b. a whole-channel écoute is read again too: top level and threads, the 
 test('1c. a message read again reads as a live one, and Slack’s clock behind the host’s drops no live message', async () => {
   const w = await workspace('alike');
   const t = thread();
-  await open(w, t, 'Alice');
+  await open(w, t, 'Alice', 'Deploy Bot');
   const behind = `${Math.floor(Date.now() / 1000) - 5}.000001`; // stamped before the opening by the host's clock
   await live(t, ALICE, 'slack clock behind', behind);
   await until(() => turnsOf(w.id).length === 1 && delivered(w)[0] === behind, 'the live delivery');
   await gap(() => {
     missed(t, ALICE, 'is done', { subtype: 'me_message' });
     missed(t, ALICE, '', { subtype: 'file_share', files: [{ id: 'F0FILE' }] });
+    // a bot posting under a custom name: its bot id only, no `user`
+    missed(t, '', 'deployment finished', { user: undefined, subtype: 'bot_message', bot_id: 'B0DEPLOY01' });
   });
   await until(() => turnsOf(w.id).length === 2, 'the wake');
-  assert.deepEqual(textsOf(w, 1), ['is done', '[1 file shared — not readable here]']);
+  assert.deepEqual(textsOf(w, 1), ['is done', '[1 file shared — not readable here]', 'deployment finished']);
 });
 
 test('2. a message seen both live and by the catch-up wakes once, and a newer live message never hides an older missed one', async () => {

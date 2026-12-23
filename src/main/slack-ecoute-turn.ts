@@ -66,7 +66,7 @@ type Share = { ecouteId: string; messages: SlackEcouteItem[] };
 
 const keyOf = (e: SlackEcoute, m: SlackEcouteItem): string => `${e.workspaceId}:${e.channel}:${m.ts}`;
 
-/** ONE turn carrying the shares of one workspace's écoutes, the oldest share first. */
+/** ONE turn carrying the shares of one workspace's écoutes, oldest message first. */
 async function deliverNow(workspaceId: string, shares: Share[]): Promise<SlackEcouteDelivery> {
   const d = deps;
   if (!d) return 'failed';
@@ -95,11 +95,18 @@ async function deliverNow(workspaceId: string, shares: Share[]): Promise<SlackEc
   if (d.paused(workspaceId)) return 'held';
   if (await d.heldForMemory(workspaceId, () => flush(workspaceId))) return 'held';
   const stillOpen = new Set(listSlackEcoutes(workspaceId).map((e) => e.id)); // closed while the gate was asked
-  const sent = parts.filter((p) => stillOpen.has(p.ecoute.id) && p.toSend.length).sort((a, b) => compareTs(a.toSend[0].ts, b.toSend[0].ts));
+  const sent = parts.filter((p) => stillOpen.has(p.ecoute.id) && p.toSend.length);
   if (!sent.length) return 'failed';
+  // Oldest first ACROSS the listened places (#1077): one prompt per run of messages of the same écoute.
+  const runs: { ecoute: SlackEcoute; messages: SlackEcouteItem[] }[] = [];
+  for (const { ecoute, m } of sent.flatMap((p) => p.toSend.map((m) => ({ ecoute: p.ecoute, m }))).sort((a, b) => compareTs(a.m.ts, b.m.ts))) {
+    const last = runs[runs.length - 1];
+    if (last?.ecoute.id === ecoute.id) last.messages.push(m);
+    else runs.push({ ecoute, messages: [m] });
+  }
   let ok = false;
   try {
-    ok = await d.start(workspaceId, sent.map((p) => buildSlackEcoutePrompt(p.ecoute, p.toSend)).join('\n\n'));
+    ok = await d.start(workspaceId, runs.map((r) => buildSlackEcoutePrompt(r.ecoute, r.messages)).join('\n\n'));
   } catch (e) {
     d.log(`slack écoute of ${workspaceId}: the turn was refused: ${e instanceof Error ? e.message.slice(0, 200) : String(e)}`);
   }
