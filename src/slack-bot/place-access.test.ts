@@ -58,6 +58,8 @@ test('a heard message: top level, threaded, with a mention, or a bot speaking in
   const hook = slackHeardMessageFrom(payload({ subtype: 'bot_message', bot_id: 'B0DEPLOY', text: '', attachments: [{ fallback: 'deployment finished' }] }));
   assert.equal(hook?.user, 'B0DEPLOY');
   assert.match(hook!.text, /deployment finished/);
+  const blocks = slackHeardMessageFrom(payload({ subtype: 'bot_message', bot_id: 'B0DEPLOY', text: '', blocks: [{ type: 'section', text: { type: 'mrkdwn', text: 'deployment finished' } }] }));
+  assert.equal(blocks?.text, 'deployment finished');
 });
 
 test('edits, deletions, joins and direct messages are not heard', () => {

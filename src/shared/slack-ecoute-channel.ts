@@ -34,6 +34,14 @@ export interface SlackHeardMessage {
 /** Message subtypes that are someone SPEAKING. Everything else (edits, deletions, joins, topic changes…) wakes nothing. */
 const SPOKEN = new Set([undefined, 'bot_message', 'thread_broadcast', 'file_share', 'me_message']);
 
+/** Every string Slack renders inside blocks / attachments, in order (the fallback when there is no `text`). */
+function wordsOf(node: unknown, depth = 0): string[] {
+  if (depth > 8 || !node || typeof node !== 'object') return [];
+  return Object.entries(node as Record<string, unknown>).flatMap(([k, v]) =>
+    typeof v === 'string' ? (/^(text|pretext|title|value|fallback)$/.test(k) && v.trim() ? [v.trim()] : []) : wordsOf(v, depth + 1),
+  );
+}
+
 /** A Socket Mode payload → a message an écoute may hear: a channel or group `message`, top level or threaded, a person's or a bot's,
  *  with or without a mention. A direct message is never one. */
 export function slackHeardMessageFrom(payload: unknown): SlackHeardMessage | null {
@@ -49,7 +57,7 @@ export function slackHeardMessageFrom(payload: unknown): SlackHeardMessage | nul
   const user = str(e.user) ?? str(e.bot_id);
   if (!team || !channel || !user || !ts) return null;
   const threadTs = str(e.thread_ts);
-  // A bot often says everything in an attachment and leaves `text` empty.
-  const text = [str(e.text), sharedTextOf(e)].filter(Boolean).join('\n');
+  // A bot often says everything in an attachment or in blocks and leaves `text` empty.
+  const text = [str(e.text), sharedTextOf(e)].filter(Boolean).join('\n') || wordsOf([e.blocks, e.attachments]).join('\n');
   return { team, channel, ts, ...(threadTs ? { threadTs } : {}), user, text };
 }
