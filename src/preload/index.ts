@@ -307,6 +307,9 @@ const api: OrchestraAPI = {
     return () => ipcRenderer.off('vague:update', listener);
   },
   relanceVague: (runId) => ipcRenderer.invoke('vague:relance', runId),
+  cleanupDelayDays: () => ipcRenderer.invoke('settings:cleanupDelayDays'),
+  setCleanupDelayDays: (days) => ipcRenderer.invoke('settings:setCleanupDelayDays', days),
+  workspaceCleanupReport: () => ipcRenderer.invoke('workspaces:cleanupReport'),
   memoryGuard: () => ipcRenderer.invoke('settings:memoryGuard'),
   setMemoryGuard: (next) => ipcRenderer.invoke('settings:setMemoryGuard', next),
   accesMobile: () => ipcRenderer.invoke('settings:accesMobile'),

@@ -6,6 +6,7 @@ import { MAX_CONGE_DELAY_HOURS } from './conge-auto.ts';
 import { EFFORT_LEVELS, MODEL_DEFAULT_EFFORT } from './effort-defaults.ts';
 import { isValidModelArg } from './model-defaults.ts';
 import { VAGUE_DELAY_MAX, VAGUE_DELAY_MIN } from './vague-human.ts';
+import { CLEANUP_DELAY_MAX_DAYS } from './workspace-cleanup-delay.ts';
 
 export type SettingType = 'string' | 'bool' | 'int' | 'number' | 'enum';
 
@@ -49,6 +50,7 @@ export const SETTINGS_KEYS: readonly SettingsKey[] = [
   row({ key: 'bloc-html', type: 'bool', getMethod: 'blocHtmlEnabled', setMethod: 'setBlocHtmlEnabled', secret: false, read: [], form: 'value', help: 'Bloc HTML in agent replies (sessions started afterwards follow it)' }),
   row({ key: 'vague.asleep-min', type: 'int', getMethod: 'vagueDelays', setMethod: 'setVagueDelays', secret: false, read: ['asleepMin'], form: 'merge', field: 'asleepMin', min: VAGUE_DELAY_MIN, max: VAGUE_DELAY_MAX, help: 'minutes before a quiet vague is declared asleep' }),
   row({ key: 'vague.human-min', type: 'int', getMethod: 'vagueDelays', setMethod: 'setVagueDelays', secret: false, read: ['humanMin'], form: 'merge', field: 'humanMin', min: VAGUE_DELAY_MIN, max: VAGUE_DELAY_MAX, help: 'minutes before the human is told after the coordinator\'s Relance' }),
+  row({ key: 'cleanup.delay-days', type: 'int', getMethod: 'cleanupDelayDays', setMethod: 'setCleanupDelayDays', secret: false, read: [], form: 'value', min: 0, max: CLEANUP_DELAY_MAX_DAYS, help: 'days after an agent-spawned workspace is archived before it is deleted if nothing is lost (0 = off)' }),
   row({ key: 'conge.delay-hours', type: 'number', getMethod: 'congeDelayHours', setMethod: 'setCongeDelayHours', secret: false, read: [], form: 'value', min: 0, max: MAX_CONGE_DELAY_HOURS, help: 'hours after its last worker_done before the host releases a forgotten worker (0 = off, default 24)' }),
   mem('admission-gb', 'admissionGb', 'number', 'MemAvailable (GB) below which Admission is held'),
   mem('critical-gb', 'criticalGb', 'number', 'MemAvailable (GB) below which a memory Pause is due (below admission-gb)'),

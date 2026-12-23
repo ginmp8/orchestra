@@ -158,6 +158,7 @@
     "test:fanout-run-end-mutants": "node scripts/fanout-run-end-mutants.mjs",
     "test:conge-mutants": "node scripts/conge-mutants.mjs",
     "test:fanout-close-prs-mutants": "node scripts/fanout-close-prs-mutants.mjs",
+    "test:workspace-cleanup-mutants": "node scripts/workspace-cleanup-mutants.mjs",
     "test:fanout-end-notice-mutants": "node scripts/fanout-end-notice-mutants.mjs",
     "test:conge-auto-mutants": "pnpm run build:cli && node scripts/conge-auto-mutants.mjs",
     "test:fanout-ladder-mutants": "node scripts/fanout-ladder-mutants.mjs --part 1/8",

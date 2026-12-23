@@ -541,6 +541,8 @@ export interface Workspace {
   spaceName?: string;
   /** The ticket this agent works on, GIVEN at spawn (`--ticket`, or by the Boucle) — never guessed from the name. Groups the sidebar rows. */
   ticket?: string;
+  /** #352: the automatic delete found something that would be lost: why, and when (checked again a day later; stale once re-archived). */
+  cleanupBlocked?: { at: number; reasons: string[] };
   /** Id of the {@link Account} this workspace's agent logs in as, snapshotted
    * from its repo's `accountId` at creation. Pinned for the workspace's life:
    * Claude Code stores conversation history inside the account's
