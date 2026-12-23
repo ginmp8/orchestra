@@ -266,7 +266,7 @@ test('wiring: the turn-result clear keeps prompts still queued behind that turn'
   );
   assert.match(
     branch,
-    /keepOnlyPendingPrompts\(session\.wsId, live\)/,
-    'entries for turns that have not run yet must survive the turn-end clear',
+    /mutatePendingPrompts\(session\.wsId, \(pending\) => partitionLivePrompts\(pending, stillQueued\)\.live\)/,
+    'entries for turns that have not run yet must survive the turn-end clear, filtered inside the write chain (#1075)',
   );
 });
