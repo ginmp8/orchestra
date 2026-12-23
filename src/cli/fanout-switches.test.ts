@@ -455,7 +455,7 @@ test('skill render: every combination renders, leaves no directive behind, and t
 
 // sha256 of what v0.5.378 rendered (SKILL.md + verifier-and-review.md re-pinned by #568: the verifier-on CI sentence) for a run on ITS defaults (earlyGate on, acceptance on, minorPolicy spec): SKILL.md + every installed file. Regenerate: node --experimental-strip-types scripts/diff-fanout-skill-vs-375.mjs --tag v0.5.378 --switches acceptance=on,minorPolicy=spec  (must print "no difference").
 const V378_RENDER_SHA256: Record<string, string> = {
-  'SKILL.md': 'ece9186612b414ff0f95d7e160818231554d33d5d593a8ce373194c0c19024d2',
+  'SKILL.md': '56abe39d19434dfb752418c6f6c109647afd4f52b6d26657d8a286c06ca85cd2',
   'references/meta-rules.md': 'a203d4a735e79e7339c7ed88617e4f403cc80d4fd547d8e943f7cd7956aa5bcd',
   'references/prose.md': '68ce78da7a108a475c211afe24b8cdb661e7d6391b69f5134f34126b6499c3ed',
   'references/traps.md': '2da64c32010533252c26e8ffe069a8a8c86d374e96cf20849963c49ac4187560',

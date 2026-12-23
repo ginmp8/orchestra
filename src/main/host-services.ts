@@ -40,6 +40,7 @@ import { buildPauseTrapDeps, makeTurnStartObserver } from './pause-trap-host';
 import { startEventsSpool, stopEventsSpool } from './events-spool';
 import { setVeilleReliquatPort, startHibernationSweeper, stopHibernationSweeper } from './hibernation.ts';
 import { productionVeilleReliquatPort } from './veille-reliquats-host.ts';
+import { startCongeSweeper, stopCongeSweeper } from './conge.ts';
 import { startLoopScan, stopLoopScan } from './loop-scan';
 import { startUsagePolling, stopUsagePolling } from './usage';
 import { startAccountUsagePolling, stopAccountUsagePolling } from './account-usage';
@@ -396,6 +397,7 @@ export async function startHostServices(): Promise<void> {
   // Veille and Reliquats (#326): an idle member with live Reliquats waits the Reliquat delay (Garde mémoire setting), then its Veille stops + lists them. Registered BEFORE the first sweep.
   setVeilleReliquatPort(productionVeilleReliquatPort());
   startHibernationSweeper();
+  startCongeSweeper(); // #350: carries out the Congés in force (a restart picks up the pending ones); after the Reliquat port it waits on
 }
 
 /** One-shot sweeps of host state, before a renderer fetches the list. Best-effort — never blocks startup. */
@@ -500,6 +502,7 @@ export function stopHostServices(): void {
   stopMemoryPause();
   stopMemoryGuard();
   stopHibernationSweeper();
+  stopCongeSweeper();
   closeAllSandboxConnections();
   // Before closeBus(): the sweep reads the bus connection, so stopping it after
   // the close would leave a timer able to fire against a closed handle.

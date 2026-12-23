@@ -387,32 +387,6 @@ button.run-toggle-btn.running:hover {
   background: rgba(248, 113, 113, 0.1);
 }
 
-/* Unpushed-commits mark — glyph + number, NO pill chrome (matches
-   `.ws-item .ci-badge`), so the row's hierarchy leads with the branch name. */
-.unpushed-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  flex-shrink: 0;
-  padding: 0;
-  margin-left: 6px;
-  border: none;
-  background: none;
-  font-family: var(--font-mono);
-  font-size: 9px;
-  font-weight: 600;
-  letter-spacing: 0.2px;
-  font-variant-numeric: tabular-nums;
-  color: #f5c46b;
-}
-.unpushed-pill svg {
-  width: 10px;
-  height: 10px;
-  opacity: 0.95;
-  flex-shrink: 0;
-}
-.unpushed-n { line-height: 1; }
-
 input, textarea, select {
   font-family: inherit;
   font-size: 13px;
@@ -1949,22 +1923,6 @@ input:focus, textarea:focus, select:focus {
 .ticket-btn:disabled { cursor: not-allowed; opacity: 0; }
 .ticket-item:hover .ticket-btn:disabled { opacity: 0.35; }
 
-/* Orchestrator-tree children: indented rows, so shrink the strip's pills. */
-.ws-pills.mini {
-  gap: 4px;
-}
-
-/* ── Flat badges on sidebar rows ────────────────────────────────────────────
-   Inside a workspace row the CI badge drops its pill chrome and renders as a
-   bare glyph + number; colour alone carries the state. Scoped to `.ws-item`. */
-.ws-item .ci-badge {
-  border: none;
-  background: none;
-  padding: 0;
-  height: auto;
-  font-size: 9px;
-}
-.ws-item .ci-badge:hover { background: none; }
 .ws-body {
   flex: 1;
   min-width: 0;
@@ -2144,29 +2102,6 @@ input:focus, textarea:focus, select:focus {
   padding: 2px 9px 6px;
   font-size: 10px;
   color: var(--text-dim);
-}
-
-/* ---- CI checks badge ---------------------------------------------------- */
-/* Rendered only on failure — green/running CI stays invisible (failures are
-   signal, passes are noise). Click hands the run to the workspace's agent. */
-.ci-badge {
-  display: inline-flex;
-  align-items: center;
-  font-size: 9.5px;
-  font-weight: 700;
-  padding: 0 6px;
-  height: 16px;
-  border-radius: 999px;
-  background: transparent;
-  border: 1px solid var(--red);
-  color: var(--red);
-  cursor: pointer;
-  flex-shrink: 0;
-  box-shadow: none;
-}
-.ci-badge:hover {
-  background: rgba(255, 107, 107, 0.12);
-  border-color: var(--red);
 }
 
 /* ---- Jump Palette (Ctrl/Cmd+J) ----------------------------------------- */
@@ -3140,25 +3075,6 @@ input:focus, textarea:focus, select:focus {
 .tab.active:hover {
   background: var(--text);
   color: #0c0e11;
-}
-
-.diff-indicator {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  margin-left: 6px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.2px;
-}
-.diff-indicator .add { color: var(--green); }
-.diff-indicator .del { color: var(--red); }
-.diff-indicator.compact {
-  flex-shrink: 0;
-  margin-left: 0;
-  gap: 4px;
-  font-size: 9px;
 }
 
 .pane-row { flex: 1; min-height: 0; display: flex; min-width: 0; }

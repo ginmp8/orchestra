@@ -276,10 +276,10 @@ without restarting them. Default: THIS workspace.
   {
     name: 'delete',
     group: 'Workspaces',
-    summary: 'Delete a workspace (worktree, branch, Docker containers)',
+    summary: 'Delete a workspace (worktree, Docker containers; the branch is kept)',
     detail: `usage: orchestra workspace delete <id> [--yes] [--volumes]
 
-Delete a workspace: its worktree and branch, and the Docker containers its
+Delete a workspace: its worktree (the local branch is kept), and the Docker containers its
 agent created (labelled orchestra.ws=<id>) with their anonymous volumes — what
 was removed is printed. Named volumes are listed and kept; --volumes also
 removes them (never one another container still uses). Destructive, so --yes

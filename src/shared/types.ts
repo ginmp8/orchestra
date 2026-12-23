@@ -78,9 +78,11 @@ export function isFullWorkspaceId(s: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
 }
 
-/** A Congé (#350): `by` = the launcher's workspace id, or 'host' (the automatic one, #351). */
+/** A launcher's (or the host's) permission to archive a finished worker (#350, GLOSSARY "Congé"). */
 export interface Conge {
+  /** Launcher workspace id, or 'host' (the host's own Congé). */
   by: string;
+  /** Epoch ms. */
   at: number;
   outcome: 'pending' | 'archived' | 'cancelled';
 }
@@ -141,8 +143,6 @@ export interface Workspace {
    * reached over the wire (sandbox agents are paused, ADR 0007 / #220). See
    * {@link WorkspaceHost}. Local is the default for every existing workspace. */
   host?: WorkspaceHost;
-  /** The Congé this worker holds (#350): who gave it, when, and how it ended. */
-  conge?: Conge;
   /** #612 — a workspace with NO agent session by design: its {@link runCommand} (started by the host, detached) owns a fan-out run as its coordinator, vouched by the host's `/identity`.
    *  Every start funnel / mail wake / liveness / Relance / Vague endormie skips it (`not-wakeable`, `sandboxPausedMessage`). Created by `orchestra spawn --no-agent`; absent = a normal workspace. */
   noAgent?: boolean;
@@ -521,6 +521,12 @@ export interface Workspace {
    * workspaces and every pre-#380 record. The id (not a boolean) so a `--detached` child, which has no `parentId`,
    * still knows its namer. */
   namedByParent?: string;
+  /** #350: `namedByParent` was conferred by a parent's RENAME, not by a spawn — {@link isAgentSpawned} reads it (a human-created workspace stays human). */
+  namedByRename?: boolean;
+  /** #350 (Congé, ADR 0018): who released this worker, when, and what became of it. Persisted. */
+  conge?: Conge;
+  /** #350: the bus's last message sequence when the Congé was given — a `dispatch` above it was sent after. */
+  congeBusSeq?: number;
   /** #489: the fleet role the spawner gave at `orchestra spawn --name` (the name's prefix), FROZEN at creation: the role guard sentinel,
    * the handoff bound and the rename nudge read it, never the current branch — a rename (any caller, or an out-of-band `git branch -m`)
    * cannot change the role. Absent on human-created workspaces and pre-#489 records (their role then follows the branch name). */

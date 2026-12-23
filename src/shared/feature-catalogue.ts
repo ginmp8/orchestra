@@ -65,7 +65,7 @@ export const FEATURE_CATALOGUE: readonly Feature[] = [
   feature(2, 'scratch-workspace', 'Scratch workspace', { host: 'createScratchWorkspace', cli: 'workspace create-scratch' }),
   feature(3, 'orchestrator', 'Orchestrator', { host: 'createOrchestratorWorkspace', cli: 'workspace create-orchestrator, workspace adopt-repo, workspace set-repo' }), // run-position: non-run — a feature id of the report, not a workspace kind
   feature(4, 'archive-delete', 'Archive / delete',
-    { host: 'archiveWorkspace unarchiveWorkspace deleteWorkspace deleteWorkspaces removeRepo setCongeDelayHours', cli: 'workspace archive, workspace unarchive, workspace delete, workspace delete-many, repo remove, settings conge-delay, settings set-conge-delay', phone: '/mobile/archive' },
+    { host: 'archiveWorkspace unarchiveWorkspace releaseWorkspace deleteWorkspace deleteWorkspaces removeRepo setCongeDelayHours', cli: 'workspace archive, workspace unarchive, workspace release, workspace delete, workspace delete-many, repo remove, settings conge-delay, settings set-conge-delay', phone: '/mobile/archive' },
     { host: 'congeDelayHours' }),
   feature(5, 'rename', 'Rename', { host: 'renameBranch setSpaceName', cli: 'workspace rename, workspace name' }),
   feature(6, 'attach-detach', 'Attach / detach', { host: 'setWorkspaceParent', cli: 'workspace attach, workspace detach, workspace reparent' }),

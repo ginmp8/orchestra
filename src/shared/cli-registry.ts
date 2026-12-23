@@ -90,6 +90,7 @@ export const CLI_REGISTRY: readonly CliRegistryEntry[] = [
   e('workspace', 'create-orchestrator', 'createOrchestratorWorkspace', 'Create an orchestrator workspace (its own run)', { writes: true }),
   e('workspace', 'archive', 'archiveWorkspace', 'Archive a workspace and its subtree (kept, hidden, session stopped)', { writes: true, target: true }),
   e('workspace', 'unarchive', 'unarchiveWorkspace', 'Restore an archived workspace and its subtree', { writes: true, target: true }),
+  e('workspace', 'release', 'releaseWorkspace', "Give a finished worker its Congé: the host archives it once it is between turns (a later dispatch brings it back)", { writes: true, target: true }), // #350
   e('workspace', 'rename', 'renameBranch', 'Rename a workspace (its git branch)', {
     writes: true,
     target: true,

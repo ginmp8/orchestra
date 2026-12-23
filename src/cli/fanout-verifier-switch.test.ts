@@ -101,7 +101,7 @@ test('verifier: the stamp names a non-default switch only (a default run keeps t
 // ── the skill ────────────────────────────────────────────────────────────────────────────────────────────
 
 /** What master rendered (sha256; re-pinned by #568, which changed the verifier-on CI sentence of SKILL.md + verifier-and-review.md only): `on` must be byte-identical. */
-const MASTER_DEFAULT = { skill: '555627a6cf5087a129f599e6d16fcf46fdb03f752804035206f8a72ef1fe35f4', refs: {
+const MASTER_DEFAULT = { skill: 'ab95cddeb99c79e85d02618ced4d1c98a1c6c253ad7424ea7b88fef27bd21f2b', refs: {
   'references/acceptance-tests.md': 'f8cdec046e92091d0cc3dc5dd7adcfd8640a8bb505eed68946fe024ce82efdd8',
   'references/budget-and-gates.md': 'a6821ec1d4c86eaac49ba75f4c494ce1c9fb1499130316088b5d49bccf3c07fb',
   'references/closeout-and-gates.md': 'e75d5c8aac742150bf60670f653730c36984dc64d62f177c5466dbab558afba7',
@@ -109,7 +109,7 @@ const MASTER_DEFAULT = { skill: '555627a6cf5087a129f599e6d16fcf46fdb03f752804035
   'references/lead-ops-tiers.md': '08c6f32f241b5785bed3e5f377878fd5e66ca223b91e065002925770d20f691e',
   'references/verifier-and-review.md': 'f9269a516161d349d43f3800530b13bd75b7de9b2103d4e8b3e7d23dc480b36e',
 } as Record<string, string> };
-const MASTER_ALL_ON = { skill: 'ece9186612b414ff0f95d7e160818231554d33d5d593a8ce373194c0c19024d2', verifierAndReview: '18dd586e12315f5c4922467e21097e2973c05b6dcb128bb6269cc93ffb60a41e' };
+const MASTER_ALL_ON = { skill: '56abe39d19434dfb752418c6f6c109647afd4f52b6d26657d8a286c06ca85cd2', verifierAndReview: '18dd586e12315f5c4922467e21097e2973c05b6dcb128bb6269cc93ffb60a41e' };
 
 test('verifier=on must-PASS: the default render and every reference are BYTE-IDENTICAL to master (and so is the all-features-on render)', () => {
   assert.equal(sha(renderVerifiedFanoutSkill({})), MASTER_DEFAULT.skill);

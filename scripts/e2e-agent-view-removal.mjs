@@ -1872,12 +1872,11 @@ const ARMS = [
     doc: 'no linked PR + 1 unpushed commit: baseline the toolbar has the amber "Open PR · ↑1" create button; after — no Open PR button, no "ready to push" affordance, no PR control at all; the merge IPC preload wrapper is gone',
     async run(ctx) {
       const { app } = ctx; const wsId = app.world.ws.id;
-      // POSITIVE CONTROL: the old button's "primed" input really reached the renderer (main reports unpushedAhead>=1 AND the
-      // sidebar paints its unpushed pill) — else "no ready-to-push affordance" would be measured on an unprimed workspace.
+      // POSITIVE CONTROL: the old button's "primed" input really reached the renderer (the window reads
+      // unpushedAhead>=1 over IPC; the sidebar shows no mark for it since 2026-12-23) — else "no ready-to-push affordance" would be measured on an unprimed workspace.
       const ahead = await waitFor('unpushedAhead>=1 via IPC', async () => { const w = (await app.cdp.eval('window.orchestra.listWorkspaces()')).find((x) => x.id === wsId); return w && w.unpushedAhead >= 1 ? w.unpushedAhead : null; }, 40000, 500).catch(() => 0);
-      const pill = await waitFor('sidebar .unpushed-pill painted', () => app.cdp.eval(`(() => { const e = document.querySelector('.unpushed-pill'); if (!e) return null; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 ? e.textContent.trim() : null; })()`), 20000, 300).catch(() => null);
-      const primed = ahead >= 1 && pill === String(ahead);
-      ctx.clause('control/unpushed-input-reached-renderer', primed, `main listWorkspaces unpushedAhead=${ahead}; sidebar .unpushed-pill text=${JSON.stringify(pill)}`);
+      const primed = ahead >= 1;
+      ctx.clause('control/unpushed-input-reached-renderer', primed, `renderer listWorkspaces unpushedAhead=${ahead}`);
       const refuse = (name) => ctx.clause(name, false, 'REFUSED: the unpushed-commits input did not reach the renderer in this boot — an absence here would be unproven');
       const controls = await app.prControls();
       const brief = JSON.stringify(controls.map((c) => ({ tag: c.tag, text: c.text, cls: c.cls, title: c.title.slice(0, 60) })));
