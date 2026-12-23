@@ -17,6 +17,7 @@ export const SLACK_METHOD_SCOPES: Readonly<Record<string, readonly string[]>> = 
   // DM and group DM channels only (im:read / mpim:read); a channel / group id would need channels:read / groups:read — do not call it for those.
   'conversations.info': ['im:read', 'mpim:read'],
   'users.info': ['users:read'],
+  'users.list': ['users:read'],
   'auth.test': [],
 };
 

@@ -1,140 +1,111 @@
-// Écoute Slack catch-up (#1077): whatever happens between a colleague's message and the agent, the agent ends up woken once.
-// One lane per écoute, for the messages read again after a gap AND the live ones: everything owed goes out oldest first in ONE turn
-// through `deliverSlackEcoute` (which alone holds the gates and records `lastDeliveredTs`). A turn not accepted stays owed and is retried.
-// Electron-free: the store, the delivery, the Pause check and the Slack reads are injected.
+// Écoute Slack catch-up (#1077): after a gap (sleep, outage, restart) each listened place is read again from the last delivered message,
+// and what was missed takes the SAME match + wake as a live message — slack-ecoute-turn.ts owns the gates, the retry and `lastDeliveredTs`.
+// Electron-free: the open écoutes, the Slack read and the wake are injected.
 
-import { catchupOldest, pendingSlackMessages, type SlackHistoryMessage } from '../shared/slack-ecoute-catchup.ts';
-import { matchSlackEcoutes, type SlackEcoute, type SlackEcouteItem, type SlackEcouteMessage } from '../shared/slack-ecoute.ts';
+import { parseSlackEcoutePrompt, type SlackEcoute, type SlackListenedMessage } from '../shared/slack-ecoute.ts';
+import { compareTs } from '../shared/slack-thread-prompt.ts';
+import { listSlackEcoutes } from './slack-ecoute.ts';
 
 export interface SlackEcouteCatchupDeps {
-  /** The OPEN écoutes (`listSlackEcoutes`). */
+  /** The open écoutes of live workspaces. */
   list: () => SlackEcoute[];
-  /** `deliverSlackEcoute`. */
-  deliver: (ecouteId: string, messages: SlackEcouteItem[]) => Promise<'delivered' | 'held' | 'failed'>;
-  /** The Slack process's history read (`read-since`): every page since `oldest`. */
-  read: (place: { channel: string; threadTs?: string; oldest: string }) => Promise<{ messages: SlackHistoryMessage[]; botUserId?: string }>;
-  ownerId: () => string;
-  /** The workspace cannot be woken now (fleet Pause): nothing is read or delivered, a local check repeats until it lifts. */
-  blocked?: (workspaceId: string) => boolean;
+  /** The Slack process's `read-since`: every message of the place since `oldest`. */
+  read: (place: { team: string; channel: string; threadTs?: string; oldest: string }) => Promise<SlackListenedMessage[]>;
+  /** Wake this écoute with the message, when it matches. */
+  wake: (ecoute: SlackEcoute, message: SlackListenedMessage) => void;
   info?: (line: string) => void;
-  /** Test seam: the wait while blocked, and the first / longest wait after a turn or a read that did not go through. */
-  delays?: { blockedMs?: number; retryMs?: number; maxRetryMs?: number };
 }
 
 export interface SlackEcouteCatchup {
-  /** The Slack socket (re)connected: every listened place is read again from the last delivered message. */
+  /** The Slack socket (re)connected: every listened place is read again. */
   connected(): void;
-  /** A live message of a listened place. True when an écoute took it. */
-  live(message: SlackEcouteMessage): boolean;
+  /** A live message for an écoute not read again yet: kept (true), so it cannot be delivered before the missed ones and hide them. */
+  hold(ecouteId: string, message: SlackListenedMessage): boolean;
   stop(): void;
 }
 
-interface Lane {
-  /** Owed messages by ts, live or read again. */
-  owed: Map<string, SlackHistoryMessage>;
-  /** A gap may hide messages: read the history before the next turn. */
-  stale: boolean;
-  running: boolean;
-  timer?: NodeJS.Timeout;
-  failures: number;
-}
+const RETRY_MS = 5_000;
+const RETRY_MAX_MS = 60_000;
 
-export function slackEcouteItem(ecoute: SlackEcoute, m: SlackHistoryMessage): SlackEcouteItem {
-  return {
-    ts: m.ts,
-    user: m.user,
-    author: ecoute.awaited.find((a) => a.id === m.user)?.name ?? m.user,
-    place: ecoute.threadTs ? `thread in ${ecoute.channel}` : `channel ${ecoute.channel}`,
-    text: m.text,
-  };
+/** Where the re-read starts: after the last delivered message, else after the opening. */
+const oldestOf = (e: SlackEcoute): string => e.lastDeliveredTs ?? (e.openedAt / 1000).toFixed(6);
+
+/** An écoute turn the host never accepted: its owner brings it again (the turn module's retry, or the re-read after a restart), so a
+ *  pending-prompt replay of it would wake twice. */
+export function isUnacceptedSlackEcouteTurn(workspaceId: string, turnText: string): boolean {
+  const items = parseSlackEcoutePrompt(turnText);
+  if (!items) return false;
+  const open = listSlackEcoutes(workspaceId);
+  return !items.every((m) => open.some((e) => m.place.includes(e.channel) && !!e.lastDeliveredTs && compareTs(m.ts, e.lastDeliveredTs) <= 0));
 }
 
 export function createSlackEcouteCatchup(d: SlackEcouteCatchupDeps): SlackEcouteCatchup {
-  const blockedMs = d.delays?.blockedMs ?? 5_000;
-  const retryMs = d.delays?.retryMs ?? 5_000;
-  const maxRetryMs = d.delays?.maxRetryMs ?? 60_000;
-  const lanes = new Map<string, Lane>();
-  let botUserId: string | undefined;
-  let stopped = false;
-  let reading: Promise<unknown> = Promise.resolve(); // one history read at a time: Slack's rate limit is per method, not per écoute
+  /** Écoutes still to be read again. A new gap replaces the entry, which voids a read already in flight. */
+  const behind = new Map<string, { held: Map<string, SlackListenedMessage> }>();
+  let running = false;
+  let failures = 0;
+  let timer: NodeJS.Timeout | undefined;
 
-  const laneOf = (id: string): Lane => {
-    let l = lanes.get(id);
-    if (!l) lanes.set(id, (l = { owed: new Map(), stale: false, running: false, failures: 0 }));
-    return l;
-  };
-  const wakes = (e: SlackEcoute, m: SlackHistoryMessage): boolean =>
-    matchSlackEcoutes({ team: e.team, channel: e.channel, ...m }, [e], { ownerId: d.ownerId(), botUserId }).length > 0;
-
-  function later(id: string, lane: Lane, ms: number): void {
-    lane.timer = setTimeout(() => void pump(id), ms);
-    lane.timer.unref?.();
-  }
-  const backoff = (lane: Lane, max = maxRetryMs): number => Math.min(retryMs * 2 ** lane.failures++, max);
-
-  async function pump(id: string): Promise<void> {
-    const lane = laneOf(id);
-    if (lane.running || stopped) return; // the running pass sees what was just added
-    clearTimeout(lane.timer);
-    lane.running = true;
+  async function pass(): Promise<void> {
+    if (running) return; // the running loop picks the new entries up
+    running = true;
+    clearTimeout(timer);
+    const failed = new Set<string>();
     try {
-      while (!stopped) {
-        const e = d.list().find((x) => x.id === id);
-        if (!e) return void lanes.delete(id); // closed: nothing is owed to it
-        if (!lane.stale && !lane.owed.size) return;
-        if (d.blocked?.(e.workspaceId)) return later(id, lane, blockedMs);
-        if (lane.stale) {
-          lane.stale = false; // before the read: a reconnection during it asks for one more
+      for (;;) {
+        const open = d.list();
+        for (const id of behind.keys()) if (!open.some((e) => e.id === id)) behind.delete(id);
+        const todo = open.filter((e) => behind.has(e.id) && !failed.has(e.id));
+        if (!todo.length) break;
+        // All the places of one workspace are read before any wake: what they missed goes in ONE turn. One read at a time (rate limit).
+        const read: { id: string; entry: { held: Map<string, SlackListenedMessage> }; messages: SlackListenedMessage[] }[] = [];
+        for (const e of todo.filter((x) => x.workspaceId === todo[0].workspaceId)) {
+          const entry = behind.get(e.id);
+          if (!entry) continue;
           try {
-            const read = reading.then(() => d.read({ channel: e.channel, ...(e.threadTs ? { threadTs: e.threadTs } : {}), oldest: catchupOldest(e) }));
-            reading = read.catch(() => {});
-            const r = await read;
-            botUserId = r.botUserId ?? botUserId;
-            for (const m of r.messages) if (wakes(e, m)) lane.owed.set(m.ts, m);
+            const messages = await d.read({ team: e.team, channel: e.channel, ...(e.threadTs ? { threadTs: e.threadTs } : {}), oldest: oldestOf(e) });
+            read.push({ id: e.id, entry, messages });
           } catch (err) {
-            lane.stale = true;
-            d.info?.(`écoute ${id}: read failed: ${err instanceof Error ? err.message : String(err)}`);
-            return later(id, lane, backoff(lane));
+            failed.add(e.id);
+            d.info?.(`slack écoute ${e.id}: read failed: ${err instanceof Error ? err.message.slice(0, 200) : String(err)}`);
           }
-          continue; // closed or paused during the read is seen again before the turn
         }
-        const batch = pendingSlackMessages(lane.owed.values(), catchupOldest(e));
-        if (!batch.length) {
-          lane.owed.clear();
-          continue;
+        for (const r of read) {
+          const e = d.list().find((x) => x.id === r.id);
+          if (!e || behind.get(r.id) !== r.entry) continue;
+          behind.delete(r.id);
+          // `conversations.replies` always returns the thread's root: a READ message at or before the floor is not a missed one.
+          const floor = oldestOf(e);
+          const again = r.messages.filter((m) => compareTs(m.ts, floor) > 0);
+          for (const m of [...again, ...r.entry.held.values()].sort((a, b) => compareTs(a.ts, b.ts))) d.wake(e, m);
         }
-        const outcome = await d.deliver(id, batch.map((m) => slackEcouteItem(e, m))).catch(() => 'failed' as const);
-        // A `failed` start leaves an error row in the agent's view each time: it slows down ten times further than a `held` one.
-        if (outcome !== 'delivered') return later(id, lane, backoff(lane, outcome === 'failed' ? maxRetryMs * 10 : maxRetryMs));
-        lane.failures = 0;
-        for (const m of batch) lane.owed.delete(m.ts);
       }
     } finally {
-      lane.running = false;
+      running = false;
     }
+    if (!behind.size) {
+      failures = 0;
+      return;
+    }
+    timer = setTimeout(() => void pass(), Math.min(RETRY_MS * 2 ** failures++, RETRY_MAX_MS));
+    timer.unref?.();
   }
 
   return {
     connected() {
-      stopped = false;
-      for (const e of d.list()) {
-        const lane = laneOf(e.id);
-        lane.stale = true; // synchronously, so a live message right after joins the read's turn instead of overtaking it
-        lane.failures = 0;
-        void pump(e.id);
-      }
+      failures = 0;
+      // synchronously: a live message right after this call is already held
+      for (const e of d.list()) behind.set(e.id, { held: behind.get(e.id)?.held ?? new Map() });
+      void pass();
     },
-    live(message) {
-      const took = matchSlackEcoutes(message, d.list(), { ownerId: d.ownerId(), botUserId });
-      for (const e of took) {
-        laneOf(e.id).owed.set(message.ts, { ts: message.ts, user: message.user, ...(message.threadTs ? { threadTs: message.threadTs } : {}), text: message.text });
-        void pump(e.id);
-      }
-      return took.length > 0;
+    hold(ecouteId, message) {
+      const entry = behind.get(ecouteId);
+      entry?.held.set(message.ts, message);
+      return !!entry;
     },
     stop() {
-      stopped = true;
-      for (const l of lanes.values()) clearTimeout(l.timer); // the lanes stay: a pass still in flight must not get a twin
+      behind.clear();
+      clearTimeout(timer);
     },
   };
 }

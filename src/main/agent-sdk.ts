@@ -143,6 +143,7 @@ import {
   pendingPromptKey,
   type PendingPrompt,
 } from '../shared/pending-prompts.ts';
+import { isUnacceptedSlackEcouteTurn } from './slack-ecoute-catchup.ts';
 import { findOversizedMemoryFiles } from './memory-files.ts';
 import { contextWindowFromModelId } from '../shared/memory-size.ts';
 import type {
@@ -3147,6 +3148,8 @@ export async function sdkSendAwaitingStart(
   peerOrigin: PeerOrigin | undefined,
   timeoutMs: number,
   origin: PauseOrigin = 'auto', // #252: 'human' = the inbox tray's release click
+  /** Runs at the instant the queued turn is thrown away unrun, before any recovery can read the pending prompts. */
+  onDropped?: (uuid: string) => void,
 ): Promise<SdkDeliveryOutcome | 'timeout'> {
   // The registrar is passed DOWN to sdkSend rather than parked in a module
   // global: concurrent senders must not be able to alias each other's watcher.
@@ -3157,6 +3160,7 @@ export async function sdkSendAwaitingStart(
   const outcome = new Promise<SdkDeliveryOutcome>((resolve) => {
     const register = (id: string) => {
       deliveryWatchers.set(id, (started) => {
+        if (!started) onDropped?.(id);
         settled = true;
         resolve(started ? 'started' : 'dropped');
       });
@@ -3250,6 +3254,11 @@ function dequeueUnstartedTurn(wsId: string, uuid: string): void {
  *  prove the SAME turn was silent across both. A single sample cannot
  *  distinguish "wedged" from "between messages", which is why the decision
  *  function demands a matching turn uuid. */
+/** #1075: the text of the turn the live session last started — what a `turn-end` closes (read by the Slack host's reply rule). */
+export function sdkLastTurnInput(wsId: string): string | undefined {
+  return sessions.get(wsId)?.lastTurnInput;
+}
+
 /** #747 — the live session's own turn clock (epoch ms; null = no live session / none yet): what the Boucle reads beside the spool-fed `lastTurnStartAt` and idle clock (shared/turn-clock.ts). */
 export function sdkTurnClock(wsId: string): { startedAt: number | null; endedAt: number | null } | null {
   const session = sessions.get(wsId);
@@ -3543,7 +3552,8 @@ async function recoverPendingPromptsInner(wsId: string, history: AgentEvent[]): 
   // cancels at most ONE pending entry, so two senders with identical bodies of
   // which only one ran leave the other recoverable instead of silently lost.
   const consumedKeys = countConsumedKeys(history.filter((e) => e.type === 'user-message'));
-  const missing = filterUnconsumedPrompts(recoverable, consumedKeys);
+  // #1077: never an écoute turn the host had not accepted.
+  const missing = filterUnconsumedPrompts(recoverable, consumedKeys).filter((p) => !isUnacceptedSlackEcouteTurn(wsId, p.text));
   // Drop the recoverable ones first (the resend re-appends via sdkSend); KEEP
   // the live ones — their session clears them at its own turn boundary (#112).
   await keepOnlyPendingPrompts(wsId, live);
@@ -3928,6 +3938,26 @@ export async function sdkInterrupt(wsId: string): Promise<void> {
       }),
     );
   }
+}
+
+/** #1075: wake with `text` and resolve once it BECAME the session's turn; false = refused, or thrown away unrun (Escape, session end, stop). */
+export async function sdkWakeUntilStarted(wsId: string, text: string): Promise<boolean> {
+  await adoptTerminalTranscript(wsId);
+  // The écoute retries a thrown-away turn itself: its pending-prompt copy must go, or a Restart / recycle would replay it on top.
+  const withdraw = (uuid: string): void =>
+    void mutatePendingPrompts(wsId, (pending) => {
+      const keep = pending.filter((p) => p.id !== uuid);
+      return keep.length === pending.length ? null : keep;
+    });
+  return (await sdkSendAwaitingStart(wsId, text, undefined, 2 ** 31 - 1, 'auto', withdraw)) === 'started';
+}
+
+/** #1075: identity of the turn in flight in the live session (the app's turn uuid, or a CLI-started one), null when idle. */
+export function sdkRunningTurn(wsId: string): string | null {
+  const s = sessions.get(wsId);
+  if (!s || s.stopping) return null;
+  if (s.turnGate !== null) return s.gateTurnUuid ?? 'gate';
+  return s.unexplainedTurnSeen ? 'cli' : null;
 }
 
 /** #252 D1b — read-only view of a live structured session for the Bilan de pause (null = no live

@@ -8,10 +8,13 @@ import type { SlackBotHealth, SlackBotSettings } from '../shared/slack-bot.ts';
 import { checkSlackStartRepo, type SlackRepoRow } from '../shared/slack-repo.ts';
 import { findFilLieByWorkspace, pendingDemandes, recordFilLie, resolveFilLie, setFilLieReply, setPendingDemandes, recordAgentPostedTs, setStoredAgentPosts, storedAgentPosts, wasPostedByAgent } from './slack-fil-lie.ts';
 import { configureContinueFilLie, continueFilLie, type ThreadItem, type WorkspaceState } from './slack-continue.ts';
+import { matchSlackEcoutes, parseSlackEcoutePrompt, type SlackEcoute, type SlackListenedMessage } from '../shared/slack-ecoute.ts';
+import { closeSlackEcoute, listSlackEcoutes } from './slack-ecoute.ts';
+import { wakeSlackEcoute } from './slack-ecoute-turn.ts';
+import { isSlackTs } from '../shared/slack-thread-prompt.ts';
 import type { RpcHandlers } from '../shared/acces-mobile-rpc.ts';
 import { countRemote, recordRemoteEmploi } from './feature-remote.ts';
-import { createSlackEcouteCatchup, type SlackEcouteCatchupDeps } from './slack-ecoute-catchup.ts';
-import type { SlackHistoryMessage } from '../shared/slack-ecoute-catchup.ts';
+import { createSlackEcouteCatchup } from './slack-ecoute-catchup.ts';
 
 const SLACK_TS = /^\d{1,12}\.\d{1,9}$/;
 export const SLACK_PROMPT_MAX = 32_000;
@@ -71,16 +74,18 @@ export interface SlackRoutesDeps {
   onDemande?: (at: number) => void;
   /** #818: offer an owner's thread message to a pending question. `handled: true` = it answered one (nothing else runs). Absent ⇒ never handled. */
   answerFromSlack?: (input: { key: string; workspaceId: string; user: string; text: string; ts: string }) => Promise<{ handled: boolean; outcome?: string }> | { handled: boolean; outcome?: string };
+  /** #1075: the text of the turn that just ended in this workspace — an écoute's turn answers no demande, so nothing is posted at its end. */
+  turnInput?: (workspaceId: string) => string | undefined;
   /** #1047: ORCHESTRA_HOME of the feature store — each owner demande is counted here, at its Slack entry. */
   featureHome: () => string;
   info?: (line: string) => void;
   now?: () => number;
-  /** Écoutes Slack: the open ones, the one way they wake, and the Pause check (#1077 reads each place again on every reconnection). */
-  ecoutes?: Pick<SlackEcouteCatchupDeps, 'list' | 'deliver' | 'blocked' | 'delays'>;
 }
 
 export interface SlackRoutes {
   handlers: RpcHandlers;
+  /** #1075: the bot's own user id, once Slack told it (`check-thread`): its messages wake no écoute. */
+  noteBotUserId(id: string): void;
   /** main → the Slack process: run `op` there and wait for its answer (`/slack/response`). Rejects when no process is attached or on timeout. */
   request(op: string, body: Record<string, unknown>, timeoutMs?: number): Promise<unknown>;
   /** #818: post `text` in the fil lié's thread as a plain note (no reaction, `lastReplyTs` untouched). False when the key is unknown. */
@@ -120,6 +125,58 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
   }
   const asks = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
   let nextAsk = 1;
+  let botUserId: string | undefined;
+
+  /** #1075: the open écoutes; one whose workspace is archived or gone is closed here. */
+  const openEcoutes = (): SlackEcoute[] =>
+    listSlackEcoutes().filter((e) => {
+      if (deps.workspaceState(e.workspaceId) === 'live') return true;
+      closeSlackEcoute(e.id); // nothing listens any more
+      return false;
+    });
+
+  /** Who never wakes an écoute. Null when the bot slack is off: no owner to exclude ⇒ wake nobody. */
+  const excluded = (): { ownerId: string; botUserId?: string } | null => {
+    const s = deps.settings();
+    return s.enabled && s.slackUserId ? { ownerId: s.slackUserId, ...(botUserId ? { botUserId } : {}) } : null;
+  };
+
+  /** The ONE wake of an écoute, for a live message and one read again. True when the message matches. */
+  function wakeEcoute(e: SlackEcoute, message: SlackListenedMessage): boolean {
+    const exclude = excluded();
+    if (!exclude || !matchSlackEcoutes(message, [e], exclude).length) return false;
+    const author = e.awaited.find((a) => a.id === message.user)?.name ?? message.user;
+    wakeSlackEcoute(e.id, { ts: message.ts, user: message.user, author, place: `channel ${e.channel}, thread ${e.link}`, text: message.text.slice(0, SLACK_PROMPT_MAX) });
+    return true;
+  }
+
+  // #1077
+  const catchup = createSlackEcouteCatchup({
+    list: openEcoutes,
+    read: async (place) => {
+      const r = (await request('read-since', place, ECOUTE_READ_WAIT_MS)) as { messages: SlackListenedMessage[]; botUserId?: string };
+      if (r.botUserId) botUserId = r.botUserId;
+      return r.messages;
+    },
+    wake: (e, message) => {
+      if (wakeEcoute(e, message)) void request('eyes', { channel: message.channel, ts: message.ts }).catch(() => {}); // 👀 as for a live one
+    },
+    info,
+  });
+
+  /** #1075: a message of a place the bot sees, offered to the open écoutes. It is never a demande: it can only wake who listens. */
+  function offerToEcoutes(body: Record<string, unknown>): { ok: boolean; taken: boolean; listened?: boolean; error?: string } {
+    const exclude = excluded();
+    if (!exclude) return { ok: false, taken: false, error: 'bot slack is off' };
+    const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+    const message: SlackListenedMessage = { team: str(body.team), channel: str(body.channel), ts: str(body.ts), ...(str(body.threadTs) ? { threadTs: str(body.threadTs) } : {}), user: str(body.user), text: str(body.text).slice(0, SLACK_PROMPT_MAX) };
+    if (!message.team || !message.channel || !message.user || !isSlackTs(message.ts)) return { ok: false, taken: false, error: 'bad message' };
+    const open = openEcoutes();
+    const matched = matchSlackEcoutes(message, open, exclude);
+    for (const e of matched) if (!catchup.hold(e.id, message)) wakeEcoute(e, message);
+    // `taken` = it wakes someone (👀). `listened` = an écoute awaits this author here, delivered already or not: never the « nothing ran » note.
+    return { ok: true, taken: matched.length > 0, listened: matchSlackEcoutes(message, open.map((e) => ({ ...e, lastDeliveredTs: undefined })), exclude).length > 0 };
+  }
 
   /** The ONE gate every state-changing route passes: the feature is on and the author is the configured owner. */
   function ownerGate(body: Record<string, unknown>): { ok: true } | { ok: false; error: string } {
@@ -150,6 +207,9 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
     const stamp = `${ev.seq}@${ev.at}`;
     if (lastTurn.get(workspaceId) === stamp) return; // the same event twice never posts twice
     lastTurn.set(workspaceId, stamp);
+    // #1075: a turn an écoute started answers no demande. Cut short (Escape, session death), it took the queued demandes with it: those are accounted below.
+    const cut = ev.stopReason === 'interrupted' || (ev.isError && ev.durationMs === null);
+    if (!cut && parseSlackEcoutePrompt(deps.turnInput?.(workspaceId) ?? '')) return;
     const where = parseFilLieKey(link.key);
     if (!where) return;
     const failed = ev.isError || ev.stopReason === 'interrupted';
@@ -180,15 +240,6 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
       for (const s of subscribers) s({ t: 'request', id, op, body });
     });
   }
-
-  const catchup = deps.ecoutes
-    ? createSlackEcouteCatchup({
-        ...deps.ecoutes,
-        ownerId: () => deps.settings().slackUserId,
-        read: async (place) => (await request('read-since', place, ECOUTE_READ_WAIT_MS)) as { messages: SlackHistoryMessage[]; botUserId?: string },
-        info,
-      })
-    : null;
 
   async function sendInto(body: Record<string, unknown>, announce: boolean): Promise<{ ok: boolean; error?: string; failed?: true }> {
     const gate = ownerGate(body);
@@ -289,16 +340,8 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
           const state = body.state === 'connected' ? 'connected' : 'disconnected';
           const reason = typeof body.reason === 'string' ? body.reason.slice(0, 200) : undefined;
           deps.setHealth(state === 'connected' ? { state } : { state, ...(reason ? { reason } : {}) });
-          if (state === 'connected' && deps.settings().enabled) catchup?.connected(); // #1077
+          if (state === 'connected' && deps.settings().enabled) catchup.connected(); // #1077
           return { ok: true };
-        }
-        case '/slack/ecoute': {
-          // STAND-IN for #1075: a live message of a listened place, through the same lane as the catch-up (#1077).
-          const str = (k: string): string => (typeof body[k] === 'string' ? (body[k] as string) : '');
-          const threadTs = str('threadTs');
-          if (!deps.settings().enabled || !str('team') || !str('channel') || !SLACK_TS.test(str('ts')) || !str('user')) return { ok: false, error: 'bad message' };
-          const taken = catchup?.live({ team: str('team'), channel: str('channel'), ts: str('ts'), ...(threadTs ? { threadTs } : {}), user: str('user'), text: str('text') }) ?? false;
-          return { ok: true, taken };
         }
         case '/slack/repos': {
           // #816: the registered repos, for the process's repo step (it never reads the store). Owner-gated like every route that serves Orchestra's state.
@@ -367,6 +410,8 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
           if (sent.ok) deps.onDemande?.(now());
           return { ...sent, handled: false };
         }
+        case '/slack/ecoute':
+          return offerToEcoutes(body);
         case '/slack/response': {
           const a = typeof body.id === 'number' ? asks.get(body.id) : undefined;
           if (!a) return { ok: true };
@@ -420,7 +465,10 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
   return {
     handlers,
     request,
-    stopEcoutes: () => catchup?.stop(),
+    stopEcoutes: () => catchup.stop(),
+    noteBotUserId(id) {
+      botUserId = id;
+    },
     postNote(key, text) {
       const where = parseFilLieKey(key);
       if (!where) return false;

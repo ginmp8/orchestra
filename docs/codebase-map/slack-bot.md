@@ -6,7 +6,7 @@ Tracer #813; the next tickets build on its frozen names (`decideSlackEvent`, `fo
 
 **The owner check is the ONE gate on what runs** (sessions run in `bypassPermissions`): `decideSlackEvent` ignores any `event.user !== settings.slackUserId`
 BEFORE a 👀 or a call to main, and main re-checks `body.user` on every `/slack/start` / `/slack/send` (a forged call from the process is refused). Fail closed:
-no configured owner ⇒ everything ignored; a channel `message` is never acted on (the mention arrives as `app_mention` — acting on both would run it twice).
+no configured owner ⇒ everything ignored; a channel `message` is never a demande (the mention arrives as `app_mention` — acting on both would run it twice); it is only offered to the open écoutes (§ Écoute Slack).
 
 | File | Role |
 |---|---|
@@ -35,15 +35,6 @@ Built-app rig `pnpm run test:slack-bot` (`scripts/e2e-slack-bot.{sh,mjs}`, LOCAL
 the owner's mention → ONE top-level workspace → the real CLI against the fake Anthropic API → one reply + 👀→✅, a colleague runs nothing, SIGKILL of the process ⇒ restart + next mention answered, token scan, off again.
 Traps: the `/bin/bash -c` wrapper sources the SYSTEM bashrc when its stdin is a socketpair, so the process's environ carries a few distro keys (assert what of MAIN's env crosses, not the exact set);
 two Orchestra instances with the same tokens split events at random (ADR 0015) — the dev home must not hold the owner's tokens.
-
-## Écoute Slack — nothing is lost after a gap (#1077, spec #1072)
-
-One lane per écoute (`src/main/slack-ecoute-catchup.ts`, `createSlackEcouteCatchup`), shared by live messages and re-reads; built by `createSlackRoutes` when `deps.ecoutes` is given (`slack-host.ts`: `listSlackEcoutes`, `deliverSlackEcoute`, the Pause check).
-- **Trigger:** `/slack/health` `connected` (every socket `hello`: Slack refresh, silence watchdog after a sleep, process / app / daemon restart) marks each open écoute stale SYNCHRONOUSLY, so a live message right after joins the read's turn — never overtakes it (it would move `lastDeliveredTs` past the missed ones).
-- **Read:** op `read-since` → `src/slack-bot/history.ts`: every cursor page since `lastDeliveredTs` (else the opening time). A whole-channel place also reads threads answered during the gap, their parent searched in the last 2 pages (400 top-level messages) before it: an older parent is MISSED. Reads are `patient` (`api.ts`): the whole `Retry-After`, up to 30 times; one read at a time.
-- **Turn:** matched by `matchSlackEcoutes`, strictly after `lastDeliveredTs`, oldest first, ONE `deliverSlackEcoute` per écoute. `held` / `failed` / a failed read stay owed and retry (5 s doubling to 60 s, 10 min for `failed`); a paused workspace is neither read nor delivered, checked every 5 s until the Reprise releases it. Nothing owed lives on disk: after a restart the next connection re-reads.
-- A process that dies rejects what it was asked (`slack-routes.ts` stream unsubscribe), so a re-read never hangs.
-- Tests: `src/slack-bot/slack-ecoute-catchup.test.ts` (real process + fake Slack + real routes + real bus), mutants `pnpm run test:slack-ecoute-catchup-mutants`.
 
 ## The agent posts itself — `orchestra slack reply` (#850)
 
@@ -119,6 +110,33 @@ A mention of the bot slack (or a DM to it) starts a top-level workspace on the o
 - **Off unless the host says otherwise.** The state is only ever what `slackBotView().health` reports (#813, contract c5); the renderer never derives « connected ». Enabled without both tokens ⇒ the host stops the child and reports « jetons Slack manquants » (`reconcile`). A dev instance with no tokens reads « Off — nothing connects » with the cause. Two Orchestras with the same tokens split events at random (ADR 0015): the wizard says to paste them only in the real app.
 - **Last demande = arrival.** Recorded through `onDemande` — an OWNER event that reached start / send / answer (not the bot's reply, not a refused non-owner event).
 - **Manifest ≡ code.** Edit `SLACK_METHOD_SCOPES` / `SLACK_EVENT_SCOPES` and `docs/slack/app-manifest.json` together; bump `SLACK_MANIFEST_VERSION` when an installed app must be updated (the wizard's stage 2 re-run reinstalls).  v2: `bot_user.always_online: true` — Socket Mode gives a bot no presence, so without it the bot reads offline. v3: the group DM pair `mpim:history` / `mpim:read` + `message.mpim` (below).
+
+## Écoute Slack (#1075, spec #1072)
+
+An agent runs `orchestra slack open <thread link> --await <id|name>…` (also `slack list`, `slack close <id>`); an awaited person's message in that thread wakes it. It lasts until closed or the workspace is archived / deleted. It is never a demande: no workspace, no reply posted, no human origin.
+
+| File | Role |
+|---|---|
+| `src/shared/slack-ecoute.ts` | PURE: `SlackEcoute`, `slackListenedMessageFrom`, `matchSlackEcoutes` (awaited, in the thread, never owner / bot, never at or before `lastDeliveredTs`), `parseSlackThreadLink`, `resolveSlackAwaited`, `buildSlackEcoutePrompt` / `parseSlackEcoutePrompt` |
+| `src/main/slack-ecoute.ts` | the open écoutes, `$ORCHESTRA_HOME/slack/ecoutes.json` (0600, atomic, torn = empty + one line). `closeSlackEcoute` is the ONE end; `onSlackEcoutesChanged` |
+| `src/main/slack-ecoute-turn.ts` | `deliverSlackEcoute` / `wakeSlackEcoute`: one turn per workspace per channel+ts, behind Pause + Admission; a running turn is waited out, so all the workspace's écoutes received goes in the ONE next turn (their prompts joined); `lastDeliveredTs` moves only once that turn STARTED (`sdkWakeUntilStarted`). Held = retried every 5 s; refused or thrown away unrun (Escape, session death) = one feature-report failure per message and a retry after 2 s doubling to 10 min. A thrown-away écoute turn leaves no `sdkPendingPrompts` copy, so a Restart / recycle cannot replay it on top of the retry |
+| `src/main/slack-ecoute-host.ts` | hooks route `/slackListen {id, key, action, link?, awaited?, ecouteId?}` (identity as `/slackReply`); open refuses with the reason (bot off / disconnected / not in the channel) |
+
+- **Receive:** `bot.ts` offers every non-DM person message to `/slack/ecoute` (fd 3) BEFORE the demande decision; main matches and answers `taken` ⇒ 👀, `listened` ⇒ an awaited colleague who mentions the bot gets no « not your bot » note.
+- **Turn end:** a turn whose input parses as an écoute turn consumes no pending demande (`turnInput` = `sdkLastTurnInput`), so nothing is posted — unless it was cut (Escape, session death), which threw the queued demandes away: they are then accounted as after any interrupted turn.
+- **Process ops:** `check-thread` (`conversations.replies` + `auth.test`), `list-users` (`users.list`, scope `users:read`, already in the manifest).
+- **Feature report:** `slack-listen` (#56): `slack open` = use; a failed wake is recorded on `/slack/ecoute`.
+- **Not yet:** whole channel (#1076), catch-up after a restart or an app-closed gap (a message not yet accepted is lost), DMs, UI.
+- **Tests:** `slack-ecoute-criteria.test.ts` (criteria 1–12, running `slack-ecoute.real-host.rig.ts`: real CLI, hooks socket, host, Slack process, fake Slack; only the SDK's `query` faked), `shared/slack-ecoute.test.ts`, `main/slack-ecoute.test.ts`.
+
+### Nothing is lost after a gap (#1077)
+
+`src/main/slack-ecoute-catchup.ts` (`createSlackEcouteCatchup`, built by `createSlackRoutes`) only re-reads; the wake is the live one (`wakeEcoute` → `wakeSlackEcoute`), so the gates, the retry and `lastDeliveredTs` stay in `slack-ecoute-turn.ts`.
+- **Trigger:** `/slack/health` `connected` (every socket `hello`: after a sleep or an outage, or a process / app / daemon restart) marks each open écoute behind SYNCHRONOUSLY; a live message for it is held and leaves with the re-read — delivered first, it would move `lastDeliveredTs` past the missed ones.
+- **Read:** op `read-since` → `src/slack-bot/history.ts`: every cursor page since `lastDeliveredTs` (else the opening), mapped by `slackListenedMessageFrom` like a live event. `patient` (`api.ts`): the whole `Retry-After`, up to 30 times; one read at a time. A whole-channel place also reads threads answered during the gap, parent searched in the 400 top-level messages before it: an older one is MISSED.
+- **Wake:** all of one workspace's places are read, then woken in one tick → one turn, oldest first per écoute; 👀 through op `eyes`. A failed read keeps its held messages and retries (5 s → 60 s); a dead process rejects what it was asked.
+- **Pending prompts:** `recoverPendingPrompts` never replays an écoute turn the host had not accepted (`isUnacceptedSlackEcouteTurn`): the turn module's retry or the re-read brings it, both would wake twice.
+- Test: `src/main/slack-ecoute-catchup-criteria.test.ts` (rig `slack-ecoute-catchup.real-host.rig.ts`, real Pause and Admission; must-fail arms as mutants).
 
 ## Group DMs (2026-12-21)
 
