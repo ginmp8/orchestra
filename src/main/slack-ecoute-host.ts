@@ -6,6 +6,7 @@
 import { brokeFlag } from '../shared/feature-report.ts';
 import { isSlackBotId, parseSlackThreadLink, resolveSlackAwaited, type SlackDirectoryUser, type SlackEcoute } from '../shared/slack-ecoute.ts';
 import { parseSlackChannelLink, slackPlaceRefusal } from '../shared/slack-ecoute-channel.ts';
+import type { SlackDmCoverage } from '../shared/slack-bot.ts';
 import { addSlackEcouteAwaited, closeSlackEcoute, listSlackEcoutes, openSlackEcoute } from './slack-ecoute.ts';
 
 export type SlackListenCode = 'unregistered' | 'superseded' | 'unknown-workspace' | 'unavailable' | 'bad-request' | 'refused';
@@ -31,7 +32,14 @@ export interface SlackListenDeps {
   checkThread(channel: string, threadTs?: string): Promise<SlackThreadCheck>;
   /** The team's people and bots; `botIds` = bots asked by id that may not be users. */
   listUsers(botIds: string[]): Promise<SlackDirectoryUser[]>;
+  /** #1082: whether the owner's direct messages are heard. */
+  directMessages(): Promise<SlackDmCoverage>;
 }
+
+const directNote = (c: SlackDmCoverage): string =>
+  c.covered
+    ? 'What they write your owner in a direct message wakes you too. It is private: never repeat it in a thread — ask your owner instead.'
+    : `Direct messages are NOT covered: ${c.reason ?? 'unknown reason'}.`;
 
 const describe = (e: SlackEcoute): string => `${e.id}  awaiting ${e.awaited.map((a) => `${a.name} (${a.id})`).join(', ')}  in ${e.link}${e.threadTs ? '' : ' (whole channel)'}  since ${new Date(e.openedAt).toISOString().replace(/\.\d{3}Z$/, 'Z')}`;
 
@@ -46,7 +54,7 @@ export async function slackListenReply(msg: Record<string, unknown>, deps: Slack
 
   if (msg.action === 'list') {
     const mine = listSlackEcoutes(id);
-    return { ok: true, ecoutes: mine, text: mine.length ? mine.map(describe).join('\n') : 'no open écoute' };
+    return { ok: true, ecoutes: mine, text: mine.length ? [...mine.map(describe), directNote(await deps.directMessages())].join('\n') : 'no open écoute' };
   }
   if (msg.action === 'close') {
     const ecouteId = typeof msg.ecouteId === 'string' ? msg.ecouteId.trim() : '';
@@ -103,13 +111,13 @@ export async function slackListenReply(msg: Record<string, unknown>, deps: Slack
   if (existing) {
     const added = addSlackEcouteAwaited(existing.id, who.awaited);
     if (!added) return { ok: false, code: 'refused', error: `the écoute « ${existing.id} » was closed meanwhile` };
-    return { ok: true, ecoute: added, text: `listening ${describe(added)}` };
+    return { ok: true, ecoute: added, text: `listening ${describe(added)}\n${directNote(await deps.directMessages())}` };
   }
   const ecoute = openSlackEcoute({ workspaceId: id, team: check.team, channel, ...(threadTs ? { threadTs } : {}), awaited: who.awaited, link });
   return {
     ok: true,
     ecoute,
-    text: `listening ${describe(ecoute)}\nEach of their messages there wakes you — do not poll or wait. Close it with \`orchestra slack close ${ecoute.id}\`.`,
+    text: `listening ${describe(ecoute)}\nEach of their messages there wakes you — do not poll or wait. Close it with \`orchestra slack close ${ecoute.id}\`.\n${directNote(await deps.directMessages())}`,
   };
 }
 

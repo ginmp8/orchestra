@@ -1,6 +1,6 @@
 // #1079 — see and stop the écoutes Slack, on the BUILT app (real daemon, real Slack process) inside the contained rig's own headless sway, against a fake Slack.
 // Arms, one per acceptance criterion: row-logo · hover-bubble · composer-strip · sidebar-list · stop · disconnected · woken-turn; a screenshot for
-// several / one / disconnected / stopped. The écoutes are written in the host's store file (made-up people and channels only). Usage: scripts/e2e-slack-ecoute.sh <app-dir> [--out <dir>]
+// several / one / disconnected / stopped; #1082: dm-not-covered · settings-user-token · dm-covered. The écoutes are written in the host's store file (made-up people and channels only). Usage: scripts/e2e-slack-ecoute.sh <app-dir> [--out <dir>]
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,8 +14,10 @@ const ctx = contain(argv);
 const out = ctx.flag('--out', path.join(ctx.RIG_DIR, 'shots'));
 fs.mkdirSync(out, { recursive: true });
 const OWNER = 'U0RIGOWNER';
-const TOKENS = { bot: 'xoxb-9999-rig-bot-token-SECRETAAAA', app: 'xapp-1-rig-app-token-SECRETBBBB' };
+const TOKENS = { bot: 'xoxb-9999-rig-bot-token-SECRETAAAA', app: 'xapp-1-rig-app-token-SECRETBBBB', user: 'xoxp-9999-rig-user-token-SECRETCCCC' };
 const fake = await startFakeSlack(TOKENS);
+fake.setUserIms([], OWNER);
+const NO_DM = 'Messages privés non couverts';
 fake.setChannelName('C0PRODUIT1', 'produit');
 fake.setChannelName('C0FACTURE1', 'facturation');
 fake.setChannelName('C0INFRA001', 'infra');
@@ -74,8 +76,8 @@ try {
     const strip = document.querySelector('.av-view.active [data-se-strip]');
     const fleet = document.querySelector('.se-fleet');
     return { marks,
-      strip: strip && { state: strip.dataset.seStrip, lines: [...strip.querySelectorAll('.se-line')].map((l) => ({ id: l.dataset.seItem, text: l.innerText.replace(/\\s+/g, ' '), href: l.querySelector('a')?.getAttribute('href'), stop: l.querySelector('[data-se-stop]')?.textContent })), border: getComputedStyle(strip).borderColor },
-      fleet: fleet && { tone: fleet.dataset.slackStrip, head: fleet.querySelector('[data-se-toggle]').innerText.replace(/\\s+/g, ' '), expanded: fleet.querySelector('[data-se-toggle]').getAttribute('aria-expanded'), rows: [...fleet.querySelectorAll('.se-fleet-row')].map((r) => ({ id: r.dataset.seItem, text: r.innerText.replace(/\\s+/g, ' '), stop: !!r.querySelector('[data-se-stop]') })), dot: getComputedStyle(fleet.querySelector('.slack-bot-strip-dot')).backgroundColor, note: fleet.querySelector('.se-fleet-note')?.textContent ?? null },
+      strip: strip && { state: strip.dataset.seStrip, lines: [...strip.querySelectorAll('.se-line[data-se-item]')].map((l) => ({ id: l.dataset.seItem, text: l.innerText.replace(/\\s+/g, ' '), href: l.querySelector('a')?.getAttribute('href'), stop: l.querySelector('[data-se-stop]')?.textContent })), border: getComputedStyle(strip).borderColor, noDm: strip.querySelector('[data-se-no-dm]')?.textContent ?? null },
+      fleet: fleet && { tone: fleet.dataset.slackStrip, head: fleet.querySelector('[data-se-toggle]').innerText.replace(/\\s+/g, ' '), expanded: fleet.querySelector('[data-se-toggle]').getAttribute('aria-expanded'), rows: [...fleet.querySelectorAll('.se-fleet-row')].map((r) => ({ id: r.dataset.seItem, text: r.innerText.replace(/\\s+/g, ' '), stop: !!r.querySelector('[data-se-stop]') })), dot: getComputedStyle(fleet.querySelector('.slack-bot-strip-dot')).backgroundColor, note: fleet.querySelector('.se-fleet-note')?.textContent ?? null, noDm: fleet.querySelector('[data-se-no-dm]')?.textContent ?? null },
       plain: !!document.querySelector('button.slack-bot-strip') };
   })()`);
   const s1 = await waitFor(async () => { const s = await state(); return s.marks.length === 2 && s.strip?.lines.length === 2 && s.strip.lines.some((l) => l.text.includes('#produit')) && s.fleet?.tone === 'ok' ? s : null; }, 30000, 'the écoutes in the views');
@@ -100,6 +102,8 @@ try {
   const full = (t) => ['Alice et Bob', 'un fil de #produit', 'depuis 2 h', 'Chloé', '#facturation', 'depuis 25 min'].every((w) => t.includes(w));
   clause('hover-bubble', !!hover && full(hover.text) && hover.clickable === 0 && hover.inside && gone === null && !!focus && full(focus.text), `hover ${JSON.stringify(hover)}; left ${gone}; focus ${focus?.text}`);
 
+  clause('dm-not-covered', !!hover && hover.text.includes(NO_DM) && s1.strip.noDm === NO_DM, `bubble ${hover?.text}; strip ${s1.strip.noDm}`);
+
   // 3 — the strip above the composer: the same detail per écoute, the thread link and Stop
   const placed = await cdp.eval(`(() => { const s = document.querySelector('.av-view.active [data-se-strip]').getBoundingClientRect(), c = document.querySelector('.av-view.active .av-composer').getBoundingClientRect(); return { above: s.bottom <= c.top + 1, inside: s.right <= innerWidth && s.width > 300 }; })()`);
   const l = s1.strip.lines.find((x) => x.id === 'e-produit');
@@ -112,6 +116,10 @@ try {
   await shot('sidebar-list');
   await click('[data-se-settings]'); await sleep(500);
   const settings = await cdp.eval(`!!document.querySelector('[data-sb-health]')`);
+  const field = await cdp.eval(`(() => { const h = document.querySelector('[data-sb-dm]'); if (!h) return null; h.scrollIntoView({ block: 'center' }); return { state: h.dataset.sbDm, text: h.innerText.replace(/\\s+/g, ' '), input: !!document.querySelector('input[aria-label="User token"][type="password"]') }; })()`);
+  await sleep(300);
+  await shot('settings-user-token');
+  clause('settings-user-token', field?.state === 'not-covered' && field.input && field.text.includes('no user token') && open.noDm === NO_DM, JSON.stringify({ field, list: open.noDm }));
   await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', windowsVirtualKeyCode: 27 }); await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', windowsVirtualKeyCode: 27 }); await sleep(400);
   if (await cdp.eval(`!!document.querySelector('[data-sb-health]')`)) await cdp.eval(`location.reload()`);
   clause('sidebar-list', folded.expanded === 'false' && folded.rows.length === 0 && /3 écoutes/.test(folded.head) && open.expanded === 'true' && open.rows.length === 3 && open.rows.every((r) => r.stop) && open.rows.some((r) => r.text.includes('Bot de déploiement') && r.text.includes('#infra') && r.text.includes('depuis 3 j')) && settings, JSON.stringify({ folded: folded.head, open, settings }));
@@ -119,6 +127,12 @@ try {
   await waitFor(() => cdp.eval(`!!window.__orchestraSetState && !!document.querySelector('.se-fleet')`), 30000, 'the sidebar after Réglages');
   await cdp.eval(`window.__orchestraSetState({ activeId: ${q(WS1)}, view: 'structured' }); 1`); await sleep(500);
   if ((await state()).fleet.expanded !== 'true') await click('[data-se-toggle]');
+
+  // #1082 — with the owner's user token the views stop saying it
+  await cdp.eval(`window.orchestra.setSlackBotToken('user', ${q(TOKENS.user)}).then(() => 1)`, 30000);
+  const covered = await waitFor(async () => { const s = await state(); return s.fleet?.tone === 'ok' && s.strip && !s.strip.noDm && !s.fleet.noDm ? s : null; }, 30000, 'the views once direct messages are covered');
+  clause('dm-covered', covered.strip.lines.length === 2, JSON.stringify({ strip: covered.strip.noDm, fleet: covered.fleet.noDm }));
+  await shot('dm-covered');
 
   // 5 — Stop closes the écoute on the host and every view follows
   await click(`.se-fleet [data-se-stop="e-infra"]`);

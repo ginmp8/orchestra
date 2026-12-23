@@ -170,7 +170,7 @@ export const FEATURE_CATALOGUE: readonly Feature[] = [
   // #1075: added after the spec's 55 — an opening is its use; a failed wake is recorded on `/slack/ecoute`.
   feature(56, 'slack-listen', 'Écoute Slack',
     { host: 'stopSlackEcoute', cli: 'slack open, slack ecoute-stop' },
-    { host: 'slackEcoutes', cli: 'slack add, slack list, slack close, slack ecoutes, watch slack-ecoutes', slack: '/slack/ecoute' }),
+    { host: 'slackEcoutes', cli: 'slack add, slack list, slack close, slack ecoutes, watch slack-ecoutes', slack: '/slack/ecoute /slack/awaited /slack/dm' }),
   // ── Mécanismes: firings and effects, never an emploi — every part here is background
   feature(45, 'veille', 'Veille'),
   feature(46, 'reveil', 'Réveil'),

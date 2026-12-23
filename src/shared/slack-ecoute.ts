@@ -7,6 +7,8 @@ import { slackEcouteRules } from './slack-ecoute-rules.ts';
 export interface SlackAwaited {
   id: string;
   name: string;
+  /** #1082: added to an open écoute at this time (ms): no direct message they wrote earlier is read. Absent = awaited since the opening. */
+  since?: number;
 }
 
 export interface SlackEcoute {
@@ -23,6 +25,8 @@ export interface SlackEcoute {
   openedAt: number;
   /** Slack ts of the last message whose turn the host accepted. */
   lastDeliveredTs?: string;
+  /** #1082: the same for direct messages, which arrive on their own subscription — one floor would drop a late one. */
+  lastPrivateTs?: string;
 }
 
 /** A message of a place the bot can see, as the Slack process hands it to the host. */
@@ -35,6 +39,8 @@ export interface SlackListenedMessage {
   /** The bot that wrote it, when `user` is not already that bot id (#1076): an awaited bot may be named by either. */
   botId?: string;
   text: string;
+  /** #1082: written in a direct conversation between the owner and this person (read with the user token). */
+  dm?: true;
 }
 
 /** One message of a wake turn. */
@@ -44,6 +50,9 @@ export interface SlackEcouteItem {
   author: string;
   place: string;
   text: string;
+  /** #1082: the conversation of a direct message (absent: the écoute's own channel). */
+  channel?: string;
+  dm?: true;
 }
 
 export const SLACK_ECOUTE_ITEM_MAX = 4_000;
@@ -60,13 +69,25 @@ function wordsOf(node: unknown, depth = 0): string[] {
   );
 }
 
-/** A Socket Mode `events_api` payload → the message an écoute may be woken by, or null. Direct messages (`im`) are not covered yet (#1082). */
+/** A Socket Mode `events_api` payload → the message of a channel (or group DM) an écoute may be woken by, or null. */
 export function slackListenedMessageFrom(payload: unknown): SlackListenedMessage | null {
+  const e = (payload as { event?: Record<string, unknown> } | null)?.event;
+  return e && typeof e === 'object' && e.channel_type !== 'im' ? personMessageFrom(payload) : null;
+}
+
+/** #1082: a direct message (`im` only — never a group DM). Which conversation it is, the Slack process checks with the user token. */
+export function slackDmMessageFrom(payload: unknown): SlackListenedMessage | null {
+  const e = (payload as { event?: Record<string, unknown> } | null)?.event;
+  if (!e || typeof e !== 'object' || e.type !== 'message' || e.channel_type !== 'im') return null;
+  const m = personMessageFrom(payload);
+  return m && m.channel.startsWith('D') ? { ...m, dm: true } : null;
+}
+
+function personMessageFrom(payload: unknown): SlackListenedMessage | null {
   const p = payload as { team_id?: unknown; event?: Record<string, unknown> } | null;
   const e = p?.event;
   if (!e || typeof e !== 'object') return null;
   if (e.type !== 'message' && e.type !== 'app_mention') return null;
-  if (e.channel_type === 'im') return null;
   if (typeof e.subtype === 'string' && !LISTENED_SUBTYPES.has(e.subtype)) return null;
   const str = (v: unknown): string => (typeof v === 'string' ? v : '');
   const team = str(p.team_id) || str(e.team);
@@ -85,7 +106,9 @@ export function slackListenedMessageFrom(payload: unknown): SlackListenedMessage
 
 /** Is this message in the place the écoute listens to? A thread écoute: replies of that thread only. A whole-channel one: all of the channel. */
 function inPlace(m: SlackListenedMessage, e: SlackEcoute): boolean {
-  if (m.team !== e.team || m.channel !== e.channel) return false;
+  if (m.team !== e.team) return false;
+  if (m.dm) return true; // #1082: every écoute covers the owner's direct messages with its awaited people
+  if (m.channel !== e.channel) return false;
   return e.threadTs ? m.threadTs === e.threadTs : true;
 }
 
@@ -96,10 +119,18 @@ export function matchSlackEcoutes(
   exclude: { ownerId: string; botUserId?: string },
 ): SlackEcoute[] {
   if (message.user === exclude.ownerId || (exclude.botUserId && message.user === exclude.botUserId)) return [];
-  return ecoutes.filter(
-    (e) => inPlace(message, e) && e.awaited.some((a) => a.id === message.user || a.id === message.botId) && !(e.lastDeliveredTs && compareTs(message.ts, e.lastDeliveredTs) <= 0),
-  );
+  return ecoutes.filter((e) => {
+    const floor = message.dm ? e.lastPrivateTs : e.lastDeliveredTs;
+    return inPlace(message, e) && e.awaited.some((a) => a.id === message.user || a.id === message.botId) && !(floor && compareTs(message.ts, floor) <= 0);
+  });
 }
+
+/** Where a place of an écoute is read again from: its last delivery, else the opening. */
+export const slackEcouteFloor = (e: SlackEcoute, dm = false): string => (dm ? e.lastPrivateTs : e.lastDeliveredTs) ?? (e.openedAt / 1000).toFixed(6);
+
+/** #1082: how a wake turn names a direct message. The views and the recovery read it back. */
+export const SLACK_PRIVATE_PLACE = 'private conversation';
+export const slackPrivatePlace = (channel: string, ecouteId: string): string => `${SLACK_PRIVATE_PLACE}: a direct message to your owner (channel ${channel}, écoute ${ecouteId})`;
 
 // ---------- the thread link ----------
 
@@ -118,7 +149,7 @@ export function parseSlackThreadLink(link: string): { ok: true; place: SlackThre
   const m = /^\/archives\/([A-Z0-9]{2,32})\/p(\d{7,18})\/?$/.exec(url.pathname);
   if (!m) return bad('not a Slack message link');
   const [, channel, digits] = m;
-  if (channel.startsWith('D')) return { ok: false, error: 'a direct message cannot be listened to yet — pass the link of a thread in a channel' };
+  if (channel.startsWith('D')) return { ok: false, error: 'a direct message is not listened to by itself — pass the link of a thread in a channel: that écoute also hears the awaited people’s direct messages to the owner' };
   const root = url.searchParams.get('thread_ts') ?? `${digits.slice(0, -6)}.${digits.slice(-6)}`;
   if (!/^\d{1,12}\.\d{6}$/.test(root)) return bad('bad thread timestamp');
   return { ok: true, place: { channel, threadTs: root } };

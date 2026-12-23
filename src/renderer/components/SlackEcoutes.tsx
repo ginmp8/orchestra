@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useStore } from '../store';
-import { markLabel, placeText, sinceText, whoText, type SlackEcouteView } from '../../shared/slack-ecoute-view';
+import { markLabel, NO_DIRECT_MESSAGES_TEXT, placeText, sinceText, whoText, type SlackEcouteView } from '../../shared/slack-ecoute-view';
 import { SlackLogo } from './SlackLogo';
 
 /** The wall clock while something on screen shows « depuis … ». */
@@ -21,10 +21,10 @@ export function useNow(live: boolean): number {
 const NONE: SlackEcouteView[] = [];
 
 /** This workspace's écoutes; the same array until the host pushes another snapshot. */
-export function useEcoutesOf(wsId: string): { list: SlackEcouteView[]; down: boolean } {
+export function useEcoutesOf(wsId: string): { list: SlackEcouteView[]; down: boolean; noDirect: boolean } {
   const snapshot = useStore((s) => s.slackEcoutes);
   const list = snapshot?.ecoutes.filter((e) => e.workspaceId === wsId) ?? NONE;
-  return { list, down: !!snapshot?.down };
+  return { list, down: !!snapshot?.down, noDirect: !!snapshot?.noDirectMessages };
 }
 
 export function StopEcoute({ ecoute }: { ecoute: SlackEcouteView }) {
@@ -47,7 +47,7 @@ const DOWN_TEXT = 'Slack est coupé : rien n’est entendu pour l’instant.';
 
 /** The row's mark: the Slack logo, a count above one, and on hover or focus a read-only bubble. */
 export function SlackEcouteMark({ wsId }: { wsId: string }) {
-  const { list, down } = useEcoutesOf(wsId);
+  const { list, down, noDirect } = useEcoutesOf(wsId);
   const ref = useRef<HTMLSpanElement>(null);
   const [at, setAt] = useState<{ left: number; top: number } | null>(null);
   const bubbleId = useId();
@@ -93,6 +93,7 @@ export function SlackEcouteMark({ wsId }: { wsId: string }) {
                 <div className="se-since">{sinceText(e.openedAt, now)}</div>
               </div>
             ))}
+            {noDirect && <div className="se-since" data-se-no-dm="1">{NO_DIRECT_MESSAGES_TEXT}</div>}
           </div>,
           document.body,
         )}
@@ -102,7 +103,7 @@ export function SlackEcouteMark({ wsId }: { wsId: string }) {
 
 /** Above the composer: one line per écoute — who, where (a link to the thread), since when, Stop. */
 export function SlackEcouteStrip({ workspaceId }: { workspaceId: string }) {
-  const { list, down } = useEcoutesOf(workspaceId);
+  const { list, down, noDirect } = useEcoutesOf(workspaceId);
   const now = useNow(list.length > 0);
   if (list.length === 0) return null;
   return (
@@ -131,6 +132,7 @@ export function SlackEcouteStrip({ workspaceId }: { workspaceId: string }) {
           <StopEcoute ecoute={e} />
         </div>
       ))}
+      {noDirect && <div className="se-line se-since" data-se-no-dm="1">{NO_DIRECT_MESSAGES_TEXT}</div>}
     </div>
   );
 }

@@ -6,12 +6,12 @@
 import { parseFilLieKey, filLieKeyOf, formatSlackReply, formatSlackFollowUp } from '../shared/slack-core.ts';
 import { formatSlackOwnerThread, SLACK_ANSWERED_IN_ORCHESTRA_NOTE } from '../shared/slack-question.ts';
 import type { OwnerThread } from './slack-question.ts';
-import type { SlackBotHealth, SlackBotSettings } from '../shared/slack-bot.ts';
+import type { SlackBotHealth, SlackBotSettings, SlackDmCoverage } from '../shared/slack-bot.ts';
 import { checkSlackStartRepo, type SlackRepoRow } from '../shared/slack-repo.ts';
 import { findFilLieByWorkspace, filLieKeysOfWorkspace, questionKeysOfWorkspace, pendingDemandes, recordFilLie, resolveFilLie, setFilLieReply, setPendingDemandes, recordAgentPostedTs, setStoredAgentPosts, storedAgentPosts, agentPostedKeys, type PendingDemande } from './slack-fil-lie.ts';
 import { resolveSlackPlace, slackPlaceAllowed, type SlackPlace } from '../shared/slack-place.ts';
 import { configureContinueFilLie, continueFilLie, type ThreadItem, type WorkspaceState } from './slack-continue.ts';
-import { matchSlackEcoutes, parseSlackEcoutePrompt, type SlackEcoute, type SlackListenedMessage } from '../shared/slack-ecoute.ts';
+import { matchSlackEcoutes, parseSlackEcoutePrompt, slackPrivatePlace, type SlackEcoute, type SlackListenedMessage } from '../shared/slack-ecoute.ts';
 import { slackMessageLink } from '../shared/slack-ecoute-channel.ts';
 import { closeSlackEcoute, listSlackEcoutes } from './slack-ecoute.ts';
 import { wakeSlackEcoute } from './slack-ecoute-turn.ts';
@@ -60,7 +60,9 @@ export type AgentEditResult = { ok: true } | { ok: false; error: string };
 
 export interface SlackRoutesDeps {
   settings: () => SlackBotSettings;
-  tokens: () => Promise<{ bot?: string; app?: string }>;
+  tokens: () => Promise<{ bot?: string; app?: string; user?: string }>;
+  /** #1082: what the Slack process says of the owner's direct messages (user token checked). */
+  setDmCoverage?: (c: SlackDmCoverage) => void;
   /** Every registered repo with whether it has a default Compte (`projectSlackRepos`): the repo step (#816) and the re-check of `/slack/start`. */
   repos: () => readonly SlackRepoRow[];
   /** THE human-click spawn path (`dispatchSpawnRequest({…, origin:'human'})`): top-level, repo's Compte, default model + effort. */
@@ -177,8 +179,10 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
     if (!exclude || !matchSlackEcoutes(message, [e], exclude).length) return false;
     const author = e.awaited.find((a) => a.id === message.user || a.id === message.botId)?.name ?? message.user;
     // A whole channel: the message's own link says where it was said (and which thread to answer in).
-    const place = e.threadTs ? `channel ${e.channel}, thread ${e.link}` : `channel ${e.channel}, ${message.threadTs ? 'in a thread' : 'top level'}, ${slackMessageLink(e.link, message)}`;
-    wakeSlackEcoute(e.id, { ts: message.ts, user: message.user, author, place, text: message.text.slice(0, SLACK_PROMPT_MAX) });
+    const place = message.dm
+      ? slackPrivatePlace(message.channel, e.id)
+      : e.threadTs ? `channel ${e.channel}, thread ${e.link}` : `channel ${e.channel}, ${message.threadTs ? 'in a thread' : 'top level'}, ${slackMessageLink(e.link, message)}`;
+    wakeSlackEcoute(e.id, { ts: message.ts, user: message.user, author, place, text: message.text.slice(0, SLACK_PROMPT_MAX), ...(message.dm ? { channel: message.channel, dm: true as const } : {}) });
     return true;
   }
 
@@ -186,12 +190,13 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
   const catchup = createSlackEcouteCatchup({
     list: openEcoutes,
     read: async (place) => {
-      const r = (await request('read-since', place, ECOUTE_READ_WAIT_MS)) as { messages: SlackListenedMessage[]; botUserId?: string };
+      const r = (await request('read-since', place, ECOUTE_READ_WAIT_MS)) as { messages: SlackListenedMessage[]; failed?: { channel?: string; private?: string }; botUserId?: string };
       if (r.botUserId) botUserId = r.botUserId;
-      return r.messages;
+      return { messages: r.messages, failed: r.failed };
     },
     wake: (e, message) => {
-      if (wakeEcoute(e, message)) void request('eyes', { channel: message.channel, ts: message.ts }).catch(() => {}); // 👀 as for a live one
+      // 👀 as for a live one — never in the owner's conversation with a colleague (#1082).
+      if (wakeEcoute(e, message) && !message.dm) void request('eyes', { channel: message.channel, ts: message.ts }).catch(() => {});
     },
     info,
   });
@@ -201,7 +206,7 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
     const exclude = excluded();
     if (!exclude) return { ok: false, taken: false, error: 'bot slack is off' };
     const str = (v: unknown): string => (typeof v === 'string' ? v : '');
-    const message: SlackListenedMessage = { team: str(body.team), channel: str(body.channel), ts: str(body.ts), ...(str(body.threadTs) ? { threadTs: str(body.threadTs) } : {}), user: str(body.user), ...(str(body.botId) ? { botId: str(body.botId) } : {}), text: str(body.text).slice(0, SLACK_PROMPT_MAX) };
+    const message: SlackListenedMessage = { team: str(body.team), channel: str(body.channel), ts: str(body.ts), ...(str(body.threadTs) ? { threadTs: str(body.threadTs) } : {}), user: str(body.user), ...(str(body.botId) ? { botId: str(body.botId) } : {}), text: str(body.text).slice(0, SLACK_PROMPT_MAX), ...(body.dm === true && str(body.channel).startsWith('D') ? { dm: true as const } : {}) };
     if (!message.team || !message.channel || !message.user || !isSlackTs(message.ts)) return { ok: false, taken: false, error: 'bad message' };
     const open = openEcoutes();
     const matched = matchSlackEcoutes(message, open, exclude);
@@ -429,7 +434,7 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
           const t = await deps.tokens();
           if (!t.bot || !t.app) return { ok: false, error: 'tokens missing' };
           const apiBase = deps.apiBase?.();
-          return { ok: true, botToken: t.bot, appToken: t.app, ...(apiBase ? { apiBase } : {}) };
+          return { ok: true, botToken: t.bot, appToken: t.app, ...(t.user ? { userToken: t.user, ownerId: s.slackUserId } : {}), ...(apiBase ? { apiBase } : {}) };
         }
         case '/slack/settings': {
           const s = deps.settings();
@@ -440,6 +445,16 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
           const reason = typeof body.reason === 'string' ? body.reason.slice(0, 200) : undefined;
           deps.setHealth(state === 'connected' ? { state } : { state, ...(reason ? { reason } : {}) });
           if (state === 'connected' && deps.settings().enabled) catchup.connected(); // #1077
+          return { ok: true };
+        }
+        case '/slack/awaited': {
+          // #1082: whose direct messages the process may pass on — asked before it sends anything about one.
+          const who = excluded();
+          return who ? { ok: true, ownerId: who.ownerId, ids: [...new Set(openEcoutes().flatMap((e) => e.awaited.map((a) => a.id)))] } : { ok: false };
+        }
+        case '/slack/dm': {
+          const reason = typeof body.reason === 'string' ? body.reason.slice(0, 200) : undefined;
+          deps.setDmCoverage?.({ covered: body.covered === true, ...(reason ? { reason } : {}) });
           return { ok: true };
         }
         case '/slack/repos': {

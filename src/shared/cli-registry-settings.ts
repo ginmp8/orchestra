@@ -35,7 +35,7 @@ export const SETTINGS_ENTRIES: CliRegistryEntry[] = [
   s('regenerate-acces-mobile-token', 'regenerateAccesMobileToken', 'new pairing token (the previous one is refused at once)', [], { writes: true }),
   s('slack-bot', 'slackBot', 'Bot slack: settings, health, which tokens are stored'),
   s('set-slack-bot', 'setSlackBot', 'patch the Bot slack settings', [PATCH('slack')], { writes: true }),
-  s('set-slack-bot-token', 'setSlackBotToken', 'store a Slack token (bot | app), read from stdin', [pos('kind', 'string'), pos('token', 'string')], { writes: true, secret: true }),
+  s('set-slack-bot-token', 'setSlackBotToken', 'store a Slack token (bot | app | user), read from stdin', [pos('kind', 'string'), pos('token', 'string')], { writes: true, secret: true }),
   s('linear-key-source', 'getLinearKeySource', 'where the Linear key comes from (stored | env | none)'),
   s('check-linear-key', 'checkLinearKey', 'verify a Linear key against Linear, read from stdin', [pos('key', 'string')], { secret: true }),
   s('save-linear-key', 'saveLinearKey', 'store the Linear key, read from stdin', [pos('key', 'string')], { writes: true, secret: true }),

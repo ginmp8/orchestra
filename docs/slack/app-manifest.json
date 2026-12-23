@@ -34,12 +34,14 @@
         "mpim:history",
         "mpim:read",
         "users:read"
-      ]
+      ],
+      "user": ["im:history", "im:read"]
     }
   },
   "settings": {
     "event_subscriptions": {
-      "bot_events": ["app_mention", "message.channels", "message.groups", "message.im", "message.mpim"]
+      "bot_events": ["app_mention", "message.channels", "message.groups", "message.im", "message.mpim"],
+      "user_events": ["message.im"]
     },
     "interactivity": {
       "is_enabled": false

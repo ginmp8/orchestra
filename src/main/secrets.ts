@@ -44,8 +44,9 @@ interface SecretsFile {
    *  secret too (it names reachable infrastructure), so it lives here beside the
    *  key rather than in store.json, which is plain config. */
   accountBaseUrls?: Record<string, StoredSecret>;
-  /** Bot slack (#813): the bot token (`xoxb-`) and the app-level token (`xapp-`), under `bot` / `app`. Never in store.json. */
-  slackTokens?: Partial<Record<'bot' | 'app', StoredSecret>>;
+  /** Bot slack (#813): the bot token (`xoxb-`), the app-level token (`xapp-`) and the owner's read-only user token (`xoxp-`, #1082),
+   *  under `bot` / `app` / `user`. Never in store.json. */
+  slackTokens?: Partial<Record<'bot' | 'app' | 'user', StoredSecret>>;
 }
 
 let cached: SecretsFile | null = null;
@@ -390,18 +391,18 @@ async function migrateBaseUrlsNow(fromStore: Array<{ id: string; baseUrl: string
 
 // ---- bot slack tokens (#813) --------------------------------------------------
 
-export type SlackTokenKind = 'bot' | 'app';
+export type SlackTokenKind = 'bot' | 'app' | 'user';
 
-/** The two Slack tokens, decrypted — handed ONLY to the Slack process over its private channel; never to the renderer. */
-export async function getSlackTokens(): Promise<{ bot?: string; app?: string }> {
+/** The Slack tokens, decrypted — handed ONLY to the Slack process over its private channel; never to the renderer. */
+export async function getSlackTokens(): Promise<{ bot?: string; app?: string; user?: string }> {
   const data = await readFileSafe();
-  return { bot: decodeSecret(data.slackTokens?.bot, 'Slack bot token'), app: decodeSecret(data.slackTokens?.app, 'Slack app token') };
+  return { bot: decodeSecret(data.slackTokens?.bot, 'Slack bot token'), app: decodeSecret(data.slackTokens?.app, 'Slack app token'), user: decodeSecret(data.slackTokens?.user, 'Slack user token') };
 }
 
 /** Which tokens are stored — the renderer shows « set » without the value ever crossing IPC. */
-export async function slackTokensSet(): Promise<{ bot: boolean; app: boolean }> {
+export async function slackTokensSet(): Promise<{ bot: boolean; app: boolean; user: boolean }> {
   const data = await readFileSafe();
-  return { bot: !!data.slackTokens?.bot?.value, app: !!data.slackTokens?.app?.value };
+  return { bot: !!data.slackTokens?.bot?.value, app: !!data.slackTokens?.app?.value, user: !!data.slackTokens?.user?.value };
 }
 
 export const NO_KEYRING_ERROR = 'pas de trousseau — le jeton Slack n\'est jamais écrit en clair (installez ou déverrouillez un trousseau, ex. gnome-keyring)';

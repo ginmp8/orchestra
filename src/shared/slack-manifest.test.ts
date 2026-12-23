@@ -7,6 +7,8 @@ import {
   SLACK_FEATURE_SCOPES,
   SLACK_MANIFEST_VERSION,
   SLACK_METHOD_SCOPES,
+  SLACK_USER_EVENT_SCOPES,
+  SLACK_USER_METHOD_SCOPES,
   looksLikeAppToken,
   looksLikeBotToken,
   looksLikeSlackUserId,
@@ -79,7 +81,17 @@ test('the scopes are the spec list of #812 plus the group DM pair and the channe
     [...botScopes].sort(),
     ['app_mentions:read', 'assistant:write', 'chat:write', 'reactions:write', 'channels:history', 'channels:join', 'groups:history', 'im:history', 'im:read', 'mpim:history', 'mpim:read', 'users:read', 'channels:read', 'groups:read'].sort(),
   );
-  assert.equal(SLACK_MANIFEST_VERSION, 7);
+  assert.equal(SLACK_MANIFEST_VERSION, 8);
+});
+
+test('#1082: the user token only reads direct messages, and the one event on behalf of the owner is message.im', () => {
+  const userScopes: string[] = manifest.oauth_config.scopes.user;
+  assert.deepEqual([...userScopes].sort(), ['im:history', 'im:read']);
+  const need = new Set([...Object.values(SLACK_USER_METHOD_SCOPES).flat(), ...Object.values(SLACK_USER_EVENT_SCOPES)]);
+  assert.deepEqual([...userScopes].sort(), [...need].sort());
+  for (const s of userScopes) assert.match(s, /:(history|read)$/, 'a read scope');
+  assert.deepEqual(manifest.settings.event_subscriptions.user_events, Object.keys(SLACK_USER_EVENT_SCOPES));
+  assert.deepEqual(manifest.settings.event_subscriptions.user_events, ['message.im']);
 });
 
 test('token shapes', () => {

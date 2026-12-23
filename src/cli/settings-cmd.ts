@@ -66,7 +66,7 @@ function usageOf(noun: 'settings' | 'account'): string {
     ? [...SETTINGS_FRONT_VERBS.map((v) => `  ${v.usage.padEnd(62)}  ${v.help}`)]
     : [];
   const entries = SETTINGS_ACCOUNT_REGISTRY_ENTRIES.filter((x) => x.noun === noun && (noun === 'account' || false));
-  lines.push(noun === 'settings' ? `  ${'orchestra settings clear <secret-key>'.padEnd(62)}  forget a stored secret (linear.key, slack.bot-token, slack.app-token)` : `  ${'orchestra account clear-base-url <account>'.padEnd(62)}  forget an account's stored base URL`);
+  lines.push(noun === 'settings' ? `  ${'orchestra settings clear <secret-key>'.padEnd(62)}  forget a stored secret (linear.key, slack.bot-token, slack.app-token, slack.user-token)` : `  ${'orchestra account clear-base-url <account>'.padEnd(62)}  forget an account's stored base URL`);
   for (const x of entries) lines.push(`  ${`orchestra ${x.noun} ${x.verb}${x.args.map((g) => ` <${g.name}>`).join('')}${x.secret ? ' --stdin' : ''}`.padEnd(62)}  ${x.help}`);
   return `usage: orchestra ${noun} <verb> [--json]\n${lines.join('\n')}`;
 }

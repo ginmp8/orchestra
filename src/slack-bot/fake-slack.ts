@@ -11,8 +11,8 @@ const FORM_ONLY = new Set(['conversations.replies', 'conversations.history']);
 export interface FakeSlackCall {
   method: string;
   body: Record<string, unknown>;
-  /** Which token authorised the call (`bot` | `app` | `none` | `wrong`). */
-  as: 'bot' | 'app' | 'none' | 'wrong';
+  /** Which token authorised the call (`bot` | `app` | `user` | `none` | `wrong`). */
+  as: 'bot' | 'app' | 'user' | 'none' | 'wrong';
   /** The ts Slack gave a `chat.postMessage`. */
   ts?: string;
   /** When it arrived (ms): a test reads how long the client waited after a 429. */
@@ -45,6 +45,8 @@ export interface FakeSlack {
   setChannel: (channel: string, state: { private?: boolean; member: boolean }) => void;
   /** The app was installed without this permission: `method` answers `missing_scope`. */
   setMissingScope: (method: string, needed: string | null) => void;
+  /** #1082: the owner's 1:1 conversations, as the USER token lists them (the bot is in none but its own); `owner` = whose token it is. */
+  setUserIms: (ims: { id: string; user: string }[], owner: string) => void;
   mention: (m: { user: string; channel: string; text: string; ts: string; threadTs?: string; team?: string }) => unknown;
   /** #1075: a `message.channels` event (a plain message of a channel the bot is in; `extra` = subtype, bot_id, files…). */
   channelMessage: (m: { user: string; channel: string; text: string; ts: string; threadTs?: string; team?: string; extra?: Record<string, unknown> }) => unknown;
@@ -65,7 +67,9 @@ export interface FakeSlack {
   close: () => Promise<void>;
 }
 
-export async function startFakeSlack(tokens: { bot: string; app: string }): Promise<FakeSlack> {
+export async function startFakeSlack(tokens: { bot: string; app: string; user?: string }): Promise<FakeSlack> {
+  let userIms: { id: string; user: string }[] = [];
+  let userOwner = '';
   const calls: FakeSlackCall[] = [];
   const sockets = new Set<WebSocket>();
   const acked: string[] = [];
@@ -112,7 +116,7 @@ export async function startFakeSlack(tokens: { bot: string; app: string }): Prom
         /* a malformed body is recorded as empty */
       }
       const auth = String(req.headers.authorization ?? '').replace(/^Bearer /, '');
-      const as = auth === tokens.bot ? 'bot' : auth === tokens.app ? 'app' : auth ? 'wrong' : 'none';
+      const as = auth === tokens.bot ? 'bot' : auth === tokens.app ? 'app' : tokens.user && auth === tokens.user ? 'user' : auth ? 'wrong' : 'none';
       calls.push({ method, body, as, at: Date.now() });
       const limit = limits.get(method);
       if (limit && limit.left > 0) {
@@ -135,7 +139,19 @@ export async function startFakeSlack(tokens: { bot: string; app: string }): Prom
         if (as !== 'app') return reply({ ok: false, error: 'invalid_auth' });
         return reply({ ok: true, url: `ws://127.0.0.1:${(server.address() as { port: number }).port}/ws` });
       }
+      if (as === 'user') {
+        // Like Slack with `im:history` + `im:read` only: it reads the owner's 1:1 conversations and posts nothing.
+        if (method === 'auth.test') return reply({ ok: true, user_id: userOwner, team_id: 'T0TEAM' });
+        if (method === 'conversations.list') return reply({ ok: true, channels: String(body.types) === 'im' ? userIms : [], response_metadata: { next_cursor: '' } });
+        if (method === 'conversations.history') {
+          if (!userIms.some((c) => c.id === body.channel)) return reply({ ok: false, error: 'channel_not_found' });
+          return reply(page(method, body, (threads.get(String(body.channel)) ?? []) as { ts: string; thread_ts?: string }[]));
+        }
+        if (method === 'conversations.replies' && userIms.some((c) => c.id === body.channel)) return reply(page(method, body, (threads.get(String(body.channel)) ?? []) as { ts: string; thread_ts?: string }[]));
+        return reply({ ok: false, error: 'missing_scope', needed: 'chat:write' });
+      }
       if (as !== 'bot') return reply({ ok: false, error: 'invalid_auth' });
+      if (userIms.some((c) => c.id === body.channel && c.user !== 'U0BOT')) return reply({ ok: false, error: 'channel_not_found' }); // the bot is not in the owner's conversations
       const needed = missingScopes.get(method);
       if (needed) return reply({ ok: false, error: 'missing_scope', needed });
       const channel = channels.get(String(body.channel));
@@ -231,6 +247,10 @@ export async function startFakeSlack(tokens: { bot: string; app: string }): Prom
     channelMessage: (m) => event('message', m.team ?? 'T0TEAM', { user: m.user, channel: m.channel, channel_type: 'channel', text: m.text, ts: m.ts, ...(m.threadTs ? { thread_ts: m.threadTs } : {}), ...m.extra }),
     setBots: (list) => void (bots = list),
     setUsers: (list) => void (users = list),
+    setUserIms: (ims, owner) => {
+      userIms = ims;
+      userOwner = owner;
+    },
     setChannelError: (channel, error) => void (error ? channelErrors.set(channel, error) : channelErrors.delete(channel)),
     dm: (m) => event('message', m.team ?? 'T0TEAM', { user: m.user, channel: m.channel, channel_type: 'im', text: m.text, ts: m.ts, ...(m.threadTs ? { thread_ts: m.threadTs } : {}), ...(m.subtype ? { subtype: m.subtype } : {}) }),
     setIms: (list) => void (ims = list),

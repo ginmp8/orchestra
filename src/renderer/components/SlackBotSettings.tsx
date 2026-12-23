@@ -12,7 +12,8 @@ const POLL_MS = 2000;
 
 /**
  * Bot slack (#813, ADR 0015): off by default. Your Slack user id (the ONLY author whose mention runs anything), the default repo and the
- * two tokens (the bot token `xoxb-…`, the app-level token `xapp-…` — kept in the keyring, never shown again) turn it on; main then starts
+ * two tokens (the bot token `xoxb-…`, the app-level token `xapp-…` — kept in the keyring, never shown again) turn it on; a third, optional
+ * user token `xoxp-…` lets écoutes hear the awaited people's direct messages (#1082); main then starts
  * the Slack process. The health line says whether Slack is connected, and why not.
  */
 export function SlackBotSettings({ onClose }: Props) {
@@ -21,6 +22,7 @@ export function SlackBotSettings({ onClose }: Props) {
   const [userId, setUserId] = useState<string | null>(null);
   const [botToken, setBotToken] = useState('');
   const [appToken, setAppToken] = useState('');
+  const [userToken, setUserToken] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [failures, setFailures] = useState(0);
@@ -52,12 +54,12 @@ export function SlackBotSettings({ onClose }: Props) {
       setError(e instanceof Error ? e.message : String(e));
     }
   };
-  const saveToken = async (kind: 'bot' | 'app', value: string): Promise<void> => {
+  const saveToken = async (kind: 'bot' | 'app' | 'user', value: string): Promise<void> => {
     try {
       const res = await window.orchestra.setSlackBotToken(kind, value);
       setView(res.view);
       setError(res.ok ? null : res.error);
-      if (res.ok) (kind === 'bot' ? setBotToken : setAppToken)('');
+      if (res.ok) ({ bot: setBotToken, app: setAppToken, user: setUserToken })[kind]('');
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -116,16 +118,26 @@ export function SlackBotSettings({ onClose }: Props) {
           </select>
         </div>
 
-        {(['bot', 'app'] as const).map((kind) => {
-          const value = kind === 'bot' ? botToken : appToken;
+        {(['bot', 'app', 'user'] as const).map((kind) => {
+          const { value, set, label, name, placeholder } = {
+            bot: { value: botToken, set: setBotToken, label: 'Bot token (xoxb-…)', name: 'Bot token', placeholder: 'xoxb-…' },
+            app: { value: appToken, set: setAppToken, label: 'App-level token (xapp-…)', name: 'App-level token', placeholder: 'xapp-…' },
+            user: { value: userToken, set: setUserToken, label: 'Your user token (xoxp-…), optional', name: 'User token', placeholder: 'xoxp-…' },
+          }[kind];
           const stored = view?.tokens[kind] ?? false;
           return (
             <div className="field" key={kind}>
               <div className="field-head">
-                <span className="field-label">{kind === 'bot' ? 'Bot token (xoxb-…)' : 'App-level token (xapp-…)'}</span>
+                <span className="field-label">{label}</span>
                 <span className="field-hint" data-sb-token-state={stored ? 'set' : 'unset'}>
                   {stored ? 'Stored in the keyring. Paste a new one to replace it.' : 'Not set.'}
                 </span>
+                {kind === 'user' && (
+                  <span className="field-hint" data-sb-dm={view?.directMessages.covered ? 'covered' : 'not-covered'}>
+                    Reads your direct messages with the people an agent awaits, nothing else; it can never post.{' '}
+                    {view && !view.directMessages.covered && `Direct messages are not covered: ${view.directMessages.reason ?? 'unknown reason'}.`}
+                  </span>
+                )}
               </div>
               <div className="mg-input-row">
                 <input
@@ -133,10 +145,10 @@ export function SlackBotSettings({ onClose }: Props) {
                   type="password"
                   autoComplete="off"
                   data-sb-token={kind}
-                  aria-label={kind === 'bot' ? 'Bot token' : 'App-level token'}
-                  placeholder={kind === 'bot' ? 'xoxb-…' : 'xapp-…'}
+                  aria-label={name}
+                  placeholder={placeholder}
                   value={value}
-                  onChange={(e) => (kind === 'bot' ? setBotToken : setAppToken)(e.target.value)}
+                  onChange={(e) => set(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && value.trim() && void saveToken(kind, value)}
                 />
                 <button className="btn" data-sb-save={kind} disabled={!value.trim()} onClick={() => void saveToken(kind, value)}>

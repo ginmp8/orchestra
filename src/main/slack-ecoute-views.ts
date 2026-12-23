@@ -7,6 +7,8 @@ import type { SlackEcouteSnapshot } from '../shared/slack-ecoute-view.ts';
 export interface SlackEcouteViewsDeps {
   /** True while nothing is heard. */
   down: () => boolean;
+  /** #1082: false = the owner's direct messages are not heard. */
+  directMessages?: () => boolean;
   /** The channel's name from Slack; rejects or resolves undefined when Slack cannot say. */
   channelName: (channel: string) => Promise<string | undefined>;
   push: (snapshot: SlackEcouteSnapshot) => void;
@@ -44,7 +46,7 @@ export function createSlackEcouteViews(deps: SlackEcouteViewsDeps): SlackEcouteV
 
   const snapshot = (): SlackEcouteSnapshot => {
     const ecoutes = listSlackEcoutes().map((e) => ({ ...e, channelName: names.get(e.channel) ?? e.channel })).sort((a, b) => a.openedAt - b.openedAt);
-    const next = { down: deps.down(), ecoutes };
+    const next = { down: deps.down(), ...(deps.directMessages?.() === false ? { noDirectMessages: true as const } : {}), ecoutes };
     const json = JSON.stringify(next);
     if (json !== last) {
       last = json;

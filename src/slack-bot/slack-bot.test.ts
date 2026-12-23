@@ -12,12 +12,15 @@ import { serveRpc } from '../shared/acces-mobile-rpc.ts';
 import { createSlackRoutes, type SlackRoutes } from '../main/slack-routes.ts';
 import { configureFilLie, filLieKey, resolveFilLie } from '../main/slack-fil-lie.ts';
 import { startFakeSlack, type FakeSlack } from './fake-slack.ts';
+import { createSlackApi } from './api.ts';
+import { configureSlackEcoutes, openSlackEcoute } from '../main/slack-ecoute.ts';
 import type { WorkspaceState } from '../main/slack-continue.ts';
 import type { SlackBotHealth, SlackBotSettings } from '../shared/slack-bot.ts';
 
 const OWNER = 'U0OWNER01';
 const COLLEAGUE = 'U0OTHER002';
 const TOKENS = { bot: 'xoxb-1111-secret-bot-token-AAAA', app: 'xapp-1-secret-app-token-BBBB' };
+const USER_TOKEN = 'xoxp-2222-secret-user-token-CCCC';
 const REPO = '/repos/orchestra';
 const CHAN = 'C0CHANNEL1';
 /** The owner's direct conversation with the bot (`conversations.list`); any other direct conversation is someone else's. */
@@ -35,6 +38,8 @@ interface Harness {
   stderr: string[];
   health: SlackBotHealth[];
   demandes: number[];
+  /** Every call the Slack process made to main: route and body. */
+  toMain: string[];
   dir: string;
   settings: SlackBotSettings;
   child: ChildProcess;
@@ -44,11 +49,12 @@ interface Harness {
 
 const here = path.dirname(new URL(import.meta.url).pathname);
 
-async function harness(opts: { settings?: Partial<SlackBotSettings>; tokens?: { bot?: string; app?: string }; spawnResult?: () => { ok: boolean; id?: string; error?: string }; answer?: (i: { text: string }) => { handled: boolean } } = {}): Promise<Harness> {
+async function harness(opts: { ims?: { id: string; user: string }[]; settings?: Partial<SlackBotSettings>; tokens?: { bot?: string; app?: string; user?: string }; spawnResult?: () => { ok: boolean; id?: string; error?: string }; answer?: (i: { text: string }) => { handled: boolean } } = {}): Promise<Harness> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slack-bot-test-'));
   configureFilLie(path.join(dir, 'fil-lie.json'));
-  const fake = await startFakeSlack(TOKENS);
+  const fake = await startFakeSlack({ ...TOKENS, user: USER_TOKEN });
   fake.setIms([{ id: 'D0COLLEAG1', user: COLLEAGUE }, { id: DM, user: OWNER }]);
+  if (opts.ims) fake.setUserIms(opts.ims, OWNER); // before the process asks whose token it holds
   const settings: SlackBotSettings = { enabled: true, slackUserId: OWNER, defaultRepo: REPO, ...opts.settings };
   const spawns: Harness['spawns'] = [];
   const sends: Harness['sends'] = [];
@@ -94,9 +100,10 @@ async function harness(opts: { settings?: Partial<SlackBotSettings>; tokens?: { 
   child.stdout!.on('data', (c: string) => stderr.push(c));
   const channel = child.stdio[3] as unknown as Parameters<typeof serveRpc>[0];
   (channel as unknown as { on(e: 'error', cb: () => void): void }).on('error', () => {});
-  serveRpc(channel, routes.handlers);
+  const toMain: string[] = [];
+  serveRpc(channel, { ...routes.handlers, call: (route, body) => (toMain.push(`${route} ${JSON.stringify(body)}`), routes.handlers.call(route, body)) });
   return {
-    fake, routes, spawns, sends, states, unarchives, logs, stderr, health, demandes, dir, settings, child,
+    toMain, fake, routes, spawns, sends, states, unarchives, logs, stderr, health, demandes, dir, settings, child,
     exited: () => done,
     async stop() {
       child.stdin!.end();
@@ -905,6 +912,29 @@ test('#814 a colleague never continues a fil lié: nothing is unarchived, sent o
     await new Promise((r) => setTimeout(r, 400));
     assert.deepEqual([h.unarchives, h.sends, h.spawns.length], [[], [], 1]);
   } finally {
+    await h.stop();
+  }
+});
+
+// #1082 must-fail arms (mutants private-non-awaited-sent / private-user-token-posts).
+test('#1082: a direct message no écoute awaits never reaches main; the user token cannot post', async () => {
+  const h = await harness({ tokens: { ...TOKENS, user: USER_TOKEN }, ims: [{ id: 'D0ALICE001', user: 'U0ALICE01' }, { id: 'D0OTHER001', user: COLLEAGUE }] });
+  try {
+    configureSlackEcoutes(path.join(h.dir, 'ecoutes.json'));
+    h.states.set('ws-dm', 'live');
+    openSlackEcoute({ workspaceId: 'ws-dm', team: 'T0TEAM', channel: CHAN, threadTs: '1700000000.000100', awaited: [{ id: 'U0ALICE01', name: 'alice' }], link: `https://team.slack.com/archives/${CHAN}/p1700000000000100` });
+    await connected(h);
+    await h.fake.deliver(h.fake.dm({ user: COLLEAGUE, channel: 'D0OTHER001', text: 'not for Orchestra', ts: '1700000001.000100' }));
+    await h.fake.deliver(h.fake.dm({ user: 'U0ALICE01', channel: 'D0ALICE001', text: 'the awaited answer', ts: '1700000002.000100' }));
+    await h.fake.waitFor(() => h.toMain.some((l) => l.startsWith('/slack/ecoute ') && l.includes('the awaited answer')), 10_000, 'the awaited message to reach main');
+    assert.deepEqual(h.toMain.filter((l) => l.includes('not for Orchestra') || l.includes('D0OTHER001')), []);
+    assert.doesNotMatch(h.stderr.join(''), /not for Orchestra|xoxp-/);
+
+    const api = createSlackApi({ botToken: TOKENS.bot, appToken: TOKENS.app, userToken: USER_TOKEN, base: h.fake.apiBase });
+    assert.deepEqual(await api.call('chat.postMessage', { channel: 'D0ALICE001', text: 'x' }, { token: 'user' }), { ok: false, error: 'user_token_is_read_only' });
+    assert.deepEqual(h.fake.calls.filter((c) => /^(chat|reactions)\./.test(c.method) && c.body.channel !== CHAN), []);
+  } finally {
+    configureSlackEcoutes(null);
     await h.stop();
   }
 });

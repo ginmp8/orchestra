@@ -233,7 +233,7 @@ ask_matching() {
 
 run_wizard() {
 
-TOTAL_STAGES=6
+TOTAL_STAGES=7
 
 banner "Orchestra · Slack bot"
 
@@ -246,6 +246,7 @@ note "manifest: $MANIFEST"
 pause "Press Enter to begin."
 
 stage "Create the Slack app from the manifest"
+warn "UPDATING an existing app: update Orchestra FIRST. The manifest subscribes to your direct messages; an Orchestra older than manifest v8 would start a workspace at each message you write to a colleague."
 if copy_manifest; then say "The manifest is on your clipboard."; else say "No clipboard tool found: the manifest is printed below, copy it."; cat "$MANIFEST"; fi
 open_url "https://api.slack.com/apps?new_app=1"
 step "Click 'Create New App' → 'From a manifest'."
@@ -259,7 +260,14 @@ step "Still on 'Install App': copy the 'Bot User OAuth Token' (starts xoxb-)."
 note "Updating an app installed before manifest v7: 'App Manifest' → paste the new manifest → Save → 'Install App' → 'Reinstall to Workspace'."
 note "v6 adds channels:join: the bot joins a public channel by itself when an agent listens there. Until then such a command is refused and names the permission."
 note "v7 adds channels:read and groups:read: the app's écoute views show the channel name instead of its id."
+note "v8 adds a read-only user token (im:history, im:read) and the event message.im on behalf of you: an écoute then hears an awaited person who answers you in a direct message. Reinstall only once Orchestra itself is up to date."
 ask_matching BOT_TOKEN "Paste the bot token (hidden, checked here, NOT saved):" '^xoxb-[A-Za-z0-9-]{10,}$' "a bot token (xoxb-…)" secret
+
+stage "Copy your user token (optional: direct messages)"
+say "With it, an agent that awaits someone also wakes when they answer YOU in a direct message. Without it, écoutes hear channels only."
+note "It can only read your direct messages (scopes im:history, im:read): posting with it is refused by Slack. Everything from someone nobody awaits is dropped at once."
+step "Still on 'Install App': copy the 'User OAuth Token' (starts xoxp-). Press Enter on an empty line to skip."
+ask_matching USER_TOKEN "Paste the user token (hidden, checked here, NOT saved):" '^(xoxp-[A-Za-z0-9-]{10,})?$' "a user token (xoxp-…)" secret
 
 stage "Create the app-level token"
 step "Left menu 'Basic Information' → scroll to 'App-Level Tokens' → 'Generate Token and Scopes'."
@@ -280,10 +288,10 @@ step "In Slack: click your profile picture → Profile → ⋮ (More) → 'Copy 
 ask_matching SLACK_USER_ID "Paste your member id:" '^[UW][A-Z0-9]{2,31}$' "a Slack member id (U…)"
 say "Now, in Orchestra:"
 step "In Orchestra's sidebar header, click the speech-bubble icon: the Bot Slack dialog."
-step "Fill 'Your Slack user id' ($SLACK_USER_ID), pick the 'Default repo', paste the bot token and the app-level token (Save each: they go to the keyring), then tick 'Bot slack on'."
+step "Fill 'Your Slack user id' ($SLACK_USER_ID), pick the 'Default repo', paste the bot token, the app-level token and, if you took it, the user token (Save each: they go to the keyring), then tick 'Bot slack on'."
 step "The line under the switch must read 'Connected to Slack'. Then mention the bot in the channel: the 'Last demande' line shows the time."
 note "Anything but 'Connected' shows its reason there (revoked token, no network, wrong token…)."
-unset BOT_TOKEN APP_TOKEN
+unset BOT_TOKEN APP_TOKEN USER_TOKEN
 
 finish
 }

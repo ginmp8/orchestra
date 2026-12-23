@@ -40,6 +40,8 @@ import { sdkAnswerAskUserQuestion, sdkAnswerPermission, sdkLiveAnswerables, sdkP
 import {
   patchSlackBotSettings,
   redactSlackTokens,
+  SLACK_DM_NO_TOKEN,
+  type SlackDmCoverage,
   type SlackBotHealth,
   type SlackBotSetResult,
   type SlackBotSettings,
@@ -99,6 +101,11 @@ let backoffMs = 1000;
 let retryTimer: NodeJS.Timeout | null = null;
 let keyringTimer: NodeJS.Timeout | null = null;
 let quitting = false;
+/** #1082: what the running Slack process says of the owner's direct messages; `userTokenStored` answers while it has said nothing. */
+let dmReported: SlackDmCoverage | null = null;
+let userTokenStored: boolean | undefined;
+const noUserToken: SlackDmCoverage = { covered: false, reason: SLACK_DM_NO_TOKEN };
+const dmCoverage = (stored = userTokenStored): SlackDmCoverage => dmReported ?? (stored === false ? noUserToken : { covered: true });
 let untap: (() => void) | null = null;
 let routes: SlackRoutes | null = null;
 
@@ -232,6 +239,7 @@ function registerSlackEcoute(): void {
       return check;
     },
     listUsers: async (bots) => (await askSlackProcess('list-users', { bots }, 90_000)) as SlackDirectoryUser[],
+    directMessages: async () => dmCoverage((await slackTokensSet()).user),
   });
   slackEcouteViews(); // #1079: pushes on every store change from boot
 }
@@ -268,6 +276,10 @@ function getRoutes(): SlackRoutes {
     onDemande: (at) => demandeListener?.(at),
     answerFromSlack: (i) => (answerPort ? answerPort(i) : getQuestions().answerFromSlack(i)),
     turnInput: sdkLastTurnInput, // #1075: read while the `turn-end` is broadcast, before the next queued turn starts
+    setDmCoverage: (c) => {
+      dmReported = c;
+      healthChanged();
+    },
     featureHome: orchestraHome, // #1047
     workspaceName: (id) => {
       const ws = store.getWorkspace(id);
@@ -283,6 +295,7 @@ let ecouteViews: SlackEcouteViews | null = null;
 export function slackEcouteViews(): SlackEcouteViews {
   ecouteViews ??= createSlackEcouteViews({
     down: () => slackBotView().health.state !== 'connected',
+    directMessages: () => dmCoverage().covered,
     channelName: async (channel) => {
       const name = await askSlackProcess('channel-name', { channel });
       return typeof name === 'string' ? name : undefined;
@@ -318,6 +331,7 @@ function stopChild(): void {
   }
   const c = child;
   child = null;
+  dmReported = null;
   if (c && c.exitCode === null && c.signalCode === null) {
     log.info(`stopping slack process (pid=${c.pid})`);
     c.stdin?.end();
@@ -347,6 +361,7 @@ function startChild(): void {
     serveRpc(channel, getRoutes().handlers, (e) => log.warn('slack channel error', e));
   }
   child = c;
+  dmReported = null;
   reported = { state: 'disconnected', reason: 'connexion en cours' };
   healthChanged();
   log.info(`slack process starting (pid=${c.pid})`);
@@ -395,6 +410,8 @@ async function reconcile(resetBackoff = true): Promise<void> {
       getQuestions().onAgentEvent(String(args[0]), args[1] as AgentEvent);
     });
     // #844: « stored » is not « usable » — under a locked keyring (a daemon started before any login) the ciphertext exists but does not decrypt.
+    userTokenStored = (await slackTokensSet()).user; // #1082: said even when the process cannot start
+    healthChanged();
     const [stored, dec] = await Promise.all([slackTokensSet(), getSlackTokens()]);
     if (quitting) return; // a stop that landed during the keyring read: never spawn behind it (#844)
     const verdict = slackTokenVerdict({ stored, usable: { bot: !!dec.bot, app: !!dec.app } });
@@ -448,7 +465,8 @@ export function slackBotView(): SlackBotView {
 }
 
 export async function slackBotSettingsView(): Promise<SlackBotSettingsView> {
-  return { ...slackBotView(), tokens: await slackTokensSet(), lastDemandeAt: readLastDemandeIn(slackDir()) };
+  const tokens = await slackTokensSet();
+  return { ...slackBotView(), tokens, directMessages: dmCoverage(tokens.user), lastDemandeAt: readLastDemandeIn(slackDir()) };
 }
 
 export async function setSlackBotSettings(patch: Partial<SlackBotSettings>): Promise<SlackBotSetResult> {
@@ -465,7 +483,9 @@ export async function setSlackBotSettings(patch: Partial<SlackBotSettings>): Pro
 /** A token pasted in Settings: stored in the keyring (never store.json), the process restarted so it reads the new one. */
 export async function setSlackBotToken(kind: SlackTokenKind, token: string): Promise<SlackBotSetResult> {
   const t = token.trim();
-  if (t && !(kind === 'bot' ? /^xoxb-/ : /^xapp-/).test(t)) return { ok: false, error: kind === 'bot' ? 'the bot token starts with xoxb-' : 'the app-level token starts with xapp-', view: await slackBotSettingsView() };
+  const shape = { bot: [/^xoxb-/, 'the bot token starts with xoxb-'], app: [/^xapp-/, 'the app-level token starts with xapp-'], user: [/^xoxp-/, 'the user token starts with xoxp-'] } as const;
+  if (!Object.hasOwn(shape, kind)) return { ok: false, error: 'the token kind is bot, app or user', view: await slackBotSettingsView() };
+  if (t && !shape[kind][0].test(t)) return { ok: false, error: shape[kind][1], view: await slackBotSettingsView() };
   try {
     await setSlackToken(kind, t);
   } catch (err) {

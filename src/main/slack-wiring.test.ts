@@ -28,8 +28,8 @@ test('the Slack process gets an allowlisted env (no token, no API key) and nothi
 test('feature off by default; the tokens are in the keyring file, never store.json or the settings view', () => {
   const store = code('src/main/store.ts');
   assert.match(store, /getSlackBotSettings\(\): SlackBotSettings \{\s*return normalizeSlackBotSettings\(this\.data\.slackBot\);/);
-  assert.match(code('src/main/secrets.ts'), /slackTokens\?: Partial<Record<'bot' \| 'app', StoredSecret>>/);
-  assert.doesNotMatch(code('src/shared/slack-bot.ts'), /botToken|appToken/);
+  assert.match(code('src/main/secrets.ts'), /slackTokens\?: Partial<Record<'bot' \| 'app' \| 'user', StoredSecret>>/);
+  assert.doesNotMatch(code('src/shared/slack-bot.ts'), /botToken|appToken|userToken:/);
 });
 
 test('boot + quit + build wiring', () => {
