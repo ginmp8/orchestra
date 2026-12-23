@@ -184,10 +184,17 @@ export function pinAdvancesGate(ws: NamingFields, pin: RenamePin): boolean {
 export function pinFields(
   ws: NamingFields,
   pin: RenamePin,
-): Partial<Pick<Workspace, 'branchManuallySet' | 'autoRenameCount' | 'namedByParent'>> {
+): Partial<Pick<Workspace, 'branchManuallySet' | 'autoRenameCount' | 'namedByParent' | 'namedByRename'>> {
   return {
     branchManuallySet: pin.manual || ws.branchManuallySet,
     ...(pin.bumpAutoCount ? { autoRenameCount: (ws.autoRenameCount ?? 0) + 1 } : {}),
     ...(pin.namedByParent ? { namedByParent: pin.namedByParent } : {}),
+    // #350: a namer a RENAME set is not a spawn mark ({@link namedAtSpawn}).
+    ...(pin.namedByParent && !ws.namedByParent ? { namedByRename: true } : {}),
   };
+}
+
+/** Was the namer set by the SPAWN (not by a later parent rename)? */
+export function namedAtSpawn(ws: Pick<Workspace, 'namedByParent' | 'namedByRename'>): boolean {
+  return !!ws.namedByParent && !ws.namedByRename;
 }

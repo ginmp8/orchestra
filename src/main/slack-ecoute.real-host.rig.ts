@@ -513,3 +513,223 @@ test("10. must-fail arms: a non-awaited author does not wake, a closed écoute d
   assert.deepEqual(fake.reactionsOn(CHAN, ts), ['eyes']);
   assert.equal(posted(), before_, 'no automatic text to the colleague, no reply');
 });
+
+// ---------- #1076: the whole channel, the bot joining, awaited bots, adding a person ----------
+
+const PUBLIC = 'C0PUBLIC01';
+const DEPLOYER = 'U0DEPLOY01';
+/** Slack timestamps grow with time, across channels and threads. */
+let clock = 1_800_000_000;
+const at = (): string => `${++clock}.000300`;
+const channelLink = (channel = CHAN): string => `https://team.slack.com/archives/${channel}`;
+/** A message of a channel: top level, or in the thread `t`. */
+const heard = (user: string, text: string, ts: string, t?: { ts: string }, channel = CHAN, extra?: Record<string, unknown>): Promise<void> =>
+  fake.deliver(fake.channelMessage({ user, channel, text, ts, ...(t ? { threadTs: t.ts } : {}), ...(extra ? { extra } : {}) }));
+const texts = (ws: { id: string }): string[] => turnsOf(ws.id).flatMap((x) => parseSlackEcoutePrompt(x.text)?.map((m) => m.text) ?? []);
+async function openWhole(ws: { id: string; key: string }, link: string, ...people: string[]): Promise<string> {
+  const r = await cli(ws, ['slack', 'open', link, '--whole-channel', ...people.flatMap((p) => ['--await', p])]);
+  assert.equal(r.code, 0, r.err || r.out);
+  return /^listening (\S+)/.exec(r.out)![1];
+}
+const closeAll = async (...wss: { id: string; key: string }[]): Promise<void> => {
+  for (const ws of wss) for (const id of openOnes(ws)) assert.equal((await cli(ws, ['slack', 'close', id])).code, 0);
+};
+const calls = (method: string): unknown[] => fake.calls.filter((c) => c.method === method).map((c) => c.body.channel);
+
+test('W1. whole-channel listening is explicit; a thread link alone listens to the thread only', async () => {
+  const w = await workspace('thread-only');
+  const t = thread();
+  await open(w, t.link, 'Alice');
+  assert.equal(ecoutes.listSlackEcoutes(w.id)[0].threadTs, t.ts);
+  const other = { ts: at() };
+  const [top, elsewhere, inside] = [at(), at(), at()];
+  await heard(ALICE, 'top level', top);
+  await heard(ALICE, 'another thread', elsewhere, other);
+  await heard(ALICE, 'in the thread', inside, t);
+  await until(() => turnsOf(w.id).length === 1, 'the thread wake');
+  await sleep(400);
+  assert.deepEqual(texts(w), ['in the thread']);
+  assert.deepEqual([fake.reactionsOn(CHAN, top), fake.reactionsOn(CHAN, elsewhere)], [[], []]);
+  await closeAll(w);
+  // a channel link is not guessed into a whole-channel écoute: the flag says it
+  const bare = await cli(w, ['slack', 'open', channelLink(), '--await', 'Alice']);
+  assert.notEqual(bare.code, 0);
+  assert.match(bare.err, /--whole-channel/);
+  assert.deepEqual(openOnes(w), []);
+  // with the flag, a message link stands for its channel
+  await openWhole(w, t.link, 'Alice');
+  assert.deepEqual(ecoutes.listSlackEcoutes(w.id).map((e) => [e.channel, e.threadTs, e.link]), [[CHAN, undefined, channelLink()]]);
+  assert.match((await cli(w, ['slack', 'list'])).out, /\(whole channel\)/);
+  await closeAll(w);
+});
+
+test('W2. in a whole-channel écoute an awaited author wakes the agent from the top level and from any thread of that channel', async () => {
+  const w = await workspace('whole');
+  await openWhole(w, channelLink(), 'Alice');
+  const [one, two] = [{ ts: at() }, { ts: at() }];
+  const sent = [['top level', undefined], ['in one thread', one], ['in another', two]] as const;
+  const stamps: string[] = [];
+  for (const [i, [text, t]] of sent.entries()) {
+    stamps.push(at());
+    await heard(ALICE, text, stamps[i], t);
+    await until(() => turnsOf(w.id).length === i + 1, `the wake for ${text}`);
+  }
+  assert.deepEqual(texts(w), ['top level', 'in one thread', 'in another']);
+  // the agent can tell where each was said: the message's own link
+  const places = turnsOf(w.id).map((x) => parseSlackEcoutePrompt(x.text)![0].place);
+  assert.equal(places[0], `channel ${CHAN}, top level, ${channelLink()}/p${stamps[0].replace('.', '')}`);
+  assert.equal(places[2], `channel ${CHAN}, in a thread, ${channelLink()}/p${stamps[2].replace('.', '')}?thread_ts=${two.ts}&cid=${CHAN}`);
+  await heard(STRANGER, 'not awaited', at());
+  await heard(ALICE, 'another channel', at(), undefined, 'C0OTHER001');
+  await sleep(500);
+  assert.equal(turnsOf(w.id).length, 3);
+  // a thread écoute on top of it: one message, one turn, both écoutes marked
+  const t = thread();
+  t.ts = at();
+  await open(w, `${channelLink()}/p${t.ts.replace('.', '')}`, 'Alice');
+  const both = at();
+  await heard(ALICE, 'heard twice over', both, t);
+  await until(() => turnsOf(w.id).length === 4, 'the one wake');
+  await until(() => ecoutes.listSlackEcoutes(w.id).every((e) => e.lastDeliveredTs === both), 'both marked');
+  await sleep(400);
+  assert.equal(turnsOf(w.id).length, 4);
+  assert.equal(parseSlackEcoutePrompt(turnsOf(w.id)[3].text)!.length, 1);
+  await closeAll(w);
+});
+
+test('W3. opening an écoute in a public channel where the bot is absent makes it join, then listens', async () => {
+  const w = await workspace('joiner');
+  fake.setChannel(PUBLIC, { member: false });
+  const typo = await cli(w, ['slack', 'open', channelLink(PUBLIC), '--whole-channel', '--await', 'alic']);
+  assert.match(typo.err, /no Slack person/);
+  assert.deepEqual(calls('conversations.join'), [], 'a mistyped name joins nothing');
+  await openWhole(w, channelLink(PUBLIC), 'Alice');
+  assert.deepEqual(calls('conversations.join'), [PUBLIC]);
+  await heard(ALICE, 'found the key', at(), undefined, PUBLIC);
+  await until(() => turnsOf(w.id).length === 1, 'the wake');
+  // a thread link does the same
+  fake.setChannel(PUBLIC, { member: false });
+  const t = thread(PUBLIC);
+  await open(w, t.link, 'Alice');
+  assert.deepEqual(calls('conversations.join'), [PUBLIC, PUBLIC]);
+  await closeAll(w);
+});
+
+test('W4. in a private channel without the bot nothing is recorded and the refusal gives the invitation to type', async () => {
+  const w = await workspace('outside');
+  fake.setChannel(PRIVATE, { private: true, member: false });
+  for (const argv of [[channelLink(PRIVATE), '--whole-channel'], [thread(PRIVATE).link]]) {
+    const r = await cli(w, ['slack', 'open', ...argv, '--await', 'Alice']);
+    assert.notEqual(r.code, 0);
+    assert.match(r.err, /\/invite @Orchestra/);
+  }
+  assert.deepEqual(openOnes(w), []);
+  assert.ok(!calls('conversations.join').includes(PRIVATE));
+  const file = path.join(process.env.ORCHESTRA_HOME!, 'slack', 'ecoutes.json');
+  assert.ok(!(fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes(w.id)));
+});
+
+test("W5. an awaited bot's message wakes the agent (« deployment finished »)", async () => {
+  fake.setUsers([
+    { id: ALICE, name: 'alice.martin', profile: { display_name: 'Alice' } },
+    { id: BOB, name: 'bob.durand', profile: { display_name: 'Bob' } },
+    { id: DEPLOYER, name: 'deploybot', real_name: 'Deploy Bot', profile: { bot_id: 'B0DEPLOY01' } },
+  ]);
+  fake.setBots([{ id: 'B0HOOK0001', name: 'CI hook' }, { id: 'B0DEPLOY01', name: 'Deploy Bot', user_id: DEPLOYER }]);
+  const app = await workspace('awaits-app');
+  const hook = await workspace('awaits-hook');
+  const byId = await workspace('awaits-app-by-bot-id');
+  await openWhole(app, channelLink(), 'Deploy Bot');
+  await openWhole(hook, channelLink(), 'B0HOOK0001');
+  await openWhole(byId, channelLink(), 'B0DEPLOY01');
+  assert.deepEqual(ecoutes.listSlackEcoutes(hook.id)[0].awaited, [{ id: 'B0HOOK0001', name: 'CI hook' }]);
+  assert.match((await cli(app, ['slack', 'open', channelLink(), '--whole-channel', '--await', 'B0NOSUCH01'])).err, /has the id B0NOSUCH01/);
+  // an app's bot posts with its user and its bot id
+  await heard(DEPLOYER, 'deployment finished', at(), undefined, CHAN, { bot_id: 'B0DEPLOY01' });
+  await until(() => turnsOf(app.id).length === 1 && turnsOf(byId.id).length === 1, 'the app bot wake');
+  assert.deepEqual([texts(app), texts(byId)], [['deployment finished'], ['deployment finished']]);
+  // the same app posting under a custom name: its event carries the bot id only
+  await fake.deliver({ team_id: TEAM, type: 'event_callback', event: { type: 'message', subtype: 'bot_message', bot_id: 'B0DEPLOY01', username: 'Release', channel: CHAN, channel_type: 'channel', ts: at(), text: 'deployment finished again' } });
+  await until(() => turnsOf(app.id).length === 2 && turnsOf(byId.id).length === 2, 'the custom-name bot wake');
+  // an incoming webhook has no user, and says it in blocks
+  await fake.deliver({ team_id: TEAM, type: 'event_callback', event: { type: 'message', subtype: 'bot_message', bot_id: 'B0HOOK0001', channel: CHAN, channel_type: 'channel', ts: at(), text: '', blocks: [{ type: 'section', text: { type: 'mrkdwn', text: 'deployment finished' } }] } });
+  await until(() => turnsOf(hook.id).length === 1, 'the webhook wake');
+  assert.deepEqual(parseSlackEcoutePrompt(turnsOf(hook.id)[0].text)!.map((m) => [m.author, m.text]), [['CI hook', 'deployment finished']]);
+  await sleep(400);
+  assert.deepEqual([turnsOf(app.id).length, turnsOf(hook.id).length, turnsOf(byId.id).length], [2, 1, 2]);
+  await closeAll(app, hook, byId);
+});
+
+test('W6. a person can be added to an open écoute without losing or repeating a message', async () => {
+  const w = await workspace('handover');
+  const intruder = await workspace('intruder');
+  const t = thread();
+  const id = await open(w, t.link, 'Alice');
+  const first = at();
+  await heard(ALICE, 'first', first, t);
+  await until(() => turnsOf(w.id).length === 1, 'the first wake');
+  await until(() => ecoutes.listSlackEcoutes(w.id)[0].lastDeliveredTs === first, 'delivered');
+  holding.add(w.id);
+  await sdk.sdkSend(w.id, 'a long job', undefined, undefined, undefined, false, false, 'human');
+  await until(() => turnsOf(w.id).length === 2, 'the running turn');
+  await heard(BOB, 'before being awaited', at(), t);
+  const queued = at();
+  await heard(ALICE, 'I hand over to Bob', queued, t);
+  await until(() => fake.reactionsOn(CHAN, queued).join() === 'eyes', 'taken');
+  assert.notEqual((await cli(intruder, ['slack', 'add', id, '--await', 'Bob'])).code, 0, "another workspace's écoute");
+  const added = await cli(w, ['slack', 'add', id, '--await', 'Bob', '--await', 'Alice']);
+  assert.equal(added.code, 0, added.err);
+  const record = ecoutes.listSlackEcoutes(w.id)[0];
+  assert.deepEqual([record.id, record.threadTs, record.lastDeliveredTs, record.awaited.map((a) => a.name)], [id, t.ts, first, ['Alice', 'Bob']]);
+  await heard(BOB, 'taking it from here', at(), t);
+  holding.delete(w.id);
+  finish(w.id);
+  await until(() => turnsOf(w.id).length === 3, 'the next turn');
+  await heard(ALICE, 'first', first, t); // redelivered
+  await sleep(600);
+  assert.equal(turnsOf(w.id).length, 3);
+  assert.deepEqual(texts(w), ['first', 'I hand over to Bob', 'taking it from here']);
+  await closeAll(w);
+});
+
+test('W7. the manifest, its tables and the wizard carry the new permission; a missing permission is reported as such', async () => {
+  const { SLACK_METHOD_SCOPES, SLACK_MANIFEST_VERSION } = await import('../shared/slack-manifest.ts');
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'docs/slack/app-manifest.json'), 'utf8')) as { oauth_config: { scopes: { bot: string[] } } };
+  const granted = manifest.oauth_config.scopes.bot;
+  const w = await workspace('old-app');
+  fake.setChannel(PUBLIC, { member: false });
+  fake.setMissingScope('conversations.join', 'channels:join');
+  const before_ = fake.calls.length;
+  const r = await cli(w, ['slack', 'open', channelLink(PUBLIC), '--whole-channel', '--await', 'Alice']);
+  assert.notEqual(r.code, 0);
+  assert.match(r.err, /lacks `channels:join`.*reinstall/s);
+  assert.doesNotMatch(r.err, /invite/);
+  assert.deepEqual(openOnes(w), []);
+  // every method the Slack process called for that command is declared, and its scope granted
+  for (const { method } of fake.calls.slice(before_)) {
+    if (method.startsWith('apps.')) continue;
+    assert.ok(method in SLACK_METHOD_SCOPES, method);
+    for (const scope of SLACK_METHOD_SCOPES[method]) assert.ok(granted.includes(scope), `${method} needs ${scope}`);
+  }
+  for (const method of ['conversations.join', 'bots.info']) assert.ok(method in SLACK_METHOD_SCOPES, method);
+  assert.ok(granted.includes('channels:join'));
+  assert.equal(SLACK_MANIFEST_VERSION, 6);
+  assert.match(fs.readFileSync(path.join(ROOT, 'scripts/slack-bot-wizard.sh'), 'utf8'), /v6 adds channels:join/);
+});
+
+test('W8. must-fail arms: a thread écoute is not woken by the rest of the channel; no écoute is recorded in a place the bot cannot read', async () => {
+  const w = await workspace('w-arms');
+  const t = thread();
+  await open(w, t.link, 'Alice');
+  await heard(ALICE, 'top level', at());
+  await heard(ALICE, 'another thread', at(), { ts: at() });
+  await heard(ALICE, 'the thread', at(), t);
+  await until(() => turnsOf(w.id).length >= 1, 'the sentinel');
+  await sleep(500);
+  assert.deepEqual(texts(w), ['the thread']);
+  await closeAll(w);
+  const blind = await workspace('w-blind');
+  fake.setChannel(PRIVATE, { private: true, member: false });
+  await cli(blind, ['slack', 'open', channelLink(PRIVATE), '--whole-channel', '--await', 'Alice']);
+  assert.deepEqual(openOnes(blind), []);
+});

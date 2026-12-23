@@ -66,6 +66,10 @@ export function setVeilleReliquatPort(p: VeilleReliquatPort | null): void {
   veillePort = p;
 }
 
+/** The registered port: the Congé (#350) waits for Reliquats under this same rule. */
+export const veilleReliquatPort = (): VeilleReliquatPort | null => veillePort;
+export const veilleAdmissionHeld = (): boolean => isAdmissionHolding(getMemoryGuardSnapshot());
+
 let timer: ReturnType<typeof setInterval> | null = null;
 let unsubscribeGuard: (() => void) | null = null;
 

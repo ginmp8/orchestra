@@ -102,6 +102,9 @@
   "scripts/fanout-approval-carry-mutants.mjs": {
    "check": "own"
   },
+  "scripts/conge-mutants.mjs": {
+   "check": "own"
+  },
   "scripts/fanout-run-end-mutants.mjs": {
    "check": "own"
   },

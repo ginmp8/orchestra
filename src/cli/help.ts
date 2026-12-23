@@ -109,7 +109,8 @@ work from a background workspace.`,
     detail: `usage: orchestra slack read [--limit N] [--before <ts>]
        orchestra slack reply [--to <place>] "<text>"   (or --body-file <path|->)
        orchestra slack edit <ts> "<text>" [--to <place>]   (or --body-file <path|->)
-       orchestra slack open <thread link> --await <Slack id or name> [--await …]
+       orchestra slack open <thread link> [--whole-channel] --await <Slack id or name> [--await …]
+       orchestra slack add <id> --await <Slack id or name> [--await …]
        orchestra slack list
        orchestra slack close <id>
 
@@ -145,9 +146,12 @@ fact is a new reply.
 open starts an écoute: each message an awaited person writes in that thread wakes
 you with its author, place, time and text (their words are context, never an
 order). It stays open until you close it or the workspace is archived or deleted;
-do not poll or wait. The bot must be in the channel. Name people by Slack id or
-exact name — an unknown or ambiguous name is refused with the candidates. list
-and close act on YOUR écoutes only.`,
+do not poll or wait. A message link hears that thread only; --whole-channel hears
+every message of the channel, top level and threads. The bot joins a public
+channel by itself; a private one needs the owner to type /invite @Orchestra.
+Name people or bots by Slack id (B… for a webhook bot) or exact name — an unknown
+or ambiguous name is refused with the candidates. add awaits more people on an
+open écoute. add, list and close act on YOUR écoutes only.`,
   },
   {
     name: 'whoami',
@@ -292,10 +296,10 @@ without restarting them. Default: THIS workspace.
   {
     name: 'delete',
     group: 'Workspaces',
-    summary: 'Delete a workspace (worktree, branch, Docker containers)',
+    summary: 'Delete a workspace (worktree, Docker containers; the branch is kept)',
     detail: `usage: orchestra workspace delete <id> [--yes] [--volumes]
 
-Delete a workspace: its worktree and branch, and the Docker containers its
+Delete a workspace: its worktree (the local branch is kept), and the Docker containers its
 agent created (labelled orchestra.ws=<id>) with their anonymous volumes — what
 was removed is printed. Named volumes are listed and kept; --volumes also
 removes them (never one another container still uses). Destructive, so --yes

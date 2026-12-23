@@ -20,6 +20,7 @@ import {
   verifyLinearApiKey,
   getLinearKeySource,
 } from './linear';
+import { releaseByCaller } from './conge.ts';
 import {
   dispatchLinearRemoveRequest,
   refreshPinnedTickets,
@@ -324,6 +325,7 @@ export const METHOD_IPC_CHANNELS: Record<keyof ApiHandlerTable, string> = {
   createOrchestratorWorkspace: 'workspaces:createOrchestrator',
   archiveWorkspace: 'workspaces:archive',
   unarchiveWorkspace: 'workspaces:unarchive',
+  releaseWorkspace: 'workspaces:release',
   deleteWorkspace: 'workspaces:delete',
   deleteWorkspaces: 'workspaces:deleteMany',
   importToSandbox: 'workspaces:importToSandbox',
@@ -787,6 +789,12 @@ export const apiHandlers: ApiHandlerTable = {
   },
 
   unarchiveWorkspace: (id) => unarchiveWorkspace(id),
+
+  releaseWorkspace: async (id) => {
+    const r = await releaseByCaller(id, '');
+    if (!r.ok) throw new Error(r.reason);
+    return r.conge;
+  },
 
   deleteWorkspace: (id) => {
     sdkStopMany([id]);
