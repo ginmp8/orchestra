@@ -46,7 +46,7 @@ const git = (cwd: string, ...args: string[]): string =>
   execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' });
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
-async function until(what: string, probe: () => Promise<boolean> | boolean, ms = 15_000): Promise<void> {
+async function until(what: string, probe: () => Promise<boolean> | boolean, ms = Number(process.env.CONGE_UNTIL_MS) || 15_000): Promise<void> {
   const end = Date.now() + ms;
   while (!(await probe())) {
     if (Date.now() > end) assert.fail(`timed out waiting for: ${what}`);
@@ -222,10 +222,45 @@ test('a dispatch to a released, archived worker brings back that worker alone, a
   assert.equal(sent.exit, 0, sent.err);
   await until('impl-a back', async () => (await r.ws('impl-a')).archived !== true);
   assert.equal((await r.ws('impl-a')).conge?.outcome, 'cancelled');
-  assert.equal((await r.ws('impl-child')).archived, true, 'only the released worker comes back');
   await until('its Réveil', async () => (await r.call<Array<{ id: string }>>('wakes')).some((w) => w.id === r.made['impl-a']!.id));
+  await settle();
+  assert.equal((await r.ws('impl-child')).archived, true, 'only the released worker comes back');
   const got = await r.ran(['bus', 'check', '--run', r.made.lead!.id], 'impl-a');
   assert.match(got, /come back: fix the second bug/);
+
+  // archived along with its parent = released by the same Congé: its launcher's dispatch brings it back too
+  assert.equal((await r.ws('impl-child')).conge?.outcome, 'archived');
+  const again = await r.dispatch('impl-child', 'you too', 'impl-a');
+  assert.equal(again.exit, 0, again.err);
+  await until('impl-child back', async () => (await r.ws('impl-child')).archived !== true);
+});
+
+test('a dispatch given before the Congé and forwarded by a re-parent after it cancels nothing', { skip }, async () => {
+  const r = await rig([...TEAM, { name: 'lead2' }]);
+  await r.hook('impl-a', 'submit');
+  assert.equal((await r.dispatch('impl-a', 'unread when the worker moves')).exit, 0);
+  await sleep(20);
+  assert.equal((await r.released('impl-a')).outcome, 'pending');
+  await r.ran(['workspace', 'reparent', r.made['impl-a']!.id, '--parent', r.made.lead2!.id]);
+  await settle();
+  assert.equal((await r.ws('impl-a')).conge?.outcome, 'pending', 'the forwarded copy is the old dispatch');
+  await r.hook('impl-a', 'stop');
+  await r.archived('impl-a');
+});
+
+test('a Boucle workspace whose command runs holds its Congé', { skip }, async () => {
+  const r = await rig([...TEAM, { name: 'boucle-x', parent: 'lead', agent: true, noAgent: true }]);
+  const id = r.made['boucle-x']!.id;
+  const started = await r.call<{ ok: boolean; error?: string }>('noagentStart', { id });
+  assert.equal(started.ok, true, started.error);
+  try {
+    assert.equal((await r.released('boucle-x')).outcome, 'pending');
+    await settle();
+    await r.live('boucle-x');
+  } finally {
+    await r.call('noagentStop', { id });
+  }
+  await r.archived('boucle-x');
 });
 
 test('a paused run archives nothing until its Reprise', { skip }, async () => {
@@ -236,6 +271,13 @@ test('a paused run archives nothing until its Reprise', { skip }, async () => {
   await r.live('impl-a');
   await r.ran(['run', 'resume', r.made.lead!.id]);
   await r.archived('impl-a');
+
+  await r.ran(['run', 'pause', r.made.lead!.id, 'soft']);
+  assert.equal((await r.dispatch('impl-a', 'sent during the pause')).exit, 0);
+  await settle();
+  assert.equal((await r.ws('impl-a')).archived, true, 'a Pause freezes the return too');
+  await r.ran(['run', 'resume', r.made.lead!.id]);
+  await until('impl-a back after the Reprise', async () => (await r.ws('impl-a')).archived !== true);
 });
 
 test('each refusal exits non-zero with its reason', { skip }, async () => {
@@ -282,38 +324,72 @@ test('the Congé waits for a descendant in a turn', { skip }, async () => {
 test('a queued prompt, a background task, a Run terminal and a keeper mid-turn each hold the Congé', { skip }, async () => {
   const r = await rig();
   const id = r.made['impl-a']!.id;
-  await r.call('patch', { id, patch: { sdkPendingPrompts: ['next'] } });
-  await r.call('background', { id, on: true });
-  await r.call('terminals', { ids: [`${id}:run`] });
   const sockPath = await r.call<string>('keeperSocket', { id });
   mkdirSync(path.dirname(sockPath), { recursive: true });
   let probed = 0;
   const keeper = net.createServer((c) => c.on('data', () => (probed++, c.write(`${JSON.stringify({ t: 'helloAck', running: true, everStarted: true, turnInFlight: true, pid: 1 })}\n`))));
-  await new Promise<void>((ok) => keeper.listen(sockPath, ok));
+  const holds: Array<[on: () => Promise<unknown>, off: () => Promise<unknown>]> = [
+    [() => r.call('patch', { id, patch: { sdkPendingPrompts: ['next'] } }), () => r.call('patch', { id, patch: { sdkPendingPrompts: [] } })],
+    [() => r.call('background', { id, on: true }), () => r.call('background', { id, on: false })],
+    [() => r.call('terminals', { ids: [`${id}:run`] }), () => r.call('terminals', { ids: [] })],
+    [() => new Promise<void>((ok) => keeper.listen(sockPath, ok)), () => new Promise((ok) => keeper.close(ok))],
+  ];
   try {
+    await holds[0]![0]();
     assert.equal((await r.released('impl-a')).outcome, 'pending');
-    await settle();
-    await r.live('impl-a');
-    await r.call('patch', { id, patch: { sdkPendingPrompts: [] } });
-    await settle();
-    await r.live('impl-a');
-    await r.call('background', { id, on: false });
-    await settle();
-    await r.live('impl-a');
-    await r.call('terminals', { ids: [] });
-    await settle();
-    await r.live('impl-a');
+    // the next hold is raised before this one falls: each is, for a while, the ONLY one
+    for (let i = 0; i < holds.length; i++) {
+      await settle();
+      await r.live('impl-a');
+      await holds[i + 1]?.[0]();
+      await holds[i]![1]();
+    }
     assert.ok(probed > 0, 'the keeper was asked');
   } finally {
-    await new Promise((ok) => keeper.close(ok));
+    keeper.close(); // a failed assertion must not leave the runner waiting on an open server
     rmSync(sockPath, { force: true });
   }
   await r.archived('impl-a');
 });
 
+test('a descendant’s background task, Run terminal and Reliquat hold the Congé too', { skip }, async () => {
+  const r = await rig([...TEAM, { name: 'impl-child', parent: 'impl-a', agent: true }]);
+  const child = r.made['impl-child']!.id;
+  await r.call('reliquatWait', { min: 60 });
+  await r.call('background', { id: child, on: true });
+  assert.equal((await r.released('impl-a')).outcome, 'pending');
+  await settle();
+  await r.live('impl-a');
+  await r.call('terminals', { ids: [`${child}:run`] });
+  await r.call('background', { id: child, on: false });
+  await settle();
+  await r.live('impl-a');
+  await r.call('reliquats', { id: child });
+  await r.call('terminals', { ids: [] });
+  await settle();
+  await r.live('impl-a');
+  await r.call('reliquatWait', { min: 0.01 });
+  await r.archived('impl-a');
+  assert.deepEqual(await r.call('reliquatStops'), [child]);
+});
+
+test('a turn that starts while the sessions are being stopped keeps the worker live', { skip }, async () => {
+  const r = await rig();
+  await r.call('slowStop', { ms: 2000 });
+  const releasing = r.released('impl-a');
+  await until('the Congé given', async () => (await r.ws('impl-a')).conge?.outcome === 'pending');
+  await sleep(300); // the checks are done, the stop is running
+  await r.hook('impl-a', 'submit');
+  assert.equal((await releasing).outcome, 'pending');
+  await r.live('impl-a');
+  await r.call('slowStop', { ms: 0 });
+  await r.hook('impl-a', 'stop');
+  await r.archived('impl-a');
+});
+
 test('a live Reliquat is waited for under the Veille delay, then stopped', { skip }, async () => {
   const r = await rig();
-  await r.call('reliquats', { live: 1 });
+  await r.call('reliquats', { id: r.made['impl-a']!.id });
   await r.call('reliquatWait', { min: 60 });
   await r.hook('impl-a', 'submit');
   await r.hook('impl-a', 'stop');

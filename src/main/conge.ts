@@ -107,15 +107,16 @@ async function keeperInTurn(id: string): Promise<boolean> {
 async function holdOf(id: string): Promise<string | null> {
   const ws = store.getWorkspace(id);
   if (!ws) return 'gone';
+  // the archive covers the subtree: each member is judged, descendants included
   for (const w of [ws, ...liveDescendants(id, store.workspaces)]) {
     if (pauseRefusal(w, 'auto') !== null) return 'run paused';
     if (inTurn(w)) return `${w.id} is in a turn`;
     if (w.noAgent && noAgentRunner().running(w.id)) return `${w.id}'s command is running`;
     if (await keeperInTurn(w.id)) return `${w.id} is in a turn (keeper)`;
+    // the Veille never stops a member over a live background task or Run terminal: neither does a Congé
+    if (sdkHasBackgroundTasks(w.id)) return `${w.id} has a background task running`;
+    if (isRunning(`${w.id}:run`) || appTerminalLive(`${w.id}:run`)) return `${w.id}'s Run terminal is live`;
   }
-  // the Veille never stops a member over a live background task or Run terminal: neither does a Congé
-  if (sdkHasBackgroundTasks(id)) return 'a background task is running';
-  if (isRunning(`${id}:run`) || appTerminalLive(`${id}:run`)) return 'its Run terminal is live';
   return null;
 }
 
@@ -127,8 +128,9 @@ function stillFree(id: string): boolean {
   return [ws, ...liveDescendants(id, store.workspaces)].every((w) => !inTurn(w) && pauseRefusal(w, 'auto') === null);
 }
 
-/** The Veille's Reliquat rule, verbatim (`judgeVeille`): counted, waited for the Reliquat delay, then stopped and told. True = none left to wait for. */
-async function reliquatsSettled(id: string): Promise<boolean> {
+/** The Veille's Reliquat rule, verbatim (`judgeVeille`): counted, waited for the Reliquat delay, then stopped and told. True = none left to wait for.
+ *  `root` = the worker the Congé names; `id` = it, or a descendant the archive covers. */
+async function reliquatsSettled(root: string, id: string): Promise<boolean> {
   const ws = store.getWorkspace(id);
   if (!ws) return false;
   const now = Date.now();
@@ -150,7 +152,7 @@ async function reliquatsSettled(id: string): Promise<boolean> {
     {
       port: veilleReliquatPort(),
       strip: stripControl,
-      stillWanted: () => stillFree(id),
+      stillWanted: () => stillFree(root),
       info: (m) => clog.info(m),
       warn: (m, e) => clog.warn(m, e),
     },
@@ -169,12 +171,14 @@ async function step(id: string): Promise<void> {
   if (conge.outcome !== 'pending') return;
   const hold = await holdOf(id);
   if (hold) return void clog.debug(`Congé of ${id} waits: ${hold}`);
-  if (!(await reliquatsSettled(id))) return;
-  if (!stillFree(id)) return;
+  let settled = true;
+  for (const w of [ws, ...liveDescendants(id, store.workspaces)]) if (!(await reliquatsSettled(id, w.id))) settled = false;
+  if (!settled || !stillFree(id)) return;
   // archiveWorkspace leaves an unscoped member's session alone (api-handlers stops it first): do the same for the whole subtree
   for (const w of [ws, ...liveDescendants(id, store.workspaces)]) {
     await sdkStopIfLive(w.id).catch((e) => clog.warn(`session stop failed for ${w.id}`, e));
   }
+  if (!stillFree(id)) return; // the stops take seconds: a dispatch, a turn or a Pause may have arrived
   await archiveWorkspace(id, { byConge: true });
   clog.info(`${ws.branch} (${id}) archived on the Congé of ${conge.by}`);
 }

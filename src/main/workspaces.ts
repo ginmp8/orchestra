@@ -176,6 +176,7 @@ import { destroyPanel as destroyBrowserPanel } from './browser-panel';
 import type { Account, AgentImage, BrowserProfileId, CreateWorkspaceInput, RepoEntry, Workspace, WorkspaceStatus } from '../shared/types';
 import { isScratchLike } from '../shared/types';
 import { coordinates, coordinatorOf, coordinatorRoleOf, coordinatorSentinelWanted, isCoordinatorKind, isTopLevel, memberRunOf, roleOf, runIdOf, type RolePosition, COORDINATOR_HOOK_GATE, COORDINATOR_SENTINEL_FILE } from '../shared/run-position';
+import { isAgentSpawned } from '../shared/conge.ts';
 import { parseBtrfsDuSizes, parseDuSizes, type WorktreeSizes } from '../shared/worktree-sizes';
 
 const ORCHESTRA_ROOT = path.join(os.homedir(), '.orchestra', 'worktrees');
@@ -738,6 +739,15 @@ function collectWorkspaceTree(id: string): Workspace[] {
   return collected;
 }
 
+/** #350 — the Congé fields an archive writes. A pending Congé is carried out by a Congé's archive (`given` = the worker it names), cancelled
+ *  by any other; a spawned descendant archived along with `given` is released by the same Congé, so a `dispatch` still reaches it. */
+function congeAtArchive(ws: Workspace, given: Workspace | undefined): Partial<Pick<Workspace, 'conge' | 'congeBusSeq'>> {
+  const own = ws.conge;
+  if (given?.conge && own?.outcome !== 'pending' && isAgentSpawned(ws)) return { conge: { ...given.conge, outcome: 'archived' }, congeBusSeq: given.congeBusSeq };
+  if (!own) return {};
+  return { conge: own.outcome === 'pending' ? { ...own, outcome: given ? 'archived' : 'cancelled' } : own, congeBusSeq: ws.congeBusSeq };
+}
+
 /** Archive a workspace — and, when it is an orchestrator, its whole subtree.
  *  A child archived on its own stays archived independently; unarchiving the
  *  parent later brings back every descendant that was live at archive time
@@ -745,6 +755,8 @@ function collectWorkspaceTree(id: string): Workspace[] {
 export async function archiveWorkspace(id: string, opts: { byConge?: boolean } = {}): Promise<void> {
   const tree = collectWorkspaceTree(id);
   if (tree.length === 0) return;
+  // #350: the Congé being carried out — every spawned worker archived along with it is released by it too.
+  const given = opts.byConge ? store.getWorkspace(id) : undefined;
   for (const ws of tree) {
     if (ws.archived) continue;
     forgetWorkspaceProbes(ws.id);
@@ -772,14 +784,13 @@ export async function archiveWorkspace(id: string, opts: { byConge?: boolean } =
       await sdkStopIfLive(ws.id).catch((e) => log.warn(`archive: session stop failed for ${ws.id}`, e));
       await killKeeperIf(ws.id, keeperBefore, 'workspace-archived').catch((e) => log.warn(`archive: keeper kill failed for ${ws.id}`, e));
     });
-    const conge = store.getWorkspace(ws.id)?.conge; // read after the awaits above: a Congé given meanwhile is not lost
+    const fresh = store.getWorkspace(ws.id); // read after the awaits above: a Congé given meanwhile is not lost
     const updated: Workspace = {
       ...ws,
       archived: true,
       archivedAt: Date.now(),
       status: 'stopped',
-      // #350: a pending Congé is carried out by a Congé's archive (its own, or an ancestor's), cancelled by any other.
-      ...(conge ? { conge: conge.outcome === 'pending' ? { ...conge, outcome: opts.byConge ? ('archived' as const) : ('cancelled' as const) } : conge } : {}),
+      ...congeAtArchive(fresh ?? ws, given),
     };
     await store.upsertWorkspace(updated);
     closeRunsOf([ws.id]); // #437: the run this agent coordinates closes with it (every archived descendant's too — the loop covers the subtree)

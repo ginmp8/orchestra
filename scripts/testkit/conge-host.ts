@@ -17,6 +17,7 @@ import { startEventsSpool } from '../../src/main/events-spool';
 import { registerSdkDelivery, type SdkDelivery } from '../../src/main/sdk-delivery';
 import { setVeilleReliquatPort } from '../../src/main/hibernation.ts';
 import { startCongeSweeper } from '../../src/main/conge.ts';
+import { noAgentRunner } from '../../src/main/noagent.ts';
 import { startPauseTrap } from '../../src/main/pause-trap';
 import { buildPauseTrapDeps } from '../../src/main/pause-trap-host';
 import { appTerminalsHostMethods } from '../../src/main/hostd-app-terminals';
@@ -28,7 +29,8 @@ import type { Workspace } from '../../src/shared/types';
 const dir = process.env.CONGE_RIG_DIR!;
 const background = new Set<string>();
 const wakes: Array<{ id: string; text: string }> = [];
-let reliquats = 0;
+const reliquats = new Set<string>();
+let stopDelayMs = 0;
 const reliquatStops: string[] = [];
 
 type Spec = { name: string; parent?: string; agent?: boolean; noAgent?: boolean; sandbox?: boolean };
@@ -43,7 +45,7 @@ async function setup(a: { repo: string; specs: Spec[] }): Promise<Record<string,
     const ws = await createWorkspace(
       { repoPath: a.repo, branch: s.name, ...(parentId ? { parentId } : {}) },
       'spawned',
-      s.agent ? { namedBy: parentId ?? 'detached-spawner', exactName: true, ...(s.noAgent ? { noAgent: { runCommand: 'true' } } : {}) } : undefined,
+      s.agent ? { namedBy: parentId ?? 'detached-spawner', exactName: true, ...(s.noAgent ? { noAgent: { runCommand: 'sleep 60' } } : {}) } : undefined,
     );
     if (s.sandbox) await store.upsertWorkspace({ ...ws, host: { kind: 'sandbox', endpoint: 'ws://unused' } });
     const key = mintSessionKey();
@@ -64,7 +66,8 @@ const ops: Record<string, (a: any) => unknown> = { // eslint-disable-line @types
   patch: async (a: { id: string; patch: Partial<Workspace> }) => store.upsertWorkspace({ ...store.getWorkspace(a.id)!, ...a.patch }),
   background: (a: { id: string; on: boolean }) => void (a.on ? background.add(a.id) : background.delete(a.id)),
   terminals: (a: { ids: string[] }) => appTerminalsHostMethods()[0]![1](null, a.ids),
-  reliquats: (a: { live: number }) => void (reliquats = a.live),
+  reliquats: (a: { id: string }) => void reliquats.add(a.id),
+  slowStop: (a: { ms: number }) => void (stopDelayMs = a.ms),
   reliquatStops: () => reliquatStops,
   /** The Reliquat delay in minutes, below the setting's floor so a test need not wait one. */
   reliquatWait: (a: { min: number }) => {
@@ -72,6 +75,8 @@ const ops: Record<string, (a: any) => unknown> = { // eslint-disable-line @types
     store.getMemoryGuardSettings = () => ({ ...read(), reliquatWaitMin: a.min });
   },
   keeperSocket: (a: { id: string }) => keeperSocketPath(a.id),
+  noagentStart: (a: { id: string }) => noAgentRunner().start(a.id),
+  noagentStop: (a: { id: string }) => noAgentRunner().stop(a.id, 500),
 };
 
 async function main(): Promise<void> {
@@ -99,12 +104,12 @@ async function main(): Promise<void> {
   setWakeDeliver(async (id, text) => (wakes.push({ id, text }), true));
   startEventsSpool();
   startBusWake();
-  registerSdkDelivery({ hasSession: () => false, hasBackgroundTask: (id: string) => background.has(id), stop: async () => {} } as unknown as SdkDelivery);
+  registerSdkDelivery({ hasSession: () => false, hasBackgroundTask: (id: string) => background.has(id), stop: () => new Promise<void>((ok) => setTimeout(ok, stopDelayMs)) } as unknown as SdkDelivery);
   setVeilleReliquatPort({
-    census: async () => reliquats,
+    census: async (wsId) => (reliquats.has(wsId) ? 1 : 0),
     stop: async (wsId) => {
       reliquatStops.push(wsId);
-      reliquats = 0;
+      reliquats.delete(wsId);
       return null;
     },
     tell: async () => true,
