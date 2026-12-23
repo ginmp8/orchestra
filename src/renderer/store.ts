@@ -32,6 +32,7 @@ import { newerOverview } from '../shared/pause-ui-view';
 import { dismissedWith, newerBanner, type MemoryBannerState } from '../shared/memory-banner';
 import { newerWatchers, type WatchersStatus } from '../shared/watcher-status';
 import { newerVagueMarks, type VagueMarks } from '../shared/vague-human';
+import { channelNames, newerEcoutes, type SlackEcouteSnapshot } from '../shared/slack-ecoute-view';
 import type { SelfTuneRun } from '../shared/self-tune';
 import type { DesignPick } from '../shared/design-mode';
 import { clearPendingAnswerable, emptySession, foldEvents } from '../shared/agent-events';
@@ -149,6 +150,9 @@ interface State {
   hostLink: HostLinkState | null;
   /** The asleep vagues the human was told about (#429): replaced WHOLESALE by the boot pull and by each `vague:update` push (the later reading wins). The coordinator's row carries the mark, the members' rows are dimmed. null = not loaded yet. */
   vagueMarks: VagueMarks | null;
+  /** #1079: the open Slack écoutes of every workspace (null until read). */
+  slackEcoutes: SlackEcouteSnapshot | null;
+  slackChannelNames: Record<string, string>;
   /** The keys (episode + kind [+ Pause cycle]) of every banner « Masquer » hid since the last recovery; any other key shows again (escalation, new Pause cycle, next episode). */
   memoryBannerDismissed: readonly string[];
   dismissMemoryBanner: () => void;
@@ -293,6 +297,8 @@ export const useStore = create<State>((set, get) => ({
   watchers: null,
   hostLink: null,
   vagueMarks: null,
+  slackEcoutes: null,
+  slackChannelNames: {},
   memoryBannerDismissed: [],
   blocHtmlEnabled: false,
   dismissMemoryBanner: () => set((st) => ({ memoryBannerDismissed: dismissedWith(st.memoryBannerDismissed, st.memoryBanner) })),
@@ -428,7 +434,7 @@ export const useStore = create<State>((set, get) => ({
         slog.warn(`startup load: ${what} failed — rendering as empty`, e);
         return fallback;
       });
-    const [repos, workspaces, syncStates, accountUsage, workspaceAccounts, accounts, globalUsage, selfTuneRuns, tickets, humanGatesRes, pauseOverview, memoryBanner, watchers, blocHtmlEnabled, vagueMarks] =
+    const [repos, workspaces, syncStates, accountUsage, workspaceAccounts, accounts, globalUsage, selfTuneRuns, tickets, humanGatesRes, pauseOverview, memoryBanner, watchers, blocHtmlEnabled, vagueMarks, slackEcoutes] =
       await Promise.all([
         window.orchestra.listRepos(),
         window.orchestra.listWorkspaces(),
@@ -454,6 +460,8 @@ export const useStore = create<State>((set, get) => ({
         orEmpty('blocHtmlEnabled', window.orchestra.blocHtmlEnabled(), false),
         // The asleep vagues' marks for the initial paint (#429): the mark must survive an app restart and a renderer reload; later changes ride `vague:update`.
         orEmpty('vagueMarks', window.orchestra.vagueMarks(), null as VagueMarks | null),
+        // #1079: the Slack écoutes for the initial paint (they outlive an app restart); later changes ride `slack:ecoutes`.
+        orEmpty('slackEcoutes', window.orchestra.slackEcoutes(), null as SlackEcouteSnapshot | null),
       ]);
     slog.info(
       `loaded ${workspaces.length} workspace(s), ${repos.length} repo(s), ${accounts.length} account(s), ${tickets.length} ticket(s)`,
@@ -484,6 +492,8 @@ export const useStore = create<State>((set, get) => ({
       memoryBanner: memoryBanner ? newerBanner(get().memoryBanner, memoryBanner) : get().memoryBanner,
       watchers: watchers ? newerWatchers(get().watchers, watchers) : get().watchers,
       vagueMarks: vagueMarks ? newerVagueMarks(get().vagueMarks, vagueMarks) : get().vagueMarks,
+      slackEcoutes: newerEcoutes(get().slackEcoutes, slackEcoutes),
+      slackChannelNames: channelNames(get().slackChannelNames, newerEcoutes(get().slackEcoutes, slackEcoutes)),
       blocHtmlEnabled,
       loaded: true,
       // Reopen the workspace the user was on before the app closed (localStorage), else the first live row.
@@ -996,6 +1006,10 @@ window.orchestra.onWatchersUpdate((status) => {
 window.orchestra.onHostLink((hostLink) => {
   useStore.setState({ hostLink });
 });
+window.orchestra.onSlackEcoutes((snapshot) => {
+  useStore.setState((st) => ({ slackEcoutes: newerEcoutes(st.slackEcoutes, snapshot), slackChannelNames: channelNames(st.slackChannelNames, snapshot) }));
+});
+
 window.orchestra.onVagueMarks((marks) => {
   useStore.setState((st) => ({ vagueMarks: newerVagueMarks(st.vagueMarks, marks) }));
 });

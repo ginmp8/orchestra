@@ -170,7 +170,7 @@ import { isBlocHtmlEnabled, setBlocHtmlEnabled } from './bloc-html-setting.ts';
 import { getVagueDelays, setVagueDelays } from './vague-delays-setting.ts';
 import { getCongeDelayHours, setCongeDelayHours } from './conge-delay-setting.ts';
 import { accesMobileView, regenerateAccesMobileToken, setAccesMobileSettings } from './acces-mobile-host.ts';
-import { setSlackBotSettings, setSlackBotToken, slackBotSettingsView } from './slack-host.ts';
+import { setSlackBotSettings, setSlackBotToken, slackBotSettingsView, slackEcouteViews } from './slack-host.ts';
 import { markWorkspaceSeen } from './mark-seen.ts';
 import { normalizeEffortDefaults, EFFORT_LEVELS } from '../shared/effort-defaults.ts';
 import { sandboxPausedMessage } from '../shared/sandbox-pause.ts';
@@ -429,6 +429,8 @@ export const METHOD_IPC_CHANNELS: Record<keyof ApiHandlerTable, string> = {
   slackBot: 'settings:slackBot',
   setSlackBot: 'settings:setSlackBot',
   setSlackBotToken: 'settings:setSlackBotToken',
+  slackEcoutes: 'slack:ecouteList',
+  stopSlackEcoute: 'slack:ecouteStop',
   refreshTickets: 'tickets:refresh',
   removeTicket: 'tickets:remove',
   spawnFromTicket: 'tickets:spawn',
@@ -1281,6 +1283,8 @@ export const apiHandlers: ApiHandlerTable = {
   slackBot: async () => slackBotSettingsView(),
   setSlackBot: async (next) => setSlackBotSettings(next),
   setSlackBotToken: async (kind, token) => setSlackBotToken(kind, token),
+  slackEcoutes: async () => slackEcouteViews().snapshot(),
+  stopSlackEcoute: async (id) => slackEcouteViews().stop(String(id)),
 
   refreshTickets: async () => refreshPinnedTickets(),
 

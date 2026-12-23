@@ -256,8 +256,9 @@ pause "Press Enter once the app exists."
 stage "Install it and copy the bot token"
 step "In the app's page: 'Install App' (left menu) → 'Install to Workspace' → Allow."
 step "Still on 'Install App': copy the 'Bot User OAuth Token' (starts xoxb-)."
-note "Updating an app installed before manifest v6: 'App Manifest' → paste the new manifest → Save → 'Install App' → 'Reinstall to Workspace'."
+note "Updating an app installed before manifest v7: 'App Manifest' → paste the new manifest → Save → 'Install App' → 'Reinstall to Workspace'."
 note "v6 adds channels:join: the bot joins a public channel by itself when an agent listens there. Until then such a command is refused and names the permission."
+note "v7 adds channels:read and groups:read: the app's écoute views show the channel name instead of its id."
 ask_matching BOT_TOKEN "Paste the bot token (hidden, checked here, NOT saved):" '^xoxb-[A-Za-z0-9-]{10,}$' "a bot token (xoxb-…)" secret
 
 stage "Create the app-level token"
