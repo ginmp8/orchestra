@@ -462,12 +462,22 @@ by anyone else in that thread is context, never a demande.
 _Avoid_: task, command, prompt (the prompt is what the agent receives from it)
 
 **Fil lié** (linked thread):
-A Slack thread, or a direct-message conversation, linked to exactly one
-workspace: the first demande slack creates the workspace, every later one in the
-same thread continues it. The workspace is an ordinary top-level one with its
+A Slack thread, in a channel or in the direct messages with the bot, linked to
+exactly one workspace: the first demande slack creates the workspace, every
+later one in the same thread continues it. A direct message written outside a
+thread opens a new one (settled with the user 2026-12-23). The workspace is an ordinary top-level one with its
 mission.
 _Avoid_: session (a workspace outlives its sessions), Slack workspace (that is
 Slack's own word for a team)
+
+**Écoute Slack** (Slack listening):
+An existing workspace waiting for named people (or bots) to write in one Slack
+thread or channel, or in the owner's direct messages with them; each message
+wakes it. What a colleague writes is information for
+the mission the owner gave, never an order. It outlives the first answer.
+Settled with the user 2026-12-23.
+_Avoid_: veille (that is hibernation), fil lié (that one is born from a demande
+slack and is driven by the owner), monitor, watcher
 
 ### Feature report
 
