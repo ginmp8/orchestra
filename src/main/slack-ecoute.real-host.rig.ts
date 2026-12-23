@@ -713,8 +713,8 @@ test('W7. the manifest, its tables and the wizard carry the new permission; a mi
   }
   for (const method of ['conversations.join', 'bots.info']) assert.ok(method in SLACK_METHOD_SCOPES, method);
   assert.ok(granted.includes('channels:join'));
-  assert.equal(SLACK_MANIFEST_VERSION, 5);
-  assert.match(fs.readFileSync(path.join(ROOT, 'scripts/slack-bot-wizard.sh'), 'utf8'), /v5 adds channels:join/);
+  assert.equal(SLACK_MANIFEST_VERSION, 6);
+  assert.match(fs.readFileSync(path.join(ROOT, 'scripts/slack-bot-wizard.sh'), 'utf8'), /v6 adds channels:join/);
 });
 
 test('W8. must-fail arms: a thread écoute is not woken by the rest of the channel; no écoute is recorded in a place the bot cannot read', async () => {

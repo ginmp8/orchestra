@@ -79,7 +79,7 @@ test('the scopes are the spec list of #812 plus the group DM pair', () => {
     [...botScopes].sort(),
     ['app_mentions:read', 'assistant:write', 'chat:write', 'reactions:write', 'channels:history', 'channels:join', 'groups:history', 'im:history', 'im:read', 'mpim:history', 'mpim:read', 'users:read'].sort(),
   );
-  assert.equal(SLACK_MANIFEST_VERSION, 5);
+  assert.equal(SLACK_MANIFEST_VERSION, 6);
 });
 
 test('token shapes', () => {
