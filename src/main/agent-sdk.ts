@@ -3935,6 +3935,20 @@ export async function sdkInterrupt(wsId: string): Promise<void> {
   }
 }
 
+/** #1075: wake with `text` and resolve once it BECAME the session's turn; false = refused, or thrown away unrun (Escape, session end, stop). */
+export async function sdkWakeUntilStarted(wsId: string, text: string): Promise<boolean> {
+  await adoptTerminalTranscript(wsId);
+  return (await sdkSendAwaitingStart(wsId, text, undefined, 2 ** 31 - 1)) === 'started';
+}
+
+/** #1075: identity of the turn in flight in the live session (the app's turn uuid, or a CLI-started one), null when idle. */
+export function sdkRunningTurn(wsId: string): string | null {
+  const s = sessions.get(wsId);
+  if (!s || s.stopping) return null;
+  if (s.turnGate !== null) return s.gateTurnUuid ?? 'gate';
+  return s.unexplainedTurnSeen ? 'cli' : null;
+}
+
 /** #252 D1b — read-only view of a live structured session for the Bilan de pause (null = no live
  *  session object in THIS app run). Reads only; never starts or stops anything. */
 export function sdkPauseActivity(

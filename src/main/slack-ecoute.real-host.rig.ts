@@ -85,7 +85,9 @@ sdk.__setQueryFactoryForTests((({ prompt, options }: { prompt: AsyncIterable<{ m
       }
     },
     close: () => { closed = true; notify?.(); },
-    interrupt: async () => {}, setModel: async () => {}, setPermissionMode: async () => {}, applyFlagSettings: async () => {},
+    // As the CLI: an interrupted turn ends on `error_during_execution`.
+    interrupt: async () => { if (running.delete(ws)) push({ type: 'result', subtype: 'error_during_execution', session_id: `s-${ws}`, is_error: true, num_turns: 1, duration_ms: 1, total_cost_usd: 0 }); },
+    setModel: async () => {}, setPermissionMode: async () => {}, applyFlagSettings: async () => {},
     mcpServerStatus: async () => [], supportedCommands: async () => [], supportedModels: async () => [],
     getContextUsage: async () => { await new Promise(() => {}); },
   };
@@ -286,17 +288,31 @@ test('5. a message received during a turn is delivered on the next one; the same
   const t = thread();
   await open(w, t.link, 'Alice');
   holding.add(w.id);
-  const [first, second] = [t.next(), t.next()];
+  const [first, second, alsoSecond] = [t.next(), t.next(), t.next()];
   await say(t, ALICE, 'first', first);
   await until(() => turnsOf(w.id).length === 1, 'the running turn');
   await say(t, ALICE, 'second, while you work', second);
-  await until(() => ecoutes.listSlackEcoutes(w.id)[0].lastDeliveredTs === second, 'the host to accept it');
+  await say(t, ALICE, 'and also', alsoSecond);
+  await until(() => fake.reactionsOn(CHAN, alsoSecond).join() === 'eyes', 'the host to take them');
   await sleep(200);
   assert.equal(turnsOf(w.id).length, 1, 'not injected into the running turn');
+  assert.equal(ecoutes.listSlackEcoutes(w.id)[0].lastDeliveredTs, first, 'not marked delivered before their turn started');
   holding.delete(w.id);
   finish(w.id);
   await until(() => turnsOf(w.id).length === 2, 'the next turn');
-  assert.deepEqual(parseSlackEcoutePrompt(turnsOf(w.id)[1].text)!.map((m) => m.text), ['second, while you work']);
+  assert.deepEqual(parseSlackEcoutePrompt(turnsOf(w.id)[1].text)!.map((m) => m.text), ['second, while you work', 'and also'], 'all of them, in the next turn');
+  await until(() => ecoutes.listSlackEcoutes(w.id)[0].lastDeliveredTs === alsoSecond, 'the delivery to be recorded');
+  // the human presses Escape on a running turn: a message that arrived meanwhile still reaches the agent
+  holding.add(w.id);
+  const [running_, afterEscape] = [t.next(), t.next()];
+  await say(t, ALICE, 'start something long', running_);
+  await until(() => turnsOf(w.id).length === 3, 'the long turn');
+  await say(t, ALICE, 'sent before the Escape', afterEscape);
+  await until(() => fake.reactionsOn(CHAN, afterEscape).join() === 'eyes', 'taken');
+  holding.delete(w.id);
+  await sdk.sdkInterrupt(w.id);
+  await until(() => turnsOf(w.id).length === 4, 'the turn after the Escape');
+  assert.deepEqual(parseSlackEcoutePrompt(turnsOf(w.id)[3].text)!.map((m) => m.text), ['sent before the Escape']);
   // Slack redelivers: to the same process, then to a fresh one that remembers nothing
   await fake.deliver(fake.channelMessage({ user: ALICE, channel: CHAN, text: 'first', ts: first, threadTs: t.ts }), { retryAttempt: 1 });
   await restartSlackProcess();
@@ -306,9 +322,9 @@ test('5. a message received during a turn is delivered on the next one; the same
   const third = t.next();
   await fake.deliver(fake.mention({ user: ALICE, channel: CHAN, text: '<@U0BOT> third', ts: third, threadTs: t.ts }));
   await say(t, ALICE, '<@U0BOT> third', third);
-  await until(() => turnsOf(w.id).length >= 3, 'the third turn');
+  await until(() => turnsOf(w.id).length >= 5, 'the pair\'s turn');
   await sleep(400);
-  assert.equal(turnsOf(w.id).length, 3);
+  assert.equal(turnsOf(w.id).length, 5);
 });
 
 async function restartSlackProcess(): Promise<void> {
@@ -386,6 +402,20 @@ test('8. nothing is posted automatically at the end of a turn started by an éco
   holding.delete(w.id);
   finish(w.id);
   await until(() => posts() === before_ + 1, "the owner's reply");
+  // Escape on an écoute turn throws the queued demande away: it is accounted then, never answered by a later, unrelated turn
+  holding.add(w.id);
+  await say(t, ALICE, 'again', t.next());
+  await until(() => turnsOf(w.id).length === 3, 'another écoute turn');
+  const dropped = t.next();
+  await fake.deliver(fake.mention({ user: OWNER, channel: CHAN, text: '<@U0BOT> and this', ts: dropped, threadTs: t.ts }));
+  await until(() => fake.reactionsOn(CHAN, dropped).includes('eyes'), 'the second demande to be taken');
+  holding.delete(w.id);
+  await sdk.sdkInterrupt(w.id);
+  await until(() => posts() === before_ + 2, 'the dropped demande to be accounted');
+  await sdk.sdkSend(w.id, 'typed in Orchestra', undefined, undefined, undefined, false, false, 'human');
+  await until(() => turnsOf(w.id).some((x) => x.text.includes('typed in Orchestra')), 'the typed turn');
+  await sleep(500);
+  assert.equal(posts(), before_ + 2, 'a turn typed in Orchestra posts nothing');
 });
 
 test('9. opening is refused with the reason when the bot slack is off, disconnected or not in the channel', async () => {

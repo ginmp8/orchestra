@@ -119,11 +119,11 @@ An agent runs `orchestra slack open <thread link> --await <id|name>…` (also `s
 |---|---|
 | `src/shared/slack-ecoute.ts` | PURE: `SlackEcoute`, `slackListenedMessageFrom`, `matchSlackEcoutes` (awaited, in the thread, never owner / bot, never at or before `lastDeliveredTs`), `parseSlackThreadLink`, `resolveSlackAwaited`, `buildSlackEcoutePrompt` / `parseSlackEcoutePrompt` |
 | `src/main/slack-ecoute.ts` | the open écoutes, `$ORCHESTRA_HOME/slack/ecoutes.json` (0600, atomic, torn = empty + one line). `closeSlackEcoute` is the ONE end; `onSlackEcoutesChanged` |
-| `src/main/slack-ecoute-turn.ts` | `deliverSlackEcoute` / `wakeSlackEcoute`: one turn per workspace per channel+ts, behind Pause + Admission; `lastDeliveredTs` moves only after the host accepted. Held = retried; refused = one feature-report failure, the message goes with the next one |
+| `src/main/slack-ecoute-turn.ts` | `deliverSlackEcoute` / `wakeSlackEcoute`: one turn per workspace per channel+ts, behind Pause + Admission; a running turn is waited out, so all it received goes in the next one; `lastDeliveredTs` moves only once that turn STARTED (`sdkWakeUntilStarted`: a queued turn thrown away by Escape or session death is not delivered). Held = retried; refused = one feature-report failure, the message goes with the next one |
 | `src/main/slack-ecoute-host.ts` | hooks route `/slackListen {id, key, action, link?, awaited?, ecouteId?}` (identity as `/slackReply`); open refuses with the reason (bot off / disconnected / not in the channel) |
 
-- **Receive:** `bot.ts` offers every non-DM person message to `/slack/ecoute` (fd 3) BEFORE the demande decision; main matches and answers `taken` ⇒ 👀. An awaited colleague who mentions the bot gets no « not your bot » note.
-- **Turn end:** a turn whose input parses as an écoute turn consumes no pending demande (`turnInput` = `sdkLastTurnInput`), so nothing is posted.
+- **Receive:** `bot.ts` offers every non-DM person message to `/slack/ecoute` (fd 3) BEFORE the demande decision; main matches and answers `taken` ⇒ 👀, `listened` ⇒ an awaited colleague who mentions the bot gets no « not your bot » note.
+- **Turn end:** a turn whose input parses as an écoute turn consumes no pending demande (`turnInput` = `sdkLastTurnInput`), so nothing is posted — unless it was cut (Escape, session death), which threw the queued demandes away: they are then accounted as after any interrupted turn.
 - **Process ops:** `check-thread` (`conversations.replies` + `auth.test`), `list-users` (`users.list`, scope `users:read`, already in the manifest).
 - **Feature report:** `slack-listen` (#56): `slack open` = use; a failed wake is recorded on `/slack/ecoute`.
 - **Not yet:** whole channel (#1076), catch-up after a restart or an app-closed gap (a message not yet accepted is lost), DMs, UI.

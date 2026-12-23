@@ -42,13 +42,13 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
     const m = slackListenedMessageFrom(payload);
     if (!m) return Promise.resolve(false);
     const id = `${m.channel}:${m.ts}`;
-    let taken = offered.get(id);
-    if (!taken) {
-      taken = d.rpc.call('/slack/ecoute', { ...m }).then(
+    let listened = offered.get(id);
+    if (!listened) {
+      listened = d.rpc.call('/slack/ecoute', { ...m }).then(
         async (r) => {
-          const yes = (r as { taken?: boolean } | undefined)?.taken === true;
-          if (yes) await react('reactions.add', 'eyes', m.channel, m.ts);
-          return yes;
+          const answer = r as { taken?: boolean; listened?: boolean } | undefined;
+          if (answer?.taken === true) await react('reactions.add', 'eyes', m.channel, m.ts);
+          return answer?.listened === true;
         },
         (e) => {
           offered.delete(id); // main did not answer: a redelivery asks again
@@ -56,10 +56,10 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
           return false;
         },
       );
-      offered.set(id, taken);
+      offered.set(id, listened);
       if (offered.size > SEEN_MAX) offered.delete(offered.keys().next().value as string);
     }
-    return taken;
+    return listened;
   }
 
   async function onEvent(payload: unknown): Promise<void> {

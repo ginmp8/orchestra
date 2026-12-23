@@ -15,11 +15,11 @@ const item = (ts: string) => ({ ts, user: 'U0ALICE01', author: 'Alice', place: '
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 function world(over: Partial<{ paused: boolean; memory: boolean; accepts: boolean }> = {}) {
-  const w = { paused: false, memory: false, accepts: true, failed: 0, turns: [] as string[], ...over };
+  const w = { paused: false, memory: false, accepts: true, running: null as string | null, failed: 0, turns: [] as string[], ...over };
   configureSlackEcouteTurn({
     workspaceState: () => 'live', paused: () => w.paused, heldForMemory: async () => w.memory,
     start: async (_ws, text) => { if (w.accepts) w.turns.push(text); return w.accepts; },
-    onFailed: () => void w.failed++, log: () => {}, heldRetryMs: 20,
+    runningTurn: () => w.running, onFailed: () => void w.failed++, log: () => {}, heldRetryMs: 20, busyPollMs: 5,
   });
   return w;
 }
@@ -69,6 +69,21 @@ test('a refused start counts one failure per message, marks nothing, and the mes
   assert.equal(w.turns.length, 1);
   assert.equal(w.turns[0].match(/### Slack message/g)!.length, 2);
   assert.equal(listSlackEcoutes()[0].lastDeliveredTs, '1700000002.000000');
+  closeSlackEcoute(id);
+});
+
+test('a running turn is waited out: everything received during it goes in ONE turn, and a later turn does not starve the écoute', async () => {
+  const w = world();
+  w.running = 'turn-1';
+  const id = open();
+  wakeSlackEcoute(id, item('1700000001.000000'));
+  wakeSlackEcoute(id, item('1700000002.000000'));
+  await sleep(40);
+  assert.deepEqual([w.turns.length, listSlackEcoutes()[0].lastDeliveredTs], [0, undefined]);
+  w.running = 'turn-2'; // the awaited one ended, another is already running: the message is queued behind it
+  await sleep(40);
+  assert.equal(w.turns.length, 1);
+  assert.equal(w.turns[0].match(/### Slack message/g)!.length, 2);
   closeSlackEcoute(id);
 });
 

@@ -25,7 +25,6 @@ import { configureSlackEcoutes } from './slack-ecoute';
 import { recordEmploi } from './feature-store';
 import { pauseRefusalById } from './pause-gate';
 import { wakeHeldForMemory } from './admission-wake';
-import { sdkStartAndDeliver } from './sdk-delivery';
 import type { SlackDirectoryUser } from '../shared/slack-ecoute';
 import { sessionKeys } from './session-identity-host';
 import { readLastDemandeIn, recordLastDemandeIn } from './slack-last-demande';
@@ -35,7 +34,7 @@ import { slackTokenVerdict } from '../shared/host-sidecars';
 import { dispatchSpawnRequest, unarchiveWorkspace } from './workspaces';
 import type { AgentEvent } from '../shared/types';
 import { noteClientsChanged } from './host-clients';
-import { sdkAnswerAskUserQuestion, sdkAnswerPermission, sdkLiveAnswerables, sdkParkedByWorkspace, sdkSend, sdkLastTurnInput } from './agent-sdk';
+import { sdkAnswerAskUserQuestion, sdkAnswerPermission, sdkLiveAnswerables, sdkParkedByWorkspace, sdkSend, sdkLastTurnInput, sdkRunningTurn, sdkWakeUntilStarted } from './agent-sdk';
 import {
   patchSlackBotSettings,
   redactSlackTokens,
@@ -210,7 +209,8 @@ function registerSlackEcoute(): void {
       const ws = store.getWorkspace(id);
       return !!ws && wakeHeldForMemory(ws, retry, { site: 'slack-ecoute' });
     },
-    start: (id, text) => sdkStartAndDeliver(id, text), // automatic origin — never the human's
+    start: (id, text) => sdkWakeUntilStarted(id, text), // automatic origin — never the human's
+    runningTurn: sdkRunningTurn,
     onFailed: () => void recordEmploi(orchestraHome(), { feature: 'slack-listen', part: '/slack/ecoute', source: 'host', outcome: 'failed' }),
     log: (l) => log.warn(l),
   });

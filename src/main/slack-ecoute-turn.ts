@@ -1,6 +1,6 @@
 // Écoute Slack (#1075): the ONE way a message wakes an agent — a host turn carrying it (never the human's origin), behind the Pause and
-// Admission gates, resuming a Veille'd agent (`start`), queued by the SDK session behind a running turn. A workspace is woken once per
-// channel+ts, and `lastDeliveredTs` moves only after the host accepted the turn. Electron-free: the host injects the gates.
+// Admission gates, resuming a Veille'd agent (`start`). A workspace is woken once per channel+ts, and `lastDeliveredTs` moves only after
+// the turn started. A running turn is waited out, so all it received goes in the NEXT one. Electron-free: the host injects the gates.
 
 import { buildSlackEcoutePrompt, type SlackEcouteItem } from '../shared/slack-ecoute.ts';
 import { compareTs } from '../shared/slack-thread-prompt.ts';
@@ -14,16 +14,20 @@ export interface SlackEcouteTurnDeps {
   paused(workspaceId: string): boolean;
   /** Admission: true = the start is held for memory and `retry` runs when its turn comes. */
   heldForMemory(workspaceId: string, retry: () => Promise<unknown>): Promise<boolean>;
-  /** Start (or resume) the session and queue `text` as its next turn, automatic origin. False = not accepted. */
+  /** Start (or resume) the session and queue `text` as its next turn, automatic origin. True once that turn STARTED; false = refused or thrown away unrun. */
   start(workspaceId: string, text: string): Promise<boolean>;
+  /** Identity of the turn running now, null when idle. */
+  runningTurn(workspaceId: string): string | null;
   /** A wake failed (feature report). */
   onFailed(): void;
   log(line: string): void;
   /** How often a held wake is tried again (a Pause has no release callback). */
   heldRetryMs?: number;
+  busyPollMs?: number;
 }
 
 const HELD_RETRY_MS = 5_000;
+const BUSY_POLL_MS = 250;
 const ACCEPTED_MAX = 1_000;
 
 let deps: SlackEcouteTurnDeps | null = null;
@@ -102,24 +106,30 @@ export function deliverSlackEcoute(ecouteId: string, messages: SlackEcouteItem[]
   return run;
 }
 
+/** Waits out the turn running NOW (not the ones after it: a busy agent must not starve the écoute). */
+async function turnOver(workspaceId: string): Promise<void> {
+  const at = deps?.runningTurn(workspaceId) ?? null;
+  while (at !== null && deps?.runningTurn(workspaceId) === at) await new Promise<void>((r) => void setTimeout(r, deps?.busyPollMs ?? BUSY_POLL_MS));
+}
+
 async function flush(ecouteId: string): Promise<void> {
   if (flushing.has(ecouteId)) return; // the running loop picks the new message up
   flushing.add(ecouteId);
   try {
     for (;;) {
       const queue = pending.get(ecouteId);
-      if (!queue?.size) break;
-      if (!listSlackEcoutes().some((e) => e.id === ecouteId)) {
-        pending.delete(ecouteId); // closed: what it had not delivered is dropped with it
-        break;
-      }
+      const workspaceId = listSlackEcoutes().find((e) => e.id === ecouteId)?.workspaceId;
+      if (!workspaceId) pending.delete(ecouteId); // closed: what it had not delivered is dropped with it
+      if (!queue?.size || !workspaceId) break;
+      await turnOver(workspaceId);
       const batch = [...queue.values()];
       const r = await deliverSlackEcoute(ecouteId, batch);
       if (r === 'delivered') {
         for (const m of batch) queue.delete(m.ts);
         continue;
       }
-      // held: try again shortly. failed: the messages stay queued and go with the next one.
+      // held: try again shortly. failed: they go with the next message — one that arrived during the attempt is that next one.
+      if (r === 'failed' && queue.size > batch.length) continue;
       if (r === 'held' && !timers.has(ecouteId)) {
         const t = setTimeout(() => {
           timers.delete(ecouteId);

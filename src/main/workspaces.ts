@@ -753,6 +753,7 @@ export async function archiveWorkspace(id: string): Promise<void> {
     // workspace record (flagged archived) and the worktree. The sidebar hides
     // archived workspaces from the main list and surfaces them under a
     // dedicated Archived section where they can be restored or hard-deleted.
+    closeSlackEcoutesOf(ws.id); // #1075: an archived workspace listens to nothing — BEFORE the stop, so no message wakes a session being torn down
     await stopNoAgentCommand(ws.id); // #612: its detached command is its only process — an archive stops it
     stopPty(`${ws.id}:run`);
     stopPty(`${ws.id}:nvim`);
@@ -780,7 +781,6 @@ export async function archiveWorkspace(id: string): Promise<void> {
     };
     await store.upsertWorkspace(updated);
     closeRunsOf([ws.id]); // #437: the run this agent coordinates closes with it (every archived descendant's too — the loop covers the subtree)
-    closeSlackEcoutesOf(ws.id); // #1075: an archived workspace listens to nothing
     platform.broadcast('workspace:update', updated);
   }
 }
