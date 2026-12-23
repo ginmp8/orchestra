@@ -38,7 +38,8 @@ function detailOf(json: SlackApiResult): string | undefined {
 }
 
 export interface SlackApi {
-  call(method: string, body: Record<string, unknown>, opts?: { token?: 'bot' | 'app' }): Promise<SlackApiResult>;
+  /** `patient`: a background read — wait the whole `Retry-After` Slack asks, as many times as it asks (#1077). */
+  call(method: string, body: Record<string, unknown>, opts?: { token?: 'bot' | 'app'; patient?: boolean }): Promise<SlackApiResult>;
 }
 
 export interface SlackApiDeps {
@@ -51,6 +52,9 @@ export interface SlackApiDeps {
 }
 
 const MAX_RATE_RETRIES = 3;
+const MAX_RATE_WAIT_S = 30;
+const PATIENT_RATE_RETRIES = 30;
+const PATIENT_RATE_WAIT_S = 3600;
 
 export function createSlackApi(d: SlackApiDeps): SlackApi {
   const base = (d.base ?? 'https://slack.com/api').replace(/\/+$/, '');
@@ -59,6 +63,8 @@ export function createSlackApi(d: SlackApiDeps): SlackApi {
   return {
     async call(method, body, opts) {
       const token = opts?.token === 'app' ? d.appToken : d.botToken;
+      const retries = opts?.patient ? PATIENT_RATE_RETRIES : MAX_RATE_RETRIES;
+      const longest = opts?.patient ? PATIENT_RATE_WAIT_S : MAX_RATE_WAIT_S;
       for (let attempt = 0; ; attempt++) {
         let res: Response;
         try {
@@ -71,8 +77,8 @@ export function createSlackApi(d: SlackApiDeps): SlackApi {
         } catch (e) {
           return { ok: false, error: `network:${(e as { name?: string }).name ?? 'error'}` };
         }
-        if (res.status === 429 && attempt < MAX_RATE_RETRIES) {
-          const wait = Math.min(Math.max(Number(res.headers.get('retry-after')) || 1, 1), 30);
+        if (res.status === 429 && attempt < retries) {
+          const wait = Math.min(Math.max(Number(res.headers.get('retry-after')) || 1, 1), longest);
           await sleep(wait * 1000);
           continue;
         }

@@ -3,11 +3,12 @@
 
 import { decideSlackEvent, eventKey, isGroupDmPayload, parseFilLieKey, slackEventFrom, type SlackCoreSettings } from '../shared/slack-core.ts';
 import { escapeSlackText } from '../shared/slack-core.ts';
-import { sharedTextOf } from '../shared/slack-thread-prompt.ts';
+import { isSlackTs, sharedTextOf } from '../shared/slack-thread-prompt.ts';
 import { slackListenedMessageFrom, type SlackDirectoryUser } from '../shared/slack-ecoute.ts';
 import { routeStartDemande } from '../shared/slack-start-route.ts';
 import type { SlackRepoRow } from '../shared/slack-repo.ts';
 import { slackErrorText, type SlackApi } from './api.ts';
+import { readSlackSince } from './history.ts';
 import { ensurePlaceReadable } from './place-access.ts';
 
 export interface BotRpc {
@@ -40,14 +41,16 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
 
   /** #1076: a bot posting under a custom name sends its bot id only; an awaited bot user is found through `bots.info` (asked once per bot). */
   const botUsers = new Map<string, string>();
-  async function withBotUser<T extends { user: string; botId?: string }>(m: T): Promise<T> {
+  async function withBotUser<T extends { user: string; botId?: string }>(m: T, patient = false): Promise<T> {
     if (!m.user.startsWith('B')) return m;
     let user = botUsers.get(m.user);
     if (user === undefined) {
-      const r = await d.api.call('bots.info', { bot: m.user });
+      const r = await d.api.call('bots.info', { bot: m.user }, { patient });
       const id = (r.bot as { user_id?: unknown } | undefined)?.user_id;
       user = typeof id === 'string' ? id : '';
       if (r.ok || r.error === 'bot_not_found') botUsers.set(m.user, user);
+      // #1077: a re-read (`patient`) fails so the place is read again; a missing scope would never clear and passes on as live does.
+      else if (patient && r.error !== 'missing_scope') throw new Error(slackErrorText('bots.info', r, { bot: m.user }));
       else d.log(`bots.info: ${r.error ?? 'failed'}`);
     }
     return user ? { ...m, user, botId: m.user } : m;
@@ -269,6 +272,31 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
         else if (r.error !== 'bot_not_found') return void (await respond({ ok: false, error: slackErrorText('bots.info', r, { bot }) }));
       }
       return void (await respond({ ok: true, result: users }));
+    }
+    if (m.op === 'read-since') {
+      // #1077: what a listened place received since `oldest`, read as the live events would have offered it.
+      const [team, channel, oldest] = [String(m.body?.team ?? ''), String(m.body?.channel ?? ''), String(m.body?.oldest ?? '')];
+      const threadTs = m.body?.threadTs === undefined ? undefined : String(m.body.threadTs);
+      if (!/^[CDG][A-Z0-9]+$/.test(channel) || !isSlackTs(oldest) || (threadTs !== undefined && !isSlackTs(threadTs))) return void (await respond({ ok: false, error: 'bad read request' }));
+      try {
+        const raw = await readSlackSince(d.api, { channel, oldest, ...(threadTs ? { threadTs } : {}) });
+        const messages = [];
+        for (const r of raw) {
+          const heard = slackListenedMessageFrom({ team_id: team, event: { ...r, type: 'message', channel } });
+          if (heard) messages.push(await withBotUser(heard, true)); // one at a time: `bots.info` is asked once per bot
+        }
+        if (!botUserId) {
+          const who = await d.api.call('auth.test', {});
+          if (who.ok && typeof who.user_id === 'string') botUserId = who.user_id;
+        }
+        return void (await respond({ ok: true, result: { messages, ...(botUserId ? { botUserId } : {}) } }));
+      } catch (e) {
+        return void (await respond({ ok: false, error: e instanceof Error ? e.message : String(e) }));
+      }
+    }
+    if (m.op === 'eyes') {
+      await react('reactions.add', 'eyes', String(m.body?.channel ?? ''), String(m.body?.ts ?? '')); // #1077: a message read again woke someone
+      return void (await respond({ ok: true }));
     }
     if (m.op !== 'read-thread') return void (await respond({ ok: false, error: 'unknown op' }));
     // The thread (or a DM conversation) as plain items — what `orchestra slack read` and the first prompt are built from.

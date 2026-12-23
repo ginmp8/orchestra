@@ -143,6 +143,7 @@ import {
   pendingPromptKey,
   type PendingPrompt,
 } from '../shared/pending-prompts.ts';
+import { isUnacceptedSlackEcouteTurn } from './slack-ecoute-catchup.ts';
 import { findOversizedMemoryFiles } from './memory-files.ts';
 import { contextWindowFromModelId } from '../shared/memory-size.ts';
 import type {
@@ -3563,7 +3564,8 @@ async function recoverPendingPromptsInner(wsId: string, history: AgentEvent[]): 
   // cancels at most ONE pending entry, so two senders with identical bodies of
   // which only one ran leave the other recoverable instead of silently lost.
   const consumedKeys = countConsumedKeys(history.filter((e) => e.type === 'user-message'));
-  const missing = filterUnconsumedPrompts(recoverable, consumedKeys);
+  // #1077: never an écoute turn the host had not accepted.
+  const missing = filterUnconsumedPrompts(recoverable, consumedKeys).filter((p) => !isUnacceptedSlackEcouteTurn(wsId, p.text));
   // Drop the recoverable ones first (the resend re-appends via sdkSend); KEEP
   // the live ones — their session clears them at its own turn boundary (#112).
   await keepOnlyPendingPrompts(wsId, live);
