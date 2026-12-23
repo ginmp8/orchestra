@@ -31,6 +31,7 @@ for (const [n, what] of [
   [1, 'on every reconnection each listened place is read from the last delivered message; what was missed wakes the agent, oldest first, in one turn'],
   ['1b', 'a whole-channel écoute is read again too'],
   ['1c', 'a message read again reads as a live one (/me, a file with no text, a custom-name bot)'],
+  ['1d', 'a bot lookup that fails during a re-read has the place read again'],
   [2, 'a message seen both live and by the catch-up wakes once'],
   [3, 'a message counts as delivered only once the host accepted the turn; a crash in between delivers it again'],
   [4, 'écoutes survive a restart of the app, the daemon and the Slack process'],

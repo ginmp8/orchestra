@@ -37,6 +37,8 @@ export interface FakeSlack {
   setThread: (channel: string, messages: { ts: string; user?: string; bot_id?: string; text: string; attachments?: unknown[]; thread_ts?: string; subtype?: string; reply_count?: number; latest_reply?: string }[]) => void;
   /** The next `times` calls of `method` answer 429 with `Retry-After`. */
   rateLimit: (method: string, times: number, retryAfterSeconds: number) => void;
+  /** The next call of `method` answers `error`. */
+  failNext: (method: string, error: string) => void;
   /** A channel the bot is not simply in: `private` is invisible to it until invited, a public one answers `not_in_channel` until joined. */
   setChannel: (channel: string, state: { private?: boolean; member: boolean }) => void;
   /** The app was installed without this permission: `method` answers `missing_scope`. */
@@ -66,6 +68,7 @@ export async function startFakeSlack(tokens: { bot: string; app: string }): Prom
   let opens = 0;
   const threads = new Map<string, unknown[]>();
   const limits = new Map<string, { left: number; after: number }>();
+  const failures = new Map<string, string>();
   const channelNames = new Map<string, string>();
   const channels = new Map<string, { private?: boolean; member: boolean }>();
   const missingScopes = new Map<string, string>();
@@ -116,6 +119,11 @@ export async function startFakeSlack(tokens: { bot: string; app: string }): Prom
         res.writeHead(200, { 'content-type': 'application/json' });
         res.end(JSON.stringify(o));
       };
+      const failing = failures.get(method);
+      if (failing) {
+        failures.delete(method);
+        return reply({ ok: false, error: failing });
+      }
       if (method === 'apps.connections.open') {
         opens++;
         if (down) return reply({ ok: false, error: 'service_unavailable' });
@@ -218,6 +226,7 @@ export async function startFakeSlack(tokens: { bot: string; app: string }): Prom
     },
     setThread: (channel, messages) => void threads.set(channel, messages),
     rateLimit: (method, times, after) => void limits.set(method, { left: times, after }),
+    failNext: (method, error) => void failures.set(method, error),
     setChannel: (channel, state) => void channels.set(channel, { ...state }),
     setMissingScope: (method, needed) => void missingScopes.set(method, needed),
     waitFor,

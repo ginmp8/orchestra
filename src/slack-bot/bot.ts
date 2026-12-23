@@ -49,6 +49,8 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
       const id = (r.bot as { user_id?: unknown } | undefined)?.user_id;
       user = typeof id === 'string' ? id : '';
       if (r.ok || r.error === 'bot_not_found') botUsers.set(m.user, user);
+      // #1077: a re-read (`patient`) fails so the place is read again; a missing scope would never clear and passes on as live does.
+      else if (patient && r.error !== 'missing_scope') throw new Error(slackErrorText('bots.info', r, { bot: m.user }));
       else d.log(`bots.info: ${r.error ?? 'failed'}`);
     }
     return user ? { ...m, user, botId: m.user } : m;

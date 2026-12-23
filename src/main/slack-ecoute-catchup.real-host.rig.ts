@@ -302,6 +302,19 @@ test('1c. a message read again reads as a live one, and Slack’s clock behind t
   assert.deepEqual(textsOf(w, 1), ['is done', '[1 file shared — not readable here]', 'deployment finished']);
 });
 
+test('1d. a bot lookup that fails during a re-read has the place read again', async () => {
+  const w = await workspace('lookup');
+  const t = thread();
+  await open(w, t, 'Deploy Bot');
+  await restartHost(() => {
+    // a fresh Slack process looks the bot up again
+    fake.failNext('bots.info', 'internal_error');
+    missed(t, '', 'deployment finished', { user: undefined, subtype: 'bot_message', bot_id: 'B0DEPLOY01' });
+  });
+  await until(() => turnsOf(w.id).length === 1, 'the wake');
+  assert.deepEqual(textsOf(w, 0), ['deployment finished']);
+});
+
 test('2. a message seen both live and by the catch-up wakes once, and a newer live message never hides an older missed one', async () => {
   const w = await workspace('twice');
   const t = thread();
