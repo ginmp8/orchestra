@@ -13,6 +13,8 @@ export interface FakeSlackCall {
   body: Record<string, unknown>;
   /** Which token authorised the call (`bot` | `app` | `user` | `none` | `wrong`). */
   as: 'bot' | 'app' | 'user' | 'none' | 'wrong';
+  /** The ts Slack gave a `chat.postMessage`. */
+  ts?: string;
   /** When it arrived (ms): a test reads how long the client waited after a 429. */
   at: number;
 }
@@ -160,7 +162,12 @@ export async function startFakeSlack(tokens: { bot: string; app: string; user?: 
         return reply({ ok: true, channel: { id: body.channel } });
       }
       if (method === 'chat.update') return reply(body.channel && body.ts && body.text ? { ok: true, channel: body.channel, ts: body.ts, text: body.text } : { ok: false, error: 'invalid_arguments' });
-      if (method === 'chat.postMessage') return reply({ ok: true, channel: body.channel, ts: `${nextTs++}.000100` });
+      // Like Slack: a post to a member id lands in the app's direct message with them, and answers that `D…` channel.
+      if (method === 'chat.postMessage') {
+        const ts = `${nextTs++}.000100`;
+        calls[calls.length - 1].ts = ts; // what `posts()` answers: a test replies in that thread
+        return reply({ ok: true, channel: /^[UW]/.test(String(body.channel)) ? `D${String(body.channel).slice(1)}` : body.channel, ts });
+      }
       if (method === 'conversations.replies' || method === 'conversations.history') {
         if (!body.channel) return reply({ ok: false, error: 'invalid_arguments', response_metadata: { messages: ['[ERROR] missing required field: channel'] } });
         if (method === 'conversations.replies' && !body.ts) return reply({ ok: false, error: 'invalid_arguments', response_metadata: { messages: ['[ERROR] missing required field: ts'] } });
@@ -217,7 +224,7 @@ export async function startFakeSlack(tokens: { bot: string; app: string; user?: 
     apiBase: `http://127.0.0.1:${port}/api`,
     setChannelName: (channel, name) => void channelNames.set(channel, name),
     calls,
-    posts: () => calls.filter((c) => c.method === 'chat.postMessage').map((c) => ({ channel: String(c.body.channel), ...(c.body.thread_ts ? { thread_ts: String(c.body.thread_ts) } : {}), text: String(c.body.text), ts: '' })),
+    posts: () => calls.filter((c) => c.method === 'chat.postMessage').map((c) => ({ channel: String(c.body.channel), ...(c.body.thread_ts ? { thread_ts: String(c.body.thread_ts) } : {}), text: String(c.body.text), ts: c.ts ?? '' })),
     reactionsOn: (channel, ts) => {
       const on: string[] = [];
       for (const c of calls) {

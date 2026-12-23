@@ -27,6 +27,7 @@ import { startHooksServer, stopHooksServer } from './hooks-server';
 import { slackBotView } from './slack-host';
 import { configureHostClients } from './host-clients';
 import { filLieKeyOfWorkspace } from './slack-fil-lie';
+import { listSlackEcoutes } from './slack-ecoute';
 import { mobileFeedState } from './acces-mobile-feed';
 import { startHostSidecars, stopHostSidecars } from './host-sidecars';
 import { installCliShim, installAgentCliShim, installAgentGuiLaunchShims } from './cli-shim';
@@ -184,7 +185,7 @@ export async function startHostServices(): Promise<void> {
     reattachSession: sdkAttachIfDetached,
     hasSession: sdkHasSession,
     keeperAlive: async (ws) => !!(await probeKeeper(ws))?.running,
-    slackReaches: (ws) => !!filLieKeyOfWorkspace(ws),
+    slackReaches: (ws) => !!filLieKeyOfWorkspace(ws) || listSlackEcoutes(ws).length > 0, // a fil lié, or (#1081) a listening workspace
     log: (l) => log.info(l),
   });
   await startHooksServer();

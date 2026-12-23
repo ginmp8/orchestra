@@ -34,15 +34,16 @@ function worktree(name: string, sentinel: string | undefined) {
   };
   return { wt, run };
 }
-const call = (input: Record<string, unknown>, tool = 'Agent') => JSON.stringify({ session_id: 's', hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input, tool_use_id: 't1' });
+/** The PreToolUse payload CAPTURED on CLI 2.1.355 (ids and paths replaced): a top-level `model` = the SESSION's full id, BEFORE `tool_input`. */
+const call = (input: Record<string, unknown>, tool = 'Agent', session = SONNET) => JSON.stringify({ session_id: 's', transcript_path: '/t.jsonl', cwd: '/w', prompt_id: 'p1', permission_mode: 'default', effort: { level: 'medium' }, model: session, context_window: { context_window_size: 1000000 }, hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input, tool_use_id: 't1' });
 
 test('#728 refused: an Agent call whose model is not the member\'s — exit 2, the reason says "remove the model", the refusal is journaled with both models', () => {
   const { run } = worktree('refused', subagentModelSentinel(SONNET));
-  for (const model of ['opus', 'haiku', 'claude-opus-5-5', 'sonnet']) {
+  for (const model of ['opus', 'haiku', 'claude-opus-5-5', 'claude-sonnet-5-6']) {
     const r = run(call({ description: 'pre-review', prompt: 'review my diff', subagent_type: 'general-purpose', model }));
     assert.equal(r.code, 2, `${model}: ${r.stderr}`);
     assert.match(r.stderr, /WITHOUT the model parameter/);
-    assert.match(r.stderr, new RegExp(`session model \\(${SONNET}\\)`));
+    assert.match(r.stderr, new RegExp(`its own model \\(${SONNET}\\) only, and "${model}" is not accepted`));
     assert.ok(r.journaled.some((l) => l === `fanout subagent-model-refused --asked ${model} --allowed ${SONNET}`), `${model}: ${JSON.stringify(r.journaled)}`);
   }
   const t = run(call({ description: 'd', prompt: 'p', model: 'opus' }, 'Task'));
@@ -66,10 +67,49 @@ test('#728 allowed: no model, the same model, `inherit`, an empty model, another
   assert.equal(run(`{\n"tool_name": "Agent",\n"tool_input": {\n  "model": "opus"\n}\n}\n`).code, 2, 'and with another one');
 });
 
+// The member's model is an alias or a full id; the session's `model` in the payload is always a full id. [sentinel, session, asked (undefined = no parameter)]
+const PASSES: [string, string, string | undefined][] = [
+  ['sonnet', SONNET, undefined], ['sonnet', SONNET, 'sonnet'], ['sonnet', SONNET, SONNET],
+  [SONNET, SONNET, undefined], [SONNET, SONNET, 'sonnet'], [SONNET, SONNET, SONNET],
+  ['sonnet[1m]', SONNET, 'sonnet'], [`${SONNET}[1m]`, SONNET, SONNET], ['opus', 'claude-opus-5-5', 'claude-opus-5-5'],
+];
+const REFUSED: [string, string, string][] = [
+  ['sonnet', SONNET, 'opus'], ['sonnet', SONNET, 'claude-opus-5-5'], ['sonnet', SONNET, 'claude-sonnet-5-6'], // an older/newer sonnet than the session's is another model
+  [SONNET, SONNET, 'opus'], [SONNET, SONNET, 'claude-sonnet-5-6'], [SONNET, 'claude-sonnet-5-6', 'claude-sonnet-5-6'],
+  ['sonnet', 'claude-opus-5-5', 'opus'], // the SESSION's model never widens what the member may ask
+];
+
+test('captured payload: a member on an alias or a full id may pass no model, the alias, or the matching full id', () => {
+  PASSES.forEach(([sentinel, session, model], i) => {
+    const { run } = worktree(`pass-${i}`, subagentModelSentinel(sentinel));
+    const r = run(call({ description: 'pre-review', prompt: 'review my diff', subagent_type: 'general-purpose', ...(model ? { model } : {}) }, 'Agent', session));
+    assert.equal(r.code, 0, `${sentinel} / ${session} / ${model}: ${r.stderr}`);
+    assert.deepEqual(r.journaled, []);
+  });
+});
+
+test('captured payload: a really different model is refused and journaled, whatever the session runs', () => {
+  REFUSED.forEach(([sentinel, session, model], i) => {
+    const { run } = worktree(`refuse-${i}`, subagentModelSentinel(sentinel));
+    const r = run(call({ description: 'd', prompt: 'p', model }, 'Agent', session));
+    assert.equal(r.code, 2, `${sentinel} / ${session} / ${model}: ${r.stderr}`);
+    assert.deepEqual(r.journaled, [`fanout subagent-model-refused --asked ${model} --allowed ${sentinel}`]);
+  });
+});
+
+test('the parameter is read by path: key order, a large prompt and quotes or braces inside it change nothing', () => {
+  const { run } = worktree('by-path', subagentModelSentinel(SONNET));
+  const prompt = `{"tool_input":{"model":"opus"}} \\" } ] "model": "haiku" é\n`.repeat(4000);
+  assert.equal(run(call({ description: 'd', prompt })).code, 0);
+  assert.equal(run(call({ description: 'd', prompt, model: 'opus' })).code, 2);
+  assert.equal(run(JSON.stringify({ tool_input: { prompt, model: 'opus' }, tool_name: 'Agent', model: SONNET })).code, 2, 'the session model AFTER the parameter');
+  assert.equal(run(JSON.stringify({ tool_input: { prompt }, tool_name: 'Agent', model: 'claude-opus-5-5' })).code, 0, 'and alone, it is not the parameter');
+});
+
 test('#728 no pin recorded (empty sentinel line): any explicit subagent model is refused, none is fine', () => {
   const { run } = worktree('unpinned', subagentModelSentinel(undefined));
   assert.equal(run(call({ description: 'd', prompt: 'p', model: 'opus' })).code, 2);
-  assert.match(run(call({ description: 'd', prompt: 'p', model: 'opus' })).stderr, /the session model\./);
+  assert.match(run(call({ description: 'd', prompt: 'p', model: 'opus' })).stderr, /no model is recorded for this member of the run.*\(asked: "opus"\)/);
   assert.equal(run(call({ description: 'd', prompt: 'p' })).code, 0);
 });
 

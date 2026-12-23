@@ -2,14 +2,24 @@
 // reading of the owner's reply. Pure and Electron-free (the decision core of the Slack bot, #812). WHO may answer is
 // NOT decided here: the owner check is `decideSlackEvent` (c1), the bridge in src/main/slack-question.ts calls it.
 import type { AskQuestion } from './ask-user-question.ts';
+import { escapeSlackText } from './slack-core.ts';
 
 /** The most a free-text « other » answer may weigh — the SDK refuses more (`sdkAnswerAskUserQuestion`). */
 export const SLACK_ANSWER_MAX_CHARS = 2000;
 
+/** #1081: the root of a question thread in the owner's direct messages: it starts with the workspace's name. */
+export function formatSlackOwnerThread(workspaceName: string, body: string): string {
+  const name = escapeSlackText(workspaceName.replace(/\s+/g, ' ').trim()) || 'agent';
+  return `*${name}* — ${body}`;
+}
+
+/** Where an answer goes: in the fil lié « ici »; in the owner's direct messages the reply must be IN the thread. */
+export type SlackAnswerWhere = 'ici' | 'dans ce fil';
+
 /** The thread post for a parked question: each question numbered, each option numbered with its description. */
-export function formatSlackQuestion(questions: AskQuestion[]): string {
+export function formatSlackQuestion(questions: AskQuestion[], where: SlackAnswerWhere = 'ici'): string {
   const several = questions.length > 1;
-  const lines: string[] = [':question: *Une question de l’agent* — réponds ici ou dans Orchestra, la première réponse compte.'];
+  const lines: string[] = [`:question: *Une question de l’agent* — réponds ${where} ou dans Orchestra, la première réponse compte.`];
   questions.forEach((q, qi) => {
     lines.push('');
     const head = q.header ? `*${q.header}* — ` : '';
@@ -106,9 +116,12 @@ export function formatSlackAnswerHint(hint: string): string {
 /** The thread note when an owner reply meets a question already answered (Orchestra first, or a duplicate). */
 export const SLACK_ALREADY_ANSWERED_NOTE = ':information_source: Cette question a déjà reçu une réponse — ton message est ignoré. Renvoie-le si c’était une nouvelle demande.';
 
+/** #1081: added under a question of the owner's direct messages once it was answered in Orchestra. */
+export const SLACK_ANSWERED_IN_ORCHESTRA_NOTE = ':white_check_mark: _Répondu dans Orchestra_';
+
 /** #458: the thread post for a parked PERMISSION request (a tool the agent wants to run). */
-export function formatSlackPermission(title: string): string {
-  return `:lock: *L’agent demande une permission* — ${title.slice(0, 300)}\n_Réponds \`oui\` pour autoriser ou \`non\` pour refuser (ou décide dans Orchestra) : la première réponse compte._`;
+export function formatSlackPermission(title: string, where: SlackAnswerWhere = 'ici'): string {
+  return `:lock: *L’agent demande une permission* — ${title.slice(0, 300)}\n_Réponds${where === 'ici' ? '' : ` ${where}`} \`oui\` pour autoriser ou \`non\` pour refuser (ou décide dans Orchestra) : la première réponse compte._`;
 }
 
 /** The owner's reply to a permission post: allow, deny, or neither (`empty` = not addressed to the request). */

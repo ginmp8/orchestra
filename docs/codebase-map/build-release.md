@@ -68,6 +68,8 @@ resolution).
   `combinedSuite` sets `FULL_SUITE=1` itself. Test `src/shared/full-suite-guard.test.ts`.
 - **Mutant rigs never run in an agent session**: the tracked `.claude/settings.json` hook runs `scripts/mutant-guard.mjs`, which refuses the
   command (dry `--check-anchors` stays open; `MUTANTS=1` in front overrides, on the human's word). Test `src/shared/mutant-guard.test.ts`.
+- **Untouched tests never run in an agent session**: `hermetic-test.mjs` asks `scripts/touched-tests-guard.mjs` (edited since the merge-base with
+  origin/master, or the test of an edited source beside it); `ALL_TESTS=1` for a file the CI reports red. Test `src/shared/touched-tests-guard.test.ts`.
 - `pnpm` `onlyBuiltDependencies: [electron, node-pty]` — always rebuilt on install
   (native bindings differ per platform/arch). After install, run
   `pnpm exec electron-rebuild` for node-pty against Electron's ABI.

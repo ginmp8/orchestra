@@ -55,7 +55,7 @@ test('#1079: the écoute views hear every Slack health change, and read down / c
 
 test('a turn end posts only for a fil lié workspace, deduped per event', () => {
   const routes = code('src/main/slack-routes.ts');
-  // #1080: or a demande still owed (its DM link dropped on upgrade); a spawned agent has neither.
-  assert.match(routes, /const link = findFilLieByWorkspace\(workspaceId\);[^;]*const owed = pending\.get\(workspaceId\) \?\? \[\];\s*if \(!link && !owed\.length\) return;/);
+  // #1080: or a demande still owed (its DM link dropped on upgrade); #1081: or a question thread. A spawned agent has none.
+  assert.match(routes, /const link = findFilLieByWorkspace\(workspaceId\);\s*const linkKey = link\?\.key \?\? questionKeysOfWorkspace\(workspaceId\)\[0\];[^;]*const owed = pending\.get\(workspaceId\) \?\? \[\];\s*if \(!linkKey && !owed\.length\) return;/);
   assert.match(routes, /lastTurn\.get\(workspaceId\) === stamp\) return;/);
 });
