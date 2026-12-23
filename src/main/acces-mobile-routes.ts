@@ -98,7 +98,7 @@ async function dispatch(route: string, msg: Record<string, unknown>): Promise<un
         return { ok: true, enabled: isBlocHtmlEnabled() };
       case '/mobile/skills': {
         // The composer's `/` menu: the desktop's list (on-disk skills + the CLI's built-ins), minus the desktop-only intercepts.
-        // `repoPath` = the launch form's menu: a REGISTERED repo's skills (no session yet ⇒ no CLI built-ins, like a fresh desktop composer).
+        // `repoPath` = the launch form's menu: a REGISTERED repo's skills (+ the remembered CLI built-ins, like a fresh desktop composer).
         if (typeof msg.repoPath === 'string') {
           if (!store.repos.some((r) => r.path === msg.repoPath)) return { ok: false, error: 'unknown repo' };
           return { ok: true, items: mergeSlashItems(await sdkListRepoSkills(msg.repoPath), undefined, ['compact'], PHONE_EXCLUDED) };

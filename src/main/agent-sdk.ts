@@ -183,6 +183,7 @@ import {
 import { isLoopRun } from '../shared/fanout-member';
 import { loopMemberSkillsOf } from './loop-member-skills-scan';
 import { pollMcpAuth } from './mcp-auth-poll.ts';
+import { rememberBuiltinCommands, rememberedBuiltinCommands } from './builtin-commands.ts';
 
 // ─── Structured-agent-view session manager ───────────────────────────────────
 //
@@ -791,7 +792,13 @@ function emitFrom(session: Session, msg: SdkMessage): AgentEvent[] {
       // reconnect/keeper-reattach can land on a different CLI build than the
       // one that started the session.
       session.capabilities = ev.capabilities ?? [];
-      if (ev.slashCommands) session.slashCommands = ev.slashCommands; // the phone's `/` menu (sdkSlashCommands)
+      if (ev.slashCommands) {
+        // init repeats every request: relearn only when the list moved.
+        if (session.slashCommands?.join() !== ev.slashCommands.join()) {
+          void learnBuiltinCommands(session.wsId, ev.slashCommands).catch((err) => log.warn('[sdk] built-in commands not remembered', err));
+        }
+        session.slashCommands = ev.slashCommands; // the phone's `/` menu (sdkSlashCommands)
+      }
       emitMemoryWarning(session, ev);
       // Re-told every turn: a window opened since (daemon alive) rebuilt its session without it.
       if (session.effortReads) emitAppliedEffort(session);
@@ -2590,7 +2597,8 @@ export async function pluginSkillDirs(configDir: string): Promise<{ dir: string;
 export async function sdkListSkills(wsId: string): Promise<AgentSkillInfo[]> {
   const ws = store.getWorkspace(wsId);
   if (!ws) return [];
-  return listSkillsIn(ws.worktreePath || undefined, workspaceAccountConfigDir(ws, undefined) || path.join(os.homedir(), '.claude'));
+  const configDir = workspaceAccountConfigDir(ws, undefined) || path.join(os.homedir(), '.claude');
+  return withRememberedBuiltins(await listSkillsIn(ws.worktreePath || undefined, configDir), configDir);
 }
 
 /** The skills a NEW workspace of a registered repo would see (the phone's launch form `/` menu): the repo checkout's project skills +
@@ -2599,7 +2607,7 @@ export async function sdkListRepoSkills(repoPath: string): Promise<AgentSkillInf
   const repo = store.repos.find((r) => r.path === repoPath);
   if (!repo) return [];
   const configDir = workspaceAccountConfigDir({ accountId: repo.accountId } as Workspace, repo) || path.join(os.homedir(), '.claude');
-  return listSkillsIn(repo.path, configDir);
+  return withRememberedBuiltins(await listSkillsIn(repo.path, configDir), configDir);
 }
 
 async function listSkillsIn(projectDir: string | undefined, configDir: string): Promise<AgentSkillInfo[]> {
@@ -2635,6 +2643,22 @@ async function listSkillsIn(projectDir: string | undefined, configDir: string): 
   }
 
   return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** `skills` + the CLI's built-ins remembered for the account, so the `/` menu is complete before the first message. */
+function withRememberedBuiltins(skills: AgentSkillInfo[], configDir: string): AgentSkillInfo[] {
+  const have = new Set(skills.map((s) => s.name));
+  return [...skills, ...rememberedBuiltinCommands(configDir).filter((b) => !have.has(b.name))];
+}
+
+/** Remember this session's built-ins for the next fresh composer. Best-effort. */
+async function learnBuiltinCommands(wsId: string, slashCommands: string[]): Promise<void> {
+  const ws = store.getWorkspace(wsId);
+  // A loop member runs with a restricted skill list: its report is not the CLI's full one.
+  if (!ws || ws.host?.kind === 'sandbox' || isLoopRun(resolveWaveRunId(ws), (id) => store.getWorkspace(id))) return;
+  const configDir = workspaceAccountConfigDir(ws, undefined) || path.join(os.homedir(), '.claude');
+  const projectDir = ws.worktreePath || undefined;
+  rememberBuiltinCommands(configDir, projectDir, slashCommands, await listSkillsIn(projectDir, configDir));
 }
 
 /** Enqueue a user turn (text) to a workspace's session, starting it lazily.

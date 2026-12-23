@@ -7,7 +7,7 @@ import type { AgentSkillInfo } from './types';
 export interface SlashItem {
   name: string;
   description: string;
-  source: AgentSkillInfo['source'] | 'builtin';
+  source: AgentSkillInfo['source'];
 }
 
 /** Descriptions for the built-ins worth explaining; the rest show bare. */
@@ -16,6 +16,7 @@ export const BUILTIN_DESC: Record<string, string> = {
   compact: 'Compact the conversation to free context',
   usage: 'Show plan usage / rate-limit status',
   mcp: 'Manage MCP servers — status, enable/disable, reconnect',
+  insights: 'Report on how you use Claude Code',
 };
 
 /** Desktop: commands Orchestra guarantees whatever the CLI reports (`clear` / `mcp` are handled Orchestra-side by the composer). */
@@ -28,6 +29,12 @@ export const PHONE_EXCLUDED = new Set(['clear', 'mcp', 'status']);
 export function slashQuery(text: string): string | null {
   const m = /^\/([A-Za-z0-9_:-]*)$/.exec(text);
   return m ? m[1].toLowerCase() : null;
+}
+
+/** The CLI's own commands in a `slash_commands` report: not the `own` skills / commands, nor plugin (`a:b`), MCP and internal (`__`) names. */
+export function builtinCommandsOf(slashCommands: readonly string[], own: readonly string[]): string[] {
+  const mine = new Set(own);
+  return [...new Set(slashCommands.map((c) => c.replace(/^\//, '')))].filter((c) => c && !mine.has(c) && !c.includes(':') && !c.includes('__')).sort();
 }
 
 /** Skills first (they win a name clash), then `always` + the CLI's built-ins, deduped case-insensitively. Unfiltered. */

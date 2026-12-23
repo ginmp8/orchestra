@@ -1677,6 +1677,14 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   `agent-view-design.md`, where a redeclaration once clipped a correctly-rendered
   8-row popover into invisibility (the data/JS path was fine).
 
+  **Built-ins before the first message (`main/builtin-commands.ts` + `.test.ts`).** The
+  CLI's own commands (`/insights`, `/usage`…) are only reported by `session/init`, so a fresh
+  composer missed them. `learnBuiltinCommands` (agent-sdk.ts, at `session/init`, never from a
+  loop member: restricted skills) stores them per account config dir in
+  `<ORCHESTRA_HOME>/builtin-commands.json`, minus own skills / `commands/*.md` / plugin / MCP
+  names (`builtinCommandsOf`); `sdkListSkills` + `sdkListRepoSkills` append them as
+  `source: 'builtin'` (desktop, phone and `orchestra agent skills`).
+
   **Plugin skills (`shared/plugin-skills.ts` + `.test.ts`).** Plugin skills live
   under `<configDir>/plugins/cache/<marketplace>/<plugin>/<version>/`, which is
   NEITHER plain root — so before this they reached the menu only via

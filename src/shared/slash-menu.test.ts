@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DESKTOP_ALWAYS, PHONE_EXCLUDED, filterSlashItems, mergeSlashItems, slashQuery } from './slash-menu.ts';
+import { DESKTOP_ALWAYS, PHONE_EXCLUDED, builtinCommandsOf, filterSlashItems, mergeSlashItems, slashQuery } from './slash-menu.ts';
 
 const SK = (name: string, source: 'project' | 'user' | 'plugin' = 'user') => ({ name, description: `d-${name}`, source });
 
@@ -28,4 +28,8 @@ test('filterSlashItems: substring match, prefix first then alphabetical, capped'
   assert.deepEqual(filterSlashItems(items, 'db', 2).map((i) => i.name), ['db-tool', 'Dbx']);
   assert.deepEqual(filterSlashItems(items, '', 8).length, 5, 'a bare « / » lists everything');
   assert.deepEqual(filterSlashItems(items, 'zzz', 8), []);
+});
+
+test('builtinCommandsOf: only the CLI own commands — no skill, plugin, MCP or internal name', () => {
+  assert.deepEqual(builtinCommandsOf(['/usage', 'ship', 'insights', 'insights', 'slack:standup', 'mcp__n__x', '__remote-workflow'], ['ship']), ['insights', 'usage']);
 });

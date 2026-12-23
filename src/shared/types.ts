@@ -1505,8 +1505,9 @@ export interface AgentSkillInfo {
   /** First sentence of the SKILL.md frontmatter description ('' when absent). */
   description: string;
   /** Where it comes from — the worktree's .claude/skills, the user level, or
-   *  an enabled plugin's bundled skills. */
-  source: 'project' | 'user' | 'plugin';
+   *  an enabled plugin's bundled skills; `builtin` = a CLI command remembered
+   *  from an earlier session (main/builtin-commands.ts). */
+  source: 'project' | 'user' | 'plugin' | 'builtin';
 }
 
 /** A model offered by the structured view's model switcher, as reported LIVE by
