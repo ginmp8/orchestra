@@ -67,6 +67,8 @@ const { setSlackToken } = await import('./secrets.ts');
 const { registerSessionKey } = await import('./session-identity-host.ts');
 const ecoutes = await import('./slack-ecoute.ts');
 const { createSlackApi } = await import('../slack-bot/api.ts');
+const { parseSlackEcoutePrompt } = await import('../shared/slack-ecoute.ts');
+const { wakePlace } = await import('../shared/slack-ecoute-view.ts');
 
 const OWNER = 'U0OWNER01';
 const ALICE = 'U0ALICE01';
@@ -265,6 +267,8 @@ test("1. an écoute covers by default the owner's direct messages with its await
   await until(() => turnsOf(w).length === 1, 'the private wake');
   assert.ok(turnsOf(w)[0].text.includes(`private conversation: a direct message to your owner (channel ${DM_ALICE}, écoute ${e.id})`), turnsOf(w)[0].text);
   assert.match(turnsOf(w)[0].text, /author: Alice[\s\S]*the key is in the safe/);
+  // What the conversation view shows for that turn.
+  assert.deepEqual(wakePlace(parseSlackEcoutePrompt(turnsOf(w)[0].text)![0].place, {}), { text: 'message privé' });
   ecoutes.closeSlackEcoute(e.id);
 });
 
