@@ -178,9 +178,9 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
   const catchup = createSlackEcouteCatchup({
     list: openEcoutes,
     read: async (place) => {
-      const r = (await request('read-since', place, ECOUTE_READ_WAIT_MS)) as { messages: SlackListenedMessage[]; botUserId?: string };
+      const r = (await request('read-since', place, ECOUTE_READ_WAIT_MS)) as { messages: SlackListenedMessage[]; failed?: { channel?: string; private?: string }; botUserId?: string };
       if (r.botUserId) botUserId = r.botUserId;
-      return r.messages;
+      return { messages: r.messages, failed: r.failed };
     },
     wake: (e, message) => {
       // 👀 as for a live one — never in the owner's conversation with a colleague (#1082).

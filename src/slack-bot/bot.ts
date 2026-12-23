@@ -78,7 +78,9 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
         if (!a?.ok || m.user === a.ownerId) return;
         const heard = await withBotUser(m);
         if (!a.ids?.some((x) => x === heard.user || x === heard.botId)) return;
-        if (!(await access.coverage()).covered) return;
+        const c = await access.coverage();
+        if (c.unchecked) throw new Error(c.reason);
+        if (!c.covered) return;
         if ((await access.peerOf(heard.channel)) !== heard.user) return;
         if (offered.has(id)) return;
         offered.set(id, Promise.resolve());
@@ -99,12 +101,17 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
 
   /** #1082: what the awaited people wrote the owner since each floor. The owner's own lines stay in this process. */
   async function readPrivate(team: string, people: { user: string; oldest: string }[]): Promise<SlackListenedMessage[]> {
-    if (!people.length || !(await access.coverage()).covered) return [];
+    if (!people.length) return [];
+    const coverage = await access.coverage();
+    if (coverage.unchecked) throw new Error(coverage.reason); // read again later, not taken as read
+    if (!coverage.covered) return [];
     const out: SlackListenedMessage[] = [];
     try {
-      for (const c of await access.conversationsWith(new Set(people.map((p) => p.user)))) {
-        const oldest = people.find((p) => p.user === c.user)!.oldest;
-        for (const r of await readPrivateSince(d.api, c.channel, oldest)) {
+      // A bot awaited by its bot id (`B…`) writes under its bot user in a conversation.
+      const floors = new Map<string, string>();
+      for (const p of people) floors.set((await withBotUser({ user: p.user }, true)).user, p.oldest);
+      for (const c of await access.conversationsWith(new Set(floors.keys()))) {
+        for (const r of await readPrivateSince(d.api, c.channel, floors.get(c.user)!)) {
           const heard = slackDmMessageFrom({ team_id: team, event: { ...r, type: 'message', channel: c.channel, channel_type: 'im' } });
           if (!heard) continue;
           const named = await withBotUser(heard, true);
@@ -343,23 +350,33 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
       const [team, channel, oldest] = [String(m.body?.team ?? ''), String(m.body?.channel ?? ''), String(m.body?.oldest ?? '')];
       const threadTs = m.body?.threadTs === undefined ? undefined : String(m.body.threadTs);
       if (!/^[CDG][A-Z0-9]+$/.test(channel) || !isSlackTs(oldest) || (threadTs !== undefined && !isSlackTs(threadTs))) return void (await respond({ ok: false, error: 'bad read request' }));
-      try {
-        const raw = await readSlackSince(d.api, { channel, oldest, ...(threadTs ? { threadTs } : {}) });
-        const messages: SlackListenedMessage[] = [];
-        for (const r of raw) {
-          const heard = slackListenedMessageFrom({ team_id: team, event: { ...r, type: 'message', channel } });
-          if (heard) messages.push(await withBotUser(heard, true)); // one at a time: `bots.info` is asked once per bot
+      // #1082: the listened place and the private conversations are read apart: one that cannot be read must not hold back the other.
+      const why = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+      const messages: SlackListenedMessage[] = [];
+      const failed: { channel?: string; private?: string } = {};
+      if (m.body?.channelRead !== true) {
+        try {
+          const read: SlackListenedMessage[] = []; // all or nothing: history comes newest first
+          for (const r of await readSlackSince(d.api, { channel, oldest, ...(threadTs ? { threadTs } : {}) })) {
+            const heard = slackListenedMessageFrom({ team_id: team, event: { ...r, type: 'message', channel } });
+            if (heard) read.push(await withBotUser(heard, true)); // one at a time: `bots.info` is asked once per bot
+          }
+          messages.push(...read);
+        } catch (e) {
+          failed.channel = why(e);
         }
+      }
+      try {
         const people = (Array.isArray(m.body?.dm) ? (m.body.dm as { user?: unknown; oldest?: unknown }[]) : []).flatMap((p) => (typeof p.user === 'string' && typeof p.oldest === 'string' && isSlackTs(p.oldest) ? [{ user: p.user, oldest: p.oldest }] : []));
         messages.push(...(await readPrivate(team, people)));
         if (!botUserId) {
           const who = await d.api.call('auth.test', {});
           if (who.ok && typeof who.user_id === 'string') botUserId = who.user_id;
         }
-        return void (await respond({ ok: true, result: { messages, ...(botUserId ? { botUserId } : {}) } }));
       } catch (e) {
-        return void (await respond({ ok: false, error: e instanceof Error ? e.message : String(e) }));
+        failed.private = why(e);
       }
+      return void (await respond({ ok: true, result: { messages, failed, ...(botUserId ? { botUserId } : {}) } }));
     }
     if (m.op === 'eyes') {
       await react('reactions.add', 'eyes', String(m.body?.channel ?? ''), String(m.body?.ts ?? '')); // #1077: a message read again woke someone
@@ -380,10 +397,10 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
     await respond({ ok: true, result: items });
   }
 
-  /** Before the socket opens: main knows whether direct messages are covered when it reads « connected ». */
+  /** Tells main whether direct messages are covered — before the socket opens, and at each connection while the token is unchecked. */
   async function start(): Promise<void> {
     const c = await access.coverage();
-    await d.rpc.call('/slack/dm', { ...c }).catch(() => {});
+    if (!c.unchecked) await d.rpc.call('/slack/dm', { ...c }).catch(() => {});
   }
 
   return { start, onEvent, onReply, onMain };

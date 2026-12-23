@@ -35,6 +35,7 @@ async function main(): Promise<void> {
   const bot = createBot({ rpc, api, log, private: { userToken: !!hello.userToken, ownerId: hello.ownerId ?? '' } });
   const report = (h: { state: 'connected' } | { state: 'disconnected'; reason: string }): void => {
     rpc.call('/slack/health', h).catch(() => {});
+    if (h.state === 'connected') void bot.start().catch(() => {}); // #1082: a token the network kept from being checked
   };
   // main → us: replies to post, over a stream (replayed after a restart until we confirm them).
   rpc.stream(

@@ -11,9 +11,12 @@ const PAGES_MAX = 50;
 const TOKEN_DEAD: ReadonlySet<string> = new Set(['invalid_auth', 'not_authed', 'token_revoked', 'token_expired', 'account_inactive', 'missing_scope', 'no_permission', 'not_allowed_token_type', 'no_user_token']);
 export const isUserTokenDead = (code: string): boolean => TOKEN_DEAD.has(code);
 
+/** `unchecked`: a hiccup kept the token from being checked — neither covered nor not, asked again at the next use. */
+export type CheckedCoverage = SlackDmCoverage & { unchecked?: true };
+
 export interface PrivateAccess {
-  /** Is the token usable, and the OWNER's? A transient failure is not remembered (asked again at the next use). */
-  coverage(): Promise<SlackDmCoverage>;
+  /** Is the token usable, and the OWNER's? */
+  coverage(): Promise<CheckedCoverage>;
   /** The token stopped working. */
   lost(code: string): void;
   /** The person of one of the owner's 1:1 conversations; undefined = not one of them. Throws `SlackReadError`. */
@@ -52,7 +55,7 @@ export function createPrivateAccess(d: { api: SlackApi; userToken: boolean; owne
       const r = await d.api.call('auth.test', {}, { token: 'user' });
       if (!r.ok) {
         const code = String(r.error ?? 'failed');
-        return isUserTokenDead(code) ? settle({ covered: false, reason: `the user token was refused: ${code}` }) : { covered: false, reason: `the user token could not be checked yet: ${code}` };
+        return isUserTokenDead(code) ? settle({ covered: false, reason: `the user token was refused: ${code}` }) : { covered: false, unchecked: true, reason: `the user token could not be checked yet: ${code}` };
       }
       // Someone else's token would read someone else's conversations.
       return settle(r.user_id === d.ownerId ? { covered: true } : { covered: false, reason: 'the user token belongs to another Slack user than the owner' });
