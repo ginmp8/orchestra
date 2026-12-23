@@ -14,7 +14,7 @@ import { hasSessionKey, forgetSessionKey, sessionKeys } from './session-identity
 import { decideSpawnProfile, type SpawnProfileDecision } from '../shared/spawn-profile.ts';
 import { effectiveProfileId } from '../shared/browser-profile.ts';
 import { deletingProfiles } from './spawn-profile-gate.ts';
-import { forbidKeeperLaunch, keeperSocketPath, killKeeper, killKeeperIf, killKeeperTree, readTrackedKeeperPid, snapshotKeeperTree } from './keeper-client';
+import { allowKeeperLaunch, forbidKeeperLaunch, keeperSocketPath, killKeeper, killKeeperIf, killKeeperTree, readTrackedKeeperPid, snapshotKeeperTree } from './keeper-client';
 import { dockerApiForMember } from './docker-api';
 import { cleanupDockerApi, removeWorkspaceContainers } from './docker-cleanup';
 import { cleanupReportIsNoteworthy, formatCleanupReport, type DockerCleanupReport } from '../shared/docker-cleanup';
@@ -810,20 +810,26 @@ export async function unarchiveWorkspace(id: string, opts: { alone?: boolean } =
   // #350 `alone`: a `dispatch` to a released worker brings back that worker, never its subtree.
   const tree = collectWorkspaceTree(id).filter((w) => !opts.alone || w.id === id);
   if (tree.length === 0) return;
-  for (const ws of tree) {
-    if (!ws.archived) continue;
-    const updated: Workspace = {
-      ...ws,
-      archived: false,
-      archivedAt: undefined,
-      status: 'idle',
-      // #350: a restored worker's Congé is over, whoever restored it.
-      ...(ws.conge && ws.conge.outcome !== 'cancelled' ? { conge: { ...ws.conge, outcome: 'cancelled' as const } } : {}),
-    };
-    await store.upsertWorkspace(updated);
-    reopenRunsOf([ws.id]); // #437: unarchive REOPENS the same run (its id is the coordinator's workspace id); history, unread mail and switches kept
-    await ensureWorkspaceGitIdentity(updated); // #513: a worktree archived before the pin (or edited meanwhile) gets it on restore; never throws
-    platform.broadcast('workspace:update', updated);
+  if (tree.some((w) => removingWorktrees.has(w.id))) throw new Error('cannot unarchive: the workspace is being deleted (its worktree is being removed)');
+  for (const w of tree) unarchivePending.add(w.id); // #352: a guarded delete aborts, also for a descendant this loop has not reached yet
+  try {
+    for (const ws of tree) {
+      if (!ws.archived) continue;
+      const updated: Workspace = {
+        ...ws,
+        archived: false,
+        archivedAt: undefined,
+        status: 'idle',
+        // #350: a restored worker's Congé is over, whoever restored it.
+        ...(ws.conge && ws.conge.outcome !== 'cancelled' ? { conge: { ...ws.conge, outcome: 'cancelled' as const } } : {}),
+      };
+      await store.upsertWorkspace(updated);
+      reopenRunsOf([ws.id]); // #437: unarchive REOPENS the same run (its id is the coordinator's workspace id); history, unread mail and switches kept
+      await ensureWorkspaceGitIdentity(updated); // #513: a worktree archived before the pin (or edited meanwhile) gets it on restore; never throws
+      platform.broadcast('workspace:update', updated);
+    }
+  } finally {
+    for (const w of tree) unarchivePending.delete(w.id);
   }
 }
 
@@ -858,6 +864,22 @@ export interface DeleteOptions {
   removeNamedVolumes?: boolean;
   /** Receives what was removed Docker-side. */
   onDockerReport?: (r: DockerCleanupReport) => void;
+  /** #352: a delete nobody asked for by name may be withdrawn. Asked when the agent's processes are `stopped` and again right before
+   *  `removing` the directory; a sentence aborts (DeleteAbortedError, the workspace stays). An unarchive in that window aborts too. */
+  guard?: (phase: 'stopped' | 'removing') => Promise<string | null>;
+}
+
+export class DeleteAbortedError extends Error {}
+
+const unarchivePending = new Set<string>();
+/** Guarded deletes past their last check: an unarchive is refused from here (it could not be honoured). */
+const removingWorktrees = new Set<string>();
+
+async function passDeleteGuard(id: string, opts: DeleteOptions, phase: 'stopped' | 'removing'): Promise<void> {
+  if (!opts.guard) return;
+  const why = (await opts.guard(phase)) ?? (unarchivePending.has(id) ? 'unarchived during the delete' : null);
+  if (why) throw new DeleteAbortedError(why);
+  if (phase === 'removing') removingWorktrees.add(id);
 }
 
 /** Tear down everything a delete owns EXCEPT the store record and the renderer
@@ -873,6 +895,7 @@ async function teardownWorkspace(ws: Workspace, opts: DeleteOptions = {}): Promi
   forgetHibernationActivity(id);
   log.info(`deleting workspace ${ws.branch} (${id}) worktree=${ws.worktreePath}`);
   await stopStructuredSession(id);
+  await passDeleteGuard(id, opts, 'stopped'); // #352: before anything of the workspace is destroyed
   // #696: the member's containers (stamped `orchestra.ws=<id>` by its relay) go with it, anonymous volumes included — after the stop so nothing new is created meanwhile, before the early returns so every kind is covered
   const docker = await removeWorkspaceContainers(dockerApi, id, { removeNamedVolumes: opts.removeNamedVolumes });
   if (cleanupReportIsNoteworthy(docker)) log.info(`delete ${id}: docker — ${formatCleanupReport(docker).join(' | ')}`);
@@ -894,6 +917,7 @@ async function teardownWorkspace(ws: Workspace, opts: DeleteOptions = {}): Promi
   // script lookup and makes the intent explicit. Orchestrators are scratch
   // sessions under the hood, so they tear down the same way.
   if (isScratchLike(ws)) {
+    await passDeleteGuard(id, opts, 'removing');
     clearScrollback(id);
     await clearInbox(id);
     if (ws.worktreePath.startsWith(SCRATCH_ROOT + path.sep) && existsSync(ws.worktreePath)) {
@@ -930,6 +954,7 @@ async function teardownWorkspace(ws: Workspace, opts: DeleteOptions = {}): Promi
     }
   }
 
+  await passDeleteGuard(id, opts, 'removing');
   clearScrollback(id);
   await clearInbox(id);
   try {
@@ -986,9 +1011,12 @@ export async function deleteWorkspace(id: string, opts: DeleteOptions = {}): Pro
     await teardownWorkspace(ws, opts);
   } catch (e) {
     reopenRunIds(closedRuns); // #437: the delete failed — the workspace stays, so do the runs THIS call closed
+    removingWorktrees.delete(id);
+    if (e instanceof DeleteAbortedError) allowKeeperLaunch(id); // #352: it stays usable
     throw e;
   }
   await store.removeWorkspace(id);
+  removingWorktrees.delete(id);
   closeSlackEcoutesOf(id); // #1075
   expireBusAsksForDeleted(id);
   forgetSessionKey(id); // #379: a deleted workspace has no session to vouch for

@@ -25,6 +25,14 @@ test('released: the vague starts — « en cours — N/M fusionnés » from the 
   assert.equal(phase(fold([{ kind: 'pass', pass: 1, ts: T(1) }]), true)!.text, 'en cours — démarrage', 'a plain Boucle with no plan yet');
 });
 
+test('the follow-ups the loop opens are counted apart: the plan\'s total never grows on its own', () => {
+  const evs = [{ kind: 'plan', reason: 'applied', ts: T(1), tickets: ['7', '8'] }, { kind: 'merge', ticket: '7', ts: T(2), pr: 1 }, { kind: 'follow-up', ticket: '7-op3', point: 3, about: '7', ts: T(3) }, { kind: 'start', ticket: '7-op3', ts: T(4) }, { kind: 'start', ticket: '7-op4', ts: T(4) }];
+  assert.equal(phase(fold(evs), true)!.text, 'en cours — 1/2 fusionnés · corrections 0/2');
+  const b = fold([...evs, { kind: 'merge', ticket: '7-op3', ts: T(9), pr: 2 }]);
+  assert.equal(phase(b, true)!.text, 'en cours — 1/2 fusionnés · corrections 1/2');
+  assert.equal(boardView(b, { 7: 'Export' }).rows.find((r) => r.ticket === '7-op4')!.title, 'Correction 2 : Export');
+});
+
 test('an end event = « terminée — <exit reason> »; a pause is told as such; the next start of the process clears it', () => {
   const done = fold([{ kind: 'plan', reason: 'applied', ts: T(1), tickets: ['A'] }, { kind: 'merge', ticket: 'A', ts: T(5), pr: 1 }, { kind: 'end', phase: 'exit', exit: 0, reason: 'all-settled', ts: T(6) }]);
   assert.deepEqual(phase(done, false), { kind: 'done', text: 'terminée — all-settled', merged: ['A'] });

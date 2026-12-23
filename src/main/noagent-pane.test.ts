@@ -55,11 +55,11 @@ test('the journal is folded incrementally: a torn last line waits for the next r
   fs.writeFileSync(f.ev, line({ kind: 'plan', reason: 'plan-accepted', tickets: ['A', 'B'], ts: '2026-12-15T10:00:00.000Z' }) + line({ kind: 'start', ticket: 'A', actor: 'aaaaaaaa-0000', ts: '2026-12-15T10:01:00.000Z' }));
   const r = createNoAgentPaneReader(f.home);
   let d = await r.read(ID, rec, true);
-  assert.deepEqual(d.board?.rows.map((x) => [x.ticket, x.title, x.state]), [['A', 'ticket a', 'started'], ['B', 'ticket b', 'planned']]);
+  assert.deepEqual(d.board?.rows.map((x) => [x.ticket, x.title, x.state]), [['A', 'ticket a', 'coding'], ['B', 'ticket b', 'planned']]);
   const torn = line({ kind: 'merge', ticket: 'A', pr: 5, ts: '2026-12-15T10:05:00.000Z' });
   fs.appendFileSync(f.ev, torn.slice(0, 20));
   d = await r.read(ID, rec, true);
-  assert.equal(d.board?.rows.find((x) => x.ticket === 'A')?.state, 'started', 'a half-written line is not read');
+  assert.equal(d.board?.rows.find((x) => x.ticket === 'A')?.state, 'coding', 'a half-written line is not read');
   fs.appendFileSync(f.ev, torn.slice(20) + line({ kind: 'pass', pass: 3, ts: '2026-12-15T10:06:00.000Z' }));
   d = await r.read(ID, rec, true);
   const a = d.board?.rows.find((x) => x.ticket === 'A');

@@ -59,8 +59,34 @@ export function roleLook(ws: Named): RoleLook | null {
   return role === 'explorer' && PLANNER.test(ws.branch) ? { word: 'planifie', family: 'organise' } : LOOKS[role];
 }
 
-/** `#123` for a GitHub number, the id itself otherwise. */
-export const ticketText = (id: string): string => (/^\d+$/.test(id) ? `#${id}` : id);
+/** The end of a follow-up's id, `<about>-op<n>` (`followUpIdOf`, fanout-open-point.ts: n = the open point it carries). */
+const OP = /-op([1-9][0-9]*)$/;
+
+/** The planned ticket a follow-up corrects (through a follow-up of a follow-up); null = `id` is not a follow-up. */
+export function followUpRoot(id: string): string | null {
+  let root = id;
+  while (OP.test(root)) root = root.replace(OP, '');
+  return root === id || !root ? null : root;
+}
+
+/** The names a human reads on the follow-ups among `ids`: `Correction 2 : <the ticket's name>`, numbered per corrected ticket in the order they were opened. */
+export function followUpNames(ids: readonly string[], names: Readonly<Record<string, string>>): Record<string, string> {
+  const point = (id: string): number => Number(OP.exec(id)![1]);
+  const seen: Record<string, number> = {};
+  const out: Record<string, string> = {};
+  for (const id of ids.filter((x) => followUpRoot(x)).sort((a, b) => point(a) - point(b))) {
+    const root = followUpRoot(id)!;
+    seen[root] = (seen[root] ?? 0) + 1;
+    out[id] = `Correction ${seen[root]}${names[root] ? ` : ${names[root]}` : ''}`;
+  }
+  return out;
+}
+
+/** `#123` for a GitHub number, the id itself otherwise. A Boucle's follow-up (`123-op3`) reads the ticket it corrects: that is the one a human can open. */
+export function ticketText(id: string): string {
+  const root = followUpRoot(id) ?? id;
+  return /^\d+$/.test(root) ? `#${root}` : root;
+}
 
 /** The rows of one ticket under one parent. */
 export interface TicketGroup { ticket: string; /** the merged header's name */ name: string; /** what its first row says */ firstName: string; ids: string[] }
@@ -91,6 +117,12 @@ export function ticketRow(group: TicketGroup, id: string, headed: boolean): { ab
   const first = group.ids[0] === id;
   if (headed) return { above: group.name, showTicket: false, first };
   return first ? { showTicket: true, first } : { above: group.firstName, showTicket: false, first };
+}
+
+/** The words after a row's rôle. `above` = its ticket's name, already printed above it: a row nobody named then adds nothing (its branch is not a name). */
+export function rowName(ws: Named, above?: string): string {
+  if (above === undefined) return spaceLabel(ws);
+  return !ws.spaceName && roleLook(ws) ? '' : nameUnderHeader(spaceLabel(ws), above);
 }
 
 /** What a row still says under a name printed above it: nothing when it repeats it, the rest when it extends it. */
