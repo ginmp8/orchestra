@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { JOURNAL_MAX, createNoAgentPaneReader, readTail } from './noagent-pane.ts';
+import { JOURNAL_MAX, PAST_TTL_MS, createNoAgentPaneReader, readTail } from './noagent-pane.ts';
 import { LOG_TAIL_BYTES } from '../shared/noagent-pane.ts';
 
 const ID = '11111111-2222-3333-4444-555555555555';
@@ -120,4 +120,30 @@ test('#977 a workspace sans agent with no Boucle (a plain script, no journal) ha
   const d = await createNoAgentPaneReader(f.home).read(ID, rec, true);
   assert.equal(d.phase, null);
   assert.equal(d.board, null);
+});
+
+test('the time of the Boucle: phases folded with the board, and the finished Boucles that started before it (cached for PAST_TTL_MS)', async () => {
+  const f = mk();
+  const run = (id: string, hour: number, min: number, end = true, merge = true): void => {
+    fs.mkdirSync(path.join(f.home, 'fanout', id), { recursive: true });
+    const t = (m: number): string => new Date(Date.UTC(2026, 11, 14, hour, m)).toISOString();
+    fs.writeFileSync(path.join(f.home, 'fanout', id, 'events.jsonl'), line({ kind: 'start', ticket: 'P', ts: t(0) }) + (merge ? line({ kind: 'merge', ticket: 'P', ts: t(min) }) : '') + (end ? line({ kind: 'end', phase: 'settled', exit: 0, ts: t(min) }) : ''));
+  };
+  run('later', 47, 10); // 2026-12-15T23:00, after ours
+  run('second', 9, 40);
+  run('first', 8, 20);
+  run('unended', 7, 20, false);
+  run('nothing-merged', 6, 20, true, false);
+  fs.writeFileSync(path.join(f.home, 'fanout', 'stray-file'), 'x');
+  fs.writeFileSync(f.ev, line({ kind: 'start', ticket: 'A', ts: '2026-12-15T10:00:00.000Z' }) + line({ kind: 'nominate', ticket: 'A', ts: '2026-12-15T10:05:00.000Z' }));
+  let clock = Date.parse('2026-12-15T12:00:00.000Z');
+  const r = createNoAgentPaneReader(f.home, () => new Date(clock));
+  const d = await r.read(ID, rec, true);
+  assert.deepEqual(d.board?.timing?.tickets.A.segments.map((s) => s.phase), ['impl', 'wait']);
+  assert.deepEqual(d.board?.past?.map((p) => [p.id, p.ms / 60000, p.tickets, p.merged]), [['first', 20, 1, 1], ['second', 40, 1, 1]]);
+  assert.equal((await r.read(ID, rec, true, { phaseOnly: true })).board?.past, undefined, 'the sidebar poll reads no other journal');
+  run('third', 10, 5);
+  assert.equal((await r.read(ID, rec, true)).board?.past?.length, 2);
+  clock += PAST_TTL_MS;
+  assert.deepEqual((await r.read(ID, rec, true)).board?.past?.map((p) => p.id), ['first', 'second', 'third']);
 });

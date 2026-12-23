@@ -1,6 +1,7 @@
 // The pane of a NO-AGENT workspace (#612): a dashboard of its fan-out run (journal → ticket rows) above its raw log (Chromium noise hidden, tail only).
 // Pure — no fs, no Electron: `src/main/noagent-pane.ts` reads the files and feeds this; the renderer only draws the result. Prototype: variant B « Tableau de bord ».
 import { waitingText } from './boucle-wait.ts';
+import { emptyTiming, foldTiming, type BoucleTiming, type PastBoucle } from './boucle-timing.ts';
 
 export const NOISE_RE = /ERROR:|^ERR:|Display\.cpp|EGL|viz_main|GPU|gl_display|gl_ozone/;
 
@@ -151,9 +152,11 @@ export interface Board {
   end: { at: string; exit: number | null; merged: number | null; parked: number | null; reason: string; /** the pass the `end` was written in: that pass's own closing `pass` event is not a new pass */ pass?: number | null } | null;
   /** #977 — a Boucle différée: what it waits for (the `deferred` events), until its release. null = never deferred. */
   deferred: { notBefore: string | null; afterClosed: number[]; dateHeld: boolean; open: number[]; released: boolean } | null;
+  /** When each ticket entered each phase (`boucle-timing.ts`). */
+  timing: BoucleTiming;
 }
 
-export const emptyBoard = (): Board => ({ rows: {}, order: [], passes: 0, retried: 0, errors: 0, end: null, deferred: null });
+export const emptyBoard = (): Board => ({ rows: {}, order: [], passes: 0, retried: 0, errors: 0, end: null, deferred: null, timing: emptyTiming() });
 
 /** The journal line, as much of it as the board reads (fanout-loop-events.ts `LoopEvent`). */
 export interface JournalEvent { kind?: unknown; ts?: unknown; ticket?: unknown; reason?: unknown; [k: string]: unknown }
@@ -206,6 +209,7 @@ export function foldEvent(b: Board, e: JournalEvent): void {
   const kind = str(e.kind);
   const ts = str(e.ts);
   const id = str(e.ticket);
+  foldTiming(b.timing, e);
   switch (kind) {
     case 'plan': {
       if (e.reason === 'state-initialised') { b.rows = {}; b.order = []; b.end = null; }
@@ -318,6 +322,10 @@ export interface BoardView {
   errors: number;
   passes: number;
   end: Board['end'];
+  /** Absent = answered by a daemon older than the timeline. */
+  timing?: BoucleTiming;
+  /** The finished Boucles that started before this one, oldest first (host side only). */
+  past?: PastBoucle[];
 }
 
 const ORDER: Record<TicketState, number> = { started: 0, nominated: 1, planned: 2, parked: 3, merged: 4, dropped: 5 };
@@ -326,7 +334,7 @@ const ORDER: Record<TicketState, number> = { started: 0, nominated: 1, planned: 
 export function boardView(b: Board, titles: Record<string, string>): BoardView {
   const rows = b.order.map((id, i) => ({ r: { ...b.rows[id], title: titles[id] ?? '' }, i })).sort((a, c) => ORDER[a.r.state] - ORDER[c.r.state] || a.i - c.i).map((x) => x.r);
   const n = (s: TicketState): number => rows.filter((r) => r.state === s).length;
-  return { rows, total: rows.length, merged: n('merged'), inReview: n('nominated'), inProgress: n('started'), parked: n('parked'), retried: b.retried, errors: b.errors, passes: b.passes, end: b.end };
+  return { rows, total: rows.length, merged: n('merged'), inReview: n('nominated'), inProgress: n('started'), parked: n('parked'), retried: b.retried, errors: b.errors, passes: b.passes, end: b.end, timing: b.timing };
 }
 
 /** #977 — the Boucle's phase on its workspace's row: `deferred` (waits for its conditions) / `running` (N/M merged) / `done` (the journal said its end) / `stopped` (the process is gone, no end said). */

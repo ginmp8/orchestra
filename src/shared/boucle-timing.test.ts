@@ -1,0 +1,53 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { axisTicks, emptyTiming, foldTiming, median, phaseShares, timingEnd, took } from './boucle-timing.ts';
+
+const at = (min: number): string => new Date(Date.UTC(2026, 11, 22, 10, min)).toISOString();
+const fold = (...evs: Array<[number, Record<string, unknown>]>) => { const t = emptyTiming(); for (const [m, e] of evs) foldTiming(t, { ...e, ts: at(m) }); return t; };
+const A = { ticket: 'A' };
+const shape = (t: ReturnType<typeof fold>, id = 'A') => t.tickets[id].segments.map((s) => [s.phase, s.from, s.to]);
+
+test('a ticket walks every phase; a repeated nominate and a respawned implementer change nothing', () => {
+  const t = fold(
+    [0, { kind: 'plan', reason: 'state-initialised' }], [3, { kind: 'start', ...A }], [10, { kind: 'nominate', ...A }], [11, { kind: 'nominate', ...A }],
+    [20, { kind: 'review-brief', ...A }], [21, { kind: 'nominate', ...A }], [25, { kind: 'record', verdict: 'changes-requested', ...A }], [26, { kind: 'start', reason: 'respawn-after-release', ...A }],
+    [27, { kind: 'nominate', ...A }], [40, { kind: 'review-brief', ...A }], [45, { kind: 'record', verdict: 'approve', ...A }], [50, { kind: 'merge', ...A }], [55, { kind: 'state', ...A }],
+  );
+  assert.deepEqual(shape(t), [['impl', at(3), at(10)], ['wait', at(10), at(20)], ['review', at(20), at(25)], ['fix', at(25), at(40)], ['review', at(40), at(45)], ['merge', at(45), at(50)]]);
+  assert.deepEqual([t.start, t.last, t.tickets.A.start, t.tickets.A.end], [at(0), at(55), at(3), at(50)]);
+});
+
+test('a Boucle différée starts at its release; a fresh state starts the clock and the tickets again', () => {
+  assert.equal(fold([0, { kind: 'deferred', phase: 'start' }], [30, { kind: 'deferred', phase: 'check' }], [50, { kind: 'deferred', phase: 'release' }], [51, { kind: 'pass' }]).start, at(50));
+  const t = fold([0, { kind: 'plan', reason: 'state-initialised' }], [1, { kind: 'start', ...A }], [9, { kind: 'plan', reason: 'state-initialised' }]);
+  assert.deepEqual([t.start, t.tickets], [at(9), {}]);
+});
+
+test('park closes, unpark opens again with a hole; a refused reopen and a branch-twin adopt do nothing', () => {
+  const t = fold([0, { kind: 'start', ...A }], [5, { kind: 'park', ...A }], [6, { kind: 'reopen', reason: 'refused', ...A }], [20, { kind: 'unpark', ...A }], [22, { kind: 'adopt', reason: 'branch-twin', ...A }]);
+  assert.deepEqual(shape(t), [['impl', at(0), at(5)], ['impl', at(20), null]]);
+  assert.equal(t.tickets.A.end, null);
+  foldTiming(t, { kind: 'adopt', reason: 'merged-on-forge', ...A, ts: at(30) });
+  assert.equal(t.tickets.A.end, at(30));
+});
+
+test('timingEnd: the end the journal said, else now while running, else the newest event', () => {
+  const t = fold([0, { kind: 'pass' }], [7, { kind: 'pass' }]);
+  assert.equal(timingEnd(t, { endedAt: at(5), running: true, now: at(60) }), at(5));
+  assert.equal(timingEnd(t, { endedAt: null, running: true, now: at(60) }), at(60));
+  assert.equal(timingEnd(t, { endedAt: null, running: false, now: at(60) }), at(7));
+});
+
+test('phaseShares: an open segment runs to the end; nothing started = zeros', () => {
+  const s = phaseShares(fold([0, { kind: 'start', ...A }], [10, { kind: 'nominate', ...A }]), at(40));
+  assert.deepEqual([s.impl, s.wait, s.review], [0.25, 0.75, 0]);
+  assert.equal(phaseShares(emptyTiming(), at(1)).impl, 0);
+});
+
+test('median, axisTicks, took; an event with no readable time is ignored', () => {
+  assert.deepEqual([median([]), median([3, 1, 2]), median([4, 1, 2, 3])], [0, 2, 2.5]);
+  assert.deepEqual(axisTicks(159 * 60000), [0, 30, 60, 90, 120]);
+  for (const m of [0, 0.5, 8, 61, 652, 5000, 40000]) assert.ok(axisTicks(m * 60000).length <= 8, String(m));
+  assert.deepEqual([40e3, 59.6e3, 720e3, 3599e3, 158.7 * 60e3, 27 * 3600e3].map(took), ['40 s', '1 min', '12 min', '1 h 00', '2 h 39', '1 d 03 h']);
+  const t = emptyTiming(); foldTiming(t, { kind: 'start', ...A, ts: 'x' }); assert.deepEqual(t, emptyTiming());
+});

@@ -4,10 +4,15 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { assertRunId } from '../shared/fanout-state.ts';
 import { LOG_TAIL_BYTES, boardView, bouclePhase, emptyBoard, filterLog, foldJournal, parsePlanTitles, type Board, type LogView, type NoAgentPaneData } from '../shared/noagent-pane.ts';
+import { between, type PastBoucle } from '../shared/boucle-timing.ts';
 import type { NoAgentRecord } from '../shared/noagent.ts';
 
 /** A journal bigger than this is folded from its last JOURNAL_MAX bytes (a 3k-line run is ~0.6 MB; this is a runaway guard, not a window the pane expects to hit). */
 export const JOURNAL_MAX = 16 * 1024 * 1024;
+
+/** Earlier Boucles the pane compares with, and how long that list is kept (each new one is a whole journal to read). */
+export const PAST_MAX = 14;
+export const PAST_TTL_MS = 60_000;
 
 interface JournalCache { file: string; offset: number; board: Board; titlesMtime: number; titles: Record<string, string> }
 
@@ -26,6 +31,15 @@ export async function readTail(file: string, bytes = LOG_TAIL_BYTES): Promise<{ 
   } finally { await fh.close(); }
 }
 
+/** A FINISHED run that merged something, in one line; null = nothing to compare with (running, stopped with no end, nothing merged, unreadable). */
+async function summarize(file: string, id: string): Promise<PastBoucle | null> {
+  const b = emptyBoard();
+  foldJournal(b, await fs.readFile(file, 'utf8'));
+  const merged = b.order.filter((t) => b.rows[t].state === 'merged').length;
+  if (!b.end || !b.timing.start || merged === 0) return null;
+  return { id, start: b.timing.start, ms: between(b.timing.start, b.end.at), tickets: b.order.length, merged };
+}
+
 export interface NoAgentPaneReader {
   /** `phaseOnly` (#977, the sidebar's poll): the journal's phase and board, no log read. */
   read(id: string, rec: NoAgentRecord | null, running: boolean, opts?: { phaseOnly?: boolean }): Promise<NoAgentPaneData>;
@@ -33,6 +47,29 @@ export interface NoAgentPaneReader {
 
 export function createNoAgentPaneReader(home: string, now: () => Date = () => new Date()): NoAgentPaneReader {
   const journals = new Map<string, JournalCache>();
+  const summaries = new Map<string, { size: number; mtime: number; run: PastBoucle | null }>(); // a journal that did not move is never read twice
+  let past: { at: number; runs: PastBoucle[] } | null = null;
+
+  async function allPast(): Promise<PastBoucle[]> {
+    const at = now().getTime();
+    if (past && at - past.at < PAST_TTL_MS) return past.runs;
+    const root = path.join(home, 'fanout');
+    const runs: PastBoucle[] = [];
+    for (const id of await fs.readdir(root).catch(() => [] as string[])) {
+      const file = path.join(root, id, 'events.jsonl');
+      const st = await statOrNull(file);
+      if (!st || st.size > JOURNAL_MAX) continue;
+      let s = summaries.get(id);
+      if (!s || s.size !== st.size || s.mtime !== st.mtimeMs) {
+        s = { size: st.size, mtime: st.mtimeMs, run: await summarize(file, id).catch(() => null) };
+        summaries.set(id, s);
+      }
+      if (s.run) runs.push(s.run);
+    }
+    runs.sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+    past = { at, runs };
+    return runs;
+  }
 
   async function board(id: string, running: boolean): Promise<Pick<NoAgentPaneData, 'board' | 'phase'>> {
     const dir = path.join(home, 'fanout', assertRunId(id));
@@ -72,7 +109,11 @@ export function createNoAgentPaneReader(home: string, now: () => Date = () => ne
       const t = opts?.phaseOnly ? null : await readTail(path.join(home, 'noagent', `${id}.log`));
       const log: LogView = t ? filterLog(t.text, t.cut) : { lines: [], hidden: 0, cut: false };
       let b: Pick<NoAgentPaneData, 'board' | 'phase'> = { board: null, phase: null };
-      try { b = await board(id, running); } catch { /* an unreadable journal leaves the plain-script view */ }
+      try {
+        b = await board(id, running);
+        const start = b.board?.timing?.start;
+        if (b.board && start && !opts?.phaseOnly) b.board.past = (await allPast()).filter((r) => r.id !== id && Date.parse(r.start) < Date.parse(start)).slice(-PAST_MAX);
+      } catch { /* an unreadable journal leaves the plain-script view */ }
       return { running, command: rec?.command ?? null, startedAt: rec?.startedAt ?? null, pid: rec?.pid ?? null, now: now().toISOString(), log, ...b };
     },
   };

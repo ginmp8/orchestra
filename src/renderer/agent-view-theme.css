@@ -3772,13 +3772,41 @@ button.av-reasoning-head:focus-visible { outline: 2px solid var(--av-focus-borde
 .av-noagent-v-warn { color: var(--av-warn); }
 .av-noagent-prog { height: 6px; border-radius: 3px; background: var(--av-surface-sunken); overflow: hidden; }
 .av-noagent-prog > i { display: block; height: 100%; background: var(--av-add); }
-.av-noagent-tablewrap { overflow-x: auto; }
-.av-noagent-table { border-collapse: collapse; width: 100%; font-size: var(--av-fs-body); }
-.av-noagent-table th {
-  text-align: left; font-weight: 500; padding: 8px 16px; border-bottom: 1px solid var(--av-hairline);
-  font-size: var(--av-fs-caption); text-transform: uppercase; letter-spacing: 0.06em; color: var(--av-text-dim); white-space: nowrap;
+.av-noagent-sub { font-size: var(--av-fs-small); color: var(--av-text-dim); font-variant-numeric: tabular-nums; }
+/* the time of a Boucle: one colour per phase, shared by the shares, the legend and the timeline */
+.av-noagent-ph-impl { background: var(--av-assistant); }
+.av-noagent-ph-wait { background: color-mix(in srgb, var(--av-text-faint) 65%, transparent); }
+.av-noagent-ph-review { background: var(--av-thinking); }
+.av-noagent-ph-fix { background: var(--av-warn); }
+.av-noagent-ph-merge { background: var(--av-add); }
+.av-noagent-time { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); border-bottom: 1px solid var(--av-hairline); }
+.av-noagent-time > div { padding: 12px 16px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.av-noagent-where > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(60px, 40%) 40px; gap: 10px; align-items: center; font-size: var(--av-fs-small); }
+.av-noagent-where i { display: block; height: 8px; border-radius: 2px; }
+.av-noagent-where b { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.av-noagent-cols { display: flex; gap: 4px; flex: 1; min-height: 84px; }
+.av-noagent-cols > div { flex: 1; max-width: 56px; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; font-size: var(--av-fs-caption); color: var(--av-text-dim); }
+.av-noagent-cols i { width: 100%; border-radius: 2px 2px 0 0; background: color-mix(in srgb, var(--av-text-faint) 65%, transparent); }
+.av-noagent-cols .av-noagent-now { color: var(--av-text); }
+.av-noagent-cols .av-noagent-now i { background: var(--av-assistant); }
+.av-noagent-tl { container-type: inline-size; padding-bottom: 4px; }
+.av-noagent-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 12px 16px 4px; font-size: var(--av-fs-small); color: var(--av-text-dim); }
+.av-noagent-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 6px; }
+.av-noagent-tlrow { display: grid; grid-template-columns: minmax(0, 5fr) 84px minmax(0, 8fr) 68px 52px; gap: 4px 14px; align-items: center; min-height: 36px; padding: 4px 16px; border-bottom: 1px solid var(--av-hairline); }
+.av-noagent-tlrow > :nth-child(4) { text-align: right; }
+.av-noagent-tlhead { font-size: var(--av-fs-caption); text-transform: uppercase; letter-spacing: 0.06em; color: var(--av-text-dim); }
+.av-noagent-tlhead .av-noagent-track { text-transform: none; letter-spacing: 0; }
+.av-noagent-tlname { min-width: 0; }
+.av-noagent-tlname > :first-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.av-noagent-track { position: relative; align-self: stretch; min-height: 18px; }
+.av-noagent-track > * { position: absolute; }
+.av-noagent-track > i { top: 50%; height: 16px; margin-top: -8px; border-radius: 3px; }
+.av-noagent-track > em { top: -4px; bottom: -4px; width: 1px; background: var(--av-hairline); }
+.av-noagent-track > span { top: 50%; transform: translateY(-50%); white-space: nowrap; }
+@container (max-width: 760px) { /* the bars take their own line under the ticket */
+  .av-noagent-tlrow { grid-template-columns: minmax(0, 1fr) 84px 68px 52px; }
+  .av-noagent-tlrow > .av-noagent-track { grid-row: 2; grid-column: 1 / -1; }
 }
-.av-noagent-table td { padding: 8px 16px; border-bottom: 1px solid var(--av-hairline); vertical-align: top; }
 .av-noagent-num { font-family: var(--av-mono); font-size: var(--av-fs-code); white-space: nowrap; }
 .av-noagent-why { margin-top: 2px; font-size: var(--av-fs-small); color: var(--av-text-dim); }
 .av-noagent-state { display: inline-block; padding: 1px 8px; border-radius: 999px; border: 1px solid currentColor; font-size: var(--av-fs-small); white-space: nowrap; }

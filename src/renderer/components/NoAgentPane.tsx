@@ -1,7 +1,8 @@
 // #612 — the pane of a NO-AGENT workspace: a dashboard of the fan-out run it owns (tickets read from the run journal) above its raw log. Host side: src/main/noagent-pane.ts; parsing: shared/noagent-pane.ts.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
-import { ago, lineTone, splitStamp, ticketLabel, type BoardRow, type LogView, type NoAgentPaneData, type RunReportView, type TicketState } from '../../shared/noagent-pane';
+import { axisTicks, between, median, phaseShares, timingEnd, took, TIMING_PHASES, type BoucleTiming, type PastBoucle, type TimingPhase } from '../../shared/boucle-timing';
+import { ago, lineTone, splitStamp, ticketLabel, type BoardRow, type BoardView, type LogView, type NoAgentPaneData, type RunReportView, type TicketState } from '../../shared/noagent-pane';
 
 const REFRESH_MS = 3000; // the cadence App.tsx already polls `runScriptStatus` at for a no-agent workspace
 const STATE_LABEL: Record<TicketState, string> = { merged: 'merged', nominated: 'in review', started: 'in progress', parked: 'parked', planned: 'planned', dropped: 'dropped' };
@@ -127,39 +128,94 @@ function RunReport({ r, titles }: { r: RunReportView; titles: Record<string, str
   );
 }
 
-function Tile({ k, v, bar, warn }: { k: string; v: string; bar?: number; warn?: boolean }) {
+function Tile({ k, v, bar, warn, sub }: { k: string; v: string; bar?: number; warn?: boolean; sub?: string }) {
   return (
     <div className="av-noagent-tile">
       <span className="av-noagent-k">{k}</span>
       <span className={`av-noagent-v${warn ? ' av-noagent-v-warn' : ''}`}>{v}</span>
       {bar !== undefined && <span className="av-noagent-prog"><i style={{ width: `${Math.round(bar * 100)}%` }} /></span>}
+      {sub && <span className="av-noagent-sub">{sub}</span>}
     </div>
   );
 }
 
-function TicketTable({ rows, now }: { rows: BoardRow[]; now: string }) {
+const PHASE_LABEL: Record<TimingPhase, string> = { impl: 'Implementation', wait: 'Waiting (CI or another ticket)', review: 'Review', fix: 'Corrections', merge: 'Approved, waiting to merge' };
+const clock = (iso: string): string => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+
+/** Where the tickets' time went, and this Boucle among the ones before it. */
+function TimeSummary({ timing, end, total, past, board }: { timing: BoucleTiming; end: string; total: number; past: PastBoucle[]; board: BoardView }) {
+  const shares = phaseShares(timing, end);
+  const max = Math.max(1, total, ...past.map((p) => p.ms));
+  const top = Math.max(...TIMING_PHASES.map((p) => shares[p])) || 1;
+  const col = (key: string, ms: number, tickets: number, merged: number, start: string, current: boolean) => (
+    <div key={key} className={current ? 'av-noagent-now' : undefined} title={`${new Date(start).toLocaleString()}: ${took(ms)}, ${merged}/${tickets} merged`}>
+      <i style={{ height: `${Math.max(3, (ms / max) * 100)}%` }} />
+      <span>{tickets}</span>
+    </div>
+  );
   return (
-    <div className="av-noagent-tablewrap">
-      <table className="av-noagent-table" data-testid="noagent-tickets">
-        <thead>
-          <tr><th>Ticket</th><th>Title</th><th>State</th><th>Who has the turn</th><th>Since</th><th>PR</th></tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.ticket} data-ticket={r.ticket} data-state={r.state}>
-              <td className="av-noagent-num">{r.ticket}</td>
-              <td>
-                {r.title}
-                {r.why && r.state !== 'merged' && <div className="av-noagent-why">{r.why}</div>}
-              </td>
-              <td><span className={`av-noagent-state av-noagent-state-${r.state}`}>{STATE_LABEL[r.state]}</span></td>
-              <td>{r.state === 'merged' ? '—' : r.turn}</td>
-              <td className="av-noagent-num">{ago(r.since, now)}</td>
-              <td className="av-noagent-num">{r.pr ? `#${r.pr}` : ''}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div className="av-noagent-time" data-testid="noagent-time">
+      <div className="av-noagent-where">
+        <span className="av-noagent-k">Where the tickets’ time went</span>
+        {TIMING_PHASES.map((p) => (
+          <div key={p} data-phase={p}>
+            <span>{PHASE_LABEL[p]}</span>
+            <span><i className={`av-noagent-ph-${p}`} style={{ width: `${(shares[p] / top) * 100}%` }} /></span>
+            <b>{Math.round(shares[p] * 100)} %</b>
+          </div>
+        ))}
+      </div>
+      {past.length > 0 && timing.start && (
+        <div className="av-noagent-past" data-testid="noagent-past">
+          <span className="av-noagent-k">This Boucle and the {past.length === 1 ? 'one' : past.length} before</span>
+          <div className="av-noagent-cols">
+            {past.map((p) => col(p.id, p.ms, p.tickets, p.merged, p.start, false))}
+            {col('now', total, board.total, board.merged, timing.start, true)}
+          </div>
+          <span className="av-noagent-sub">number under each bar = tickets · median before: {took(median(past.map((p) => p.ms)))}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** One row per ticket on the run's clock. With no `timing` (a daemon older than this window) the rows keep everything but the bars. */
+function TicketTimeline({ rows, timing, end, running }: { rows: BoardRow[]; timing: BoucleTiming | null; end: string; running: boolean }) {
+  const start = timing?.start ?? end;
+  const span = Math.max(1, between(start, end));
+  const pc = (ms: number): string => `${(ms / span) * 100}%`;
+  const ticks = timing ? axisTicks(span) : [];
+  return (
+    <div className="av-noagent-tl" data-testid="noagent-tickets">
+      {timing && <div className="av-noagent-legend">{TIMING_PHASES.map((p) => <span key={p}><i className={`av-noagent-ph-${p}`} />{PHASE_LABEL[p]}</span>)}</div>}
+      <div className="av-noagent-tlrow av-noagent-tlhead">
+        <span>Ticket</span><span>State</span>
+        <div className="av-noagent-track">{ticks.map((m) => <span key={m} style={{ left: pc(m * 60000) }}>{m === 0 ? '0' : took(m * 60000)}</span>)}</div>
+        <span>{running ? 'So far' : 'Took'}</span><span>PR</span>
+      </div>
+      {rows.map((r) => {
+        const x = timing?.tickets[r.ticket];
+        const open = r.state !== 'merged';
+        const note = open ? [r.turn, r.why].filter(Boolean).join(' · ') : '';
+        return (
+          <div key={r.ticket} className="av-noagent-tlrow" data-ticket={r.ticket} data-state={r.state}>
+            <div className="av-noagent-tlname">
+              <div title={r.title}><span className="av-noagent-num">{ticketLabel(r.ticket)}</span> {r.title}</div>
+              {note && <div className="av-noagent-why">{note}</div>}
+            </div>
+            <div><span className={`av-noagent-state av-noagent-state-${r.state}`}>{STATE_LABEL[r.state]}</span></div>
+            <div className="av-noagent-track">
+              {ticks.map((m) => <em key={m} style={{ left: pc(m * 60000) }} />)}
+              {x?.segments.map((s, i) => {
+                const to = s.to ?? end;
+                return <i key={i} className={`av-noagent-ph-${s.phase}`} data-phase={s.phase} title={`${PHASE_LABEL[s.phase]}: ${took(between(s.from, to))} (${clock(s.from)} → ${s.to || !running ? clock(to) : 'now'})`} style={{ left: pc(between(start, s.from)), width: `max(2px, calc(${pc(between(s.from, to))} - 1px))` }} />;
+              })}
+            </div>
+            <span className="av-noagent-num">{x ? took(between(x.start, x.end ?? end)) : '—'}</span>
+            <span className="av-noagent-num">{r.pr ? `#${r.pr}` : ''}</span>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -188,6 +244,10 @@ export function NoAgentPane({ workspaceId, isActive }: { workspaceId: string; is
   }
   const b = data.board;
   const end = b?.end ?? null;
+  const timing = b?.timing ?? null;
+  const running = data.running && !end;
+  const endAt = (timing && timingEnd(timing, { endedAt: end?.at ?? null, running, now: data.now })) || data.now;
+  const total = timing?.start ? between(timing.start, endAt) : 0;
   return (
     <div className="av-noagent" data-testid="noagent-pane" data-kind={b ? 'fanout' : 'script'}>
       <div className="av-noagent-head">
@@ -208,13 +268,15 @@ export function NoAgentPane({ workspaceId, isActive }: { workspaceId: string; is
       {b && (
         <>
           <div className="av-noagent-sum">
+            {timing?.start && <Tile k={running ? 'Running for' : 'Took'} v={took(total)} sub={`${clock(timing.start)} → ${running ? 'now' : clock(endAt)}`} />}
             <Tile k="Tickets merged" v={`${b.merged} / ${b.total}`} bar={b.total ? b.merged / b.total : 0} />
             <Tile k="In review" v={String(b.inReview)} />
             <Tile k="In implementation" v={String(b.inProgress)} />
             {b.parked > 0 && <Tile k="Parked" v={String(b.parked)} warn />}
             <Tile k="Errors retried" v={String(b.retried)} />
           </div>
-          <TicketTable rows={b.rows} now={data.now} />
+          {timing && Object.keys(timing.tickets).length > 0 && <TimeSummary timing={timing} end={endAt} total={total} past={b.past ?? []} board={b} />}
+          <TicketTimeline rows={b.rows} timing={timing} end={endAt} running={running} />
         </>
       )}
       {data.log.report && <RunReport r={data.log.report} titles={Object.fromEntries((b?.rows ?? []).filter((x) => x.title).map((x) => [x.ticket, x.title]))} />}
