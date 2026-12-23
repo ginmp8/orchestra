@@ -5,7 +5,6 @@ import { autoCongeHold, congeAnswers, type CongeAutoFacts } from '../shared/cong
 import type { BusDb } from './bus.ts';
 import { openGatesForRecipientAllRuns } from './bus.ts';
 import { readReleasedDone } from './bus-liveness.ts';
-import { readWaitingReaders } from './bus-wake.ts';
 
 export interface CongeRosterDeps {
   workspaces(): readonly Workspace[];
@@ -35,23 +34,45 @@ function doneOf(d: CongeRosterDeps, db: BusDb, ws: Workspace): number | null {
 
 const activeTurn = (ws: Workspace): boolean => ws.status === 'running' || (ws.sdkPendingPrompts?.length ?? 0) > 0;
 
-function waiting(d: CongeRosterDeps, db: BusDb, ws: Workspace): boolean {
-  if (ws.status === 'waiting' || openGatesForRecipientAllRuns(db, ws.id).length > 0) return true;
-  return readWaitingReaders(db, [{ reader: ws.id, runId: d.runIdOf(ws) }]).size > 0;
+// A question or gate the worker opened, in ANY open run: it may since own a run (F2), and a reply is filed in the replier's (F3).
+const OPEN_RUN = 'run_id NOT IN (SELECT id FROM runs WHERE closed_at IS NOT NULL)';
+const ASKED = `SELECT 1 FROM messages q WHERE q.kind = 'question' AND q.sender = ? AND q.${OPEN_RUN}
+  AND NOT EXISTS (SELECT 1 FROM messages r WHERE r.sequence > q.sequence AND r.thread_id = CAST(q.sequence AS TEXT) AND r.sender = q.recipient AND r.recipient = q.sender) LIMIT 1`;
+const OPENED = `SELECT 1 FROM decision_gates WHERE asked_by = ? AND resolved_at IS NULL AND ${OPEN_RUN} LIMIT 1`;
+
+function waiting(db: BusDb, ws: Workspace): boolean {
+  if (ws.status === 'waiting') return true;
+  if (openGatesForRecipientAllRuns(db, ws.id).length > 0) return true;
+  if (db.prepare(OPENED).get(ws.id)) return true;
+  return !!db.prepare(ASKED).get(ws.id);
+}
+
+function unfinishedDescendant(d: CongeAutoDeps, db: BusDb, ws: Workspace): boolean {
+  return liveDescendants(ws.id, d.workspaces()).some(
+    (c) => activeTurn(c) || (c.noAgent ? d.commandAlive(c) : waiting(db, c) || doneOf(d, db, c) === null),
+  );
+}
+
+/** A pending HOST Congé that « off », a turn, a question or a descendant has overtaken: #350 only holds it, and would archive once its hold drops. */
+export function hostCongeLapsed(d: CongeAutoDeps, db: BusDb, ws: Workspace): boolean {
+  if (d.delayHours() <= 0) return true;
+  if ((d.turnStartAt(ws) ?? 0) > (ws.conge?.at ?? 0)) return true;
+  if (activeTurn(ws)) return true;
+  if (waiting(db, ws)) return true;
+  return unfinishedDescendant(d, db, ws);
 }
 
 function factsOf(d: CongeAutoDeps, db: BusDb, ws: Workspace): CongeAutoFacts {
-  const unfinished = (c: Workspace): boolean =>
-    activeTurn(c) || (c.noAgent ? d.commandAlive(c) : waiting(d, db, c) || doneOf(d, db, c) === null);
   return {
     refusal: congeRefusal(ws, d.getWorkspace),
     doneAt: doneOf(d, db, ws),
     lastTurnAt: d.turnStartAt(ws),
     active: activeTurn(ws),
-    waiting: waiting(d, db, ws),
-    unfinishedDescendant: liveDescendants(ws.id, d.workspaces()).some(unfinished),
+    waiting: waiting(db, ws),
+    unfinishedDescendant: unfinishedDescendant(d, db, ws),
     paused: d.paused(ws),
     conge: ws.conge,
+    congeWithdrawnAt: ws.congeWithdrawnAt,
   };
 }
 
@@ -85,7 +106,7 @@ export function finishedAwaitingConge(d: CongeRosterDeps, db: BusDb, runId: stri
   for (const ws of d.workspaces()) {
     if (ws.archived || congeRefusal(ws, d.getWorkspace) !== null) continue;
     const doneAt = doneOf(d, db, ws);
-    if (doneAt === null || congeAnswers(ws.conge, doneAt)) continue;
+    if (doneAt === null || congeAnswers(ws.conge, doneAt, ws.congeWithdrawnAt)) continue;
     total++;
     if (ws.parentId === runId) inRun++; // its launcher's run — a sub-coordinator owns another
   }

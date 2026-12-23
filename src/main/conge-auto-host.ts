@@ -1,6 +1,6 @@
 // #351 — production wiring of the automatic Congé (conge-auto.ts): store, bus, pause and turn clocks. Not importable under plain node --test (store / platform seam): conge-auto-wiring.test.ts pins it.
-import { sweepAutoConge, finishedAwaitingConge, type CongeAutoDeps } from './conge-auto.ts';
-import { giveConge } from './conge.ts';
+import { sweepAutoConge, finishedAwaitingConge, hostCongeLapsed, type CongeAutoDeps } from './conge-auto.ts';
+import { giveConge, setHostCongeLapsed } from './conge.ts';
 import { getBus } from './bus.ts';
 import { log } from './logger.ts';
 import { pauseRefusal } from './pause-gate';
@@ -46,6 +46,11 @@ async function pass(): Promise<void> {
 
 export function startCongeAuto(): void {
   if (timer) return;
+  // not at import: conge.ts sits in an import cycle and would reset it. Called before startCongeSweeper.
+  setHostCongeLapsed((ws) => {
+    const db = getBus();
+    return !!db && hostCongeLapsed(deps, db, ws);
+  });
   timer = setInterval(() => void pass(), SWEEP_MS);
   timer.unref?.();
 }

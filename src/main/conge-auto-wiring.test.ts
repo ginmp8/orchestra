@@ -7,8 +7,9 @@ const src = (f: string) => readFileSync(new URL(f, import.meta.url), 'utf8');
 const HOST = src('./conge-auto-host.ts');
 
 test('#351 the host sweep gives the Congé through #350’s giveConge, reads the real pause gate, turn clocks and the delay setting, and never sweeps an unloaded store', () => {
-  assert.match(HOST, /import \{ giveConge \} from '\.\/conge\.ts';/);
+  assert.match(HOST, /import \{ giveConge, setHostCongeLapsed \} from '\.\/conge\.ts';/);
   assert.match(HOST, /giveConge: \(id, by\) => giveConge\(id, by\),/);
+  assert.match(HOST, /startCongeAuto\(\): void \{[^}]*setHostCongeLapsed\(\(ws\) => \{[^}]*hostCongeLapsed\(deps, db, ws\);/);
   assert.match(HOST, /paused: \(ws\) => pauseRefusal\(ws, 'auto'\) !== null,/);
   assert.match(HOST, /turnStartAt: \(ws\) => mergedTurnStart\(ws\.lastTurnStartAt, sdkTurnClock\(ws\.id\)\),/);
   assert.match(HOST, /delayHours: \(\) => getCongeDelayHours\(\),/);
@@ -18,6 +19,7 @@ test('#351 the host sweep gives the Congé through #350’s giveConge, reads the
 test('#351 the sweep is started and stopped with the host services, and bus status carries the count', () => {
   const services = src('./host-services.ts');
   assert.match(services, /\n\s+startCongeAuto\(\);/);
+  assert.ok(services.indexOf('startCongeAuto();') < services.indexOf('startCongeSweeper();'), 'the first Congé pass must know a lapsed host Congé');
   assert.match(services, /\n\s+stopCongeAuto\(\);/);
   assert.match(src('./hooks-server.ts'), /const conge = congeAwaitingView\(cliRunId\);\s+if \(conge\) runFlagsExtra = \{ \.\.\.runFlagsExtra, conge \};/);
 });

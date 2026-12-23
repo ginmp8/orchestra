@@ -18,7 +18,7 @@ import { registerSdkDelivery, type SdkDelivery } from '../../src/main/sdk-delive
 import { setVeilleReliquatPort } from '../../src/main/hibernation.ts';
 import { startCongeSweeper } from '../../src/main/conge.ts';
 import { sweepAutoConge } from '../../src/main/conge-auto.ts';
-import { deps as congeAutoDeps } from '../../src/main/conge-auto-host.ts';
+import { deps as congeAutoDeps, startCongeAuto } from '../../src/main/conge-auto-host.ts';
 import { noAgentRunner } from '../../src/main/noagent.ts';
 import { startPauseTrap } from '../../src/main/pause-trap';
 import { buildPauseTrapDeps } from '../../src/main/pause-trap-host';
@@ -119,6 +119,7 @@ async function main(): Promise<void> {
     tell: async () => true,
   });
   startPauseTrap(buildPauseTrapDeps()); // a Pause's roster and its Reprise read the live tree this registers
+  startCongeAuto(); // as `startHostServices`: before the sweeper
   startCongeSweeper();
   process.on('message', (m: { n: number; op: string; args: unknown }) => {
     void Promise.resolve()

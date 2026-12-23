@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import * as bus from './bus.ts';
 import { startRun } from './bus-runs.ts';
 import { pauseRefusalWith, setRunPause } from './bus-pause.ts';
-import { finishedAwaitingConge, sweepAutoConge, type CongeAutoDeps } from './conge-auto.ts';
+import { finishedAwaitingConge, hostCongeLapsed, sweepAutoConge, type CongeAutoDeps } from './conge-auto.ts';
 import { DEFAULT_BUS_SWITCHES } from '../shared/bus-switches.ts';
 import { normalizeCongeDelayHours } from '../shared/conge-auto.ts';
 import { runIdOf } from '../shared/run-position.ts';
@@ -29,7 +29,10 @@ interface World {
   given: Array<{ id: string; by: string; at: number }>;
   clock: { now: number };
   delay: { hours: unknown };
-  cli(who: string, args: string[]): string;
+  /** No-agent workspaces whose command runs. */
+  alive: Set<string>;
+  cli(who: string, args: string[], run?: string): string;
+  deps(): CongeAutoDeps;
   sweep(): Promise<string[]>;
   /** A new bus connection, as after a restart of the daemon host. */
   restart(): void;
@@ -63,19 +66,21 @@ function world(t: { after: (fn: () => void) => void }): World {
     get db() { return db; },
     store,
     given: [],
+    alive: new Set(),
     clock: { now: Date.now() },
     delay: { hours: undefined },
     restart() {
       db.close();
       db = bus.openBus(file, {});
     },
-    cli(who, args) {
+    cli(who, args, run = L) {
       persist();
-      const env: Record<string, string> = { ...(process.env as Record<string, string>), ORCHESTRA_HOME: home, HOME: home, ORCHESTRA_WS_ID: who, ORCHESTRA_RUN_ID: L, ORCHESTRA_SOCK: path.join(home, 'no-app.sock') };
+      const env: Record<string, string> = { ...(process.env as Record<string, string>), ORCHESTRA_HOME: home, HOME: home, ORCHESTRA_WS_ID: who, ORCHESTRA_RUN_ID: run, ORCHESTRA_SOCK: path.join(home, 'no-app.sock') };
       for (const k of ['ORCHESTRA_SESSION_KEY', 'ORCHESTRA_WS_ID_IDENTITY', 'ORCHESTRA_COORDINATOR_GENERATION']) delete env[k];
       return execFileSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env, cwd: home, stdio: ['ignore', 'pipe', 'pipe'], timeout: 30_000 });
     },
-    sweep() {
+    sweep: () => sweepAutoConge(w.deps()),
+    deps() {
       const getWorkspace = (id: string) => store.get(id);
       const deps: CongeAutoDeps = {
         now: () => w.clock.now,
@@ -86,7 +91,7 @@ function world(t: { after: (fn: () => void) => void }): World {
         runIdOf: (x) => runIdOf(x, getWorkspace),
         turnStartAt: (x) => x.lastTurnStartAt ?? null,
         paused: (x) => pauseRefusalWith({ getBus: () => db, getWorkspace }, x, 'auto') !== null,
-        commandAlive: () => false,
+        commandAlive: (x) => w.alive.has(x.id),
         giveConge: async (id, by) => { // records what #350's giveConge does to an idle worker
           const x = store.get(id)!;
           const conge = { by, at: w.clock.now, outcome: 'archived' as const };
@@ -96,7 +101,7 @@ function world(t: { after: (fn: () => void) => void }): World {
         },
         log: () => undefined,
       };
-      return sweepAutoConge(deps);
+      return deps;
     },
     doneAt() {
       return (db.prepare("SELECT MAX(created_at) AS at FROM messages WHERE kind='worker_done' AND sender=?").get(W) as { at: number }).at;
@@ -293,4 +298,120 @@ test('#351 bus status counts the finished workers still waiting for a Congé', n
   w.clock.now = w.doneAt() + 24 * HOUR;
   await w.sweep();
   assert.deepEqual(count(L), { total: 0, inRun: 0 });
+});
+
+/** A grandchild that finished and cannot be released itself (not agent-spawned): it only holds its parent. */
+function finishedChild(w: World): void {
+  w.store.set(G, { id: G, name: 'grandchild', branch: 'grandchild', status: 'idle', parentId: W } as Workspace);
+  bus.send(w.db, { runId: W, sender: G, recipient: W, kind: 'worker_done', body: 'done' });
+}
+const subCoordinator = (w: World): void => {
+  w.store.set(W, { ...w.store.get(W)!, ownsRun: true });
+  startRun(w.db, { id: W, kind: 'vague', coordinator: W, parentRunId: L }, DEFAULT_BUS_SWITCHES);
+};
+const patch = (w: World, id: string, p: Partial<Workspace>) => w.store.set(id, { ...w.store.get(id)!, ...p });
+
+test('#351-3 a question asked before the worker owned a run still holds it', needsBuild, async (t) => {
+  const w = world(t);
+  const seq = w.cli(W, ['bus', 'ask', '--to', L, 'may I?']).trim();
+  subCoordinator(w);
+  w.done();
+  w.clock.now = w.doneAt() + 25 * HOUR;
+  assert.deepEqual(await w.sweep(), []);
+  w.cli(L, ['bus', 'send', '--type', 'status', '--to', W, '--thread', seq, 'yes']);
+  assert.deepEqual(await w.sweep(), [W]);
+});
+
+test('#351-3 a gate the worker opened before it owned a run still holds it', needsBuild, async (t) => {
+  const w = world(t);
+  const gate = bus.openGate(w.db, L, W, 'ship or wait?');
+  subCoordinator(w);
+  w.done();
+  w.clock.now = w.doneAt() + 25 * HOUR;
+  assert.deepEqual(await w.sweep(), []);
+  bus.resolveGate(w.db, gate, 'ship', L);
+  assert.deepEqual(await w.sweep(), [W]);
+});
+
+test('#351-3 a sub-coordinator whose question was answered from another run is released', needsBuild, async (t) => {
+  const w = world(t);
+  subCoordinator(w);
+  const seq = w.cli(W, ['bus', 'ask', '--to', L, 'may I?'], W).trim();
+  w.cli(L, ['bus', 'send', '--type', 'status', '--to', W, '--thread', seq, 'yes']);
+  const runOf = (where: string) => (w.db.prepare(`SELECT run_id FROM messages WHERE ${where}`).get() as { run_id: string }).run_id;
+  assert.notEqual(runOf(`sequence = ${Number(seq)}`), runOf(`thread_id = '${Number(seq)}'`), 'the case: question and reply sit in two runs');
+  w.done();
+  w.clock.now = w.doneAt() + 24 * HOUR;
+  assert.deepEqual(await w.sweep(), [W]);
+});
+
+test('#351-3 an open gate addressed to the worker prevents it', needsBuild, async (t) => {
+  const w = world(t);
+  w.done();
+  const gate = bus.openGate(w.db, L, L, 'which table?', W);
+  w.clock.now = w.doneAt() + 25 * HOUR;
+  assert.deepEqual(await w.sweep(), []);
+  bus.resolveGate(w.db, gate, 'the old one', W);
+  assert.deepEqual(await w.sweep(), [W]);
+});
+
+test('#351-3 a worker waiting on the human, or with a queued prompt, is not released', needsBuild, async (t) => {
+  const w = world(t);
+  w.done();
+  w.clock.now = w.doneAt() + 25 * HOUR;
+  patch(w, W, { status: 'waiting' });
+  assert.deepEqual(await w.sweep(), []);
+  patch(w, W, { status: 'idle', sdkPendingPrompts: [{}] as Workspace['sdkPendingPrompts'] });
+  assert.deepEqual(await w.sweep(), []);
+  patch(w, W, { sdkPendingPrompts: [] });
+  assert.deepEqual(await w.sweep(), [W]);
+});
+
+test('#351-3 a finished descendant in a turn, with an open question, or with a live command still holds', needsBuild, async (t) => {
+  const w = world(t);
+  w.done();
+  finishedChild(w);
+  w.clock.now = Date.now() + 25 * HOUR;
+  patch(w, G, { status: 'running' });
+  assert.deepEqual(await w.sweep(), []);
+  patch(w, G, { status: 'idle' });
+  const gate = bus.openGate(w.db, W, G, 'which table?');
+  assert.deepEqual(await w.sweep(), []);
+  bus.resolveGate(w.db, gate, 'the old one', W);
+  patch(w, G, { noAgent: true });
+  w.alive.add(G);
+  assert.deepEqual(await w.sweep(), []);
+  w.alive.delete(G);
+  assert.deepEqual(await w.sweep(), [W]);
+});
+
+test('#351-3 a pending host Congé lapses on « off », a later turn, a queued prompt, a question or an unfinished descendant', needsBuild, (t) => {
+  const w = world(t);
+  w.done();
+  const at = Date.now();
+  patch(w, W, { conge: { by: 'host', at, outcome: 'pending' }, lastTurnStartAt: at - 1 });
+  const lapsed = () => hostCongeLapsed(w.deps(), w.db, w.store.get(W)!);
+  const base = w.store.get(W)!;
+  assert.equal(lapsed(), false);
+  for (const p of [{ lastTurnStartAt: at + 1 }, { sdkPendingPrompts: [{}] as Workspace['sdkPendingPrompts'] }, { status: 'waiting' as const }]) {
+    patch(w, W, p);
+    assert.equal(lapsed(), true, JSON.stringify(p));
+    w.store.set(W, base);
+  }
+  w.delay.hours = 0;
+  assert.equal(lapsed(), true, 'off');
+  w.delay.hours = 24;
+  w.store.set(G, { id: G, name: 'grandchild', branch: 'grandchild', status: 'idle', parentId: W } as Workspace);
+  assert.equal(lapsed(), true, 'a descendant never tasked');
+});
+
+test('#351-3 a host Congé taken back is given again; one a human’s unarchive ended is not', needsBuild, async (t) => {
+  const w = world(t);
+  w.done();
+  const at = Date.now();
+  w.clock.now = w.doneAt() + 25 * HOUR;
+  patch(w, W, { conge: { by: 'host', at, outcome: 'cancelled' } });
+  assert.deepEqual(await w.sweep(), []);
+  patch(w, W, { congeWithdrawnAt: at });
+  assert.deepEqual(await w.sweep(), [W]);
 });

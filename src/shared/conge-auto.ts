@@ -30,9 +30,10 @@ export function congeReminder(i: {
   return `Finished worker: release it (\`orchestra workspace release ${ws.id}\`) or give it more work (\`orchestra bus send --type dispatch --to ${ws.id} "<task>"\`).`;
 }
 
-/** A Congé already answers this `worker_done`: pending, or given since (one automatic Congé per report — a human's unarchive is not undone). */
-export function congeAnswers(conge: Workspace['conge'], doneAt: number): boolean {
-  return !!conge && (conge.outcome === 'pending' || conge.at >= doneAt);
+/** A Congé already answers this `worker_done`: pending, or given since (one automatic Congé per report — a human's unarchive is not undone).
+ *  One the host took back (`withdrawnAt` = its `at`) answers nothing. */
+export function congeAnswers(conge: Workspace['conge'], doneAt: number, withdrawnAt?: number): boolean {
+  return !!conge && conge.at !== withdrawnAt && (conge.outcome === 'pending' || conge.at >= doneAt);
 }
 
 export interface CongeAutoFacts {
@@ -49,6 +50,7 @@ export interface CongeAutoFacts {
   unfinishedDescendant: boolean;
   paused: boolean;
   conge: Workspace['conge'];
+  congeWithdrawnAt?: number;
 }
 
 export type CongeHold = 'off' | 'not-covered' | 'not-finished' | 'given' | 'too-soon' | 'turn' | 'question' | 'descendant' | 'pause';
@@ -58,7 +60,7 @@ export function autoCongeHold(f: CongeAutoFacts, delayHours: number, now: number
   if (delayHours <= 0) return 'off';
   if (f.refusal !== null) return 'not-covered';
   if (f.doneAt === null) return 'not-finished';
-  if (congeAnswers(f.conge, f.doneAt)) return 'given';
+  if (congeAnswers(f.conge, f.doneAt, f.congeWithdrawnAt)) return 'given';
   if (f.active) return 'turn';
   if (f.waiting) return 'question';
   if (f.unfinishedDescendant) return 'descendant';

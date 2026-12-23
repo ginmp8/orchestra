@@ -522,3 +522,42 @@ test('#351-3 on the real host: never done, delay 0, a later turn and a later dis
   assert.deepEqual(await autoSweep(r, later()), [], 'a later dispatch');
   await r.live('impl-a');
 });
+
+test('#351-3 on the real host: a pending host Congé is taken back by a later turn and its question, and the 24 h restart', { skip }, async () => {
+  const r = await rig();
+  const worker = r.made['impl-a']!.id;
+  await workerDone(r, 'impl-a');
+  await r.call('background', { id: worker, on: true });
+  assert.deepEqual(await autoSweep(r, Date.now() + 25 * HOUR), [worker]);
+  assert.equal((await r.ws('impl-a')).conge?.outcome, 'pending', 'held by the background task');
+  await sleep(20);
+  const before = Date.now();
+  await r.hook('impl-a', 'submit');
+  const after = Date.now();
+  const seq = (await r.ran(['bus', 'ask', '--to', r.made.lead!.id, 'may I drop the table?'], 'impl-a')).trim();
+  await r.hook('impl-a', 'stop');
+  await r.call('background', { id: worker, on: false });
+  await settle();
+  await r.live('impl-a');
+  assert.equal((await r.ws('impl-a')).conge?.outcome, 'cancelled');
+  assert.deepEqual(await autoSweep(r, after + 1000 * HOUR), [], 'the question is open');
+  await r.ran(['bus', 'send', '--type', 'status', '--to', worker, '--thread', seq, 'yes'], 'lead');
+  assert.deepEqual(await autoSweep(r, before + 24 * HOUR - 1), [], 'the turn restarted the delay');
+  assert.deepEqual(await autoSweep(r, after + 24 * HOUR), [worker]);
+  await r.archived('impl-a');
+});
+
+test('#351 on the real host: a launcher’s release over a pending host Congé is the launcher’s, and a turn does not take it back', { skip }, async () => {
+  const r = await rig();
+  const worker = r.made['impl-a']!.id;
+  await workerDone(r, 'impl-a');
+  await r.call('background', { id: worker, on: true });
+  assert.deepEqual(await autoSweep(r, Date.now() + 25 * HOUR), [worker]);
+  assert.equal((await r.released('impl-a')).by, r.made.lead!.id);
+  await sleep(20);
+  await r.hook('impl-a', 'submit');
+  await r.hook('impl-a', 'stop');
+  await r.call('background', { id: worker, on: false });
+  await r.archived('impl-a');
+  assert.equal((await r.ws('impl-a')).conge?.by, r.made.lead!.id);
+});
