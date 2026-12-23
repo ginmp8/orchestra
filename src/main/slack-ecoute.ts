@@ -91,6 +91,17 @@ export function openSlackEcoute(input: { workspaceId: string; team: string; chan
   return copy(ecoute);
 }
 
+/** Add awaited people to an open écoute (#1076): only `awaited` changes, so nothing already delivered or queued moves. */
+export function addSlackEcouteAwaited(id: string, people: SlackAwaited[]): SlackEcoute | undefined {
+  const list = load();
+  const e = list.find((x) => x.id === id);
+  if (!e) return undefined;
+  const added = people.filter((p) => !e.awaited.some((a) => a.id === p.id)).map((a) => ({ id: a.id, name: a.name }));
+  const next = { ...e, awaited: [...e.awaited, ...added] };
+  if (added.length) save(list.map((x) => (x.id === id ? next : x)));
+  return copy(next);
+}
+
 /** The OPEN écoutes, of one workspace or of all. */
 export function listSlackEcoutes(workspaceId?: string): SlackEcoute[] {
   return load()

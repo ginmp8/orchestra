@@ -61,6 +61,7 @@ export const HOST_API_METHODS: readonly string[] = [
   'createOrchestratorWorkspace',
   'archiveWorkspace',
   'unarchiveWorkspace',
+  'releaseWorkspace',
   'deleteWorkspace',
   'deleteWorkspaces',
   'importToSandbox',

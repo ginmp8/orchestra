@@ -65,7 +65,7 @@ export const FEATURE_CATALOGUE: readonly Feature[] = [
   feature(2, 'scratch-workspace', 'Scratch workspace', { host: 'createScratchWorkspace', cli: 'workspace create-scratch' }),
   feature(3, 'orchestrator', 'Orchestrator', { host: 'createOrchestratorWorkspace', cli: 'workspace create-orchestrator, workspace adopt-repo, workspace set-repo' }), // run-position: non-run — a feature id of the report, not a workspace kind
   feature(4, 'archive-delete', 'Archive / delete',
-    { host: 'archiveWorkspace unarchiveWorkspace deleteWorkspace deleteWorkspaces removeRepo', cli: 'workspace archive, workspace unarchive, workspace delete, workspace delete-many, repo remove', phone: '/mobile/archive' }),
+    { host: 'archiveWorkspace unarchiveWorkspace releaseWorkspace deleteWorkspace deleteWorkspaces removeRepo', cli: 'workspace archive, workspace unarchive, workspace release, workspace delete, workspace delete-many, repo remove', phone: '/mobile/archive' }),
   feature(5, 'rename', 'Rename', { host: 'renameBranch setSpaceName', cli: 'workspace rename, workspace name' }),
   feature(6, 'attach-detach', 'Attach / detach', { host: 'setWorkspaceParent', cli: 'workspace attach, workspace detach, workspace reparent' }),
   feature(7, 'status-note', 'Status note', { cli: 'workspace status' }),
@@ -169,7 +169,7 @@ export const FEATURE_CATALOGUE: readonly Feature[] = [
   // #1075: added after the spec's 55 — an opening is its use; a failed wake is recorded on `/slack/ecoute`.
   feature(56, 'slack-listen', 'Écoute Slack',
     { host: 'stopSlackEcoute', cli: 'slack open, slack ecoute-stop' },
-    { host: 'slackEcoutes', cli: 'slack list, slack close, slack ecoutes, watch slack-ecoutes', slack: '/slack/ecoute' }),
+    { host: 'slackEcoutes', cli: 'slack add, slack list, slack close, slack ecoutes, watch slack-ecoutes', slack: '/slack/ecoute' }),
   // ── Mécanismes: firings and effects, never an emploi — every part here is background
   feature(45, 'veille', 'Veille'),
   feature(46, 'reveil', 'Réveil'),

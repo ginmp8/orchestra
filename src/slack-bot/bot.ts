@@ -8,6 +8,7 @@ import { slackListenedMessageFrom, type SlackDirectoryUser } from '../shared/sla
 import { routeStartDemande } from '../shared/slack-start-route.ts';
 import type { SlackRepoRow } from '../shared/slack-repo.ts';
 import { slackErrorText, type SlackApi } from './api.ts';
+import { ensurePlaceReadable } from './place-access.ts';
 
 export interface BotRpc {
   call(route: string, body: Record<string, unknown>, timeoutMs?: number): Promise<unknown>;
@@ -37,6 +38,21 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
     if (!r.ok && r.error !== 'already_reacted' && r.error !== 'no_reaction') d.log(`${method} ${name}: ${r.error ?? 'failed'}`);
   };
 
+  /** #1076: a bot posting under a custom name sends its bot id only; an awaited bot user is found through `bots.info` (asked once per bot). */
+  const botUsers = new Map<string, string>();
+  async function withBotUser<T extends { user: string; botId?: string }>(m: T): Promise<T> {
+    if (!m.user.startsWith('B')) return m;
+    let user = botUsers.get(m.user);
+    if (user === undefined) {
+      const r = await d.api.call('bots.info', { bot: m.user });
+      const id = (r.bot as { user_id?: unknown } | undefined)?.user_id;
+      user = typeof id === 'string' ? id : '';
+      if (r.ok || r.error === 'bot_not_found') botUsers.set(m.user, user);
+      else d.log(`bots.info: ${r.error ?? 'failed'}`);
+    }
+    return user ? { ...m, user, botId: m.user } : m;
+  }
+
   /** #1075: every message the bot sees is offered to main's écoutes (main decides who it wakes); one an écoute takes gets 👀. */
   function offerToEcoutes(payload: unknown): Promise<boolean> {
     const m = slackListenedMessageFrom(payload);
@@ -44,7 +60,7 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
     const id = `${m.channel}:${m.ts}`;
     let listened = offered.get(id);
     if (!listened) {
-      listened = d.rpc.call('/slack/ecoute', { ...m }).then(
+      listened = withBotUser(m).then((heard) => d.rpc.call('/slack/ecoute', { ...heard })).then(
         async (r) => {
           const answer = r as { taken?: boolean; listened?: boolean } | undefined;
           if (answer?.taken === true) await react('reactions.add', 'eyes', m.channel, m.ts);
@@ -228,12 +244,18 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
       return void (await respond(r.ok && typeof name === 'string' ? { ok: true, result: name } : { ok: false, error: slackErrorText('conversations.info', r, sent) }));
     }
     if (m.op === 'check-thread') {
-      // #1075: can the bot read this thread? Its answer says who « the bot » is and which team the events will name.
-      const sent = { channel: String(m.body?.channel ?? ''), ts: String(m.body?.ts ?? ''), limit: 1 };
-      const r = await d.api.call('conversations.replies', sent);
-      if (!r.ok) return void (await respond({ ok: true, result: { error: r.error === 'missing_scope' ? `missing_scope: ${slackErrorText('conversations.replies', r, sent)}` : String(r.error ?? 'failed') } }));
+      // #1075/#1076: can the bot hear this channel (joining a public one) and, for a thread, read it? Its answer says who « the bot » is
+      // and which team the events will name.
+      const channel = String(m.body?.channel ?? '');
+      const ts = typeof m.body?.ts === 'string' ? m.body.ts : ''; // absent = the whole channel
+      const access = await ensurePlaceReadable(d.api, channel);
+      if (!access.ok) return void (await respond({ ok: true, result: { error: access.error, method: access.method, needed: access.needed } }));
+      if (ts) {
+        const r = await d.api.call('conversations.replies', { channel, ts, limit: 1 });
+        if (!r.ok) return void (await respond({ ok: true, result: { error: String(r.error ?? 'failed'), method: 'conversations.replies', needed: r.needed } }));
+      }
       const who = await d.api.call('auth.test', {});
-      if (!who.ok) return void (await respond({ ok: true, result: { error: String(who.error ?? 'auth.test failed') } }));
+      if (!who.ok) return void (await respond({ ok: true, result: { error: String(who.error ?? 'failed'), method: 'auth.test' } }));
       if (typeof who.user_id === 'string') botUserId = who.user_id;
       return void (await respond({ ok: true, result: { team: who.team_id, botUserId: who.user_id } }));
     }
@@ -245,13 +267,21 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
         const sent = { limit: 200, ...(cursor ? { cursor } : {}) };
         const r = await d.api.call('users.list', sent);
         if (!r.ok || !Array.isArray(r.members)) return void (await respond({ ok: false, error: slackErrorText('users.list', r, sent) }));
-        for (const u of r.members as { id?: unknown; name?: unknown; real_name?: unknown; deleted?: unknown; profile?: { display_name?: unknown; real_name?: unknown } }[]) {
+        for (const u of r.members as { id?: unknown; name?: unknown; real_name?: unknown; deleted?: unknown; profile?: { display_name?: unknown; real_name?: unknown; bot_id?: unknown } }[]) {
           if (typeof u.id !== 'string') continue;
           const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
-          users.push({ id: u.id, name: str(u.name), realName: str(u.profile?.real_name) ?? str(u.real_name), displayName: str(u.profile?.display_name), ...(u.deleted === true ? { deleted: true } : {}) });
+          users.push({ id: u.id, name: str(u.name), realName: str(u.profile?.real_name) ?? str(u.real_name), displayName: str(u.profile?.display_name), ...(str(u.profile?.bot_id) ? { botId: str(u.profile?.bot_id) } : {}), ...(u.deleted === true ? { deleted: true } : {}) });
         }
         cursor = String((r.response_metadata as { next_cursor?: unknown } | undefined)?.next_cursor ?? '');
         if (!cursor) break;
+      }
+      // #1076: an awaited bot given by its bot id that no user carries (an incoming webhook) is asked by itself.
+      for (const bot of Array.isArray(m.body?.bots) ? m.body.bots.map(String) : []) {
+        if (users.some((u) => u.botId === bot)) continue;
+        const r = await d.api.call('bots.info', { bot });
+        const name = (r.bot as { name?: unknown } | undefined)?.name;
+        if (r.ok) users.push({ id: bot, botId: bot, ...(typeof name === 'string' ? { name } : {}) });
+        else if (r.error !== 'bot_not_found') return void (await respond({ ok: false, error: slackErrorText('bots.info', r, { bot }) }));
       }
       return void (await respond({ ok: true, result: users }));
     }

@@ -221,11 +221,11 @@ function registerSlackEcoute(): void {
     bot: () => slackBotView().health,
     ownerId: () => settings().slackUserId,
     checkThread: async (channel, ts) => {
-      const check = (await askSlackProcess('check-thread', { channel, ts }, 30_000)) as SlackThreadCheck;
+      const check = (await askSlackProcess('check-thread', { channel, ...(ts ? { ts } : {}) }, 30_000)) as SlackThreadCheck;
       if (check.botUserId) getRoutes().noteBotUserId(check.botUserId);
       return check;
     },
-    listUsers: async () => (await askSlackProcess('list-users', {}, 90_000)) as SlackDirectoryUser[],
+    listUsers: async (bots) => (await askSlackProcess('list-users', { bots }, 90_000)) as SlackDirectoryUser[],
   });
   slackEcouteViews(); // #1079: pushes on every store change from boot
 }

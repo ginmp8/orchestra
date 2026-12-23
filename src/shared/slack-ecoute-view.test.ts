@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { countText, markLabel, newerEcoutes, placeText, sinceText, whoText, type SlackEcouteView } from './slack-ecoute-view.ts';
+import { countText, markLabel, newerEcoutes, placeText, sinceText, wakePlace, whoText, type SlackEcouteView } from './slack-ecoute-view.ts';
 import { buildSlackEcoutePrompt } from './slack-ecoute.ts';
 import { buildRenderItems } from './agent-render-items.ts';
 import { digestQueuedPrompt } from './queued-prompt-digest.ts';
@@ -50,4 +50,13 @@ test('a queued écoute turn reads as the Slack message in the queue tray', () =>
   const d = digestQueuedPrompt(text, false);
   assert.deepEqual([d.kind, d.title, d.meta], ['slack', 'c’est bon', 'Alice · #produit']);
   assert.equal(digestQueuedPrompt(text, true).kind, 'you', 'the human pasting it stays theirs');
+});
+
+test('a wake turn place reads in the views’ words, for a thread and a whole channel', () => {
+  const link = 'https://demo.slack.com/archives/C0CHANNEL1/p1700000000000100';
+  const names = { C0CHANNEL1: '#produit' };
+  assert.deepEqual(wakePlace(`channel C0CHANNEL1, thread ${link}`, names), { text: 'un fil de #produit', link });
+  assert.deepEqual(wakePlace(`channel C0CHANNEL1, in a thread, ${link}`, names), { text: 'un fil de #produit', link });
+  assert.deepEqual(wakePlace(`channel C0CHANNEL1, top level, ${link}`, names), { text: '#produit', link });
+  assert.deepEqual(wakePlace('#produit', names), { text: '#produit' });
 });
