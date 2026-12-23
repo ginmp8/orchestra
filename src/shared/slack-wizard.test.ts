@@ -42,6 +42,7 @@ test('wizard mentions connections:write and the manifest it points at exists', (
   const text = fs.readFileSync(WIZARD, 'utf8');
   assert.match(text, /connections:write/);
   assert.match(text, /docs\/slack\/app-manifest\.json/);
+  assert.match(text, /channels:join/);
   assert.ok(fs.existsSync(path.join(ROOT, 'docs/slack/app-manifest.json')));
   assert.ok(fs.statSync(WIZARD).mode & 0o111, 'executable');
 });

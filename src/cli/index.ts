@@ -106,6 +106,7 @@ import { fenceRunForHold } from '../shared/bus-fencing.ts';
 import { resolveBody, splitAtSeparator } from './body-args.ts';
 import { checkSpawnName } from '../shared/naming-policy.ts';
 import { parseSlackReadArgs } from '../shared/slack-thread-prompt.ts';
+import { parseSlackChannelLink, slackChannelLinkOf } from '../shared/slack-ecoute-channel.ts';
 import { browserChildEnv, mapBrowserFailure, prepareBrowserCommand, redactEndpoint } from '../shared/browser-cli.ts';
 import {
   annotateTabListJson,
@@ -2126,35 +2127,41 @@ async function main(rawArgv: string[]): Promise<void> {
         process.stdout.write(`edited ${edTs}\n`);
         return;
       }
-      if (args[0] === 'open' || args[0] === 'list' || args[0] === 'close') {
+      if (args[0] === 'open' || args[0] === 'add' || args[0] === 'list' || args[0] === 'close') {
         // #1075: écoute Slack — wake me when an awaited person writes in a thread. The host resolves the caller from {id, session key}: an agent
         // opens, lists and closes its own écoutes only (main/slack-ecoute-host.ts).
-        const usage = 'usage: orchestra slack open <thread link> --await <Slack id or name> [--await …] | orchestra slack list | orchestra slack close <id>';
+        const usage = 'usage: orchestra slack open <thread link> [--whole-channel] --await <Slack id or name> [--await …] | orchestra slack add <id> --await <who> | orchestra slack list | orchestra slack close <id>';
         const verb = args[0];
         const awaited: string[] = [];
         const words: string[] = [];
+        let wholeChannel = false;
         for (let i = 1; i < args.length; i++) {
+          if (args[i] === '--whole-channel' && verb === 'open') { wholeChannel = true; continue; }
           const eq = args[i].startsWith('--await=');
           if (args[i] === '--await' || eq) {
             const value = eq ? args[i].slice('--await='.length) : args[++i];
-            if (verb !== 'open' || !value?.trim() || value.startsWith('--')) fail(`orchestra slack ${verb}: ${usage}`);
+            if ((verb !== 'open' && verb !== 'add') || !value?.trim() || value.startsWith('--')) fail(`orchestra slack ${verb}: ${usage}`);
             awaited.push(value);
           } else if (args[i].startsWith('--')) fail(`orchestra slack ${verb}: unknown flag ${args[i]} — ${usage}`);
           else words.push(args[i]);
         }
         if (words.length !== (verb === 'list' ? 0 : 1)) fail(`orchestra slack ${verb}: ${usage}`);
+        // #1076: the whole channel is asked for, never guessed — `--whole-channel` sends the channel link, a bare one is refused.
+        let link = words[0];
+        if (verb === 'open' && wholeChannel) link = slackChannelLinkOf(words[0]) ?? fail(`orchestra slack open: not a Slack channel or message link — ${usage}`);
+        else if (verb === 'open' && parseSlackChannelLink(words[0])) fail('orchestra slack open: that is a channel link — add --whole-channel to hear the whole channel, or pass the link of a message to hear one thread');
         const lsId = selfWorkspaceId();
         if (!lsId) fail('not inside an Orchestra workspace ($ORCHESTRA_WS_ID is not set)');
         const lsRes = await request(
           '/slackListen',
-          { id: lsId, key: process.env.ORCHESTRA_SESSION_KEY ?? '', action: verb, ...(verb === 'open' ? { link: words[0], awaited } : {}), ...(verb === 'close' ? { ecouteId: words[0] } : {}) },
+          { id: lsId, key: process.env.ORCHESTRA_SESSION_KEY ?? '', action: verb === 'add' ? 'open' : verb, ...(verb === 'open' ? { link, awaited } : {}), ...(verb === 'add' ? { ecouteId: words[0], awaited } : {}), ...(verb === 'close' ? { ecouteId: words[0] } : {}) },
           { timeoutMs: 150_000 }, // an open reads the thread and the team's people through Slack
         );
         if (!lsRes.ok) fail(`orchestra slack ${verb}: ${lsRes.error ?? 'this Orchestra app does not serve écoutes (an older build answers unknown routes with an empty reply) — update the app'}`);
         process.stdout.write(`${String(lsRes.text ?? '')}\n`);
         return;
       }
-      if (args[0] !== 'read') fail('usage: orchestra slack read [--limit N] [--before <ts>] | orchestra slack reply "<text>" | orchestra slack edit <ts> "<text>" | orchestra slack open <thread link> --await <who> | orchestra slack list | orchestra slack close <id>');
+      if (args[0] !== 'read') fail('usage: orchestra slack read [--limit N] [--before <ts>] | orchestra slack reply "<text>" | orchestra slack edit <ts> "<text>" | orchestra slack open <thread link> [--whole-channel] --await <who> | orchestra slack add <id> --await <who> | orchestra slack list | orchestra slack close <id>');
       const parsed = parseSlackReadArgs(args.slice(1));
       if (!parsed.ok) fail(`orchestra slack read: ${parsed.error}`);
       const id = selfWorkspaceId();

@@ -77,9 +77,9 @@ test('the manifest subscribes exactly to the events the code handles, in Socket 
 test('the scopes are the spec list of #812 plus the group DM pair', () => {
   assert.deepEqual(
     [...botScopes].sort(),
-    ['app_mentions:read', 'assistant:write', 'chat:write', 'reactions:write', 'channels:history', 'groups:history', 'im:history', 'im:read', 'mpim:history', 'mpim:read', 'users:read'].sort(),
+    ['app_mentions:read', 'assistant:write', 'chat:write', 'reactions:write', 'channels:history', 'channels:join', 'groups:history', 'im:history', 'im:read', 'mpim:history', 'mpim:read', 'users:read'].sort(),
   );
-  assert.equal(SLACK_MANIFEST_VERSION, 4);
+  assert.equal(SLACK_MANIFEST_VERSION, 6);
 });
 
 test('token shapes', () => {
