@@ -46,7 +46,7 @@ test('ENUMERATION: the ONLY sites that pass origin `human` are the composer, tra
   const dir = path.join(process.cwd(), 'src', 'main');
   const found: Record<string, number> = {};
   for (const f of fs.readdirSync(dir)) {
-    if (!f.endsWith('.ts') || f.endsWith('.test.ts')) continue;
+    if (!f.endsWith('.ts') || f.endsWith('.test.ts') || f.endsWith('.rig.ts')) continue; // a rig is test code, never shipped
     // strip comments so prose about 'human' cannot count
     // `openedBy: 'human'` is the browser-tab opener tag (#391), not a pause origin: only an `origin`-style pass counts here
     const src = read(f).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/.*$/gm, '').replace(/\bopenedBy:\s*'human'/g, 'openedBy: TAB_OPENER')

@@ -4,6 +4,7 @@
 import { decideSlackEvent, eventKey, isGroupDmPayload, parseFilLieKey, slackEventFrom, type SlackCoreSettings } from '../shared/slack-core.ts';
 import { escapeSlackText } from '../shared/slack-core.ts';
 import { sharedTextOf } from '../shared/slack-thread-prompt.ts';
+import { slackListenedMessageFrom, type SlackDirectoryUser } from '../shared/slack-ecoute.ts';
 import { routeStartDemande } from '../shared/slack-start-route.ts';
 import type { SlackRepoRow } from '../shared/slack-repo.ts';
 import { slackErrorText, type SlackApi } from './api.ts';
@@ -21,10 +22,15 @@ export interface BotDeps {
 
 const SEEN_MAX = 500;
 const SPAWN_TIMEOUT_MS = 90_000;
+/** `users.list` pages of 200: enough for any team, bounded. */
+const USER_PAGES_MAX = 50;
 
 export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void>; onReply(msg: unknown): Promise<void>; onMain(msg: unknown): Promise<void> } {
   const seen = new Set<string>();
   let botUserId: string | undefined;
+
+  /** #1075: `channel:ts` → did an écoute take it? (a redelivery, or the `app_mention` + `message` pair of one message, is offered once) */
+  const offered = new Map<string, Promise<boolean>>();
 
   const react = async (method: 'reactions.add' | 'reactions.remove', name: string, channel: string, ts: string): Promise<void> => {
     const r = await d.api.call(method, { name, channel, timestamp: ts });
@@ -32,7 +38,33 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
     if (!r.ok && r.error !== 'already_reacted' && r.error !== 'no_reaction') d.log(`${method} ${name}: ${r.error ?? 'failed'}`);
   };
 
+  /** #1075: every message the bot sees is offered to main's écoutes (main decides who it wakes); one an écoute takes gets 👀. */
+  function offerToEcoutes(payload: unknown): Promise<boolean> {
+    const m = slackListenedMessageFrom(payload);
+    if (!m) return Promise.resolve(false);
+    const id = `${m.channel}:${m.ts}`;
+    let listened = offered.get(id);
+    if (!listened) {
+      listened = d.rpc.call('/slack/ecoute', { ...m }).then(
+        async (r) => {
+          const answer = r as { taken?: boolean; listened?: boolean } | undefined;
+          if (answer?.taken === true) await react('reactions.add', 'eyes', m.channel, m.ts);
+          return answer?.listened === true;
+        },
+        (e) => {
+          offered.delete(id); // main did not answer: a redelivery asks again
+          d.log(`écoute offer failed: ${e instanceof Error ? e.message : String(e)}`);
+          return false;
+        },
+      );
+      offered.set(id, listened);
+      if (offered.size > SEEN_MAX) offered.delete(offered.keys().next().value as string);
+    }
+    return listened;
+  }
+
   async function onEvent(payload: unknown): Promise<void> {
+    const listened = await offerToEcoutes(payload);
     // A group DM mention is read out of `message.mpim`, which needs the bot's own id (asked once; without it the message is dropped).
     if (!botUserId && isGroupDmPayload(payload)) {
       const who = await d.api.call('auth.test', {});
@@ -64,6 +96,7 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
     // A colleague's mention runs nothing and earns a private note (#815: only they see it); a colleague's DM gets the note
     // as a plain reply in THEIR DM (#819): their own conversation with the bot, nobody else sees it.
     if (decision.kind === 'ephemeral-note') {
+      if (listened) return; // #1075: an awaited person, seen (👀) — « your message ran nothing » would be wrong
       if (ev.dm) {
         const r = await d.api.call('chat.postMessage', { channel: decision.channel, text: decision.note, unfurl_links: false, unfurl_media: false });
         if (!r.ok) d.log(`chat.postMessage (dm refusal): ${r.error ?? 'failed'}`);
@@ -186,11 +219,47 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
       const r = await d.api.call('chat.update', sent);
       return void (await respond(r.ok ? { ok: true, result: { ts } } : { ok: false, error: slackErrorText('chat.update', r, sent) }));
     }
-    if (m.op === 'place-access') {
-      // #1076: before an écoute is recorded — can the bot hear this channel (joining a public one), else why not.
+    if (m.op === 'check-thread') {
+      // #1075/#1076: can the bot hear this channel (joining a public one) and, for a thread, read it? Its answer says who « the bot » is
+      // and which team the events will name.
       const channel = String(m.body?.channel ?? '');
-      if (!/^[CG][A-Z0-9]+$/.test(channel)) return void (await respond({ ok: false, error: 'bad channel' }));
-      return void (await respond({ ok: true, result: await ensurePlaceReadable(d.api, channel) }));
+      const ts = typeof m.body?.ts === 'string' ? m.body.ts : ''; // absent = the whole channel
+      const access = await ensurePlaceReadable(d.api, channel);
+      if (!access.ok) return void (await respond({ ok: true, result: { error: access.error, method: access.method, needed: access.needed } }));
+      if (ts) {
+        const r = await d.api.call('conversations.replies', { channel, ts, limit: 1 });
+        if (!r.ok) return void (await respond({ ok: true, result: { error: String(r.error ?? 'failed'), method: 'conversations.replies', needed: r.needed } }));
+      }
+      const who = await d.api.call('auth.test', {});
+      if (!who.ok) return void (await respond({ ok: true, result: { error: String(who.error ?? 'failed'), method: 'auth.test' } }));
+      if (typeof who.user_id === 'string') botUserId = who.user_id;
+      return void (await respond({ ok: true, result: { team: who.team_id, botUserId: who.user_id } }));
+    }
+    if (m.op === 'list-users') {
+      // #1075: the team's people, for « await <name> ».
+      const users: SlackDirectoryUser[] = [];
+      let cursor = '';
+      for (let page = 0; page < USER_PAGES_MAX; page++) {
+        const sent = { limit: 200, ...(cursor ? { cursor } : {}) };
+        const r = await d.api.call('users.list', sent);
+        if (!r.ok || !Array.isArray(r.members)) return void (await respond({ ok: false, error: slackErrorText('users.list', r, sent) }));
+        for (const u of r.members as { id?: unknown; name?: unknown; real_name?: unknown; deleted?: unknown; profile?: { display_name?: unknown; real_name?: unknown; bot_id?: unknown } }[]) {
+          if (typeof u.id !== 'string') continue;
+          const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
+          users.push({ id: u.id, name: str(u.name), realName: str(u.profile?.real_name) ?? str(u.real_name), displayName: str(u.profile?.display_name), ...(str(u.profile?.bot_id) ? { botId: str(u.profile?.bot_id) } : {}), ...(u.deleted === true ? { deleted: true } : {}) });
+        }
+        cursor = String((r.response_metadata as { next_cursor?: unknown } | undefined)?.next_cursor ?? '');
+        if (!cursor) break;
+      }
+      // #1076: an awaited bot given by its bot id that no user carries (an incoming webhook) is asked by itself.
+      for (const bot of Array.isArray(m.body?.bots) ? m.body.bots.map(String) : []) {
+        if (users.some((u) => u.botId === bot)) continue;
+        const r = await d.api.call('bots.info', { bot });
+        const name = (r.bot as { name?: unknown } | undefined)?.name;
+        if (r.ok) users.push({ id: bot, botId: bot, ...(typeof name === 'string' ? { name } : {}) });
+        else if (r.error !== 'bot_not_found') return void (await respond({ ok: false, error: slackErrorText('bots.info', r, { bot }) }));
+      }
+      return void (await respond({ ok: true, result: users }));
     }
     if (m.op !== 'read-thread') return void (await respond({ ok: false, error: 'unknown op' }));
     // The thread (or a DM conversation) as plain items — what `orchestra slack read` and the first prompt are built from.

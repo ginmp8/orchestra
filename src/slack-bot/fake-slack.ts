@@ -36,7 +36,17 @@ export interface FakeSlack {
   /** The app was installed without this permission: `method` answers `missing_scope`. */
   setMissingScope: (method: string, needed: string) => void;
   mention: (m: { user: string; channel: string; text: string; ts: string; threadTs?: string; team?: string }) => unknown;
+  /** #1075: a `message.channels` event (a plain message of a channel the bot is in; `extra` = subtype, bot_id, files…). */
+  channelMessage: (m: { user: string; channel: string; text: string; ts: string; threadTs?: string; team?: string; extra?: Record<string, unknown> }) => unknown;
+  /** #1076: what `bots.info` returns (an unknown id answers `bot_not_found`). */
+  setBots: (bots: { id: string; name: string; user_id?: string }[]) => void;
+  /** #1075: what `users.list` returns. */
+  setUsers: (users: { id: string; name?: string; real_name?: string; deleted?: boolean; profile?: { display_name?: string; real_name?: string; bot_id?: string } }[]) => void;
+  /** #1075: make `conversations.replies` / `.history` of a channel fail with Slack's code (`not_in_channel` = the bot is not there). */
+  setChannelError: (channel: string, error: string | null) => void;
   dm: (m: { user: string; channel: string; text: string; ts: string; team?: string }) => unknown;
+  /** #1075: Slack unreachable — sockets dropped and `apps.connections.open` refused until `false`. */
+  setDown: (down: boolean) => void;
   /** Slack asks the client to reconnect. */
   disconnect: () => void;
   waitFor: (pred: () => boolean, ms?: number, what?: string) => Promise<void>;
@@ -53,6 +63,10 @@ export async function startFakeSlack(tokens: { bot: string; app: string }): Prom
   const missingScopes = new Map<string, string>();
   let nextTs = 1_700_000_000;
   let envelope = 1;
+  let users: unknown[] = [];
+  let bots: { id: string }[] = [];
+  let down = false;
+  const channelErrors = new Map<string, string>();
   const server = http.createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on('data', (c: Buffer) => chunks.push(c));
@@ -77,6 +91,7 @@ export async function startFakeSlack(tokens: { bot: string; app: string }): Prom
       };
       if (method === 'apps.connections.open') {
         opens++;
+        if (down) return reply({ ok: false, error: 'service_unavailable' });
         if (as !== 'app') return reply({ ok: false, error: 'invalid_auth' });
         return reply({ ok: true, url: `ws://127.0.0.1:${(server.address() as { port: number }).port}/ws` });
       }
@@ -95,9 +110,16 @@ export async function startFakeSlack(tokens: { bot: string; app: string }): Prom
       if (method === 'conversations.replies' || method === 'conversations.history') {
         if (!body.channel) return reply({ ok: false, error: 'invalid_arguments', response_metadata: { messages: ['[ERROR] missing required field: channel'] } });
         if (method === 'conversations.replies' && !body.ts) return reply({ ok: false, error: 'invalid_arguments', response_metadata: { messages: ['[ERROR] missing required field: ts'] } });
+        const failure = channelErrors.get(String(body.channel));
+        if (failure) return reply({ ok: false, error: failure });
         return reply({ ok: true, messages: threads.get(String(body.channel)) ?? [] });
       }
-      if (method === 'auth.test') return reply({ ok: true, user_id: 'U0BOT' });
+      if (method === 'auth.test') return reply({ ok: true, user_id: 'U0BOT', team_id: 'T0TEAM' });
+      if (method === 'bots.info') {
+        const bot = bots.find((b) => b.id === body.bot);
+        return reply(bot ? { ok: true, bot } : { ok: false, error: 'bot_not_found' });
+      }
+      if (method === 'users.list') return reply({ ok: true, members: users, response_metadata: { next_cursor: '' } });
       return reply({ ok: true });
     });
   });
@@ -135,7 +157,7 @@ export async function startFakeSlack(tokens: { bot: string; app: string }): Prom
       const on: string[] = [];
       for (const c of calls) {
         if (c.body.channel !== channel || c.body.timestamp !== ts) continue;
-        if (c.method === 'reactions.add') on.push(String(c.body.name));
+        if (c.method === 'reactions.add' && !on.includes(String(c.body.name))) on.push(String(c.body.name)); // real Slack: already_reacted
         if (c.method === 'reactions.remove') on.splice(on.indexOf(String(c.body.name)), 1);
       }
       return on;
@@ -150,7 +172,15 @@ export async function startFakeSlack(tokens: { bot: string; app: string }): Prom
       await waitFor(() => acked.includes(id), 4000, `ack of ${id}`);
     },
     mention: (m) => event('app_mention', m.team ?? 'T0TEAM', { user: m.user, channel: m.channel, text: m.text, ts: m.ts, ...(m.threadTs ? { thread_ts: m.threadTs } : {}) }),
+    channelMessage: (m) => event('message', m.team ?? 'T0TEAM', { user: m.user, channel: m.channel, channel_type: 'channel', text: m.text, ts: m.ts, ...(m.threadTs ? { thread_ts: m.threadTs } : {}), ...m.extra }),
+    setBots: (list) => void (bots = list),
+    setUsers: (list) => void (users = list),
+    setChannelError: (channel, error) => void (error ? channelErrors.set(channel, error) : channelErrors.delete(channel)),
     dm: (m) => event('message', m.team ?? 'T0TEAM', { user: m.user, channel: m.channel, channel_type: 'im', text: m.text, ts: m.ts }),
+    setDown(next) {
+      down = next;
+      if (next) for (const s of sockets) s.terminate();
+    },
     disconnect() {
       for (const s of sockets) s.send(JSON.stringify({ type: 'disconnect', reason: 'refresh_requested' }));
     },

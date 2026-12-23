@@ -1,63 +1,49 @@
-// Écoute Slack of a whole channel (#1076): the pure half. Electron-free, I/O-free.
-
-import { sharedTextOf } from './slack-thread-prompt.ts';
-
-export type SlackPlaceAccess = { ok: true; joined: boolean } | { ok: false; error: string };
+// Écoute Slack of a whole channel (#1076): the pure half — the channel link, a heard message's own link, and why a place cannot be
+// heard. Electron-free, I/O-free.
 
 export const SLACK_INVITE_COMMAND = '/invite @Orchestra';
 
-/** Why the bot cannot hear a channel, in words the agent can relay: the invitation to type, or the permission the app lacks. */
-export function slackPlaceRefusal(method: string, r: { error?: string; needed?: unknown }): { ok: false; error: string } {
+const slackUrl = (link: string): URL | null => {
+  try {
+    const url = new URL(link.trim().replace(/^<|>$/g, ''));
+    return url.protocol === 'https:' && /(^|\.)slack\.com$/.test(url.hostname) ? url : null;
+  } catch {
+    return null;
+  }
+};
+
+/** `https://<ws>.slack.com/archives/<channel>` — a channel and no message: the explicit ask to hear the whole channel. Null = not one. */
+export function parseSlackChannelLink(link: string): { ok: true; channel: string } | { ok: false; error: string } | null {
+  const channel = /^\/archives\/([A-Z0-9]{2,32})\/?$/.exec(slackUrl(link)?.pathname ?? '')?.[1];
+  if (!channel) return null;
+  return channel.startsWith('D') ? { ok: false, error: 'a direct message cannot be listened to yet — pass the link of a channel' } : { ok: true, channel };
+}
+
+/** The channel link of any channel or message link (`--whole-channel`), null when it is neither. */
+export function slackChannelLinkOf(link: string): string | null {
+  const url = slackUrl(link);
+  const channel = /^\/archives\/([A-Z0-9]{2,32})(\/p\d+)?\/?$/.exec(url?.pathname ?? '')?.[1];
+  return url && channel ? `${url.origin}/archives/${channel}` : null;
+}
+
+/** The permalink of a message heard in a whole channel: what says which thread to answer in. */
+export function slackMessageLink(channelLink: string, m: { channel: string; ts: string; threadTs?: string }): string {
+  const origin = slackUrl(channelLink)?.origin ?? 'https://slack.com';
+  return `${origin}/archives/${m.channel}/p${m.ts.replace('.', '')}${m.threadTs ? `?thread_ts=${m.threadTs}&cid=${m.channel}` : ''}`;
+}
+
+/** Why the bot cannot hear a place, in words the agent can relay: the invitation to type, or the permission the app lacks. */
+export function slackPlaceRefusal(method: string, r: { error?: string; needed?: unknown }): string {
   const code = String(r.error ?? 'failed');
   if (code === 'missing_scope') {
     const needed = typeof r.needed === 'string' && r.needed ? `\`${r.needed}\`` : `a permission for ${method}`;
-    return { ok: false, error: `the Slack app lacks ${needed} — update it from docs/slack/app-manifest.json and reinstall it (scripts/slack-bot-wizard.sh), then run the command again` };
+    return `the Slack app lacks ${needed} — update it from docs/slack/app-manifest.json and reinstall it (scripts/slack-bot-wizard.sh), then run the command again`;
   }
   // A private channel the bot is not in is invisible to it (`channel_not_found`), and cannot be joined.
   if (code === 'channel_not_found' || code === 'method_not_supported_for_channel_type' || code === 'not_in_channel') {
-    return { ok: false, error: `the bot is not in that channel and cannot join it (a private channel needs an invitation) — ask the owner to type \`${SLACK_INVITE_COMMAND}\` in the channel, then run the command again` };
+    return `the bot is not in that channel and cannot join it (a private channel needs an invitation) — ask the owner to type \`${SLACK_INVITE_COMMAND}\` in the channel, then run the command again`;
   }
-  if (code === 'is_archived') return { ok: false, error: 'that channel is archived: nothing can be heard there' };
-  return { ok: false, error: `Slack refused ${method}: ${code}` };
-}
-
-/** What `/slack/ecoute` carries (frozen by #1075): a message of a listened place. `user` is the bot's own id for a bot that has no user. */
-export interface SlackHeardMessage {
-  team: string;
-  channel: string;
-  ts: string;
-  threadTs?: string;
-  user: string;
-  text: string;
-}
-
-/** Message subtypes that are someone SPEAKING. Everything else (edits, deletions, joins, topic changes…) wakes nothing. */
-const SPOKEN = new Set([undefined, 'bot_message', 'thread_broadcast', 'file_share', 'me_message']);
-
-/** Every string Slack renders inside blocks / attachments, in order (the fallback when there is no `text`). */
-function wordsOf(node: unknown, depth = 0): string[] {
-  if (depth > 8 || !node || typeof node !== 'object') return [];
-  return Object.entries(node as Record<string, unknown>).flatMap(([k, v]) =>
-    typeof v === 'string' ? (/^(text|pretext|title|value|fallback)$/.test(k) && v.trim() ? [v.trim()] : []) : wordsOf(v, depth + 1),
-  );
-}
-
-/** A Socket Mode payload → a message an écoute may hear: a channel or group `message`, top level or threaded, a person's or a bot's,
- *  with or without a mention. A direct message is never one. */
-export function slackHeardMessageFrom(payload: unknown): SlackHeardMessage | null {
-  const p = payload as { team_id?: unknown; event?: Record<string, unknown> } | null;
-  const e = p?.event;
-  if (!e || typeof e !== 'object' || e.type !== 'message' || e.channel_type === 'im') return null;
-  if (!SPOKEN.has(e.subtype as string | undefined)) return null;
-  const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
-  const team = str(p?.team_id) ?? str(e.team);
-  const channel = str(e.channel);
-  const ts = str(e.ts);
-  // An incoming webhook has no user, only its bot id.
-  const user = str(e.user) ?? str(e.bot_id);
-  if (!team || !channel || !user || !ts) return null;
-  const threadTs = str(e.thread_ts);
-  // A bot often says everything in an attachment or in blocks and leaves `text` empty.
-  const text = [str(e.text), sharedTextOf(e)].filter(Boolean).join('\n') || wordsOf([e.blocks, e.attachments]).join('\n');
-  return { team, channel, ts, ...(threadTs ? { threadTs } : {}), user, text };
+  if (code === 'thread_not_found' || code === 'message_not_found') return 'Slack has no such thread — check the link';
+  if (code === 'is_archived') return 'that channel is archived: nothing can be heard there';
+  return `the bot could not read that place (${method}: ${code})`;
 }
