@@ -871,6 +871,7 @@ async function teardownWorkspace(ws: Workspace, opts: DeleteOptions = {}): Promi
   forgetHibernationActivity(id);
   log.info(`deleting workspace ${ws.branch} (${id}) worktree=${ws.worktreePath}`);
   await stopStructuredSession(id);
+  await passDeleteGuard(id, opts, 'stopped'); // #352: before anything of the workspace is destroyed
   // #696: the member's containers (stamped `orchestra.ws=<id>` by its relay) go with it, anonymous volumes included — after the stop so nothing new is created meanwhile, before the early returns so every kind is covered
   const docker = await removeWorkspaceContainers(dockerApi, id, { removeNamedVolumes: opts.removeNamedVolumes });
   if (cleanupReportIsNoteworthy(docker)) log.info(`delete ${id}: docker — ${formatCleanupReport(docker).join(' | ')}`);
@@ -883,7 +884,6 @@ async function teardownWorkspace(ws: Workspace, opts: DeleteOptions = {}): Promi
   stopPty(`${id}:nvim`);
   removeAgentTmpDir(id);
   destroyBrowserPanel(id); // #396: every delete path (socket `orchestra workspace delete`, bulk, repo removal) — its tabs and popup windows must not outlive it
-  await passDeleteGuard(id, opts, 'stopped');
 
   // Scratch sessions are a plain directory with no git worktree and no repo
   // (hence no archive script). Tear the directory down directly — confined to

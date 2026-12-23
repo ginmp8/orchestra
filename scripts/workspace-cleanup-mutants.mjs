@@ -41,6 +41,11 @@ export const MUTANTS = [
   ['M22-clone-with-an-outside-worktree-deleted', LO, [['if (outside.length) lost.push', 'if (false as boolean) lost.push']]],
   ['M23-files-without-a-repository-are-clean', LO, [['if (files.length) lost.push', 'if (false as boolean) lost.push']]],
   ['M24-all-at-once', SW, [['    for (const { id } of candidates()) {\n      try {', '    await Promise.all(candidates().map(async ({ id }) => {\n      try {'], ["        log.warn(`cleanup: ${id} skipped`, e);\n      }\n    }", "        log.warn(`cleanup: ${id} skipped`, e);\n      }\n    }));"]]],
+  ['M26-no-last-look-before-the-directory-goes', SW, [['const again = await check(ws);', "const again = phase === 'removing' ? { lost: [], repos } : await check(ws);"]]],
+  ['M27-hidden-edits-are-clean', LO, [['dirty.push(...(await hiddenEdits(dir))', 'void (await hiddenEdits(dir))']]],
+  ['M28-bare-repository-deleted', LO, [["&& has('refs', true)) bare.push(rel);", "&& has('refs', true)) void rel;"]]],
+  ['M29-a-namer-is-enough', 'src/shared/naming-policy.ts', [['return !!ws.namedByParent && !!ws.spawnRole;', 'return !!ws.namedByParent;']]],
+  ['M30-a-role-is-enough', 'src/shared/naming-policy.ts', [['return !!ws.namedByParent && !!ws.spawnRole;', 'return !!ws.spawnRole;']]],
   ['M25-two-sweeps-overlap', SW, [['if (sweeping || delayDays === 0', 'if (delayDays === 0']]],
 ];
 

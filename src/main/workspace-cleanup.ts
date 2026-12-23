@@ -106,15 +106,13 @@ async function cleanOne(id: string, delayDays: number, clock: () => number): Pro
   const root = path.resolve(ws.worktreePath);
   try {
     await deleteWorkspace(id, {
+      // The check at the instant of deletion: once the agent's processes are stopped, and again after the repo's archive script.
       guard: async (phase) => {
-        // The check at the instant of deletion: the agent's processes are stopped, nothing is removed yet.
-        if (phase === 'stopped') {
-          const again = await check(ws);
-          blocked = again.lost;
-          repos = again.repos;
-          if (!blocked.length && !withdrawn()) await record({ at: clock(), event: 'deleting', id, name: ws.name, branch: ws.branch, worktreePath: ws.worktreePath, repoPath: ws.repoPath, repos });
-        }
-        return withdrawn() ?? (blocked.length ? blocked.join('; ') : null);
+        const again = await check(ws);
+        blocked = again.lost;
+        repos = again.repos;
+        if (phase === 'removing' && !blocked.length) await record({ at: clock(), event: 'deleting', id, name: ws.name, branch: ws.branch, worktreePath: ws.worktreePath, repoPath: ws.repoPath, repos });
+        return withdrawn() ?? (blocked.length ? blocked.join('; ') : null); // read LAST: nothing awaits between this and the removal
       },
     });
   } catch (e) {

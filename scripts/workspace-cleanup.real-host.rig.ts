@@ -75,10 +75,12 @@ const main = repoWithRemote('app');
 const stack = repoWithRemote('risk');
 const tf = repoWithRemote('terraform');
 
-/** The product's own creation: a worktree, the host's files in it, the record. `namedBy` = what `orchestra workspace spawn --name` stamps. */
-async function spawned(name: string, repoPath = main.repo, opts: { namedBy?: string | null; parentId?: string } = {}): Promise<Workspace> {
+/** The product's own creation: a worktree, the host's files in it, the record. `namedBy` + `exactName` = what `orchestra workspace spawn --name`
+ *  passes when an agent runs it (branch `impl-<name>`); `namedBy: null` with no `exactName` = the window's New Workspace. */
+async function spawned(name: string, repoPath = main.repo, opts: { namedBy?: string | null; parentId?: string; exactName?: boolean } = {}): Promise<Workspace> {
   const namedBy = opts.namedBy === undefined ? 'launcher-ws' : opts.namedBy;
-  return ws$.createWorkspace({ repoPath, baseBranch: 'main', branch: name, ...(opts.parentId ? { parentId: opts.parentId } : {}) }, 'spawned', namedBy ? { namedBy } : undefined);
+  const exactName = opts.exactName ?? !!namedBy;
+  return ws$.createWorkspace({ repoPath, baseBranch: 'main', branch: `impl-${name}`, ...(opts.parentId ? { parentId: opts.parentId } : {}) }, 'spawned', { ...(namedBy ? { namedBy } : {}), ...(exactName ? { exactName } : {}) });
 }
 const nestedClone = (w: Workspace, at = 'stacks/risk'): string => {
   const dir = path.join(w.worktreePath, at);
@@ -130,14 +132,14 @@ test('1. clean at 7 days: worktree gone, local branches still there, no stale wo
   assert.deepEqual(await runCleanupSweep(inDays(7)), [w.id]);
   assert.equal(fs.existsSync(w.worktreePath), false, 'worktree gone');
   assert.equal(store.getWorkspace(w.id), undefined);
-  assert.equal(git(main.repo, 'rev-parse', 'refs/heads/clean'), head, 'the local branch is still there');
+  assert.equal(git(main.repo, 'rev-parse', 'refs/heads/impl-clean'), head, 'the local branch is still there');
   assert.equal(git(tf.repo, 'rev-parse', 'refs/heads/infra'), tfHead);
   assert.ok(!listed(main.repo).includes(w.worktreePath), 'no stale entry in the source repository');
   assert.ok(!listed(tf.repo).includes(linked), 'the nested worktree is unregistered from its own source repository');
   const rec = records().find((r) => r.event === 'deleting' && r.id === w.id)!;
   assert.deepEqual(
     rec.repos.map((r: { path: string; branch: string; head: string }) => [r.path, r.branch, r.head]).sort(),
-    [['.', 'clean', head], ['stacks/risk', 'main', riskHead], ['stacks/terraform', 'infra', tfHead]],
+    [['.', 'impl-clean', head], ['stacks/risk', 'main', riskHead], ['stacks/terraform', 'infra', tfHead]],
     'branch and head sha of each repo are kept',
   );
   assert.ok(records().some((r) => r.event === 'deleted' && r.id === w.id));
@@ -146,12 +148,12 @@ test('1. clean at 7 days: worktree gone, local branches still there, no stale wo
 test('2. a squash-merged branch whose remote was deleted does not block', async () => {
   const w = await spawned('squashed');
   commit(w.worktreePath, 'feature.txt');
-  git(w.worktreePath, 'push', '-q', '-u', 'origin', 'squashed');
+  git(w.worktreePath, 'push', '-q', '-u', 'origin', 'impl-squashed');
   git(main.repo, 'fetch', '-q', 'origin');
-  git(main.repo, 'merge', '-q', '--squash', 'origin/squashed');
+  git(main.repo, 'merge', '-q', '--squash', 'origin/impl-squashed');
   git(main.repo, 'commit', '-qm', 'squash of squashed');
   git(main.repo, 'push', '-q', 'origin', 'main');
-  git(main.repo, 'push', '-q', 'origin', '--delete', 'squashed');
+  git(main.repo, 'push', '-q', 'origin', '--delete', 'impl-squashed');
   git(main.repo, 'fetch', '-q', '--prune', 'origin');
   assert.notEqual(git(w.worktreePath, 'rev-list', '-n1', 'HEAD', '--not', '--remotes'), '', 'control: its commit is on no remote');
   await ws$.archiveWorkspace(w.id);
@@ -168,6 +170,8 @@ test('3. a dirty file, a dirty nested file, a detached commit, an unpushed commi
     ['unpushed', (w) => { const d = nestedClone(w); git(d, 'checkout', '-qb', 'wip'); commit(d, 'wip.tf'); git(d, 'checkout', '-q', 'main'); }, /commits on no remote in stacks\/risk/],
     ['stashed', (w) => { const d = nestedClone(w); write(path.join(d, 'README.md'), 'stash me\n'); git(d, 'stash', 'push', '-q'); }, /^stash in stacks\/risk$/],
     ['broken', (w) => write(path.join(nestedClone(w), '.git', 'HEAD'), 'garbage\n'), /git error in stacks\/risk: /],
+    ['skip-worktree', (w) => { git(w.worktreePath, 'update-index', '--skip-worktree', 'README.md'); write(path.join(w.worktreePath, 'README.md'), 'hidden\n'); assert.equal(git(w.worktreePath, 'status', '--porcelain', '--', 'README.md'), '', 'control: status does not see it'); }, /modified or untracked files in \. \(1\): README\.md/],
+    ['bare', (w) => { const d = path.join(w.worktreePath, 'stacks', 'local.git'); git(tmp, 'init', '-q', '--bare', d); git(w.worktreePath, 'push', '-q', d, 'HEAD:refs/heads/only-here'); }, /commits on no remote in stacks\/local\.git/],
     ['outside', (w) => git(nestedClone(w), 'worktree', 'add', '-q', path.join(tmp, `elsewhere-${++seq}`), '-b', 'side'), /clone stacks\/risk has worktrees outside the workspace \(1\): /],
   ];
   const made: Array<[Workspace, RegExp]> = [];
@@ -181,7 +185,7 @@ test('3. a dirty file, a dirty nested file, a detached commit, an unpushed commi
   // the dry run says it, and changes nothing
   const report = await cli('workspace', 'cleanup-report');
   assert.equal(report.exit, 0, report.stderr);
-  assert.match(report.stdout, /would delete 0, keep 8/);
+  assert.match(report.stdout, /would delete 0, keep 10/);
   for (const [w] of made) assert.match(report.stdout, new RegExp(`KEEP\\s+${w.id.slice(0, 8)} .*not due`), 'not 7 days old yet');
   await store.setCleanupDelayDays(1);
   for (const [w] of made) await store.upsertWorkspace({ ...store.getWorkspace(w.id)!, archivedAt: Date.now() - 2 * DAY });
@@ -222,14 +226,22 @@ test('4. changes only in host-generated files do not block', async () => {
 
 test('5. a workspace the human created is never a candidate', async () => {
   const parent = await spawned('agent-parent');
-  const human = await spawned('human-made', main.repo, { namedBy: null });
-  await apiHandlers.setWorkspaceParent(human.id, parent.id); // attached under an agent: still not spawned by one
-  await ws$.archiveWorkspace(human.id);
-  assert.equal(store.getWorkspace(human.id)!.parentId, parent.id);
+  const window = await spawned('human-made', main.repo, { namedBy: null });
+  await apiHandlers.setWorkspaceParent(window.id, parent.id); // attached under an agent: still not spawned by one
+  // `orchestra workspace spawn --name` typed by a human: a role is frozen, no agent named it
+  const terminal = await spawned('human-cli', main.repo, { namedBy: null, exactName: true });
+  // created by the human, then renamed by the agent it was attached to
+  const renamed = await spawned('human-renamed', main.repo, { namedBy: null });
+  await apiHandlers.setWorkspaceParent(renamed.id, parent.id);
+  const rename = await ws$.dispatchRenameRequest(renamed.id, 'impl-named-by-parent', parent.id);
+  assert.equal(rename.ok, true, JSON.stringify(rename));
+  assert.equal(store.getWorkspace(renamed.id)!.namedByParent, parent.id, 'control: the rename pinned a namer');
+  const humans = [window, terminal, renamed];
+  for (const h of humans) await ws$.archiveWorkspace(h.id);
   const report = (await cli('workspace', 'cleanup-report')).stdout;
-  assert.ok(!report.includes(human.id.slice(0, 8)), report);
+  for (const h of humans) assert.ok(!report.includes(h.id.slice(0, 8)), report);
   assert.deepEqual(await runCleanupSweep(inDays(400)), []);
-  assert.ok(fs.existsSync(human.worktreePath) && store.getWorkspace(human.id)!.archived);
+  for (const h of humans) assert.ok(fs.existsSync(h.worktreePath) && store.getWorkspace(h.id)!.archived, h.branch);
 });
 
 test('6. an unarchive during the sweep wins over the deletion', async () => {
@@ -283,7 +295,7 @@ test('rule: the check is made at the instant of deletion: a file written after t
   const info = log.info;
   // the delete announces itself before it stops the agent's processes: one of them writes as it goes
   log.info = (...args: Parameters<typeof info>) => {
-    if (String(args[0]).startsWith('deleting workspace late-write')) write(path.join(w.worktreePath, 'last-words.txt'));
+    if (String(args[0]).startsWith('deleting workspace impl-late-write')) write(path.join(w.worktreePath, 'last-words.txt'));
     info.apply(log, args);
   };
   try {
@@ -293,6 +305,17 @@ test('rule: the check is made at the instant of deletion: a file written after t
   }
   assert.ok(fs.existsSync(path.join(w.worktreePath, 'last-words.txt')) && store.getWorkspace(w.id));
   assert.match(reasons(w.id), /last-words\.txt/);
+});
+
+test('rule: what the repository\'s archive script leaves behind is checked too: the directory goes only after a last look', async () => {
+  const scripted = repoWithRemote('scripted');
+  await store.addRepo({ path: scripted.repo, name: 'scripted', defaultBranch: 'main' } as never);
+  await store.setRepoScripts(scripted.repo, { archive: 'echo late > written-by-the-script.txt' });
+  const w = await spawned('last-look', scripted.repo);
+  await ws$.archiveWorkspace(w.id);
+  assert.deepEqual(await runCleanupSweep(inDays(7)), []);
+  assert.ok(fs.existsSync(path.join(w.worktreePath, 'written-by-the-script.txt')) && store.getWorkspace(w.id));
+  assert.match(reasons(w.id), /written-by-the-script\.txt/);
 });
 
 test('rule: one at a time: each delete ends before the next begins, and a second sweep does not overlap', async () => {
@@ -308,7 +331,7 @@ test('rule: one at a time: each delete ends before the next begins, and a second
 
 test('rule: a workspace with no repository is kept while it holds a file', async () => {
   const w = await ws$.createScratchWorkspace();
-  await store.upsertWorkspace({ ...store.getWorkspace(w.id)!, ...initialNaming({ namedBy: 'launcher-ws' }) });
+  await store.upsertWorkspace({ ...store.getWorkspace(w.id)!, ...initialNaming({ namedBy: 'launcher-ws', spawnName: 'impl-scratch' }) });
   write(path.join(w.worktreePath, 'notes.md'));
   await ws$.archiveWorkspace(w.id);
   assert.deepEqual(await runCleanupSweep(inDays(7)), []);

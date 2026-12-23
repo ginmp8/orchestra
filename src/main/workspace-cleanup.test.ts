@@ -22,6 +22,7 @@ for (const name of [
   '6. an unarchive during the sweep wins over the deletion',
   'rule: a Pause freezes the deletion',
   'rule: the check is made at the instant of deletion: a file written after the delete began keeps the workspace',
+  'rule: what the repository\'s archive script leaves behind is checked too: the directory goes only after a last look',
   'rule: one at a time: each delete ends before the next begins, and a second sweep does not overlap',
   'rule: a workspace with no repository is kept while it holds a file',
   'rule: a directory another workspace also uses is kept',

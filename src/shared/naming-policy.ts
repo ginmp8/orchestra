@@ -40,9 +40,9 @@ export function nudgeActive(ws: NamingFields): boolean {
   return !ws.branchManuallySet && !ws.namedByParent && !ws.spawnRole && (ws.autoRenameCount ?? 0) < MAX_AUTO_RENAMES;
 }
 
-/** #352: an agent spawned it — it carries the namer's pin or the frozen role (never `parentId`: a human can attach). */
+/** #352, strict: both marks of an agent spawn. A human's CLI spawn freezes a role with no namer; a parent's rename pins a namer with no role. */
 export function spawnedByAgent(ws: Pick<NamingFields, 'namedByParent' | 'spawnRole'>): boolean {
-  return !!(ws.namedByParent || ws.spawnRole);
+  return !!ws.namedByParent && !!ws.spawnRole;
 }
 
 /** Naming fields of a freshly created workspace: `{ branchManuallySet: false }`, plus `namedByParent: namedBy` when

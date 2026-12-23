@@ -444,12 +444,12 @@ A workspace with NO agent session by design: a shell command owns a fan-out run 
   `workspaces:deleteMany`; the renderer prunes all ids in a single `set()` in the
   `onWorkspacesRemoved` handler.
 - **The delayed delete (#352, spec #349).** `src/main/workspace-cleanup.ts`: 7 days (setting `cleanup.delay-days`, 0 = off) after an
-  agent-spawned (`isAgentSpawned`) workspace is archived, the host deletes it through `deleteWorkspace` if nothing would be lost.
+  agent-spawned (`isAgentSpawned`, provisional until #350: needs BOTH `namedByParent` and `spawnRole`) workspace is archived, the host deletes it through `deleteWorkspace` if nothing would be lost.
   One at a time; first pass 5 min after the host starts, then hourly (`startWorkspaceCleanup`, `host-services.ts`). Skipped with no
   bus (a Pause cannot be read); a paused run is skipped. **What is lost** = `checkWorkspaceLoss` (`workspace-loss.ts`), over the
-  directory and every `.git` found on disk under it (gitignored stacks included): a modified / untracked file outside the host's own
+  directory and every `.git` found on disk under it (gitignored stacks included): a modified / untracked file (a `skip-worktree` / `assume-unchanged` edit included) outside the host's own
   paths (`isHostGeneratedPath`, `shared/workspace-cleanup.ts` — a new host-written file must be listed there), a detached commit on no
-  branch and no remote, in a clone any commit on no remote or a stash, a clone with a live worktree outside, any git error, a
+  branch and no remote, in a clone (bare ones included) any commit on no remote or a stash, a clone with a live worktree outside, any git error, a
   directory another record uses. Kept ⇒ `Workspace.cleanupBlocked {at, reasons}`, checked again a day later. Branch + head of each
   repo go to `<ORCHESTRA_HOME>/workspace-cleanup.jsonl` (`deleting`, then `deleted`). Nested linked worktrees are unregistered from
   their source repo afterwards (never a blanket prune). The check runs again inside the delete (`DeleteOptions.guard`: `stopped`
