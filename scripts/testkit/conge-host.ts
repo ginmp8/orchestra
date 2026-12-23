@@ -17,6 +17,8 @@ import { startEventsSpool } from '../../src/main/events-spool';
 import { registerSdkDelivery, type SdkDelivery } from '../../src/main/sdk-delivery';
 import { setVeilleReliquatPort } from '../../src/main/hibernation.ts';
 import { startCongeSweeper } from '../../src/main/conge.ts';
+import { sweepAutoConge } from '../../src/main/conge-auto.ts';
+import { deps as congeAutoDeps } from '../../src/main/conge-auto-host.ts';
 import { noAgentRunner } from '../../src/main/noagent.ts';
 import { startPauseTrap } from '../../src/main/pause-trap';
 import { buildPauseTrapDeps } from '../../src/main/pause-trap-host';
@@ -62,6 +64,8 @@ const ops: Record<string, (a: any) => unknown> = { // eslint-disable-line @types
   setup,
   ws: (a: { id: string }): Workspace | null => store.getWorkspace(a.id) ?? null,
   wakes: () => wakes,
+  /** #351: one pass of the automatic Congé with the product's own wiring, at `now`. */
+  autoSweep: (a: { now: number }) => sweepAutoConge({ ...congeAutoDeps, now: () => a.now }),
   register: (a: { id: string; key: string }) => registerSessionKey(a.id, a.key),
   patch: async (a: { id: string; patch: Partial<Workspace> }) => store.upsertWorkspace({ ...store.getWorkspace(a.id)!, ...a.patch }),
   background: (a: { id: string; on: boolean }) => void (a.on ? background.add(a.id) : background.delete(a.id)),

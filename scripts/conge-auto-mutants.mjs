@@ -12,6 +12,8 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const only = args.includes('--only') ? new Set(args[args.indexOf('--only') + 1].split(',')) : null;
 const TESTS = ['src/shared/conge-auto.test.ts', 'src/main/conge-auto.test.ts', 'src/main/conge-auto-wiring.test.ts'];
+// The host-process tests live with #350's: only its `#351` ones run here.
+const HOST_TESTS = 'src/main/conge.test.ts';
 const SH = 'src/shared/conge-auto.ts', SW = 'src/main/conge-auto.ts', LV = 'src/main/bus-liveness.ts', BV = 'src/cli/bus-verbs.ts', HO = 'src/main/conge-auto-host.ts';
 
 /** [id, [[file, from, to], …]] — `from` must occur exactly once in `file`. */
@@ -32,14 +34,14 @@ export const MUTANTS = [
   ['M11-question-ignored', [[SW, 'return readWaitingReaders(db, [{ reader: ws.id, runId: d.runIdOf(ws) }]).size > 0;', 'return false;']]],
   ['M12-gate-ignored', [[SW, 'return readWaitingReaders(db,', 'return false && readWaitingReaders(db,'], [SW, '|| openGatesForRecipientAllRuns(db, ws.id).length > 0', '']]],
   ['M13-descendant-ignored', [[SH, "if (f.unfinishedDescendant) return 'descendant';", '']]],
-  ['M14-direct-children-only', [[SW, 'w.parentId !== out[i].id', 'w.parentId !== root.id']]],
+  ['M14-direct-children-only', [[SW, 'liveDescendants(ws.id, d.workspaces()).some(unfinished)', 'd.workspaces().filter((w) => w.parentId === ws.id && !w.archived).some(unfinished)']]],
   ['M15-pause-ignored', [[SH, "if (f.paused) return 'pause';", '']]],
   // never finished, off, coverage, once per report
   ['M16-unfinished-released', [[SH, "if (f.doneAt === null) return 'not-finished';", '']]],
   ['M17-zero-is-not-off', [[SH, "if (delayHours <= 0) return 'off';", ''], [SW, 'if (delay <= 0 || !db) return [];', 'if (!db) return [];']]],
   ['M18-zero-normalized-to-default', [[SH, 'v >= 0 &&', 'v > 0 &&']]],
   ['M25-other-run-dispatch-ignored', [[SW, "AND recipient = ? AND sequence > ? LIMIT 1", "AND recipient = ? AND sequence > ? AND 0 LIMIT 1"]]],
-  ['M26-archived-intermediate-hides', [[SW, 'if (w.parentId !== out[i].id || seen.has(w.id)) continue;', 'if (w.parentId !== out[i].id || seen.has(w.id) || w.archived) continue;']]],
+  ['M26-archived-intermediate-hides', [[SW, 'liveDescendants(ws.id, d.workspaces()).some(unfinished)', 'liveDescendants(ws.id, d.workspaces().filter((w) => !w.archived)).some(unfinished)']]],
   ['M27-sub-coordinator-not-in-run', [[SW, 'if (ws.parentId === runId) inRun++;', 'if (d.runIdOf(ws) === runId) inRun++;']]],
   ['M19-uncovered-archived', [[SH, "if (f.refusal !== null) return 'not-covered';", ''], [SW, 'if (!ws || ws.archived || congeRefusal(ws, d.getWorkspace) !== null) continue;', 'if (!ws || ws.archived) continue;']]],
   ['M20-re-given-after-unarchive', [[SH, ' || conge.at >= doneAt', '']]],
@@ -48,6 +50,8 @@ export const MUTANTS = [
   // wiring
   ['M23-host-not-pause-gated', [[HO, "paused: (ws) => pauseRefusal(ws, 'auto') !== null,", 'paused: () => false,']]],
   ['M24-negative-delay-accepted', [[SH, ' && v >= 0', '']]],
+  // killed only by the real-host tests
+  ['M28-host-reads-the-wrong-run', [[HO, 'runIdOf: (ws) => resolveWaveRunId(ws),', 'runIdOf: (ws) => ws.id,']]],
 ];
 
 const count = (src, s) => src.split(s).length - 1;
@@ -65,16 +69,24 @@ if (args.includes('--check-anchors')) process.exit(anchorsOk() ? 0 : 1);
 if (!anchorsOk()) process.exit(2);
 if (!fs.existsSync(path.join(REPO, 'dist-electron', 'cli.js'))) { console.log('dist-electron/cli.js not built — run `pnpm run build:cli`'); process.exit(2); }
 
-function runTests(dir) {
-  const r = spawnSync(process.execPath, ['--test', '--experimental-strip-types', '--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', ...TESTS], { cwd: dir, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 300_000 });
+function nodeTest(dir, argv) {
+  const r = spawnSync(process.execPath, ['--test', '--experimental-strip-types', '--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', ...argv], {
+    cwd: dir, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 300_000, env: { ...process.env, CONGE_UNTIL_MS: '8000' },
+  });
   const nn = (k) => Number(new RegExp(`^# ${k} (\\d+)`, 'm').exec(r.stdout)?.[1] ?? NaN);
   return { rc: r.status, pass: nn('pass'), fail: nn('fail'), skipped: nn('skipped'), tests: nn('tests'), tail: (r.stderr || '').slice(-300), report: () => failureReport(r.stdout || '', r.stderr || '') };
+}
+function runTests(dir) {
+  const a = nodeTest(dir, TESTS);
+  const b = nodeTest(dir, ['--test-name-pattern=^#351', HOST_TESTS]);
+  const sum = (k) => a[k] + b[k];
+  return { rc: a.rc || b.rc, pass: sum('pass'), fail: sum('fail'), skipped: sum('skipped'), tests: sum('tests'), tail: a.tail + b.tail, report: () => `${a.report()}\n${b.report()}` };
 }
 const work = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'conge-auto-mutants-'));
 const fresh = (id) => {
   const dir = path.join(work, id);
-  for (const d of ['shared', 'cli', 'main']) fs.cpSync(path.join(REPO, 'src', d), path.join(dir, 'src', d), { recursive: true });
-  fs.copyFileSync(path.join(REPO, 'package.json'), path.join(dir, 'package.json'));
+  for (const d of ['src', 'scripts/testkit']) fs.cpSync(path.join(REPO, d), path.join(dir, d), { recursive: true });
+  for (const f of ['package.json', 'tsconfig.json']) fs.copyFileSync(path.join(REPO, f), path.join(dir, f));
   fs.symlinkSync(path.join(REPO, 'dist-electron'), path.join(dir, 'dist-electron'));
   linkRuntime(REPO, dir);
   return dir;

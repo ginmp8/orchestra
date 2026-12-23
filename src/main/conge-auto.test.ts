@@ -1,5 +1,5 @@
 // #351 — the host covers a forgotten Congé, driven end to end: the BUILT `orchestra` writes worker_done / dispatch / ask to a real bus, the real sweep reads it with an injected clock, the real
-// reminder is read by the launcher's `bus check`, a Pause is the real pause row + gate. The one stand-in is #350's giveConge (not merged yet): it records the Congé and archives the worker.
+// reminder is read by the launcher's `bus check`, a Pause is the real pause row + gate. `giveConge` is only recorded here: the real one and the real archive run in conge.test.ts (`#351` tests).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -87,7 +87,7 @@ function world(t: { after: (fn: () => void) => void }): World {
         turnStartAt: (x) => x.lastTurnStartAt ?? null,
         paused: (x) => pauseRefusalWith({ getBus: () => db, getWorkspace }, x, 'auto') !== null,
         commandAlive: () => false,
-        giveConge: async (id, by) => { // stand-in for #350: record, archive the idle worker
+        giveConge: async (id, by) => { // records what #350's giveConge does to an idle worker
           const x = store.get(id)!;
           const conge = { by, at: w.clock.now, outcome: 'archived' as const };
           store.set(id, { ...x, conge, archived: true });

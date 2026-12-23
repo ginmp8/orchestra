@@ -861,4 +861,5 @@ A **Congé** (#350) releases a finished worker; this is the host's cover for a l
 - **Automatic Congé** — `sweepAutoConge` (`src/main/conge-auto.ts`, every 60 s, wired by `conge-auto-host.ts` from `host-services.ts`) calls `giveConge(id, 'host')` once the delay has passed since `max(worker_done, last turn start)`. Held while: a turn runs or is queued, an open question (asked by it) or gate (by it or to it), a non-archived descendant not finished, a Pause. One automatic Congé per `worker_done` (`conge.at >= doneAt`), so a human's unarchive is not undone.
 - **Delay** — `orchestra settings set conge.delay-hours <h>` (default 24, 0 = off; `conge-delay-setting.ts`).
 - **Visible** — the record's `by` is `host`; `orchestra bus status` prints `conge: N finished worker(s) waiting for a Congé (M in this run)`.
-- Tests `src/{shared,main}/conge-auto*.test.ts`, `src/cli/conge-cli.test.ts`; mutants `pnpm run test:conge-auto-mutants`.
+- The host only GIVES the Congé: #350's sweeper carries it out, with its own holds (Run terminal, background task, Reliquats).
+- Tests `src/{shared,main}/conge-auto*.test.ts`, `src/cli/conge-cli.test.ts`, the `#351` tests of `src/main/conge.test.ts` (real host process); mutants `pnpm run test:conge-auto-mutants`.

@@ -1,6 +1,6 @@
 // #351 — the automatic Congé: one sweep gives, through #350's giveConge, the Congé a launcher forgot. Importable under node --test (store / clock / pause injected); wiring: conge-auto-host.ts.
 import type { Workspace } from '../shared/types.ts';
-import { congeRefusal } from '../shared/conge.ts';
+import { congeRefusal, liveDescendants } from '../shared/conge.ts';
 import { autoCongeHold, congeAnswers, type CongeAutoFacts } from '../shared/conge-auto.ts';
 import type { BusDb } from './bus.ts';
 import { openGatesForRecipientAllRuns } from './bus.ts';
@@ -40,20 +40,6 @@ function waiting(d: CongeRosterDeps, db: BusDb, ws: Workspace): boolean {
   return readWaitingReaders(db, [{ reader: ws.id, runId: d.runIdOf(ws) }]).size > 0;
 }
 
-/** Every live workspace below `root`, through archived intermediates too (their children may still work). */
-function descendants(d: CongeRosterDeps, root: Workspace): Workspace[] {
-  const seen = new Set([root.id]);
-  const out: Workspace[] = [root];
-  for (let i = 0; i < out.length; i++) {
-    for (const w of d.workspaces()) {
-      if (w.parentId !== out[i].id || seen.has(w.id)) continue;
-      seen.add(w.id);
-      out.push(w);
-    }
-  }
-  return out.slice(1).filter((w) => !w.archived);
-}
-
 function factsOf(d: CongeAutoDeps, db: BusDb, ws: Workspace): CongeAutoFacts {
   const unfinished = (c: Workspace): boolean =>
     activeTurn(c) || (c.noAgent ? d.commandAlive(c) : waiting(d, db, c) || doneOf(d, db, c) === null);
@@ -63,7 +49,7 @@ function factsOf(d: CongeAutoDeps, db: BusDb, ws: Workspace): CongeAutoFacts {
     lastTurnAt: d.turnStartAt(ws),
     active: activeTurn(ws),
     waiting: waiting(d, db, ws),
-    unfinishedDescendant: descendants(d, ws).some(unfinished),
+    unfinishedDescendant: liveDescendants(ws.id, d.workspaces()).some(unfinished),
     paused: d.paused(ws),
     conge: ws.conge,
   };

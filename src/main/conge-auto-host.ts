@@ -13,7 +13,8 @@ import { getCongeDelayHours } from './conge-delay-setting.ts';
 
 const SWEEP_MS = 60_000;
 
-const deps: CongeAutoDeps = {
+/** Exported for the host testkit, which sweeps them on an injected clock. */
+export const deps: CongeAutoDeps = {
   now: () => Date.now(),
   delayHours: () => getCongeDelayHours(),
   db: () => getBus(),
