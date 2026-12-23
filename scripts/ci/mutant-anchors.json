@@ -99,6 +99,9 @@
   "scripts/fanout-nomination-mutants.mjs": {
    "check": "own"
   },
+  "scripts/conge-auto-mutants.mjs": {
+   "check": "own"
+  },
   "scripts/fanout-approval-carry-mutants.mjs": {
    "check": "own"
   },

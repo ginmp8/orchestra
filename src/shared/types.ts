@@ -78,6 +78,13 @@ export function isFullWorkspaceId(s: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
 }
 
+/** A Congé (#350): `by` = the launcher's workspace id, or 'host' (the automatic one, #351). */
+export interface Conge {
+  by: string;
+  at: number;
+  outcome: 'pending' | 'archived' | 'cancelled';
+}
+
 export interface Workspace {
   id: string;
   name: string;
@@ -134,6 +141,8 @@ export interface Workspace {
    * reached over the wire (sandbox agents are paused, ADR 0007 / #220). See
    * {@link WorkspaceHost}. Local is the default for every existing workspace. */
   host?: WorkspaceHost;
+  /** The Congé this worker holds (#350): who gave it, when, and how it ended. */
+  conge?: Conge;
   /** #612 — a workspace with NO agent session by design: its {@link runCommand} (started by the host, detached) owns a fan-out run as its coordinator, vouched by the host's `/identity`.
    *  Every start funnel / mail wake / liveness / Relance / Vague endormie skips it (`not-wakeable`, `sandboxPausedMessage`). Created by `orchestra spawn --no-agent`; absent = a normal workspace. */
   noAgent?: boolean;

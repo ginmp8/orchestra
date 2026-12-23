@@ -20,6 +20,7 @@ import { sdkStartAndDeliver } from './sdk-delivery';
 import { wakeRosterEntry } from './wake-roster';
 import { startRelanceHost, stopRelance } from './relance-host';
 import { startVagueEndormieHost, stopVagueEndormie } from './vague-endormie-host';
+import { startCongeAuto, stopCongeAuto } from './conge-auto-host';
 import { pauseRefusal } from './pause-gate';
 import { ensureRoot, pruneOrphanedWorkspaces, resolveWaveRunId, startRunsForParentlessWorkspaces, startRunsForOwnerWorkspaces, reconcileRunClosureAtStart } from './workspaces';
 import { startHooksServer, stopHooksServer } from './hooks-server';
@@ -347,6 +348,8 @@ export async function startHostServices(): Promise<void> {
   startRelanceHost();
   // Vague endormie (#428): a vague with unfinished tasks where nothing can wake anyone (nobody active / waiting, no live process, no Pause) for 10 min gets its COORDINATOR one Relance; shown in `orchestra bus-status`.
   startVagueEndormieHost({ heldStart: livenessSilencedByAdmission });
+  // Congé (#351): a finished worker whose launcher forgot to release it is released by the host after the delay (default 24 h).
+  startCongeAuto();
   // Plafond mémoire (#322): when the cap kills a member's command (or its memory crosses the warning level) the member gets a notice row and its coordinator ONE bus message; then deliver what the
   // keepers recorded while the app was closed (m1) — AFTER the sink is subscribed, BEFORE any session starts. Tolerates `getBus() === null` (the record stays owed and is retried).
   startMemoryNotices(
@@ -507,6 +510,7 @@ export function stopHostServices(): void {
   stopRelance();
   stopFeatureMechanisms();
   stopVagueEndormie();
+  stopCongeAuto();
   stopPauseTrap();
   // Last: a clean close checkpoints the WAL back into the main file and
   // truncates it to 0 (spike #109 arm 3 measured ~600 KB left behind by a

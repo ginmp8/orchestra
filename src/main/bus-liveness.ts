@@ -195,12 +195,19 @@ export function readReleasedReaders(
   db: BusDb,
   readers: readonly WaitingReaderKey[],
 ): Set<string> {
+  const released = new Set<string>();
+  for (const key of readers) if (readReleasedDone(db, key)) released.add(key.reader);
+  return released;
+}
+
+/** The `worker_done` that makes `reader` released (the latest one, no later `dispatch` to it), else null. The ONE expression of « finished »: the roster above and the automatic Congé (#351). */
+export function readReleasedDone(db: BusDb, { reader, runId }: WaitingReaderKey): { sequence: number; at: number } | null {
   // The member SENT a `worker_done` (reported done) AND the coordinator did not
   // re-task it AFTER that completion (no later `dispatch` addressed to it). The
   // MAX(sequence) of its `worker_done` vs. any later `dispatch` TO it: released
   // iff a worker_done exists and no dispatch outranks it.
   const releasedQ = db.prepare(`
-    SELECT 1
+    SELECT wd.sequence AS sequence, wd.created_at AS at
       FROM messages wd
      WHERE wd.run_id = ? AND wd.kind = 'worker_done' AND wd.sender = ?
        AND NOT EXISTS (
@@ -210,23 +217,15 @@ export function readReleasedReaders(
             AND d.recipient = wd.sender
             AND d.sequence > wd.sequence
        )
+     ORDER BY wd.sequence DESC
      LIMIT 1
   `);
+  const own = releasedQ.get(runId, reader) as { sequence: number; at: number } | undefined;
+  if (own) return own;
   // #204: a coordinator (OPS) is keyed on the run it ANCHORS, but its own task was
   // dispatched — and closed — in the PARENT run; read its completion there too.
-  const parentOfAnchoredQ = db.prepare(
-    'SELECT parent_run_id AS p FROM runs WHERE id = ? AND coordinator = ?',
-  );
-  const released = new Set<string>();
-  for (const { reader, runId } of readers) {
-    if (releasedQ.get(runId, reader)) {
-      released.add(reader);
-      continue;
-    }
-    const parent = (parentOfAnchoredQ.get(runId, reader) as { p: string | null } | undefined)?.p;
-    if (parent && releasedQ.get(parent, reader)) released.add(reader);
-  }
-  return released;
+  const parent = (db.prepare('SELECT parent_run_id AS p FROM runs WHERE id = ? AND coordinator = ?').get(runId, reader) as { p: string | null } | undefined)?.p;
+  return (parent && (releasedQ.get(parent, reader) as { sequence: number; at: number } | undefined)) || null;
 }
 
 // ─── The switch seam (#118 owns the storage; this module only READS) ─────────
