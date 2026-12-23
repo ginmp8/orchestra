@@ -14,7 +14,8 @@ import { serveRpc, type RpcWire } from '../shared/acces-mobile-rpc';
 import { CLOSE_INHERITED_FDS } from '../shared/acces-mobile';
 import { projectSlackRepos } from '../shared/slack-repo';
 import { createSlackRoutes, type SlackRoutes, type SlackRoutesDeps } from './slack-routes';
-import { configureFilLie, filLieKeyOfWorkspace } from './slack-fil-lie';
+import { configureFilLie, filLieKeyOfWorkspace, questionKeysOfWorkspace } from './slack-fil-lie';
+import { spaceLabel } from '../shared/space-name';
 import { configureSlackEcoutes, listSlackEcoutes } from './slack-ecoute';
 import { slackThreadPrompt, threadMessagesFrom, type SlackContextDeps } from './slack-demande';
 import { setSlackReadDeps } from './slack-read-host';
@@ -122,7 +123,9 @@ export function askSlackProcess(op: string, body: Record<string, unknown>, timeo
 let questions: SlackQuestionBridge | null = null;
 function getQuestions(): SlackQuestionBridge {
   questions ??= createSlackQuestionBridge({
-    filLieKeyOf: (id) => getRoutes().askKey(id),
+    filLieKeyOf: (id) => getRoutes().questionKey(id),
+    openOwnerThread: (id, requestId, body) => getRoutes().openOwnerThread(id, requestId, body),
+    markAnswered: (thread) => getRoutes().markAnswered(thread),
     postInThread: async (key, text) => void getRoutes().postNote(key, text),
     ownerAllows: (op) => {
       const s = settings();
@@ -179,7 +182,7 @@ function registerSlackReply(): void {
       const ws = store.getWorkspace(id);
       return !!ws && !ws.archived;
     },
-    filLieKeyOf: filLieKeyOfWorkspace,
+    filLieKeyOf: (id) => filLieKeyOfWorkspace(id) ?? questionKeysOfWorkspace(id)[0],
     listens: (id) => listSlackEcoutes(id).length > 0,
     post: (id, text, to) => getRoutes().postFromAgent(id, text, to),
   });
@@ -193,7 +196,7 @@ function registerSlackEdit(): void {
       const ws = store.getWorkspace(id);
       return !!ws && !ws.archived;
     },
-    filLieKeyOf: filLieKeyOfWorkspace,
+    filLieKeyOf: (id) => filLieKeyOfWorkspace(id) ?? questionKeysOfWorkspace(id)[0],
     listens: (id) => listSlackEcoutes(id).length > 0,
     edit: (id, ts, text, to) => getRoutes().editFromAgent(id, ts, text, to),
   });
@@ -266,6 +269,10 @@ function getRoutes(): SlackRoutes {
     answerFromSlack: (i) => (answerPort ? answerPort(i) : getQuestions().answerFromSlack(i)),
     turnInput: sdkLastTurnInput, // #1075: read while the `turn-end` is broadcast, before the next queued turn starts
     featureHome: orchestraHome, // #1047
+    workspaceName: (id) => {
+      const ws = store.getWorkspace(id);
+      return ws ? spaceLabel(ws) : undefined;
+    },
     info: (l) => log.info(l),
   });
   return routes;

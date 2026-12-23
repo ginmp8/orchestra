@@ -10,13 +10,16 @@ import { parsePart, partProblem, sliceMutants } from './lib/mutant-part.mjs';
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const TESTS = ['src/shared/slack-core.test.ts', 'src/main/slack-fil-lie.test.ts', 'src/slack-bot/slack-bot.test.ts', 'src/main/slack-wiring.test.ts', 'src/main/secrets.test.ts', 'src/slack-bot/slack-repo-choice.test.ts', 'src/shared/slack-repo.test.ts', 'src/main/slack-reply-host.test.ts', 'src/shared/slack-thread-prompt.test.ts', 'src/shared/slack-fil-lie-instruction.test.ts', 'src/main/slack-ecoute-views-criteria.test.ts', 'src/shared/slack-ecoute-view.test.ts', 'src/slack-bot/slack-ecoute-talk.test.ts', 'src/shared/session-wedge.test.ts'].filter((t) => !(process.env.NO_WIRING && /wiring/.test(t)));
 
-/** id, file, [from, to], what the red test must be. */
+/** #1081: its mutants run this real-host rig alone (15 s), not the whole list: a part must stay under the 10-min cap. */
+const OWNER_QUESTION_RIG = ['--import', './scripts/.r2-register.mjs', '--test-force-exit', 'src/main/slack-owner-question.real-host.rig.ts'];
+
+/** id, file, [from, to], what the red test must be, the test args if not TESTS. A guard held in several layers: id, [[file, from, to]…], what, args. */
 const MUTANTS = [
   ['M1-owner-check-core', 'src/shared/slack-core.ts', [["if (event.user !== ownerUserId) return {", "if (false) return {"]], "the owner check in decideSlackEvent removed ⇒ a colleague's mention starts a workspace"],
   ['M2-owner-check-main', 'src/main/slack-routes.ts', [["if (body.user !== s.slackUserId) return { ok: false, error: 'not-owner' };", '']], "main's owner re-check removed ⇒ a forged /slack/start runs"],
   ['M3-token-in-process-log', 'src/slack-bot/index.ts', [["const api = createSlackApi(", "log(`hello ${hello.botToken} ${hello.appToken}`);\n  const api = createSlackApi("]], 'the process prints a token'],
   ['M4-token-in-host-log', 'src/main/slack-routes.ts', [["const apiBase = deps.apiBase?.();", "info(`hello ${t.bot} ${t.app}`);\n          const apiBase = deps.apiBase?.();"]], 'main logs a token'],
-  ['M5-agents-post', 'src/main/slack-routes.ts', [["const link = findFilLieByWorkspace(workspaceId);", "const link = findFilLieByWorkspace(workspaceId) ?? findFilLieByWorkspace('ws-1');"], ["if (findFilLieByWorkspace(workspaceId) || pending.get(workspaceId)) return turnEnded(workspaceId, ev);", "return turnEnded(workspaceId, ev);"]], 'an unlinked workspace (a spawned agent) posts into the thread (both guards removed)'],
+  ['M5-agents-post', 'src/main/slack-routes.ts', [["const link = findFilLieByWorkspace(workspaceId);", "const link = findFilLieByWorkspace(workspaceId) ?? findFilLieByWorkspace('ws-1');"], ["if (linkedKeys(workspaceId).length || pending.get(workspaceId)) return turnEnded(workspaceId, ev);", "return turnEnded(workspaceId, ev);"]], 'an unlinked workspace (a spawned agent) posts into the thread (both guards removed)'],
   ['M6-double-reply', 'src/main/slack-routes.ts', [["if (lastTurn.get(workspaceId) === stamp) return;", '']], 'the same turn end posts twice'],
   ['M11-reply-without-demande', 'src/main/slack-routes.ts', [["if (i < 0) return;", "if (i < 0) return void post(workspaceId, link.key, ev, { ts: '', at: now() }, ev.resultText);"]], 'a turn typed in Orchestra (or an interrupt twin) posts a reply'],
   ['M7-off-connects', 'src/main/slack-routes.ts', [["if (!s.enabled) return { ok: false, error: 'bot slack is off' };\n          const t", "const t"]], 'feature off still hands the tokens out ⇒ the process connects'],
@@ -35,7 +38,7 @@ const MUTANTS = [
   ['M13-token-in-plain-file', 'src/main/slack-routes.ts', [["const apiBase = deps.apiBase?.();", "recordFilLie('T0LEAK:C0LEAK:1.1', t.bot);\n          const apiBase = deps.apiBase?.();"]], 'a token lands in a plain file beside the fil lié table'],
   ['M14-pending-not-persisted', 'src/main/slack-fil-lie.ts', [["pending: Object.fromEntries(pendingTable), agentPosts", "pending: {}, agentPosts"]], 'the pending demandes are memory-only ⇒ a turn that outlives an app restart posts nothing'],
   ['M15-failed-send-stays-owed', 'src/main/slack-routes.ts', [["filter((x) => x.ts !== ts); // by ts", "filter((x) => x !== ({ ts } as never)); // by ts"]], 'a failed send keeps its pending entry (copies never match) ⇒ a later turn end posts a reply nobody asked for'],
-  ['M24-nonfillie-caller-posts', 'src/main/slack-routes.ts', [["const at = resolveSlackPlace(to, filLieKeysOfWorkspace(workspaceId), ecoutesOf(workspaceId));", "const at = resolveSlackPlace(to, filLieKeysOfWorkspace(workspaceId).length ? filLieKeysOfWorkspace(workspaceId) : filLieKeysOfWorkspace('ws-1'), ecoutesOf(workspaceId));"]], 'a workspace that is not the fil lié (a spawned agent) posts into the thread (#850, main)'],
+  ['M24-nonfillie-caller-posts', 'src/main/slack-routes.ts', [["[running] : filLieKeysOfWorkspace(workspaceId);", "[running] : filLieKeysOfWorkspace(workspaceId).length ? filLieKeysOfWorkspace(workspaceId) : filLieKeysOfWorkspace('ws-1');"]], 'a workspace that is not the fil lié (a spawned agent) posts into the thread (#850, main)'],
   ['M25-nonfillie-caller-host', 'src/main/slack-reply-host.ts', [["if (!deps.filLieKeyOf(id) && !deps.listens?.(id)) return", "if (false) return"]], 'the host does not refuse a caller without a fil lié or écoute (#850)'],
   ['M26-fleet-turn-autoposts', 'src/main/slack-routes.ts', [["if (i < 0) return;", "if (i < 0) { push({ id: nextId++, key: link.key, channel: parseFilLieKey(link.key)!.channel, text: ev.resultText ?? '', reaction: 'white_check_mark', reactionTs: '', note: true }); return; }"]], 'a turn nobody asked a reply for (a fleet wake, the owner typing) posts by itself (#850)'],
   ['M27-agent-post-double', 'src/main/slack-routes.ts', [["setStoredAgentPosts(stored.filter((p) => p.id !== id));", "void stored;"]], 'a confirmed agent post stays stored ⇒ replayed to the next process / app and posted twice (#850)'],
@@ -65,53 +68,67 @@ const MUTANTS = [
   ['M51-earlier-turn-posted', 'src/main/slack-routes.ts', [["const after = cutBlock(rest, d.prompt);", "const after = rest;"]], 'a turn that is not the demande\'s own is posted as its answer (#1078)'],
   ['M52-cli-turn-posted', 'src/main/slack-routes.ts', [["let rest = deps.cliTurn?.(workspaceId) ? '' : input;", "let rest = input;"]], 'a CLI-started turn (background task) is posted as the demande\'s answer (#1078)'],
   ['M53-dropped-stays-owed', 'src/main/slack-routes.ts', [["else if (cut && !queued.some", "else if (false && !queued.some"]], 'a demande thrown away by Escape is never told to its thread (#1078)'],
-  ['M54-question-first-thread', 'src/main/slack-routes.ts', [["if (keys.length <= 1) return keys[0];", "return keys[0];"]], 'a question of the second thread\'s demande is asked in the first thread (#1078)'],
+  ['M54-question-first-thread', 'src/main/slack-routes.ts', [["if (own.length <= 1) return own[0];", "return own[0];"]], 'a question of the second thread\'s demande is asked in the first thread (#1078)'],
   ['M55-rules-hook-silent', 'src/main/slack-ecoute-rules-host.ts', [["listening: !!id && listSlackEcoutes(id).length > 0", "listening: false"]], 'the SessionStart hook never re-injects the rules (#1078)'],
   ['M56-cli-turn-ends-gate', 'src/shared/session-wedge.ts', [['return i.gateUuid !== null && !i.named.includes', 'return false && !i.named.includes']], "a CLI-started turn's result releases the turn waiting behind it (#1078)"],
+  ['M62-question-any-thread', 'src/main/slack-question.ts', [["let sawStale = false;", "let sawStale = false;\n    op = { ...op, key: pending.keys().next().value ?? op.key };"]], 'an answer reaches another agent (#1081)', OWNER_QUESTION_RIG],
+  ['M63-question-answered-twice', 'src/main/agent-sdk.ts', [["session.pendingAsks.delete(requestId);\n", "\n"], ["session.pending.delete(requestId);\n  if (reply.behavior === 'allow')", "if (reply.behavior === 'allow')"]], 'two answers to one question are both accepted (#1081)', OWNER_QUESTION_RIG],
+  ['M64-question-colleague-answers', [['src/shared/slack-core.ts', "if (event.user !== ownerUserId) return {", "if (false) return {"], ['src/shared/slack-core.ts', "if (event.dm && (!settings.botDmChannel || event.channel !== settings.botDmChannel))", "if (false)"], ['src/slack-bot/bot.ts', "if (ev.user === settings.slackUserId && (!ev.dm || ev.channel === settings.botDmChannel)) {", "if (true) {"], ['src/main/slack-routes.ts', "if (body.user !== s.slackUserId) return { ok: false, error: 'not-owner' };", ''], ['src/main/slack-host.ts', "return s.enabled && !!s.slackUserId && op.user === s.slackUserId;", 'return true;']], "a colleague's message is taken as the owner's answer (#1081)", OWNER_QUESTION_RIG],
+  ['M65-question-in-channel', 'src/slack-bot/bot.ts', [["const sent = { channel: user, text,", "const sent = { channel: 'C0CHANNEL1', text,"]], 'the question is posted where a colleague reads it (#1081)', OWNER_QUESTION_RIG],
   ['M57-cron-turn-ends-gate', 'src/shared/session-wedge.ts', [["(i.cliNamesTurns || i.originKind === 'task-notification')", "(i.originKind === 'task-notification')"]], 'a cron turn, which names no origin, releases the turn waiting behind it (#1078)'],
   ['M58-dm-one-link', 'src/shared/slack-core.ts', [["return filLieKeyOf({ team: event.team, channel: event.channel, threadTs: event.threadTs ?? event.ts });", "return filLieKeyOf({ team: event.team, channel: event.channel, threadTs: event.dm ? undefined : (event.threadTs ?? event.ts) });"]], 'the whole DM is one link again: a reply in one thread reaches another workspace (#1080)'],
   ['M59-any-dm-is-a-demande', 'src/shared/slack-core.ts', [["if (event.dm && (!settings.botDmChannel || event.channel !== settings.botDmChannel))", "if (false)"]], "a direct message of another conversation starts a workspace (#1080)"],
   ['M60-former-dm-link-kept', 'src/main/slack-fil-lie.ts', [["if (at.channel.startsWith('D') && !at.threadTs) continue;", ""]], 'the former single link of the DM survives the upgrade (#1080)'],
-  ['M61-owed-demande-lost', 'src/main/slack-routes.ts', [["if (!link && !owed.length) return;", "if (!link) return;"]], 'a demande owed when the DM link is dropped is never answered (#1080)'],
+  ['M61-owed-demande-lost', 'src/main/slack-routes.ts', [["if (!linkKey && !owed.length) return;", "if (!linkKey) return;"]], 'a demande owed when the DM link is dropped is never answered (#1080)'],
 ];
 
 const PARTS = 4; // package.json: test:slack-bot-mutants (part 1/4), -2 … -4; .github/ci-rigs.json has one entry per part (src/shared/mutant-part.test.ts pins them)
 const args = process.argv.slice(2);
 const budgetBad = partProblem(MUTANTS.length, PARTS);
+/** One mutant, its edits grouped by the file they change. */
+const read = ([id, file, edits, what, tests]) => {
+  if (Array.isArray(file)) { // [id, [[file, from, to]…], what, tests]
+    const out = new Map();
+    for (const [f, from, to] of file) out.set(f, [...(out.get(f) ?? []), [from, to]]);
+    return { id, files: [...out], what: edits, tests: what };
+  }
+  return { id, files: [[file, Array.isArray(edits[0]) ? edits : [edits]]], what, tests };
+};
 if (args.includes('--check-anchors')) {
-  const stale = MUTANTS.filter(([, file, edits]) => { const src = fs.readFileSync(path.join(root, file), 'utf8'); return (Array.isArray(edits[0]) ? edits : [edits]).some(([from]) => !src.includes(from)); });
-  for (const [id] of stale) console.log(`STALE anchor: ${id}`);
+  const stale = MUTANTS.map(read).filter((m) => m.files.some(([f, pairs]) => { const src = fs.readFileSync(path.join(root, f), 'utf8'); return pairs.some(([from]) => !src.includes(from)); }));
+  for (const { id } of stale) console.log(`STALE anchor: ${id}`);
   if (budgetBad) console.log(`BAD part budget: ${budgetBad}`);
   process.exit(stale.length || budgetBad ? 1 : 0);
 }
 const { part } = parsePart(args, PARTS);
 // ASYNC on purpose (#963): a blocking spawnSync holds the event loop, so run-job's SIGTERM at the 10-min cap never reached the restore handler and a mutated src stayed in the checkout.
-const run = () => new Promise((resolve) => {
-  const c = spawn(process.execPath, ['--test', '--experimental-strip-types', '--disable-warning=ExperimentalWarning', ...TESTS], { cwd: root, timeout: 240_000, stdio: ['ignore', 'pipe', 'pipe'] });
+const run = (args = TESTS) => new Promise((resolve) => {
+  const c = spawn(process.execPath, ['--test', '--experimental-strip-types', '--disable-warning=ExperimentalWarning', ...args], { cwd: root, timeout: 240_000, stdio: ['ignore', 'pipe', 'pipe'] });
   let stdout = '';
   c.stdout.on('data', (d) => { stdout += d; });
   c.on('close', (status) => resolve({ status, stdout }));
 });
 const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null;
 
-const control = await run();
-if (control.status !== 0) { console.error('CONTROL RED — fix the tests first:\n' + control.stdout.split('\n').filter((l) => /^not ok|# fail/.test(l)).join('\n')); process.exit(2); }
+const MINE = sliceMutants(MUTANTS, part, PARTS).map(read);
+for (const tests of new Set([undefined, ...MINE.map((m) => m.tests)])) {
+  const control = await run(tests);
+  if (control.status !== 0) { console.error('CONTROL RED — fix the tests first:\n' + control.stdout.split('\n').filter((l) => /^not ok|# fail/.test(l)).join('\n')); process.exit(2); }
+}
 console.log('control: GREEN');
 
 let escaped = 0;
-const MINE = sliceMutants(MUTANTS, part, PARTS);
 console.log(`PART ${part}/${PARTS}: ${MINE.length} of ${MUTANTS.length} mutants`);
-for (const [id, file, edits, what] of MINE) {
-  const pairs = Array.isArray(edits[0]) ? edits : [edits];
+for (const { id, files: edited, what, tests } of MINE) {
   if (only && id !== only) continue;
-  const abs = path.join(root, file);
-  const original = fs.readFileSync(abs, 'utf8');
-  if (pairs.some(([from]) => !original.includes(from))) { console.log(`${id}: STALE (pattern not found in ${file})`); escaped++; continue; }
-  const restore = () => fs.writeFileSync(abs, original);
+  const files = edited.map(([f, pairs]) => ({ f, pairs, abs: path.join(root, f), original: fs.readFileSync(path.join(root, f), 'utf8') }));
+  const stale = files.find(({ pairs, original }) => pairs.some(([from]) => !original.includes(from)));
+  if (stale) { console.log(`${id}: STALE (pattern not found in ${stale.f})`); escaped++; continue; }
+  const restore = () => { for (const { abs, original } of files) fs.writeFileSync(abs, original); };
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(sig, () => { restore(); process.exit(130); }); // #963: run-job's 10-min cap sends SIGTERM — a mutated src left in the checkout rebuilt the next rig's bundle under a new hash
   try {
-    fs.writeFileSync(abs, pairs.reduce((src, [from, to]) => src.replace(from, to), original));
-    const r = await run();
+    for (const { abs, pairs, original } of files) fs.writeFileSync(abs, pairs.reduce((src, [from, to]) => src.replace(from, to), original));
+    const r = await run(tests);
     const red = (r.stdout.match(/^not ok .*/gm) ?? []).slice(0, 3);
     if (r.status === 0) { console.log(`${id}: SURVIVED — ${what}`); escaped++; } else console.log(`${id}: killed (${red.length ? red[0].slice(0, 90) : 'suite failed'}) — ${what}`);
   } finally { restore(); }

@@ -29,6 +29,7 @@ const USER_PAGES_MAX = 50;
 export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void>; onReply(msg: unknown): Promise<void>; onMain(msg: unknown): Promise<void> } {
   const seen = new Set<string>();
   let botUserId: string | undefined;
+  let teamId: string | undefined;
   /** #1080: the owner's direct conversation with the bot, once found (the id is stable; a failed lookup is asked again). */
   let botDm: { owner: string; channel: string } | undefined;
 
@@ -248,6 +249,20 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
       const sent = { channel, ts, text };
       const r = await d.api.call('chat.update', sent);
       return void (await respond(r.ok ? { ok: true, result: { ts } } : { ok: false, error: slackErrorText('chat.update', r, sent) }));
+    }
+    if (m.op === 'post-owner-thread') {
+      // #1081: the root of a question thread. `channel` = the owner's member id, so Slack posts in the bot's direct message with them.
+      const user = String(m.body?.user ?? '');
+      const text = typeof m.body?.text === 'string' ? m.body.text : '';
+      if (!/^[UW][A-Z0-9]+$/.test(user) || !text) return void (await respond({ ok: false, error: 'bad post request' }));
+      if (!teamId) {
+        const who = await d.api.call('auth.test', {}); // before the post: a failure then leaves no thread behind
+        if (!who.ok || typeof who.team_id !== 'string') return void (await respond({ ok: false, error: `auth.test: ${who.error ?? 'no team_id'}` }));
+        teamId = who.team_id;
+      }
+      const sent = { channel: user, text, unfurl_links: false, unfurl_media: false };
+      const r = await d.api.call('chat.postMessage', sent);
+      return void (await respond(r.ok && typeof r.channel === 'string' && typeof r.ts === 'string' ? { ok: true, result: { team: teamId, channel: r.channel, ts: r.ts } } : { ok: false, error: slackErrorText('chat.postMessage', r, sent) }));
     }
     if (m.op === 'channel-name') {
       // #1079: the écoute views name the place « #channel ».

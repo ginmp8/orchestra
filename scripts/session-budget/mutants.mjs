@@ -19,13 +19,13 @@ export const MUTANTS = {
   },
   'slack-q-post-twice': {
     file: '/src/main/slack-question.ts',
-    find: /      ports\.postInThread\(key, formatSlackQuestion\(parsed\.questions\)\)\.catch/g,
-    replace: '      ports.postInThread(key, formatSlackQuestion(parsed.questions)); ports.postInThread(key, formatSlackQuestion(parsed.questions)).catch',
+    find: /      ports\.postInThread\(key, body\('ici'\)\)\.catch/g,
+    replace: "      if (!permission) ports.postInThread(key, body('ici'));\n      ports.postInThread(key, body('ici')).catch",
   },
   'slack-q-no-settled': {
     file: '/src/main/slack-question.ts',
-    find: /      if \(gone\) settled\.set\(/g,
-    replace: '      if (false) settled.set(',
+    find: /      settled\.set\(key, \{ questions: gone\.questions/g,
+    replace: '      if (false) settled.set(key, { questions: gone.questions',
   },
   // #897 (cli-answer rig): the self-approval check removed → the `self` clause of scripts/session-budget/cli-answer.mjs must go RED.
   'ca-no-self-approval': {

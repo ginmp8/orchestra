@@ -3,10 +3,12 @@
 // RE-CHECKS everything the process sends — the owner, the shape, the registered repo — it never trusts the process's decision.
 // Electron-free (every effect is injected) so `node --test` drives the real guards, the real fil lié table and the real Slack process.
 
-import { parseFilLieKey, formatSlackReply, formatSlackFollowUp } from '../shared/slack-core.ts';
+import { parseFilLieKey, filLieKeyOf, formatSlackReply, formatSlackFollowUp } from '../shared/slack-core.ts';
+import { formatSlackOwnerThread, SLACK_ANSWERED_IN_ORCHESTRA_NOTE } from '../shared/slack-question.ts';
+import type { OwnerThread } from './slack-question.ts';
 import type { SlackBotHealth, SlackBotSettings } from '../shared/slack-bot.ts';
 import { checkSlackStartRepo, type SlackRepoRow } from '../shared/slack-repo.ts';
-import { findFilLieByWorkspace, filLieKeysOfWorkspace, pendingDemandes, recordFilLie, resolveFilLie, setFilLieReply, setPendingDemandes, recordAgentPostedTs, setStoredAgentPosts, storedAgentPosts, agentPostedKeys, type PendingDemande } from './slack-fil-lie.ts';
+import { findFilLieByWorkspace, filLieKeysOfWorkspace, questionKeysOfWorkspace, pendingDemandes, recordFilLie, resolveFilLie, setFilLieReply, setPendingDemandes, recordAgentPostedTs, setStoredAgentPosts, storedAgentPosts, agentPostedKeys, type PendingDemande } from './slack-fil-lie.ts';
 import { resolveSlackPlace, slackPlaceAllowed, type SlackPlace } from '../shared/slack-place.ts';
 import { configureContinueFilLie, continueFilLie, type ThreadItem, type WorkspaceState } from './slack-continue.ts';
 import { matchSlackEcoutes, parseSlackEcoutePrompt, type SlackEcoute, type SlackListenedMessage } from '../shared/slack-ecoute.ts';
@@ -25,6 +27,8 @@ const EARLY_TURN_END_MS = 60_000;
 /** #850: `orchestra slack reply` waits this long for Slack's ts; past it the post stays queued (retried, never re-sent by the caller). */
 const AGENT_POST_WAIT_MS = 25_000;
 export const AGENT_POST_MAX = 12_000;
+/** #1081: long enough for Slack to answer after its retries: a post given up on but made would leave a question thread nothing is linked to. */
+const OWNER_THREAD_WAIT_MS = 120_000;
 /** #1077: a re-read waits out every `Retry-After` Slack asks; a process that dies rejects it at once. */
 const ECOUTE_READ_WAIT_MS = 2 * 3600_000;
 
@@ -86,6 +90,8 @@ export interface SlackRoutesDeps {
   turnInput?: (workspaceId: string) => string | undefined;
   /** #1047: ORCHESTRA_HOME of the feature store — each owner demande is counted here, at its Slack entry. */
   featureHome: () => string;
+  /** #1081: the name the human reads for a workspace — what a question thread in the direct messages starts with. */
+  workspaceName?: (workspaceId: string) => string | undefined;
   info?: (line: string) => void;
   now?: () => number;
 }
@@ -96,8 +102,14 @@ export interface SlackRoutes {
   noteBotUserId(id: string): void;
   /** main → the Slack process: run `op` there and wait for its answer (`/slack/response`). Rejects when no process is attached or on timeout. */
   request(op: string, body: Record<string, unknown>, timeoutMs?: number): Promise<unknown>;
-  /** #1078: the thread an agent's question (or `slack read`) belongs to; undefined = none that is safe. */
+  /** #1078: the thread `slack read` reads: the running demande's, else the one fil lié; undefined = none that is safe. */
   askKey(workspaceId: string): string | undefined;
+  /** #1081: the fil lié an agent's question is posted in (never a question thread); undefined = none that is safe. */
+  questionKey(workspaceId: string): string | undefined;
+  /** #1081: a listening workspace with no fil lié asks in a new thread of the owner's direct messages (linked to it); undefined = it does not. */
+  openOwnerThread(workspaceId: string, requestId: string, body: string): Promise<OwnerThread> | undefined;
+  /** #1081: mark a question of the owner's direct messages as answered in Orchestra. */
+  markAnswered(thread: OwnerThread): void;
   /** #818: post `text` in the fil lié's thread as a plain note (no reaction, `lastReplyTs` untouched). False when the key is unknown. */
   postNote(key: string, text: string): boolean;
   /** #850/#1078: the workspace's own message where it may write (`orchestra slack reply [--to <place>]`): its fil lié or a place it listens to, refused before Slack is asked otherwise. Queued until Slack confirms (survives a process / app restart), never posted twice. */
@@ -232,11 +244,21 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
     return ids.size === 1 ? [...ids][0] : undefined;
   }
 
+  /** Every thread whose demandes a workspace answers: its fil liés, then (#1081) the question threads it opened. */
+  const linkedKeys = (workspaceId: string): string[] => [...filLieKeysOfWorkspace(workspaceId), ...questionKeysOfWorkspace(workspaceId)];
+
+  /** #1078: the thread of the demande whose turn runs now, if it has a prompt of its own. */
+  function runningKey(workspaceId: string): string | undefined {
+    const input = deps.cliTurn?.(workspaceId) ? '' : (deps.turnInput?.(workspaceId) ?? '');
+    return (pending.get(workspaceId) ?? []).find((d) => d.prompt && cutBlock(input, d.prompt) !== null)?.key;
+  }
+
   function turnEnded(workspaceId: string, ev: SlackTurnEnd): void {
     const link = findFilLieByWorkspace(workspaceId);
+    const linkKey = link?.key ?? questionKeysOfWorkspace(workspaceId)[0];
     // #1080: no link and still a demande owed = one whose DM link was dropped on upgrade; it gets its reply.
     const owed = pending.get(workspaceId) ?? [];
-    if (!link && !owed.length) return;
+    if (!linkKey && !owed.length) return;
     const stamp = `${ev.seq}@${ev.at}`;
     if (lastTurn.get(workspaceId) === stamp) return; // the same event twice never posts twice
     lastTurn.set(workspaceId, stamp);
@@ -254,14 +276,14 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
       const after = cutBlock(rest, d.prompt);
       if (after !== null) {
         rest = after;
-        own.set(d.key ?? link?.key ?? '', d);
+        own.set(d.key ?? linkKey ?? '', d);
         taken.push(d);
       } else if (cut && !queued.some((q) => cutBlock(q, d.prompt!) !== null)) dropped.push(d);
     }
     if (taken.length || dropped.length) {
       pending.set(workspaceId, owed.filter((d) => !taken.includes(d) && !dropped.includes(d)));
-      for (const d of own.values()) post(workspaceId, link?.key, ev, d, ev.resultText);
-      for (const d of dropped) post(workspaceId, link?.key, ev, d, null);
+      for (const d of own.values()) post(workspaceId, linkKey, ev, d, ev.resultText);
+      for (const d of dropped) post(workspaceId, linkKey, ev, d, null);
       return;
     }
     // No `prompt`: the oldest demande takes the turn, unless an écoute started it (#1075) — cut short, it took the queued ones with it.
@@ -271,7 +293,7 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
     if (i < 0) return;
     const [target] = owed.splice(i, 1);
     pending.set(workspaceId, owed);
-    post(workspaceId, link?.key, ev, target, foreign ? null : ev.resultText);
+    post(workspaceId, linkKey, ev, target, foreign ? null : ev.resultText);
   }
 
   function post(workspaceId: string, linkKey: string | undefined, ev: SlackTurnEnd, target: PendingDemande, text: string | null): void {
@@ -286,6 +308,13 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
       mobileBase: deps.mobileBase(),
     });
     push({ id: nextId++, key, channel: where.channel, ...(where.threadTs ? { threadTs: where.threadTs } : {}), text: reply.text, reaction: reply.reaction, reactionTs: target.ts });
+  }
+
+  function postNote(key: string, text: string): boolean {
+    const where = parseFilLieKey(key);
+    if (!where) return false;
+    push({ id: nextId++, key, channel: where.channel, ...(where.threadTs ? { threadTs: where.threadTs } : {}), text, reaction: 'white_check_mark', reactionTs: '', note: true });
+    return true;
   }
 
   function request(op: string, body: Record<string, unknown>, timeoutMs = 20_000): Promise<unknown> {
@@ -373,8 +402,8 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
       return d && deps.repos().some((r) => r.path === d) ? d : undefined;
     },
     owe: (id, ts, key, prompt) => {
-      // #1078: private turns exist (it listens, or serves several threads) ⇒ the reply is bound to the demande's own turn.
-      const bound = ecoutesOf(id).length > 0 || filLieKeysOfWorkspace(id).length > 1;
+      // #1078: private turns exist (it listens, serves several threads, or #1081 this is a question thread) ⇒ the reply is bound to the demande's own turn.
+      const bound = ecoutesOf(id).length > 0 || linkedKeys(id).length > 1 || questionKeysOfWorkspace(id).includes(key);
       pending.set(id, [...(pending.get(id) ?? []), { ts, at: now(), key, ...(bound && prompt ? { prompt } : {}) }]);
     },
     unowe: (id, ts) => {
@@ -541,23 +570,51 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
       botUserId = id;
     },
     askKey(workspaceId) {
-      const keys = filLieKeysOfWorkspace(workspaceId);
-      if (keys.length <= 1) return keys[0];
-      // #1078: several threads — the one of the demande whose turn runs now, else none (never another audience's).
-      const input = deps.cliTurn?.(workspaceId) ? '' : (deps.turnInput?.(workspaceId) ?? '');
-      return (pending.get(workspaceId) ?? []).find((d) => d.prompt && cutBlock(input, d.prompt) !== null)?.key;
+      const own = filLieKeysOfWorkspace(workspaceId);
+      if (own.length <= 1 && !questionKeysOfWorkspace(workspaceId).length) return own[0];
+      // #1078: several threads — the one of the demande whose turn runs now, else the only fil lié (never another audience's).
+      const running = runningKey(workspaceId);
+      return running ?? (own.length === 1 ? own[0] : undefined);
     },
-    postNote(key, text) {
-      const where = parseFilLieKey(key);
-      if (!where) return false;
-      push({ id: nextId++, key, channel: where.channel, ...(where.threadTs ? { threadTs: where.threadTs } : {}), text, reaction: 'white_check_mark', reactionTs: '', note: true });
-      return true;
+    questionKey(workspaceId) {
+      const own = filLieKeysOfWorkspace(workspaceId);
+      if (own.length <= 1) return own[0];
+      const running = runningKey(workspaceId);
+      return running && own.includes(running) ? running : undefined;
     },
+    openOwnerThread(workspaceId, requestId, body) {
+      const s = deps.settings();
+      // A fil lié asks there only; neither a fil lié nor an open écoute asks in Orchestra only.
+      if (!s.enabled || !s.slackUserId || filLieKeysOfWorkspace(workspaceId).length || !ecoutesOf(workspaceId).length) return undefined;
+      const text = formatSlackOwnerThread(deps.workspaceName?.(workspaceId) ?? workspaceId, body);
+      // The same request raised again (after a restart) keeps its thread: an answer there still closes it.
+      const had = questionKeysOfWorkspace(workspaceId).find((k) => resolveFilLie(k)?.question === requestId);
+      const where = had ? parseFilLieKey(had) : null;
+      if (had && where?.threadTs) return Promise.resolve({ key: had, channel: where.channel, ts: where.threadTs, text });
+      // `user` = the owner's member id: Slack opens the bot's own direct message with them, nothing a colleague can read.
+      return request('post-owner-thread', { user: s.slackUserId, text }, OWNER_THREAD_WAIT_MS).then((r) => {
+        const at = r as { team?: unknown; channel?: unknown; ts?: unknown };
+        if (typeof at?.team !== 'string' || typeof at.channel !== 'string' || !at.channel.startsWith('D') || typeof at.ts !== 'string' || !SLACK_TS.test(at.ts)) throw new Error('slack did not post in the direct messages');
+        const key = filLieKeyOf({ team: at.team, channel: at.channel, threadTs: at.ts });
+        recordFilLie(key, workspaceId, { question: requestId });
+        return { key, channel: at.channel, ts: at.ts, text };
+      });
+    },
+    markAnswered(thread) {
+      void request('update-message', { channel: thread.channel, ts: thread.ts, text: `${thread.text}\n\n${SLACK_ANSWERED_IN_ORCHESTRA_NOTE}` }).catch((e) => {
+        info(`slack: the answered mark failed: ${e instanceof Error ? e.message : String(e)}`);
+        postNote(thread.key, SLACK_ANSWERED_IN_ORCHESTRA_NOTE); // a question too long to edit is still told in its thread
+      });
+    },
+    postNote,
     async postFromAgent(workspaceId, text, to) {
       const s = deps.settings();
       if (!s.enabled) return { ok: false, error: 'bot slack is off in this Orchestra' };
       // The ONE gate, before anything reaches Slack: the caller is the host-resolved workspace; `to` only chooses among ITS fil lié(s) and ITS open écoutes.
-      const at = resolveSlackPlace(to, filLieKeysOfWorkspace(workspaceId), ecoutesOf(workspaceId));
+      // #1081: a turn of a question thread answers THERE by default (never the fil lié a colleague reads); `to` may name any of them.
+      const running = runningKey(workspaceId);
+      const places = to?.trim() ? linkedKeys(workspaceId) : running && questionKeysOfWorkspace(workspaceId).includes(running) ? [running] : filLieKeysOfWorkspace(workspaceId);
+      const at = resolveSlackPlace(to, places, ecoutesOf(workspaceId));
       if (!at.ok) return at;
       const { key, channel, threadTs } = at.place;
       const raw = text.trim();
@@ -585,7 +642,7 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
       const s = deps.settings();
       if (!s.enabled) return { ok: false, error: 'bot slack is off in this Orchestra' };
       // Same gate as the post: the message is one THIS workspace posted (the record holds its place) and the place is still one it may write in.
-      const own = filLieKeysOfWorkspace(workspaceId);
+      const own = linkedKeys(workspaceId);
       const ecoutes = ecoutesOf(workspaceId);
       const posted = agentPostedKeys(workspaceId, ts);
       if (!own.length && !ecoutes.length && !posted.length) return { ok: false, error: 'this workspace has no linked Slack thread and listens nowhere — nothing to edit' };
@@ -626,7 +683,7 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
         resultText: typeof event.resultText === 'string' ? event.resultText : null,
         durationMs: typeof event.durationMs === 'number' ? event.durationMs : null,
       };
-      if (findFilLieByWorkspace(workspaceId) || pending.get(workspaceId)) return turnEnded(workspaceId, ev);
+      if (linkedKeys(workspaceId).length || pending.get(workspaceId)) return turnEnded(workspaceId, ev);
       // Not linked (yet): a start in flight may link it a moment later — keep the latest few seconds' worth.
       if (starting.size) {
         earlyTurnEnds.set(workspaceId, { at: now(), ev });
