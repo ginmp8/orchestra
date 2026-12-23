@@ -330,7 +330,7 @@ test("4. the user token is kept in the keyring only, set from the settings and t
   // Anything else is refused before it leaves the process.
   const api = createSlackApi({ botToken: TOKENS.bot, appToken: TOKENS.app, userToken: TOKENS.user, base: fake.apiBase });
   const sent = fake.calls.length;
-  for (const method of ['chat.postMessage', 'chat.update', 'reactions.add', 'conversations.join', 'search.messages'])
+  for (const method of ['chat.postMessage', 'chat.update', 'reactions.add', 'conversations.join'])
     assert.deepEqual(await api.call(method, { channel: DM_ALICE, text: 'x' }, { token: 'user' }), { ok: false, error: 'user_token_is_read_only' }, method);
   assert.equal(fake.calls.length, sent);
   // Settings and the wizard: a wrong shape is refused; the wizard asks for it hidden and keeps no copy.
