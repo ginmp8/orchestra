@@ -339,8 +339,8 @@ Workspace list with orchestrator nesting, drag-reorder, archive, delete.
   whole PR / release / Linear-link pipeline behind them (no `gh` PR or release
   calls, no `orchestra link`). Rig: `scripts/e2e-sidebar-orca-drive.sh` (absorbed the declutter drive).
 - **The row's right edge is two columns (2026-12-23, user ask): running scripts `›_ N`, then the ticket** — `RowRight` (`SpaceName.tsx`,
-  CSS `.row-right` in `space-name.css`), the LAST item of the name row on both render paths. Each column keeps its x on every row; a row
-  with neither gives the whole width to its name. No `+/−`, no unpushed `↑N`, no `CI ✗` (all removed the same day; prototype and the
+  CSS `.row-right` in `space-name.css`), the LAST item of the name row on both render paths. A row with no ticket keeps no room for
+  one: its scripts sit at the edge. A row with neither gives the whole width to its name. No `+/−`, no unpushed `↑N`, no `CI ✗` (all removed the same day; prototype and the
   variants tried: branch `prototype/row-right`).
 - **Row layout is a single 24px line.** Name, badges, context and account all
   share one line, with metadata right-aligned. `.ws-pills` was previously
