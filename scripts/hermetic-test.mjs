@@ -3,6 +3,11 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { refuseUntouched } from './touched-tests-guard.mjs';
+
+const refusal = refuseUntouched(process.argv.slice(2), { env: process.env, root: fileURLToPath(new URL('..', import.meta.url)), cwd: process.cwd() });
+if (refusal) { console.error(refusal); process.exit(1); }
 
 const KEEP = new Set(['ORCHESTRA_TEST_CLI']);
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('ORCHESTRA_') || KEEP.has(k)));

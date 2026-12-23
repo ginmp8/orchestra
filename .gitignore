@@ -9,8 +9,9 @@ build/pinned-node/
 .DS_Store
 
 .claude/*
+!.claude/settings.json
 # Keep the project's own skills version-controlled (but not the rest of .claude/,
-# e.g. settings or orchestra's auto-injected skills).
+# e.g. settings.local.json or orchestra's auto-injected skills).
 !.claude/skills/
 .claude/skills/*
 !.claude/skills/ship/

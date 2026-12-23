@@ -85,6 +85,9 @@ interface SettledQuestion {
   permission?: boolean;
 }
 
+/** A failed owner-thread post is tried again, on the outbox reply's backoff (bot.ts `onReply`). */
+const OWNER_POST_RETRY_MS = [2_000, 4_000, 8_000, 16_000, 32_000];
+
 export function createSlackQuestionBridge(ports: SlackQuestionPorts) {
   /** Posted, unsettled questions per fil lié key, oldest first. */
   const pending = new Map<string, PendingQuestion[]>();
@@ -132,20 +135,31 @@ export function createSlackQuestionBridge(ports: SlackQuestionPorts) {
     remember(requestId);
     const state = { settled: false };
     opening.set(requestId, state);
-    thread.then(
-      (t) => {
-        opening.delete(requestId);
-        entry.thread = t;
-        if (!state.settled) return add(t.key);
-        settled.set(t.key, { questions, at: ports.now(), permission });
-        ports.markAnswered?.(t);
-      },
-      (e) => {
-        opening.delete(requestId);
-        seen.delete(requestId); // still parked: the next Slack connection offers it again
-        failed(e);
-      },
-    );
+    const giveUp = (): void => {
+      opening.delete(requestId);
+      seen.delete(requestId); // still parked: the next Slack connection offers it again
+    };
+    const follow = (post: Promise<OwnerThread>, tries: number): void =>
+      void post.then(
+        (t) => {
+          opening.delete(requestId);
+          entry.thread = t;
+          if (!state.settled) return add(t.key);
+          settled.set(t.key, { questions, at: ports.now(), permission });
+          ports.markAnswered?.(t);
+        },
+        (e) => {
+          failed(e);
+          const delay = OWNER_POST_RETRY_MS[tries];
+          if (delay === undefined || state.settled) return giveUp();
+          setTimeout(() => {
+            const again = state.settled ? undefined : ports.openOwnerThread?.(wsId, requestId, body('dans ce fil'));
+            if (again) follow(again, tries + 1);
+            else giveUp();
+          }, delay).unref?.();
+        },
+      );
+    follow(thread, 0);
   }
 
   /** Feed every agent event of every workspace (`tapAnswerableEvents`): posts a new question once, forgets a settled one. */

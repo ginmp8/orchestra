@@ -3207,6 +3207,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "scripts/session-budget/**",
+    ".claude/settings.json",
     "CLAUDE.md",
     "README.md",
     "scripts/.r2-register.mjs",
@@ -9609,8 +9610,10 @@
     "scripts/disk-guard.cjs",
     "scripts/e2e-contained-rig-selftest.sh",
     "scripts/e2e-contained-rig.sh",
+    "scripts/full-suite-guard.mjs",
     "scripts/hermetic-test.mjs",
-    "scripts/run-rig-selftest.sh"
+    "scripts/run-rig-selftest.sh",
+    "scripts/touched-tests-guard.mjs"
    ],
    "group": 15
   },
@@ -9637,9 +9640,11 @@
     "scripts/disk-guard.cjs",
     "scripts/e2e-contained-rig-selftest.sh",
     "scripts/e2e-contained-rig.sh",
+    "scripts/full-suite-guard.mjs",
     "scripts/hermetic-test.mjs",
     "scripts/run-gates.sh",
     "scripts/run-rig-selftest.sh",
+    "scripts/touched-tests-guard.mjs",
     "scripts/verify-cli-pipe-flush.mjs",
     "scripts/verify-verify-landed-exit.mjs"
    ]
@@ -10037,6 +10042,7 @@
     "@bundle:acces-mobile",
     "@bundle:slack-bot",
     "scripts/fixtures/browser-site/**",
+    ".claude/settings.json",
     "CLAUDE.md",
     "README.md",
     "scripts/disk-guard.cjs",
@@ -11422,8 +11428,10 @@
     "scripts/e2e-contained-rig-mutants.mjs",
     "scripts/e2e-contained-rig-selftest.sh",
     "scripts/e2e-contained-rig.sh",
+    "scripts/full-suite-guard.mjs",
     "scripts/hermetic-test.mjs",
-    "scripts/run-rig-selftest.sh"
+    "scripts/run-rig-selftest.sh",
+    "scripts/touched-tests-guard.mjs"
    ],
    "group": 33
   },

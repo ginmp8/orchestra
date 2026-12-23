@@ -360,3 +360,16 @@ test('6b. slack reply during a turn of a question thread posts in that thread, n
   const post = fake.posts().find((x) => x.text.startsWith('two stale rows'))!;
   assert.deepEqual([post.channel, post.thread_ts], [DM, p.ts]);
 });
+
+test('1b. a question post Slack refuses once is tried again while the connection stays up', async () => {
+  const ws = await workspace('Agent theta');
+  await listen(ws);
+  fake.failNext('chat.postMessage', 'internal_error');
+  const q = ask(ws);
+  const mine = (): ReturnType<typeof fake.posts> => fake.posts().filter((p) => p.text.startsWith(`*${ws.name}* — `));
+  await until(() => mine().some((p) => p.ts), 'the question posted again');
+  assert.equal(mine().length, 2, 'one refused post, one that went through');
+  await ownerReplies(mine()[1], '2');
+  await until(() => !!q.answered(), 'the answer from the new thread');
+  assert.deepEqual(q.answered(), { [QUESTION]: 'dev' });
+});

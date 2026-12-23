@@ -28,7 +28,8 @@ test('a long ticket title is cut at a word, within the limit', () => {
 test('the rôle is read only on a spawned agent; the planner and the Boucle have their own word', () => {
   assert.equal(roleLook({ branch: 'review-notes' }), null);
   assert.deepEqual(roleLook({ branch: 'review-901', parentId: 'p' }), { word: 'relit', family: 'controle' });
-  assert.equal(roleLook({ branch: 'renamed', spawnRole: 'implementer' })?.word, 'code');
+  assert.equal(roleLook({ branch: 'renamed', spawnRole: 'implementer', parentId: 'p' })?.word, 'code');
+  assert.equal(roleLook({ branch: 'renamed', spawnRole: 'implementer' }), null, 'detached, or its parent is gone');
   assert.equal(roleLook({ branch: 'explo-plan-ab12cd34', parentId: 'p' })?.word, 'planifie');
   assert.equal(roleLook({ branch: 'boucle-paiement', noAgent: true })?.family, 'organise');
 });

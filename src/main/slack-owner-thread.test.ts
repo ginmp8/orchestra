@@ -17,7 +17,7 @@ const INPUT = { questions: [{ question: 'Which branch?', options: [{ label: 'mai
 const ECOUTE = { id: 'e1', workspaceId: WS, team: 'T0TEAM', channel: 'C0CHANNEL1', threadTs: '1700000000.000100', awaited: [{ id: 'U0ALICE01', name: 'Alice' }], link: 'x', openedAt: 1 } as SlackEcoute;
 
 /** One life of the app: its own routes and bridge over the same fil lié file. */
-function life(file: string, updateFails = false) {
+function life(file: string, updateFails = false, postFails = 0) {
   configureFilLie(file);
   const ops: { op: string; body: Record<string, unknown> }[] = [];
   const notes: string[] = [];
@@ -40,7 +40,7 @@ function life(file: string, updateFails = false) {
     const msg = m as { t: string; id: number; op: string; body: Record<string, unknown>; item?: { text: string } };
     if (msg.t === 'reply') return void notes.push(msg.item!.text);
     ops.push({ op: msg.op, body: msg.body });
-    const ok = !(updateFails && msg.op === 'update-message');
+    const ok = !(updateFails && msg.op === 'update-message') && !(msg.op === 'post-owner-thread' && postFails-- > 0);
     void routes.handlers.call('/slack/response', { id: msg.id, ok, ...(ok ? { result: { team: 'T0TEAM', channel: 'D0OWNER01', ts: '1700000500.000100' } } : { error: 'msg_too_long' }) });
   });
   const bridge = createSlackQuestionBridge({
@@ -84,6 +84,32 @@ test('a late « oui » to a settled permission of an owner thread never reaches 
   const r = l.bridge.answerFromSlack(reply('oui'));
   assert.deepEqual([r.handled, r.outcome], [true, 'already-answered']);
   assert.deepEqual(l.answered, []);
+});
+
+test('a failed thread post is tried again, and the thread then takes the answer', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const l = life(tmp(), false, 1);
+  const flush = async (): Promise<void> => void (await new Promise((r) => setImmediate(r)));
+  l.bridge.onAgentEvent(WS, question('req-r'));
+  await flush();
+  assert.equal(l.ops.length, 1);
+  t.mock.timers.tick(2_000);
+  await flush();
+  assert.deepEqual(l.ops.map((o) => o.op), ['post-owner-thread', 'post-owner-thread']);
+  assert.equal(l.bridge.answerFromSlack(reply('1')).outcome, 'answered');
+  assert.deepEqual(l.answered, ['req-r']);
+});
+
+test('a question answered in Orchestra while its post waits to be tried again is not posted', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const l = life(tmp(), false, 1);
+  const flush = async (): Promise<void> => void (await new Promise((r) => setImmediate(r)));
+  l.bridge.onAgentEvent(WS, question('req-s'));
+  await flush();
+  l.bridge.onAgentEvent(WS, resolved('req-s'));
+  t.mock.timers.tick(2_000);
+  await flush();
+  assert.equal(l.ops.length, 1);
 });
 
 test('a question too long to edit is told answered in its thread instead', async () => {

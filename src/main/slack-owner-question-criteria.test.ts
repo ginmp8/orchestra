@@ -24,7 +24,7 @@ const passed = (n: string): void => {
 };
 
 for (const [n, subtests, what] of [
-  [1, ['1'], "a listening workspace's question opens a thread in the direct messages with the bot, with its name and the options"],
+  [1, ['1', '1b'], "a listening workspace's question opens a thread in the direct messages with the bot, with its name and the options"],
   [2, ['2'], "the owner's answer in that thread reaches the agent and closes the question; an answer in Orchestra marks the Slack one"],
   [3, ['3'], 'two agents asking at the same time get two threads and each gets its own answer'],
   [4, ['4'], "a later message in a question's thread goes to the workspace that asked"],
