@@ -275,7 +275,6 @@ function scheduleRetry(why: string): void {
 }
 
 function stopChild(): void {
-  routes?.stopEcoutes();
   if (retryTimer) {
     clearTimeout(retryTimer);
     retryTimer = null;

@@ -5,7 +5,7 @@ import { compareTs } from '../shared/slack-thread-prompt.ts';
 import { slackErrorText, type SlackApi } from './api.ts';
 
 const PAGE = 200;
-/** Whole-channel places: how many pages of OLDER top-level messages are searched for a thread answered during the gap. */
+/** Whole-channel places: parents are searched back to the écoute's opening, plus this many pages of older top-level messages. */
 const OLDER_PAGES = 2;
 
 /** A message as Slack's reads return it: the live event's fields, without `channel` and `type`. */
@@ -28,15 +28,19 @@ async function pages(api: SlackApi, method: string, sent: Record<string, unknown
 /** A parent carries `thread_ts` = its own `ts` in a read, not in the live event: dropped, so both read alike. */
 const asLive = (m: RawSlackMessage): RawSlackMessage => (m.thread_ts === m.ts ? { ...m, thread_ts: undefined } : m);
 
-export async function readSlackSince(api: SlackApi, place: { channel: string; threadTs?: string; oldest: string }): Promise<RawSlackMessage[]> {
+export async function readSlackSince(api: SlackApi, place: { channel: string; threadTs?: string; oldest: string; since: string }): Promise<RawSlackMessage[]> {
   const { channel, threadTs, oldest } = place;
   const replies = (ts: string): Promise<RawSlackMessage[]> => pages(api, 'conversations.replies', { channel, ts, oldest });
   if (threadTs) return (await replies(threadTs)).map(asLive);
-  const recent = await pages(api, 'conversations.history', { channel, oldest });
-  // `inclusive`: the last delivered message is itself the parent most likely answered next, and both bounds are otherwise exclusive.
-  const older = await pages(api, 'conversations.history', { channel, latest: oldest, inclusive: true }, OLDER_PAGES);
+  const history = (window: Record<string, unknown>, maxPages?: number): Promise<RawSlackMessage[]> => pages(api, 'conversations.history', { channel, ...window }, maxPages);
+  const recent = await history({ oldest });
+  // Any thread the écoute has seen may be answered during a gap. `inclusive`: the last delivered message is itself a likely parent.
+  const opened = compareTs(place.since, oldest) < 0 ? place.since : oldest;
+  const known = await history({ oldest: opened, latest: oldest, inclusive: true });
+  const older = await history({ latest: opened }, OLDER_PAGES);
   const all = [...recent];
-  for (const m of [...recent, ...older]) {
+  const parents = new Map([...recent, ...known, ...older].map((m) => [m.ts, m]));
+  for (const m of parents.values()) {
     if (typeof m.ts !== 'string' || !(Number(m.reply_count) > 0) || typeof m.latest_reply !== 'string') continue;
     if (compareTs(m.latest_reply, oldest) > 0) all.push(...(await replies(m.ts)).filter((x) => x.ts !== m.ts));
   }

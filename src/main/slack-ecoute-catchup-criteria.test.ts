@@ -30,6 +30,7 @@ const passed = (n: number | string): void => {
 for (const [n, what] of [
   [1, 'on every reconnection each listened place is read from the last delivered message; what was missed wakes the agent, oldest first, in one turn'],
   ['1b', 'a whole-channel écoute is read again too'],
+  ['1c', 'a message read again reads as a live one (/me, a file with no text)'],
   [2, 'a message seen both live and by the catch-up wakes once'],
   [3, 'a message counts as delivered only once the host accepted the turn; a crash in between delivers it again'],
   [4, 'écoutes survive a restart of the app, the daemon and the Slack process'],
@@ -40,20 +41,23 @@ for (const [n, what] of [
   test(`${n}. ${what}`, () => passed(n));
 }
 
-test('7b. a whole-channel place also reads the threads answered during the gap, the last delivered message\'s own included', async () => {
+test('7b. a whole-channel place reads every thread answered during the gap: parents back to the opening, and two pages before it', async () => {
   const fake = await startFakeSlack({ bot: 'xoxb-fake', app: 'xapp-fake' });
   const api = createSlackApi({ botToken: 'xoxb-fake', appToken: 'xapp-fake', base: fake.apiBase });
   const m = (ts: string, extra: Record<string, unknown> = {}) => ({ ts, user: 'U0ALICE01', text: ts, ...extra });
+  /** A parent at `ts` answered at `reply`. */
+  const answered = (ts: string, reply: string) => [m(ts, { thread_ts: ts, reply_count: 1, latest_reply: reply }), m(reply, { thread_ts: ts })];
+  const filler = Array.from({ length: 450 }, (_, i) => m(`${200 + i}.000001`));
   fake.setThread('C0CHANNEL1', [
-    m('100.000001', { thread_ts: '100.000001', reply_count: 1, latest_reply: '130.000001' }),
-    m('130.000001', { thread_ts: '100.000001' }),
-    m('110.000001', { thread_ts: '110.000001', reply_count: 1, latest_reply: '140.000001' }),
-    m('140.000001', { thread_ts: '110.000001' }),
-    m('150.000001'),
+    ...answered('90.000001', '900.000001'), // before the opening
+    ...answered('110.000001', '901.000001'), // seen by the écoute, 450 messages before the last delivered one
+    ...filler,
+    ...answered('700.000001', '902.000001'), // the last delivered message's own thread
+    m('800.000001'),
   ]);
   try {
-    const got = await readSlackSince(api, { channel: 'C0CHANNEL1', oldest: '110.000001' });
-    assert.deepEqual(got.map((x) => String(x.ts)).sort(), ['130.000001', '140.000001', '150.000001']);
+    const got = await readSlackSince(api, { channel: 'C0CHANNEL1', oldest: '700.000001', since: '100.000001' });
+    assert.deepEqual(got.map((x) => String(x.ts)).sort(), ['800.000001', '900.000001', '901.000001', '902.000001']);
   } finally {
     await fake.close();
   }

@@ -98,8 +98,6 @@ export interface SlackRoutes {
   /** Feed one `agent:event` of any workspace; only a `turn-end` of a fil lié workspace posts. */
   onAgentEvent(workspaceId: string, event: { type: string } & Partial<SlackTurnEnd>): void;
   pendingReplies(): number;
-  /** #1077: the bot slack stops — the owed retries stop with it (the next connection reads each place again). */
-  stopEcoutes(): void;
 }
 
 export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
@@ -455,7 +453,8 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
       return () => {
         subscribers.delete(pushMsg);
         if (subscribers.size) return;
-        // The Slack process is gone: what it was asked will never be answered (#1077: a re-read must not hang until its timeout).
+        // The Slack process is gone: the next connection reads each place again, and what it was asked will never be answered (#1077).
+        catchup.stop();
         for (const [id, a] of asks) {
           asks.delete(id);
           clearTimeout(a.timer);
@@ -468,7 +467,6 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
   return {
     handlers,
     request,
-    stopEcoutes: () => catchup.stop(),
     noteBotUserId(id) {
       botUserId = id;
     },

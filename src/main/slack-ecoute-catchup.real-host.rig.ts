@@ -151,9 +151,9 @@ function thread(): Thread {
   return { ts, link: `https://team.slack.com/archives/${CHAN}/p${ts.replace('.', '')}` };
 }
 /** A message Slack stores and NEVER delivers to us: posted during a gap. */
-function missed(t: Thread, user: string, text: string): string {
+function missed(t: Thread, user: string, text: string, extra: Record<string, unknown> = {}): string {
   const ts = stamp();
-  slack.push({ type: 'message', ts, thread_ts: t.ts, user, text });
+  slack.push({ type: 'message', ts, thread_ts: t.ts, user, text, ...extra });
   fake.setThread(CHAN, slack);
   return ts;
 }
@@ -261,13 +261,15 @@ test('1b. a whole-channel écoute is read again too: top level and threads, the 
   assert.equal(opened.code, 0, opened.err || opened.out);
   await sleep(5);
   const older = thread();
+  await open(w, older, 'Alice'); // the same answer then reaches the workspace through two écoutes
   /** Slack marks a parent with its reply count and latest reply. */
   const reply = (parent: string, ts: string): void => {
     Object.assign(slack.find((m) => m.ts === parent)!, { reply_count: 1, latest_reply: ts });
   };
   const first = await say({ ts: older.ts, link }, ALICE, 'seen live, in a thread');
   reply(older.ts, first);
-  await until(() => delivered(w)[0] === first, 'the live delivery');
+  await until(() => delivered(w).every((ts) => ts === first), 'the live delivery');
+  assert.deepEqual(textsOf(w, 0), ['seen live, in a thread'], 'once, not once per écoute');
   await gap(() => {
     reply(older.ts, missed(older, ALICE, 'missed in that thread'));
     const ts = stamp();
@@ -276,6 +278,21 @@ test('1b. a whole-channel écoute is read again too: top level and threads, the 
   });
   await until(() => turnsOf(w.id).length === 2, 'the wake');
   assert.deepEqual(textsOf(w, 1), ['missed in that thread', 'missed at top level']);
+});
+
+test('1c. a message read again reads as a live one, and Slack’s clock behind the host’s drops no live message', async () => {
+  const w = await workspace('alike');
+  const t = thread();
+  await open(w, t, 'Alice');
+  const behind = `${Math.floor(Date.now() / 1000) - 5}.000001`; // stamped before the opening by the host's clock
+  await live(t, ALICE, 'slack clock behind', behind);
+  await until(() => turnsOf(w.id).length === 1 && delivered(w)[0] === behind, 'the live delivery');
+  await gap(() => {
+    missed(t, ALICE, 'is done', { subtype: 'me_message' });
+    missed(t, ALICE, '', { subtype: 'file_share', files: [{ id: 'F0FILE' }] });
+  });
+  await until(() => turnsOf(w.id).length === 2, 'the wake');
+  assert.deepEqual(textsOf(w, 1), ['is done', '[1 file shared — not readable here]']);
 });
 
 test('2. a message seen both live and by the catch-up wakes once, and a newer live message never hides an older missed one', async () => {

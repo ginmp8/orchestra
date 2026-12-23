@@ -10,7 +10,7 @@ export interface SlackEcouteCatchupDeps {
   /** The open écoutes of live workspaces. */
   list: () => SlackEcoute[];
   /** The Slack process's `read-since`: every message of the place since `oldest`. */
-  read: (place: { team: string; channel: string; threadTs?: string; oldest: string }) => Promise<SlackListenedMessage[]>;
+  read: (place: { team: string; channel: string; threadTs?: string; oldest: string; since: string }) => Promise<SlackListenedMessage[]>;
   /** Wake this écoute with the message, when it matches. */
   wake: (ecoute: SlackEcoute, message: SlackListenedMessage) => void;
   info?: (line: string) => void;
@@ -27,8 +27,9 @@ export interface SlackEcouteCatchup {
 const RETRY_MS = 5_000;
 const RETRY_MAX_MS = 60_000;
 
+const openedOf = (e: SlackEcoute): string => (e.openedAt / 1000).toFixed(6);
 /** Where the re-read starts: after the last delivered message, else after the opening. */
-const oldestOf = (e: SlackEcoute): string => e.lastDeliveredTs ?? (e.openedAt / 1000).toFixed(6);
+const oldestOf = (e: SlackEcoute): string => e.lastDeliveredTs ?? openedOf(e);
 
 /** An écoute turn the host never accepted: its owner brings it again (the turn module's retry, or the re-read after a restart), so a
  *  pending-prompt replay of it would wake twice. */
@@ -63,7 +64,7 @@ export function createSlackEcouteCatchup(d: SlackEcouteCatchupDeps): SlackEcoute
           const entry = behind.get(e.id);
           if (!entry) continue;
           try {
-            const messages = await d.read({ team: e.team, channel: e.channel, ...(e.threadTs ? { threadTs: e.threadTs } : {}), oldest: oldestOf(e) });
+            const messages = await d.read({ team: e.team, channel: e.channel, ...(e.threadTs ? { threadTs: e.threadTs } : {}), oldest: oldestOf(e), since: openedOf(e) });
             read.push({ id: e.id, entry, messages });
           } catch (err) {
             failed.add(e.id);

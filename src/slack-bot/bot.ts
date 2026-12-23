@@ -281,9 +281,10 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
       // #1077: what a listened place received since `oldest`, read as the live events would have offered it.
       const [team, channel, oldest] = [String(m.body?.team ?? ''), String(m.body?.channel ?? ''), String(m.body?.oldest ?? '')];
       const threadTs = m.body?.threadTs === undefined ? undefined : String(m.body.threadTs);
-      if (!/^[CDG][A-Z0-9]+$/.test(channel) || !isSlackTs(oldest) || (threadTs !== undefined && !isSlackTs(threadTs))) return void (await respond({ ok: false, error: 'bad read request' }));
+      const since = String(m.body?.since ?? '');
+      if (!/^[CDG][A-Z0-9]+$/.test(channel) || !isSlackTs(oldest) || !isSlackTs(since) || (threadTs !== undefined && !isSlackTs(threadTs))) return void (await respond({ ok: false, error: 'bad read request' }));
       try {
-        const raw = await readSlackSince(d.api, { channel, oldest, ...(threadTs ? { threadTs } : {}) });
+        const raw = await readSlackSince(d.api, { channel, oldest, since, ...(threadTs ? { threadTs } : {}) });
         const messages = raw.flatMap((r) => slackListenedMessageFrom({ team_id: team, event: { ...r, type: 'message', channel } }) ?? []);
         if (!botUserId) {
           const who = await d.api.call('auth.test', {});
