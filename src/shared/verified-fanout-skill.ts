@@ -500,19 +500,21 @@ git -C <agent-worktree> status --porcelain       # must print nothing
 The first catches stranded commits (run it against the **tip**, resolved fresh: ¤merge-base --is-ancestor
 <named-sha>¤ passes while later commits sit stranded); the second, work that never became a commit.
 
+**Release:** ¤orchestra workspace release <id>¤ after ¤worker_done¤.
+
 **Deleting a workspace requires the agent to be FINISHED, not merely landed.** Delete only an agent that
 has ACKed release (or is provably stopped), and RE-TAKE the range+porcelain sweep in the same sitting as the delete. Check and act are TWO
 calls, never one: the role guard denies a check (¤verify-landed¤, ¤gh pr checks¤,
 ¤rev-list¤…) chained with a destructive act (delete, force-push, merge, ¤branch -D¤,
 ¤worktree remove¤) in ONE command — run the check, read it, THEN act in a second call (the LEAD, role-less, is unguarded: its discipline).
 
-**Gate a delete on BOTH checks, not on ¤verify-landed¤ alone.** ¤orchestra workspace verify-landed <ws> --into <integration>¤ (the default target is YOUR branch) exits ¤0¤ landed /
+**Gate a delete on BOTH checks.** ¤orchestra workspace verify-landed <ws> --into <integration>¤ (the default target is YOUR branch) exits ¤0¤ landed /
 ¤2¤ not-landed / ¤1¤ could-not-check — gate on ¤$? == 0¤. Porcelain is never literally empty in Orchestra worktrees: filter the generated
 noise (¤.claude/skills/orchestra-*¤, ¤.claude/skills/verified-fanout¤), judge every other line; rescue an orphan
 by committing it to the agent's own branch and verify **by content**.
 
-Then confirm each deliverable **file** exists on the integration branch, and re-derive merge status at close
-rather than inheriting it from the agent's first report (¤orchestra fanout resume¤ re-derives it for every
+Then confirm each deliverable **file** exists on the integration branch, and re-derive merge status at close,
+never from the agent's first report (¤orchestra fanout resume¤ re-derives it for every
 ticket of the state file). When your check contradicts a specific claim, run a second check with a different reference before speaking.
 
 **A wave is closed only when the LEAD has itself gated and deleted the OPS workspace and ¤orchestra workspace peers¤ greps ZERO wave workspaces (plus one grep for a workspace that must still exist); then close the ledger.**

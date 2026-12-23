@@ -586,6 +586,7 @@ export function orchestratorBrief(
   spawnedModelBriefLine(store.getModelDefaults().spawned) +
   ' Do NOT downgrade implementation workers to save tokens — that trade is the user\'s call to make, not yours. Maintain a swarm FIELD GUIDE (see the orchestra-spawn skill) — a line-budgeted notes file injected into every child at session start — so conventions and pitfalls reach all siblings without per-child messages. ' +
   'Close the loop before reporting anything as done: a child\'s "done"/"merged" report is a claim, not a state — agents keep committing after they report. Every child must end in one of two EXPLICIT states: LANDED — run `orchestra workspace verify-landed <child-id> --into <branch-it-merged-into>` and require 0 unmerged commits — or INTENTIONALLY UNMERGED, for work whose brief said not to merge (a spike, an experiment, evidence-gathering); state that disposition when you close it. The only forbidden outcome is the silent third state: a child believed merged that isn\'t. ' +
+  'Once you accept a child\'s `worker_done`, give it its Congé — `orchestra workspace release <child-id>`: the host archives it between turns, and a later `dispatch` brings it back. ' +
   'Start by asking the user what they want orchestrated and which repo(s) the work belongs in.'
   );
 }
@@ -741,7 +742,7 @@ function collectWorkspaceTree(id: string): Workspace[] {
  *  A child archived on its own stays archived independently; unarchiving the
  *  parent later brings back every descendant that was live at archive time
  *  along with any that were archived while nested (see {@link unarchiveWorkspace}). */
-export async function archiveWorkspace(id: string): Promise<void> {
+export async function archiveWorkspace(id: string, opts: { byConge?: boolean } = {}): Promise<void> {
   const tree = collectWorkspaceTree(id);
   if (tree.length === 0) return;
   for (const ws of tree) {
@@ -771,11 +772,14 @@ export async function archiveWorkspace(id: string): Promise<void> {
       await sdkStopIfLive(ws.id).catch((e) => log.warn(`archive: session stop failed for ${ws.id}`, e));
       await killKeeperIf(ws.id, keeperBefore, 'workspace-archived').catch((e) => log.warn(`archive: keeper kill failed for ${ws.id}`, e));
     });
+    const conge = store.getWorkspace(ws.id)?.conge; // read after the awaits above: a Congé given meanwhile is not lost
     const updated: Workspace = {
       ...ws,
       archived: true,
       archivedAt: Date.now(),
       status: 'stopped',
+      // #350: a pending Congé is carried out by a Congé's archive (its own, or an ancestor's), cancelled by any other.
+      ...(conge ? { conge: conge.outcome === 'pending' ? { ...conge, outcome: opts.byConge ? ('archived' as const) : ('cancelled' as const) } : conge } : {}),
     };
     await store.upsertWorkspace(updated);
     closeRunsOf([ws.id]); // #437: the run this agent coordinates closes with it (every archived descendant's too — the loop covers the subtree)
@@ -785,8 +789,9 @@ export async function archiveWorkspace(id: string): Promise<void> {
 
 /** Unarchive a workspace — and, when it is an orchestrator, its whole subtree,
  *  so restoring a coordinator brings its children back with it. */
-export async function unarchiveWorkspace(id: string): Promise<void> {
-  const tree = collectWorkspaceTree(id);
+export async function unarchiveWorkspace(id: string, opts: { alone?: boolean } = {}): Promise<void> {
+  // #350 `alone`: a `dispatch` to a released worker brings back that worker, never its subtree.
+  const tree = collectWorkspaceTree(id).filter((w) => !opts.alone || w.id === id);
   if (tree.length === 0) return;
   for (const ws of tree) {
     if (!ws.archived) continue;
@@ -795,6 +800,8 @@ export async function unarchiveWorkspace(id: string): Promise<void> {
       archived: false,
       archivedAt: undefined,
       status: 'idle',
+      // #350: a restored worker's Congé is over, whoever restored it.
+      ...(ws.conge && ws.conge.outcome !== 'cancelled' ? { conge: { ...ws.conge, outcome: 'cancelled' as const } } : {}),
     };
     await store.upsertWorkspace(updated);
     reopenRunsOf([ws.id]); // #437: unarchive REOPENS the same run (its id is the coordinator's workspace id); history, unread mail and switches kept
@@ -2957,14 +2964,15 @@ export function dispatchRunRefreezeRequest(input: { runId?: string; only?: strin
  *  and resolving a handle to one would land mail nobody reads. */
 export function dispatchResolveHandleRequest(): {
   ok: boolean;
-  workspaces: Array<{ id: string; name: string; runId: string }>;
+  workspaces: Array<{ id: string; name: string; runId: string; released?: true }>;
 } {
   return {
     ok: true,
     workspaces: store.workspaces
-      .filter((w) => !w.archived)
+      // #350: a released worker is archived but still takes a `dispatch` (marked, so the CLI offers it to no other kind).
+      .filter((w) => !w.archived || w.conge?.outcome === 'archived')
       // #221: `runId` lets the store-less CLI prove a `send --to` recipient reachable.
-      .map((w) => ({ id: w.id, name: w.name, runId: resolveWaveRunId(w) })),
+      .map((w) => ({ id: w.id, name: w.name, runId: resolveWaveRunId(w), ...(w.archived ? { released: true } : {}) })),
   };
 }
 
@@ -3712,6 +3720,9 @@ your own \`orchestra bus send --type dispatch --to <child-id>\` later RE-TASKS i
 the new dispatch supersedes the spawn's (the child fetches the live token with
 \`orchestra bus token\`; a token fetched before is refused).
 
+**Once you accept a child's \`worker_done\`, give it its Congé:** \`orchestra workspace release <child-id>\`.
+The host archives it when it is between turns (nothing is deleted); a later \`dispatch\` brings it back.
+
 Optional flags:
 - \`--repo <abs path of another repo already added to orchestra>\` — spawn in a different repo.
 - \`--base <branch>\` — cut the new branch from a specific base.
@@ -3856,6 +3867,10 @@ orchestra workspace verify-landed <peer-id>                  # against YOUR bran
 orchestra workspace verify-landed <peer-id> --into <branch>  # against an explicit branch in the peer's repo
 \`\`\`
 
+Once you have accepted its \`worker_done\` (landed, or intentionally unmerged), release a
+peer you spawned: \`orchestra workspace release <peer-id>\` (its Congé: archived between
+turns; a later \`dispatch\` brings it back).
+
 Prints \`LANDED: … (0 unmerged)\` and exits 0 when every commit on the peer's
 branch TIP is on the target, or \`NOT LANDED: <n> commit(s) …\` listing the
 missing shas and exits 2. Exit 1 means the check could NOT be run at all
@@ -3951,12 +3966,12 @@ which unblocks it and sends it its Consigne de reprise.
 
 const WORKSPACE_ADMIN_SKILL = `---
 name: orchestra-workspace-admin
-description: Restructure Orchestra's workspaces and repos — nest or detach one workspace under another, read your role by position, file an orchestrator under a repo section, register a repo, migrate a workspace to another Claude account, or delete a workspace. Use when the user asks for any of these by name.
+description: Restructure Orchestra's workspaces and repos — release a finished worker (Congé), nest or detach one workspace under another, read your role by position, file an orchestrator under a repo section, register a repo, migrate a workspace to another Claude account, or delete a workspace. Use when the user asks for any of these by name.
 ---
 
 # Workspace and repo administration
 
-Five \`orchestra\` CLI operations that change how Orchestra is structured. Each
+The \`orchestra\` CLI operations that change how Orchestra is structured. Each
 reads \$ORCHESTRA_SOCK from your env; run \`orchestra --help\` for exact
 signatures. This file carries what \`--help\` cannot: when to reach for each, and
 the constraint behind it.
@@ -4051,10 +4066,24 @@ orchestra account migrate <workspace-id> --default    # back to the default logi
 
 Archived workspaces cannot be migrated.
 
+## Release a finished worker (Congé)
+
+\`\`\`bash
+orchestra workspace release <workspace-id>
+\`\`\`
+
+Give it after you accept the worker's \`worker_done\`. The host archives the worker
+(its worktree stays on disk) at once if it is idle, else at the end of its turn;
+it waits for a live background job like a Veille does, for every descendant to be
+between turns, and for a paused run's Reprise. A later \`dispatch\` cancels it, or
+unarchives the worker it archived. Refused (non-zero, with the reason) for a
+workspace no agent spawned, a sandbox agent, a Boucle member (its Boucle releases
+it) or a worker without a live launcher.
+
 ## Delete a workspace
 
-Stops its agent, runs its archive script, removes the git worktree AND its
-branch, removes the Docker containers its agent created (and their anonymous
+Stops its agent, runs its archive script, removes the git worktree (the local
+branch is KEPT), removes the Docker containers its agent created (and their anonymous
 volumes; named volumes are listed, --volumes removes them too), and drops it
 from the app. **Destructive and irreversible** — run it only
 on an explicit user request to delete that workspace.

@@ -465,6 +465,8 @@ export interface SendArgs {
   to?: string | null;
   /** #221 — the recipient's wave run id (store-derived, see `routeMail`). */
   toRunId?: string | null;
+  /** #350: `to` is archived on its Congé — its own run being closed does not refuse the `dispatch` that brings it back. */
+  toReleased?: boolean;
   thread?: string | null;
   body: string;
   /** #129 — the capability token a `worker_done` completion carries, minted by
@@ -588,7 +590,8 @@ export function verbSend(ctx: BusVerbCtx, a: SendArgs): void {
     ctx.fail(`orchestra bus send: unknown --type ${JSON.stringify(a.kind)} (one of: ${BUS_KINDS.join(', ')})`);
   }
   if (!a.body.trim()) ctx.fail('orchestra bus send: the message body is empty');
-  assertRunsOpen(ctx, 'send', ctx.id.runId, a.toRunId, a.to); // #437: a closed run is refused, not parked
+  // #437: a closed run is refused, not parked. #350: except the released recipient's OWN run, which its unarchive reopens.
+  assertRunsOpen(ctx, 'send', ctx.id.runId, ...(a.toReleased ? [a.toRunId === a.to ? null : a.toRunId] : [a.toRunId, a.to]));
   const star = ctx.memberSendRefusal?.({ kind: a.kind!, to: a.to ?? null }); // #724: a fanout member writes to its loop and nobody else
   if (star) (ctx.refuse ?? ctx.fail)(star);
   // #436 — route by the recipient's run (cross-run status/ask → ITS run; dispatch/gate/other refused) BEFORE any write.
