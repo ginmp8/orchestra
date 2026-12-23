@@ -1,6 +1,8 @@
 // The turn a Slack écoute started (#1079): who wrote, where, and what — never the fenced prompt the agent got. Same row live and on reload (parsed from the turn text).
 import React from 'react';
 import { SlackLogo } from '../SlackLogo';
+import { useStore } from '../../store';
+import { wakePlace } from '../../../shared/slack-ecoute-view';
 
 interface Message {
   author: string;
@@ -16,18 +18,35 @@ function clock(ts: string): string {
 }
 
 function SlackWakeRowImpl({ messages }: { messages: Message[] }) {
+  const names = useStore((s) => s.slackChannelNames);
   return (
     <div className="se-wake" data-se-wake="1">
-      {messages.map((m) => (
+      {messages.map((m) => {
+        const place = wakePlace(m.place, names);
+        return (
         <div className="se-wake-msg" key={m.ts} data-se-wake-msg={m.ts}>
           <SlackLogo down={false} />
           <span className="se-wake-author">{m.author}</span>
           <span className="se-wake-place">
-            {m.place} · {clock(m.ts)}
+            {place.link ? (
+              <a
+                href={place.link}
+                onClick={(e) => {
+                  e.preventDefault();
+                  void window.orchestra.openExternal(place.link!);
+                }}
+              >
+                {place.text}
+              </a>
+            ) : (
+              place.text
+            )}{' '}
+            · {clock(m.ts)}
           </span>
           <span className="se-wake-text">{m.text}</span>
         </div>
-      ))}
+        );
+      })}
     </div>
   );
 }

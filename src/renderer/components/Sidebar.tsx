@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { followUp } from '../usage-gestures';
 import { SelectionFrame } from './SelectionFrame';
 import { RowRight, SpaceName, TicketHeader } from './SpaceName';
-import { orderByTicket, spaceLabel, ticketGroups, type TicketGroup } from '../../shared/space-name';
+import { orderByTicket, spaceLabel, ticketGroups, ticketRow, type TicketGroup } from '../../shared/space-name';
 import { EmptyReposFold } from './EmptyReposFold';
 import { GearIcon, GitHubIcon } from './icons';
 import { SidebarAppearanceSettings } from './SidebarAppearanceSettings';
@@ -1428,14 +1428,14 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
    * chrome for both sections, only the hover-title wording differs. */
   // Rows hidden by a fold stay MOUNTED (collapsed by CSS) so folding animates; `inert` keeps them out of
   // focus/AT. Every row of the selected row's tree is marked so SelectionFrame wraps root + children as one.
-  // Ticket groups: a header above the agents of one ticket (two or more, or merged); a merged one folds to its header.
-  const ticketOf = new Map<string, { group: TicketGroup; headed: boolean; merged: boolean; open: boolean; first: boolean }>();
+  // Ticket groups: the first row carries the ticket's name and number, the next ones their rôle; a merged ticket folds to its header.
+  const ticketOf = new Map<string, { group: TicketGroup; merged: boolean; open: boolean; row: ReturnType<typeof ticketRow> }>();
   const mergedRows = new Set<string>();
   for (const [parentId, kids] of forest.childrenOf) {
     for (const group of ticketGroups(kids)) {
       const merged = mergedByRun[parentId]?.includes(group.ticket) ?? false;
       const open = openTickets.has(`${parentId} ${group.ticket}`) || (!!activeId && group.ids.includes(activeId));
-      group.ids.forEach((id, i) => ticketOf.set(id, { group, headed: merged || group.ids.length > 1, merged, open, first: i === 0 }));
+      for (const id of group.ids) ticketOf.set(id, { group, merged, open, row: ticketRow(group, id, merged) });
       if (merged && !open) for (const id of group.ids) [id, ...collectDescendants(id, forest.childrenOf).map((d) => d.id)].forEach((x) => mergedRows.add(x));
     }
   }
@@ -1443,10 +1443,10 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
   const foldedRows = new Set<string>(mergedRows); // filled by the fold walks below, read by rowTreeClass
   const ticketHeader = (w: Workspace, depth: number) => {
     const t = ticketOf.get(w.id);
-    if (!t?.first || !t.headed || foldedByTree.has(w.id)) return null;
+    if (!t?.merged || !t.row.first || foldedByTree.has(w.id)) return null;
     const key = `${w.parentId} ${t.group.ticket}`;
     return (
-      <TicketHeader group={t.group} depth={depth} merged={t.merged} open={t.open} inTree={selTreeHasKids && forest.rootOf.get(w.id)?.id === selRoot}
+      <TicketHeader group={t.group} depth={depth} open={t.open} inTree={selTreeHasKids && forest.rootOf.get(w.id)?.id === selRoot}
         onToggle={() => setOpenTickets((prev) => { const next = new Set(prev); if (!next.delete(key)) next.add(key); return next; })} />
     );
   };
@@ -1454,7 +1454,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
   const selTreeHasKids = !!selRoot && (forest.childrenOf.get(selRoot)?.length ?? 0) > 0;
   const rowTreeClass = (id: string) =>
     (foldedRows.has(id) ? ' ws-folded' : '') +
-    (ticketOf.has(id) && !ticketOf.get(id)!.headed ? ' ticket-alone' : '') +
+    (ticketOf.get(id)?.row.first && !ticketOf.get(id)!.merged ? ' ticket-first' : '') +
     (selTreeHasKids && forest.rootOf.get(id)?.id === selRoot ? ' ws-in-selected-tree' : '');
   const repoPaths = repos.map((r) => r.path);
   const { shown: shownRepos, empty: emptyRepoPaths } = splitEmptyRepos(repoOrder, (p) => activeGroups.get(p)?.length ?? 0);
@@ -1630,7 +1630,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                     )}
                     onDoubleClick={(e) => startRename(e, w)}
                   >
-                    <SpaceName w={w} group={ticketOf.get(w.id)?.headed ? ticketOf.get(w.id)!.group : undefined} />
+                    <SpaceName w={w} above={ticketOf.get(w.id)?.row.above} />
                   </div>
                 )}
                 {childIsGit && <RepoChip label={repoLabel(w.repoPath)} color={repoColor(w.repoPath, repoPaths)} />}
@@ -1657,7 +1657,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                 {/* Login is omitted when it just repeats the parent's — see
                     WorkspaceRowAccountBadge. Root rows always show theirs. */}
                 <WorkspaceRowAccountBadge workspaceId={w.id} parentId={w.parentId} />
-                <RowRight w={w} headed={ticketOf.get(w.id)?.headed} />
+                <RowRight w={w} showTicket={ticketOf.get(w.id)?.row.showTicket} />
               </div>
               {/* Title-only row: the status note moved into the name tooltip; a fleet-pause note still gets a line. */}
               <PauseRowNote wsId={w.id}>{null}</PauseRowNote>
@@ -2371,7 +2371,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                           )}
                           onDoubleClick={(e) => startRename(e, w)}
                         >
-                          <SpaceName w={w} group={ticketOf.get(w.id)?.headed ? ticketOf.get(w.id)!.group : undefined} />
+                          <SpaceName w={w} above={ticketOf.get(w.id)?.row.above} />
                         </div>
                       )}
                       <PauseRowBadge wsId={w.id} />
@@ -2420,7 +2420,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                         </span>
                       )}
                       </span>
-                      <RowRight w={w} headed={ticketOf.get(w.id)?.headed} />
+                      <RowRight w={w} showTicket={ticketOf.get(w.id)?.row.showTicket} />
                     </div>
                     <PauseRowNote wsId={w.id}>{null}</PauseRowNote>
               <VagueRowNote wsId={w.id} />

@@ -12,7 +12,7 @@ test('the codebase map names every module of the écoute views, and each exists'
   const doc = read('docs/codebase-map/slack-bot.md');
   for (const file of [
     'src/main/slack-ecoute-views.ts', 'src/shared/slack-ecoute-view.ts', 'src/renderer/components/SlackEcoutes.tsx', 'src/renderer/components/SlackBotStrip.tsx',
-    'src/renderer/components/agent/SlackWakeRow.tsx', 'scripts/e2e-slack-ecoute.mjs', 'src/slack-bot/slack-ecoute-views.test.ts',
+    'src/renderer/components/agent/SlackWakeRow.tsx', 'scripts/e2e-slack-ecoute.mjs', 'src/main/slack-ecoute-views.real-host.rig.ts',
   ]) {
     assert.ok(doc.includes(file.startsWith('scripts/e2e-slack-ecoute') ? 'scripts/e2e-slack-ecoute' : file), `the map names ${file}`);
     assert.ok(fs.existsSync(path.join(root, file)), `${file} exists`);
@@ -20,8 +20,8 @@ test('the codebase map names every module of the écoute views, and each exists'
 });
 
 test('the fixtures await only made-up people', () => {
-  const madeUp = new Set(['Alice', 'Bob', 'Chloé', 'Bot de déploiement']);
-  for (const f of ['scripts/e2e-slack-ecoute.mjs', 'src/slack-bot/slack-ecoute-views.test.ts', 'src/shared/slack-ecoute-view.test.ts']) {
+  const madeUp = new Set(['Alice', 'Bob', 'Chloé', 'Bot de déploiement', 'olive', 'alice.martin', 'bob.durand', 'Olive', 'Alice Martin', 'Bob Durand']);
+  for (const f of ['scripts/e2e-slack-ecoute.mjs', 'src/main/slack-ecoute-views.real-host.rig.ts', 'src/shared/slack-ecoute-view.test.ts']) {
     const text = read(f);
     const names = [...text.matchAll(/(?:name|author): '([^']+)'|(?:e\('[\w-]+', \w+, '\w+', |open\('ws-\d', )\[([^\]]*)\]/g)].flatMap((m) => (m[1] ? [m[1]] : (m[2].match(/'([^']+)'/g) ?? []).map((s) => s.slice(1, -1))));
     assert.ok(names.length > 0, `${f}: names found`);

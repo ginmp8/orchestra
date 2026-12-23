@@ -51,3 +51,4 @@
 .se-wake-author { font-weight: 600; white-space: nowrap; }
 .se-wake-place { color: var(--av-text-dim); font-size: 11px; white-space: nowrap; }
 .se-wake-text { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.se-wake-place a { color: var(--accent); }

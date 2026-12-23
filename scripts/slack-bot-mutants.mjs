@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process';
 import { parsePart, partProblem, sliceMutants } from './lib/mutant-part.mjs';
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-const TESTS = ['src/shared/slack-core.test.ts', 'src/main/slack-fil-lie.test.ts', 'src/slack-bot/slack-bot.test.ts', 'src/main/slack-wiring.test.ts', 'src/main/secrets.test.ts', 'src/slack-bot/slack-repo-choice.test.ts', 'src/shared/slack-repo.test.ts', 'src/main/slack-reply-host.test.ts', 'src/shared/slack-thread-prompt.test.ts', 'src/shared/slack-fil-lie-instruction.test.ts', 'src/slack-bot/slack-ecoute-views.test.ts', 'src/shared/slack-ecoute-view.test.ts'].filter((t) => !(process.env.NO_WIRING && /wiring/.test(t)));
+const TESTS = ['src/shared/slack-core.test.ts', 'src/main/slack-fil-lie.test.ts', 'src/slack-bot/slack-bot.test.ts', 'src/main/slack-wiring.test.ts', 'src/main/secrets.test.ts', 'src/slack-bot/slack-repo-choice.test.ts', 'src/shared/slack-repo.test.ts', 'src/main/slack-reply-host.test.ts', 'src/shared/slack-thread-prompt.test.ts', 'src/shared/slack-fil-lie-instruction.test.ts', 'src/main/slack-ecoute-views-criteria.test.ts', 'src/shared/slack-ecoute-view.test.ts'].filter((t) => !(process.env.NO_WIRING && /wiring/.test(t)));
 
 /** id, file, [from, to], what the red test must be. */
 const MUTANTS = [

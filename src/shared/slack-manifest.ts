@@ -17,6 +17,7 @@ export const SLACK_METHOD_SCOPES: Readonly<Record<string, readonly string[]>> = 
   // DM / group DM: im:read / mpim:read; a channel / private channel (the écoute views name it): channels:read / groups:read.
   'conversations.info': ['im:read', 'mpim:read', 'channels:read', 'groups:read'],
   'users.info': ['users:read'],
+  'users.list': ['users:read'],
   'auth.test': [],
 };
 

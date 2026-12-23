@@ -50,7 +50,7 @@ test('#1079: the écoute views hear every Slack health change, and read down / c
   assert.match(host, /noteClientsChanged\(\);[^\n]*\n\s*healthChanged\(\);/, 'on every /slack/health');
   assert.match(host, /child = null;\n\s*healthChanged\(\);/, 'on a process exit');
   assert.match(host, /c\.kill\('SIGTERM'\);\n\s*\}\n\s*healthChanged\(\);/, 'on a stop');
-  assert.match(host, /slackEcouteViews\(\);[^\n]*\n\s*quitting = false;/, 'armed at boot');
+  assert.match(host, /slackEcouteViews\(\);[^\n]*\n\}/, 'armed with the écoute wiring at boot');
 });
 
 test('a turn end posts only for a fil lié workspace, deduped per event', () => {

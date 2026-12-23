@@ -28,6 +28,16 @@ export function placeText(e: Pick<SlackEcouteView, 'channelName' | 'threadTs'>):
   return e.threadTs ? `un fil de ${e.channelName}` : e.channelName;
 }
 
+/** Every channel name seen so far: a woken turn keeps naming its channel after the écoute closed. */
+export const channelNames = (known: Record<string, string>, s: SlackEcouteSnapshot): Record<string, string> => ({ ...known, ...Object.fromEntries(s.ecoutes.filter((e) => e.channelName !== e.channel).map((e) => [e.channel, e.channelName])) });
+
+/** The place of a wake turn as written by #1075 (`channel C…, thread <link>`) in the views' words; any other text stays as it is. */
+export function wakePlace(place: string, names: Record<string, string> = {}): { text: string; link?: string } {
+  const m = /^channel (\S+), thread (https:\/\/\S+)$/.exec(place);
+  if (!m) return { text: place };
+  return { text: `un fil de ${names[m[1]] ?? m[1]}`, link: m[2] };
+}
+
 /** « depuis 25 min », « depuis 2 h », « depuis 3 j ». */
 export function sinceText(openedAt: number, now: number): string {
   const min = Math.max(0, Math.floor((now - openedAt) / 60_000));

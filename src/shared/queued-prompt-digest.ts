@@ -3,6 +3,7 @@
 import { isWakeOrder, wakeOrderRuns } from './bus-wake.ts';
 import { recognizeFormattedPeerMessage } from './peer-messages.ts';
 import { parseSlackEcoutePrompt } from './slack-ecoute.ts';
+import { wakePlace } from './slack-ecoute-view.ts';
 import { FORWARDED_LABEL, REQUEST_HEADING, SLACK_PROMPT_OPENING } from './slack-thread-prompt.ts';
 
 export type QueuedPromptKind = 'slack' | 'fleet' | 'agent' | 'host' | 'you';
@@ -48,7 +49,7 @@ export function digestQueuedPrompt(raw: string, typedByUser?: boolean): QueuedPr
   if (ecoute) {
     const last = ecoute[ecoute.length - 1];
     const thread = ecoute.length > 1 ? ecoute.map((m) => ({ who: m.author, time: '', text: m.text })) : [];
-    return { kind: 'slack', source: 'Slack', title: last.text, meta: `${last.author} · ${last.place}`, thread };
+    return { kind: 'slack', source: 'Slack', title: last.text, meta: `${last.author} · ${wakePlace(last.place).text}`, thread };
   }
   const peer = recognizeFormattedPeerMessage(raw);
   if (peer) return { ...base, kind: 'agent', source: 'Agent', title: peer.body, meta: peer.origin.name || peer.origin.from };

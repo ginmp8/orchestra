@@ -32,7 +32,7 @@ import { newerOverview } from '../shared/pause-ui-view';
 import { dismissedWith, newerBanner, type MemoryBannerState } from '../shared/memory-banner';
 import { newerWatchers, type WatchersStatus } from '../shared/watcher-status';
 import { newerVagueMarks, type VagueMarks } from '../shared/vague-human';
-import { newerEcoutes, type SlackEcouteSnapshot } from '../shared/slack-ecoute-view';
+import { channelNames, newerEcoutes, type SlackEcouteSnapshot } from '../shared/slack-ecoute-view';
 import type { SelfTuneRun } from '../shared/self-tune';
 import type { DesignPick } from '../shared/design-mode';
 import { clearPendingAnswerable, emptySession, foldEvents } from '../shared/agent-events';
@@ -152,6 +152,7 @@ interface State {
   vagueMarks: VagueMarks | null;
   /** #1079: the open Slack écoutes of every workspace (null until read). */
   slackEcoutes: SlackEcouteSnapshot | null;
+  slackChannelNames: Record<string, string>;
   /** The keys (episode + kind [+ Pause cycle]) of every banner « Masquer » hid since the last recovery; any other key shows again (escalation, new Pause cycle, next episode). */
   memoryBannerDismissed: readonly string[];
   dismissMemoryBanner: () => void;
@@ -297,6 +298,7 @@ export const useStore = create<State>((set, get) => ({
   hostLink: null,
   vagueMarks: null,
   slackEcoutes: null,
+  slackChannelNames: {},
   memoryBannerDismissed: [],
   blocHtmlEnabled: false,
   dismissMemoryBanner: () => set((st) => ({ memoryBannerDismissed: dismissedWith(st.memoryBannerDismissed, st.memoryBanner) })),
@@ -491,6 +493,7 @@ export const useStore = create<State>((set, get) => ({
       watchers: watchers ? newerWatchers(get().watchers, watchers) : get().watchers,
       vagueMarks: vagueMarks ? newerVagueMarks(get().vagueMarks, vagueMarks) : get().vagueMarks,
       slackEcoutes: slackEcoutes ? newerEcoutes(get().slackEcoutes, slackEcoutes) : get().slackEcoutes,
+      slackChannelNames: slackEcoutes ? channelNames(get().slackChannelNames, slackEcoutes) : get().slackChannelNames,
       blocHtmlEnabled,
       loaded: true,
       // Reopen the workspace the user was on before the app closed (localStorage), else the first live row.
@@ -1004,7 +1007,7 @@ window.orchestra.onHostLink((hostLink) => {
   useStore.setState({ hostLink });
 });
 window.orchestra.onSlackEcoutes((snapshot) => {
-  useStore.setState((st) => ({ slackEcoutes: newerEcoutes(st.slackEcoutes, snapshot) }));
+  useStore.setState((st) => ({ slackEcoutes: newerEcoutes(st.slackEcoutes, snapshot), slackChannelNames: channelNames(st.slackChannelNames, snapshot) }));
 });
 
 window.orchestra.onVagueMarks((marks) => {

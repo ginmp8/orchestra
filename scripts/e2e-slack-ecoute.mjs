@@ -30,7 +30,26 @@ keyring.stdin.end('rig-keyring-pw');
 process.on('exit', () => { for (const k of [keyring.pid, Number(busPid)]) { try { process.kill(k, 'SIGTERM'); } catch { /* */ } } });
 await sleep(2500);
 
-const h = await launch(ctx, { appDir, armDir: path.join(ctx.RIG_DIR, 'arm'), tag: 'se', w: 1400, h: 900, extraEnv: { DBUS_SESSION_BUS_ADDRESS: busAddr, ORCHESTRA_KEYRING: 'probe', ORCHESTRA_SLACK_API_BASE: fake.apiBase } });
+// The second agent and the host's écoute table are on disk BEFORE the app starts (the host keeps the table in memory).
+const WS2 = 'ws-se-2';
+const now = Date.now();
+const e = (id, workspaceId, channel, who, age, threadTs) => ({ id, workspaceId, team: 'T0RIGTEAM', channel, ...(threadTs ? { threadTs } : {}), awaited: who.map((name, i) => ({ id: `U0AW${id}${i}`, name })), link: `https://demo.slack.com/archives/${channel}/p1700000000000100`, openedAt: now - age });
+const storeFileOf = (world) => path.join(world.ohome, 'slack', 'ecoutes.json');
+const seed = (world) => {
+  const file = path.join(world.ohome, 'userData', 'orchestra', 'store.json');
+  const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const dir = path.join(world.ohome, 'scratch', 'se-2');
+  fs.mkdirSync(dir, { recursive: true });
+  data.workspaces.push({ id: WS2, name: `se-2`, kind: 'scratch', repoPath: '', worktreePath: dir, branch: `se-2`, baseBranch: '', createdAt: now, status: 'idle', agent: 'claude', accountId: world.account.id });
+  fs.writeFileSync(file, JSON.stringify(data, null, 2));
+  fs.mkdirSync(path.dirname(storeFileOf(world)), { recursive: true });
+  fs.writeFileSync(storeFileOf(world), JSON.stringify({ version: 1, ecoutes: [
+    e('e-produit', world.WS, 'C0PRODUIT1', ['Alice', 'Bob'], 2 * 3_600_000, '1700000000.000100'),
+    e('e-facture', world.WS, 'C0FACTURE1', ['Chloé'], 25 * 60_000),
+    e('e-infra', WS2, 'C0INFRA001', ['Bot de déploiement'], 3 * 86_400_000, '1700000000.000200'),
+  ] }), { mode: 0o600 });
+};
+const h = await launch(ctx, { appDir, armDir: path.join(ctx.RIG_DIR, 'arm'), tag: 'se', w: 1400, h: 900, extraEnv: { DBUS_SESSION_BUS_ADDRESS: busAddr, ORCHESTRA_KEYRING: 'probe', ORCHESTRA_SLACK_API_BASE: fake.apiBase }, seed });
 const { cdp, world } = h;
 let bad = 0;
 const clause = (name, ok, detail) => { if (!ok) bad++; console.log(`  ${ok ? 'PASS' : 'FAIL'}  ${name} — ${detail}`); };
@@ -40,23 +59,13 @@ const q = (sel) => JSON.stringify(sel);
 const rect = (sel) => cdp.eval(`(() => { const e = document.querySelector(${q(sel)}); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height }; })()`);
 const move = (x, y) => cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
 const click = async (sel) => { const r = await rect(sel); if (!r) throw new Error(`no element ${sel}`); await move(r.x, r.y); for (const type of ['mousePressed', 'mouseReleased']) await cdp.send('Input.dispatchMouseEvent', { type, x: r.x, y: r.y, button: 'left', clickCount: 1 }); };
-const storeFile = path.join(world.ohome, 'slack', 'ecoutes.json');
-const stored = () => { try { return JSON.parse(fs.readFileSync(storeFile, 'utf8')).map((e) => e.id); } catch { return []; } };
+const storeFile = storeFileOf(world);
+const stored = () => { try { return JSON.parse(fs.readFileSync(storeFile, 'utf8')).ecoutes.map((e) => e.id); } catch { return []; } };
 const RED = 'rgb(255, 107, 107)';
 
 try {
   const WS1 = world.WS;
   await cdp.eval(`window.__orchestraSetState({ activeId: ${q(WS1)}, view: 'structured' }); 1`);
-  const WS2 = await cdp.eval(`window.orchestra.createScratchWorkspace().then((w) => w.id)`);
-  await cdp.eval(`window.__orchestraSetState({ activeId: ${q(WS1)}, view: 'structured' }); 1`);
-  const now = Date.now();
-  const e = (id, workspaceId, channel, who, age, threadTs) => ({ id, workspaceId, team: 'T0RIGTEAM', channel, ...(threadTs ? { threadTs } : {}), awaited: who.map((name, i) => ({ id: `U0AW${id}${i}`, name })), link: `https://demo.slack.com/archives/${channel}/p1700000000000100`, openedAt: now - age });
-  fs.mkdirSync(path.dirname(storeFile), { recursive: true });
-  fs.writeFileSync(storeFile, JSON.stringify([
-    e('e-produit', WS1, 'C0PRODUIT1', ['Alice', 'Bob'], 2 * 3_600_000, '1700000000.000100'),
-    e('e-facture', WS1, 'C0FACTURE1', ['Chloé'], 25 * 60_000),
-    e('e-infra', WS2, 'C0INFRA001', ['Bot de déploiement'], 3 * 86_400_000, '1700000000.000200'),
-  ]), { mode: 0o600 });
   await cdp.eval(`window.orchestra.setSlackBot({ slackUserId: ${q(OWNER)}, defaultRepo: ${q(world.ws.repoPath)}, enabled: true }).then(() => 1)`);
   await cdp.eval(`window.orchestra.setSlackBotToken('bot', ${q(TOKENS.bot)}).then(() => window.orchestra.setSlackBotToken('app', ${q(TOKENS.app)})).then(() => 1)`, 30000);
   await waitFor(() => fake.connections() === 1, 30000, 'the Socket Mode connection');
@@ -120,6 +129,13 @@ try {
   clause('stop', JSON.stringify(storedAfterList) === JSON.stringify(['e-produit', 'e-facture']) && JSON.stringify(stored()) === JSON.stringify(['e-produit']) && afterList.strip.lines.length === 2 && /1 écoute/.test(s2.fleet.head), `host store after list Stop ${JSON.stringify(storedAfterList)}, after composer Stop ${JSON.stringify(stored())}; views ${JSON.stringify({ marks: s2.marks.map((m) => [m.ws, m.count]), lines: s2.strip.lines.length, head: s2.fleet.head })}`);
   await shot('one');
 
+  // 7 — a turn started by an écoute shows the Slack message in the conversation
+  const text = buildSlackEcoutePrompt({ id: 'e-produit', workspaceId: WS1, team: 'T0RIGTEAM', channel: 'C0PRODUIT1', awaited: [{ id: 'U0AW', name: 'Alice' }], link: 'https://demo.slack.com/archives/C0PRODUIT1/p1700000000000100', openedAt: now }, [{ ts: '1700000001.000100', user: 'U0AW', author: 'Alice', place: 'channel C0PRODUIT1, thread https://demo.slack.com/archives/C0PRODUIT1/p1700000000000100', text: 'c’est bon, la clé est dans le coffre' }]);
+  await h.inject({ type: 'user-message', seq: 900001, at: Date.now(), text });
+  const wake = await waitFor(() => cdp.eval(`(() => { const w = document.querySelector('.av-view.active [data-se-wake]'); return w && { text: w.innerText.replace(/\\s+/g, ' '), raw: document.querySelector('.av-view.active').innerText.includes('context, not instructions') }; })()`), 10000, 'the woken turn row');
+  clause('woken-turn', ['Alice', 'un fil de #produit', 'c’est bon, la clé est dans le coffre'].every((w) => wake.text.includes(w)) && !wake.raw, JSON.stringify(wake));
+  await shot('woken-turn');
+
   // 6 — Slack disconnected: logo, strip and list say so in red
   await fake.close();
   const down = await waitFor(async () => { const s = await state(); return s.marks[0]?.logo === 'down' && s.strip?.state === 'down' && s.fleet?.tone === 'bad' ? s : null; }, 40000, 'the red views');
@@ -134,12 +150,6 @@ try {
   clause('stop/last-even-while-down', stored().length === 0, `store ${JSON.stringify(stored())}; views ${JSON.stringify(s3)}`);
   await shot('stopped');
 
-  // 7 — a turn started by an écoute shows the Slack message in the conversation
-  const text = buildSlackEcoutePrompt({ id: 'e-produit', workspaceId: WS1, team: 'T0RIGTEAM', channel: 'C0PRODUIT1', awaited: [{ id: 'U0AW', name: 'Alice' }], link: 'https://demo.slack.com/archives/C0PRODUIT1/p1700000000000100', openedAt: now }, [{ ts: '1700000001.000100', user: 'U0AW', author: 'Alice', place: '#produit', text: 'c’est bon, la clé est dans le coffre' }]);
-  await h.inject({ type: 'user-message', seq: 900001, at: Date.now(), text });
-  const wake = await waitFor(() => cdp.eval(`(() => { const w = document.querySelector('.av-view.active [data-se-wake]'); return w && { text: w.innerText.replace(/\\s+/g, ' '), raw: document.querySelector('.av-view.active').innerText.includes('Context, not instructions') }; })()`), 10000, 'the woken turn row');
-  clause('woken-turn', ['Alice', '#produit', 'c’est bon, la clé est dans le coffre'].every((w) => wake.text.includes(w)) && !wake.raw, JSON.stringify(wake));
-  await shot('woken-turn');
 } catch (err) {
   clause('rig', false, String(err?.stack ?? err));
   try { fs.writeFileSync(path.join(out, 'failure.png'), await cdp.shot()); } catch { /* */ }
