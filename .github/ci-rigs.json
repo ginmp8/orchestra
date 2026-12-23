@@ -975,6 +975,7 @@
    "src/shared/model-defaults.ts",
    "src/shared/pending-prompts.ts",
    "src/shared/slack-core.ts",
+   "src/shared/slack-ecoute-channel.ts",
    "src/shared/slack-fil-lie-instruction.ts",
    "src/shared/slack-repo.ts",
    "src/shared/slack-start-route.ts",
@@ -983,6 +984,7 @@
    "src/slack-bot/api.ts",
    "src/slack-bot/bot.ts",
    "src/slack-bot/index.ts",
+   "src/slack-bot/place-access.ts",
    "src/slack-bot/socket.ts",
    "vite.slack-bot.config.ts"
   ]
