@@ -104,8 +104,8 @@ once drained that budget in ~27 min; every polled `gh` call stays on REST.
   newest head sha count, siblings aggregate (fail > running > pass),
   cancelled/skipped → none. Failures aren't cached EXCEPT `HTTP 404`
   ("Actions disabled"), which is stable and cached to stop per-TTL retries.
-  Renderer polls `git:findChecks` per workspace (30s, `refreshAllChecks`);
-  the Sidebar renders a red `.ci-badge` ONLY on `fail`, whose click →
+  Nothing in the window reads it since 2026-12-23 (the sidebar's `CI ✗` mark and its 30 s poll are gone, user ask); the CLI does
+  (`orchestra review checks` / `fix-checks`).
   `git:fixChecks` hands the failing run (`gh run view <id> --log-failed`) to
   the workspace's agent via `wakeAgentWithPrompt` (the live SDK session, or a wake) — and,
   when the SDK session cannot start (#227/#232: there is no PTY to type into), throwing

@@ -9,7 +9,12 @@
 .sn-explore { color: #6fd3dc; }
 .sn-autre { color: var(--o-muted); }
 .sn-ticket { flex: none; margin-left: auto; padding-left: 8px; color: var(--o-muted); font-size: calc(var(--sb-font) - 1px); font-variant-numeric: tabular-nums; }
-.sidebar .ws-name:has(.sn-ticket) { flex: 1 1 0; }
+/* The row's right edge. Each column keeps its x on every row; a row with neither leaves the whole width to its name. */
+.row-right { --ticket-w: 3.8em; display: flex; align-items: baseline; gap: 8px; flex: none; margin-left: auto; font-size: calc(var(--sb-font) - 1px); }
+.row-right:empty { display: none; }
+.row-right .sn-ticket { min-width: var(--ticket-w); margin-left: 0; padding-left: 0; text-align: right; }
+.row-right .bg-scripts-count { font-size: inherit; }
+.row-right .bg-scripts-count:last-child { margin-right: calc(var(--ticket-w) + 8px); }
 .sidebar .ticket-head,
 .sidebar .ticket-head:hover {
   position: relative; /* above the selection frame, like the rows */

@@ -575,7 +575,7 @@ ignored flag would run the default mode, which is `after` since #230 (`args_self
   asserted on DECODED pixels of the rows' own region vs a hidden-rows blank frame, plus a `grim` capture), and #229's
   `toolbar_no_pr` / `toolbar_with_pr` (`ARMS` entries carry `boot:` seed options → `seedWorld`: `commitsAhead` = N unpushed
   commits, `linkedPr` = a pointer + a stub `gh` answering ONLY `api repos/<o>/<r>/pulls/<n>` and a stub `xdg-open`, both
-  logging argv). No-PR: control = main reports `unpushedAhead>=1` AND the sidebar paints its pill; then the toolbar has no
+  logging argv). No-PR: control = the window reads `unpushedAhead>=1` over IPC; then the toolbar has no
   create button / "ready to push" surface / PR control, `window.orchestra.mergeWorktree` is `undefined`, and no loaded CSS rule
   names `.pr-link-create`/`.primed`. `toolbar_no_pr_fresh` = the commonest no-PR state (0 commits ahead; controls: main
   reports 0 unpushed, and the `.toolbar-actions` buttons rendered). The toolbar checks are a literal
