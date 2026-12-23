@@ -24,6 +24,8 @@ export const SETTINGS_ENTRIES: CliRegistryEntry[] = [
   s('set-bloc-html', 'setBlocHtmlEnabled', 'turn Bloc HTML on / off', [pos('enabled', 'boolean')], { writes: true }),
   s('vague-delays', 'vagueDelays', 'the Vague endormie delays'),
   s('set-vague-delays', 'setVagueDelays', 'set both Vague endormie delays', [pos('delays', 'json')], { writes: true }),
+  s('conge-delay', 'congeDelayHours', 'hours before the host releases a forgotten worker (0 = off)'),
+  s('set-conge-delay', 'setCongeDelayHours', 'set the delay before the host releases a forgotten worker', [pos('hours', 'number')], { writes: true }),
   s('memory-guard', 'memoryGuard', 'the memory guard: thresholds, state, live MemAvailable'),
   s('set-memory-guard', 'setMemoryGuard', 'patch the memory guard settings', [PATCH('guard')], { writes: true }),
   s('acces-mobile', 'accesMobile', 'Accès mobile: settings, health, pairing'),

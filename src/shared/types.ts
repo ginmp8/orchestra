@@ -527,6 +527,8 @@ export interface Workspace {
   conge?: Conge;
   /** #350: the bus's last message sequence when the Congé was given — a `dispatch` above it was sent after. */
   congeBusSeq?: number;
+  /** #351: the `at` of a pending host Congé the host took back (a turn, a question…): unlike a human's unarchive, it may be given again. */
+  congeWithdrawnAt?: number;
   /** #489: the fleet role the spawner gave at `orchestra spawn --name` (the name's prefix), FROZEN at creation: the role guard sentinel,
    * the handoff bound and the rename nudge read it, never the current branch — a rename (any caller, or an out-of-band `git branch -m`)
    * cannot change the role. Absent on human-created workspaces and pre-#489 records (their role then follows the branch name). */

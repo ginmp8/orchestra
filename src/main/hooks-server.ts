@@ -32,6 +32,7 @@ import { busDivergenceReport } from './bus-mirror.ts';
 import { getBus, badRecipientRows as busBadRecipientRows } from './bus.ts';
 import { busStatusRunView } from './bus-runs.ts';
 import { asleepVagues } from './vague-endormie.ts';
+import { congeAwaitingView } from './conge-auto-host';
 import { busStatusPausePayload } from './pause-douce.ts';
 import { getMemoryGuardSnapshot } from './memory-guard.ts';
 import { memoryPausedRunViews } from './pause-memory.ts';
@@ -466,6 +467,13 @@ export async function startHooksServer(): Promise<void> {
                 const repDb = getBus();
                 const reprise = repDb ? repriseStatusView(repDb, cliRunId) : null;
                 if (reprise) runFlagsExtra = { ...runFlagsExtra, reprise };
+              } catch {
+                /* an unreadable roster never breaks bus-status */
+              }
+              // #351: finished workers still waiting for a Congé.
+              try {
+                const conge = congeAwaitingView(cliRunId);
+                if (conge) runFlagsExtra = { ...runFlagsExtra, conge };
               } catch {
                 /* an unreadable roster never breaks bus-status */
               }

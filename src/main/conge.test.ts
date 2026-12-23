@@ -480,3 +480,84 @@ test('startHostServices starts the Congé sweep (the daemon’s start list)', ()
   const host = readFileSync(path.join(repoRoot, 'src/main/host-services.ts'), 'utf8');
   assert.match(host, /^ {2}startCongeSweeper\(\);/m);
 });
+
+const HOUR = 3_600_000;
+const workerDone = (r: Awaited<ReturnType<typeof rig>>, name: string) => r.ran(['bus', 'send', '--type', 'worker_done', '--to', r.made.lead!.id, 'the work is done'], name);
+const autoSweep = (r: Awaited<ReturnType<typeof rig>>, now: number) => r.call<string[]>('autoSweep', { now });
+
+test('#351-2 on the real host: the reminder, then at 24 h the host’s Congé goes through giveConge and the worker is archived', { skip }, async () => {
+  const r = await rig();
+  const worker = r.made['impl-a']!.id;
+  const before = Date.now();
+  await workerDone(r, 'impl-a');
+  const after = Date.now();
+  assert.match(await r.ran(['bus', 'check', '--run', r.made.lead!.id], 'lead'), new RegExp(`orchestra workspace release ${worker}`));
+  assert.match(await r.ran(['bus', 'status'], 'lead'), /conge: 1 finished worker\(s\) waiting/);
+  assert.deepEqual(await autoSweep(r, before + 24 * HOUR - 1), []);
+  await r.live('impl-a');
+  assert.deepEqual(await autoSweep(r, after + 24 * HOUR), [worker]);
+  await r.archived('impl-a');
+  const conge = (await r.ws('impl-a')).conge!;
+  assert.deepEqual([conge.by, conge.outcome], ['host', 'archived']);
+  assert.doesNotMatch(await r.ran(['bus', 'status'], 'lead'), /conge: 1 finished/);
+  await r.ran(['workspace', 'unarchive', worker]);
+  assert.deepEqual(await autoSweep(r, after + 1000 * HOUR), [], 'the same report is not released twice');
+  await r.live('impl-a');
+});
+
+test('#351-3 on the real host: never done, delay 0, a later turn and a later dispatch each prevent it', { skip }, async () => {
+  const r = await rig();
+  const later = () => Date.now() + 1000 * HOUR;
+  assert.deepEqual(await autoSweep(r, later()), [], 'never sent worker_done');
+  await workerDone(r, 'impl-a');
+  await r.ran(['settings', 'set', 'conge.delay-hours', '0']);
+  assert.deepEqual(await autoSweep(r, later()), [], 'delay 0 = off');
+  await r.ran(['settings', 'set', 'conge.delay-hours', '24']);
+  const done = Date.now();
+  await sleep(1100);
+  await r.hook('impl-a', 'submit');
+  await r.hook('impl-a', 'stop');
+  assert.deepEqual(await autoSweep(r, done + 24 * HOUR), [], 'the later turn restarts the delay');
+  assert.equal((await r.dispatch('impl-a', 'one more thing')).exit, 0);
+  assert.deepEqual(await autoSweep(r, later()), [], 'a later dispatch');
+  await r.live('impl-a');
+});
+
+test('#351-3 on the real host: a pending host Congé is taken back by a later turn and its question, and the 24 h restart', { skip }, async () => {
+  const r = await rig();
+  const worker = r.made['impl-a']!.id;
+  await workerDone(r, 'impl-a');
+  await r.call('background', { id: worker, on: true });
+  assert.deepEqual(await autoSweep(r, Date.now() + 25 * HOUR), [worker]);
+  assert.equal((await r.ws('impl-a')).conge?.outcome, 'pending', 'held by the background task');
+  await sleep(20);
+  const before = Date.now();
+  await r.hook('impl-a', 'submit');
+  const after = Date.now();
+  const seq = (await r.ran(['bus', 'ask', '--to', r.made.lead!.id, 'may I drop the table?'], 'impl-a')).trim();
+  await r.hook('impl-a', 'stop');
+  await r.call('background', { id: worker, on: false });
+  await settle();
+  await r.live('impl-a');
+  assert.equal((await r.ws('impl-a')).conge?.outcome, 'cancelled');
+  assert.deepEqual(await autoSweep(r, after + 1000 * HOUR), [], 'the question is open');
+  await r.ran(['bus', 'send', '--type', 'status', '--to', worker, '--thread', seq, 'yes'], 'lead');
+  assert.deepEqual(await autoSweep(r, before + 24 * HOUR - 1), [], 'the turn restarted the delay');
+  assert.deepEqual(await autoSweep(r, after + 24 * HOUR), [worker]);
+  await r.archived('impl-a');
+});
+
+test('#351 on the real host: a launcher’s release over a pending host Congé is the launcher’s, and a turn does not take it back', { skip }, async () => {
+  const r = await rig();
+  const worker = r.made['impl-a']!.id;
+  await workerDone(r, 'impl-a');
+  await r.call('background', { id: worker, on: true });
+  assert.deepEqual(await autoSweep(r, Date.now() + 25 * HOUR), [worker]);
+  assert.equal((await r.released('impl-a')).by, r.made.lead!.id);
+  await sleep(20);
+  await r.hook('impl-a', 'submit');
+  await r.hook('impl-a', 'stop');
+  await r.call('background', { id: worker, on: false });
+  await r.archived('impl-a');
+  assert.equal((await r.ws('impl-a')).conge?.by, r.made.lead!.id);
+});
