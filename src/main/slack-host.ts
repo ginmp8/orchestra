@@ -9,7 +9,7 @@ import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { store } from './store';
 import { scoped } from './logger';
-import { orchestraHome, onBroadcast } from './platform';
+import { orchestraHome, onBroadcast, platform } from './platform';
 import { serveRpc, type RpcWire } from '../shared/acces-mobile-rpc';
 import { CLOSE_INHERITED_FDS } from '../shared/acces-mobile';
 import { projectSlackRepos } from '../shared/slack-repo';
@@ -21,6 +21,7 @@ import { setSlackReplyDeps } from './slack-reply-host';
 import { setSlackEditDeps } from './slack-edit-host';
 import { sessionKeys } from './session-identity-host';
 import { readLastDemandeIn, recordLastDemandeIn } from './slack-last-demande';
+import { createSlackEcouteViews, type SlackEcouteViews } from './slack-ecoute-views';
 import { createSlackQuestionBridge, type SlackQuestionBridge } from './slack-question';
 import { getSlackTokens, setSlackToken, slackTokensSet, type SlackTokenKind } from './secrets';
 import { slackTokenVerdict } from '../shared/host-sidecars';
@@ -205,6 +206,7 @@ function getRoutes(): SlackRoutes {
       if (h.state === 'disconnected' && h.reason) lastReason = h.reason;
       if (h.state === 'connected') replayLiveToSlack(); // #458: a request raised before Slack was up is posted now
       noteClientsChanged(); // #458: Slack connected = a client that can answer a parked request
+      healthChanged();
     },
     onDemande: (at) => demandeListener?.(at),
     answerFromSlack: (i) => (answerPort ? answerPort(i) : getQuestions().answerFromSlack(i)),
@@ -212,6 +214,24 @@ function getRoutes(): SlackRoutes {
     info: (l) => log.info(l),
   });
   return routes;
+}
+
+/** #1079: the écoutes as every view shows them (row, strips), red while nothing is heard. */
+let ecouteViews: SlackEcouteViews | null = null;
+export function slackEcouteViews(): SlackEcouteViews {
+  ecouteViews ??= createSlackEcouteViews({
+    down: () => slackBotView().health.state !== 'connected',
+    channelName: async (channel) => {
+      const name = await askSlackProcess('channel-name', { channel });
+      return typeof name === 'string' ? name : undefined;
+    },
+    push: (snapshot) => platform.broadcast('slack:ecoutes', snapshot),
+  });
+  return ecouteViews;
+}
+/** Call after anything that can change `slackBotView().health`. */
+function healthChanged(): void {
+  ecouteViews?.refresh();
 }
 
 function scheduleRetry(why: string): void {
@@ -241,6 +261,7 @@ function stopChild(): void {
     c.stdin?.end();
     c.kill('SIGTERM');
   }
+  healthChanged();
 }
 
 function startChild(): void {
@@ -264,6 +285,7 @@ function startChild(): void {
   }
   child = c;
   reported = { state: 'disconnected', reason: 'connexion en cours' };
+  healthChanged();
   log.info(`slack process starting (pid=${c.pid})`);
   let lastErr = '';
   c.stdout?.setEncoding('utf8');
@@ -284,6 +306,7 @@ function startChild(): void {
   c.on('exit', (code, signal) => {
     if (child !== c) return; // a stop / restart we asked for
     child = null;
+    healthChanged();
     if (quitting || !settings().enabled) return;
     if (Date.now() - startedAt > STABLE_UPTIME_MS) backoffMs = 1000;
     const error = lastErr || `exited (${signal ?? code})`;
@@ -340,6 +363,7 @@ export function startSlackBotHost(): void {
   registerSlackRead();
   registerSlackReply();
   registerSlackEdit();
+  slackEcouteViews(); // pushes on every store change from boot
   quitting = false;
   void reconcile();
 }

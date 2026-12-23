@@ -23,6 +23,7 @@ import './agent-view-theme.css';
 // theme's --av-glow/--av-highlight tokens. Imported last so it wins the cascade.
 import './agent-view-flat.css';
 import './background-scripts.css';
+import './slack-ecoute.css';
 import '../shared/ipc';
 import { installRendererCrashHandlers, initRendererLog, log } from './log';
 import { ErrorBoundary } from './components/ErrorBoundary';

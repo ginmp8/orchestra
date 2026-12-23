@@ -18,6 +18,8 @@ export interface FakeSlackCall {
 export interface FakeSlack {
   /** `http://127.0.0.1:<port>/api` — hand it to the process as the Web API base. */
   apiBase: string;
+  /** What `conversations.info` answers as the channel's name (unset ⇒ `channel_not_found`). */
+  setChannelName: (channel: string, name: string) => void;
   calls: FakeSlackCall[];
   /** Every `chat.postMessage`. */
   posts: () => { channel: string; thread_ts?: string; text: string; ts: string }[];
@@ -45,6 +47,7 @@ export async function startFakeSlack(tokens: { bot: string; app: string }): Prom
   const acked: string[] = [];
   let opens = 0;
   const threads = new Map<string, unknown[]>();
+  const channelNames = new Map<string, string>();
   let nextTs = 1_700_000_000;
   let envelope = 1;
   const server = http.createServer((req, res) => {
@@ -83,6 +86,10 @@ export async function startFakeSlack(tokens: { bot: string; app: string }): Prom
         return reply({ ok: true, messages: threads.get(String(body.channel)) ?? [] });
       }
       if (method === 'auth.test') return reply({ ok: true, user_id: 'U0BOT' });
+      if (method === 'conversations.info') {
+        const name = channelNames.get(String(body.channel));
+        return reply(name ? { ok: true, channel: { id: body.channel, name } } : { ok: false, error: 'channel_not_found' });
+      }
       return reply({ ok: true });
     });
   });
@@ -114,6 +121,7 @@ export async function startFakeSlack(tokens: { bot: string; app: string }): Prom
   const event = (type: string, team: string, e: Record<string, unknown>): unknown => ({ team_id: team, event: { type, ...e }, type: 'event_callback' });
   return {
     apiBase: `http://127.0.0.1:${port}/api`,
+    setChannelName: (channel, name) => void channelNames.set(channel, name),
     calls,
     posts: () => calls.filter((c) => c.method === 'chat.postMessage').map((c) => ({ channel: String(c.body.channel), ...(c.body.thread_ts ? { thread_ts: String(c.body.thread_ts) } : {}), text: String(c.body.text), ts: '' })),
     reactionsOn: (channel, ts) => {

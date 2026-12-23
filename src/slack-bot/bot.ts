@@ -185,6 +185,15 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
       const r = await d.api.call('chat.update', sent);
       return void (await respond(r.ok ? { ok: true, result: { ts } } : { ok: false, error: slackErrorText('chat.update', r, sent) }));
     }
+    if (m.op === 'channel-name') {
+      // #1079: the écoute views name the place « #channel ».
+      const channel = String(m.body?.channel ?? '');
+      if (!/^[CG][A-Z0-9]+$/.test(channel)) return void (await respond({ ok: false, error: 'bad channel' }));
+      const sent = { channel };
+      const r = await d.api.call('conversations.info', sent);
+      const name = (r.channel as { name?: unknown } | undefined)?.name;
+      return void (await respond(r.ok && typeof name === 'string' ? { ok: true, result: name } : { ok: false, error: slackErrorText('conversations.info', r, sent) }));
+    }
     if (m.op !== 'read-thread') return void (await respond({ ok: false, error: 'unknown op' }));
     // The thread (or a DM conversation) as plain items — what `orchestra slack read` and the first prompt are built from.
     const where = parseFilLieKey(String(m.body?.key ?? ''));

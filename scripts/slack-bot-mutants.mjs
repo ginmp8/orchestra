@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process';
 import { parsePart, partProblem, sliceMutants } from './lib/mutant-part.mjs';
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-const TESTS = ['src/shared/slack-core.test.ts', 'src/main/slack-fil-lie.test.ts', 'src/slack-bot/slack-bot.test.ts', 'src/main/slack-wiring.test.ts', 'src/main/secrets.test.ts', 'src/slack-bot/slack-repo-choice.test.ts', 'src/shared/slack-repo.test.ts', 'src/main/slack-reply-host.test.ts', 'src/shared/slack-thread-prompt.test.ts', 'src/shared/slack-fil-lie-instruction.test.ts'].filter((t) => !(process.env.NO_WIRING && /wiring/.test(t)));
+const TESTS = ['src/shared/slack-core.test.ts', 'src/main/slack-fil-lie.test.ts', 'src/slack-bot/slack-bot.test.ts', 'src/main/slack-wiring.test.ts', 'src/main/secrets.test.ts', 'src/slack-bot/slack-repo-choice.test.ts', 'src/shared/slack-repo.test.ts', 'src/main/slack-reply-host.test.ts', 'src/shared/slack-thread-prompt.test.ts', 'src/shared/slack-fil-lie-instruction.test.ts', 'src/slack-bot/slack-ecoute-views.test.ts', 'src/shared/slack-ecoute-view.test.ts'].filter((t) => !(process.env.NO_WIRING && /wiring/.test(t)));
 
 /** id, file, [from, to], what the red test must be. */
 const MUTANTS = [
@@ -48,6 +48,11 @@ const MUTANTS = [
   ['M34-edit-any-ts', 'src/main/slack-routes.ts', [["if (!wasPostedByAgent(workspaceId, link.key, ts))", "if (false)"]], 'an agent may edit a message it did not post (a human\'s, the turn reply, another workspace\'s) (#873)'],
   ['M35-edit-not-recorded', 'src/main/slack-routes.ts', [["if (owner && typeof body.ts === 'string' && SLACK_TS.test(body.ts)) recordAgentPostedTs(", "if (false) recordAgentPostedTs("]], 'a confirmed agent post is never recorded as the workspace\'s own ⇒ `slack edit` refuses every ts (#873)'],
   ['M36-edit-other-workspace', 'src/main/slack-fil-lie.ts', [["return postedTsList.some((x) => x.workspaceId === workspaceId && x.key === key && x.ts === ts);", "return postedTsList.some((x) => x.key === key && x.ts === ts);"]], 'a ts another workspace posted passes the own-post check (#873)'],
+  ['M37-ecoute-stop-closes-nothing', 'src/main/slack-ecoute-views.ts', [["stop: (id) => closeSlackEcoute(id)", "stop: (id) => !!id"]], 'the Stop button reports success and the écoute stays open on the host (#1079)'],
+  ['M38-ecoute-views-deaf-to-store', 'src/main/slack-ecoute-views.ts', [["const off = onSlackEcoutesChanged(refresh);", "const off = (): void => void onSlackEcoutesChanged;"]], 'a close on the host is never pushed: the views keep a closed écoute (#1079)'],
+  ['M39-ecoute-down-hidden', 'src/main/slack-ecoute-views.ts', [["const next = { down: deps.down(), ecoutes };", "const next = { down: false, ecoutes };"]], 'Slack is gone and no view says so (#1079)'],
+  ['M40-ecoute-turn-not-shown', 'src/shared/agent-render-items.ts', [["const slack = m.role === 'user' && !m.origin ? parseSlackEcoutePrompt(m.text ?? '') : null;", "const slack = null as ReturnType<typeof parseSlackEcoutePrompt>;"]], 'the turn an écoute started shows the raw fenced prompt, not the Slack message (#1079)'],
+  ['M41-ecoute-channel-unnamed', 'src/slack-bot/bot.ts', [["? { ok: true, result: name }", "? { ok: true, result: channel }"]], 'the views show a channel id for the place (#1079)'],
 ];
 
 const PARTS = 4; // package.json: test:slack-bot-mutants (part 1/4), -2 … -4; .github/ci-rigs.json has one entry per part (src/shared/mutant-part.test.ts pins them)

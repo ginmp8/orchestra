@@ -7,6 +7,7 @@ import type { AppUpdateState } from '../shared/app-update';
 import type { ClaudeCodeUpdateState } from '../shared/claude-code-update';
 import type { WatchersStatus } from '../shared/watcher-status';
 import type { VagueMarks } from '../shared/vague-human';
+import type { SlackEcouteSnapshot } from '../shared/slack-ecoute-view';
 import type { HostLinkState } from '../shared/hostd-protocol';
 import type { BlocNavigationRequest } from '../shared/bloc-html-navigation';
 
@@ -311,6 +312,13 @@ const api: OrchestraAPI = {
   slackBot: () => ipcRenderer.invoke('settings:slackBot'),
   setSlackBot: (next) => ipcRenderer.invoke('settings:setSlackBot', next),
   setSlackBotToken: (kind, token) => ipcRenderer.invoke('settings:setSlackBotToken', kind, token),
+  slackEcoutes: () => ipcRenderer.invoke('slack:ecouteList'),
+  onSlackEcoutes: (cb) => {
+    const listener = (_e: unknown, payload: unknown) => cb(payload as SlackEcouteSnapshot);
+    ipcRenderer.on('slack:ecoutes', listener);
+    return () => ipcRenderer.off('slack:ecoutes', listener);
+  },
+  stopSlackEcoute: (id) => ipcRenderer.invoke('slack:ecouteStop', id),
   refreshTickets: () => ipcRenderer.invoke('tickets:refresh'),
   removeTicket: (identifier) => ipcRenderer.invoke('tickets:remove', identifier),
   spawnFromTicket: (identifier, repoPath) =>
