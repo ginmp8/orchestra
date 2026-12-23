@@ -12,8 +12,9 @@ import { readLoopState } from './fanout-loop-side.ts';
 import { boardView, emptyBoard, foldJournal, type TicketState } from './noagent-pane.ts';
 
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fanout-loop-scenarios');
-/** what the board must say for each status of the state */
-export const BOARD_OF: Record<string, TicketState> = { todo: 'planned', started: 'started', nominated: 'nominated', gated: 'nominated', merged: 'merged', parked: 'parked', dropped: 'dropped' };
+/** what the board may say for each status of the state: an open status is split into the stages of the page (`started` = not handed in, `nominated` / `gated` = handed in) */
+const HANDED_IN: TicketState[] = ['ci', 'review', 'fixing', 'approved'];
+export const BOARD_OF: Record<string, TicketState[]> = { todo: ['planned'], started: ['coding', 'waiting', 'fixing'], nominated: HANDED_IN, gated: HANDED_IN, merged: ['merged'], parked: ['parked'], dropped: ['dropped'] };
 
 async function runScenario(name: string): Promise<{ home: string; run: string; exit: number }> {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'board-state-'));
@@ -28,7 +29,7 @@ export function boardDivergences(home: string, run: string): string[] {
   const s = readLoopState(home, run)!;
   const b = boardOf(home, run);
   const bad: string[] = [];
-  for (const [id, t] of Object.entries(s.tickets)) { const got = b.rows[id]?.state ?? 'absent'; if (got !== BOARD_OF[t.status]) bad.push(`${id}: state ${t.status} → board ${got}`); }
+  for (const [id, t] of Object.entries(s.tickets)) { const got = b.rows[id]?.state ?? 'absent'; if (got === 'absent' || !BOARD_OF[t.status].includes(got)) bad.push(`${id}: state ${t.status} → board ${got}`); }
   // the board's reconcile at `end` (a journal of an older build) must not hide a missing event: the journal itself names each terminal ticket
   const { events } = readEvents(eventsFile(home, run));
   const journaled: Record<string, string[]> = { parked: ['park'], merged: ['merge', 'adopt', 'command'], dropped: ['drop'] };
