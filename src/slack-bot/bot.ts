@@ -7,6 +7,7 @@ import { sharedTextOf } from '../shared/slack-thread-prompt.ts';
 import { routeStartDemande } from '../shared/slack-start-route.ts';
 import type { SlackRepoRow } from '../shared/slack-repo.ts';
 import { slackErrorText, type SlackApi } from './api.ts';
+import { ensurePlaceReadable } from './place-access.ts';
 
 export interface BotRpc {
   call(route: string, body: Record<string, unknown>, timeoutMs?: number): Promise<unknown>;
@@ -184,6 +185,12 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
       const sent = { channel, ts, text };
       const r = await d.api.call('chat.update', sent);
       return void (await respond(r.ok ? { ok: true, result: { ts } } : { ok: false, error: slackErrorText('chat.update', r, sent) }));
+    }
+    if (m.op === 'place-access') {
+      // #1076: before an écoute is recorded — can the bot hear this channel (joining a public one), else why not.
+      const channel = String(m.body?.channel ?? '');
+      if (!/^[CG][A-Z0-9]+$/.test(channel)) return void (await respond({ ok: false, error: 'bad channel' }));
+      return void (await respond({ ok: true, result: await ensurePlaceReadable(d.api, channel) }));
     }
     if (m.op !== 'read-thread') return void (await respond({ ok: false, error: 'unknown op' }));
     // The thread (or a DM conversation) as plain items — what `orchestra slack read` and the first prompt are built from.

@@ -31,6 +31,10 @@ export interface FakeSlack {
   deliver: (payload: unknown, opts?: { retryAttempt?: number }) => Promise<void>;
   /** What `conversations.replies` / `conversations.history` return for a channel. */
   setThread: (channel: string, messages: { ts: string; user?: string; bot_id?: string; text: string; attachments?: unknown[] }[]) => void;
+  /** A channel the bot is not simply in: `private` is invisible to it until invited, a public one answers `not_in_channel` until joined. */
+  setChannel: (channel: string, state: { private?: boolean; member: boolean }) => void;
+  /** The app was installed without this permission: `method` answers `missing_scope`. */
+  setMissingScope: (method: string, needed: string) => void;
   mention: (m: { user: string; channel: string; text: string; ts: string; threadTs?: string; team?: string }) => unknown;
   dm: (m: { user: string; channel: string; text: string; ts: string; team?: string }) => unknown;
   /** Slack asks the client to reconnect. */
@@ -45,6 +49,8 @@ export async function startFakeSlack(tokens: { bot: string; app: string }): Prom
   const acked: string[] = [];
   let opens = 0;
   const threads = new Map<string, unknown[]>();
+  const channels = new Map<string, { private?: boolean; member: boolean }>();
+  const missingScopes = new Map<string, string>();
   let nextTs = 1_700_000_000;
   let envelope = 1;
   const server = http.createServer((req, res) => {
@@ -75,6 +81,15 @@ export async function startFakeSlack(tokens: { bot: string; app: string }): Prom
         return reply({ ok: true, url: `ws://127.0.0.1:${(server.address() as { port: number }).port}/ws` });
       }
       if (as !== 'bot') return reply({ ok: false, error: 'invalid_auth' });
+      const needed = missingScopes.get(method);
+      if (needed) return reply({ ok: false, error: 'missing_scope', needed });
+      const channel = channels.get(String(body.channel));
+      if (channel && !channel.member && (method === 'conversations.replies' || method === 'conversations.history' || method === 'conversations.join')) {
+        if (channel.private) return reply({ ok: false, error: 'channel_not_found' });
+        if (method !== 'conversations.join') return reply({ ok: false, error: 'not_in_channel' });
+        channel.member = true;
+        return reply({ ok: true, channel: { id: body.channel } });
+      }
       if (method === 'chat.update') return reply(body.channel && body.ts && body.text ? { ok: true, channel: body.channel, ts: body.ts, text: body.text } : { ok: false, error: 'invalid_arguments' });
       if (method === 'chat.postMessage') return reply({ ok: true, channel: body.channel, ts: `${nextTs++}.000100` });
       if (method === 'conversations.replies' || method === 'conversations.history') {
@@ -140,6 +155,8 @@ export async function startFakeSlack(tokens: { bot: string; app: string }): Prom
       for (const s of sockets) s.send(JSON.stringify({ type: 'disconnect', reason: 'refresh_requested' }));
     },
     setThread: (channel, messages) => void threads.set(channel, messages),
+    setChannel: (channel, state) => void channels.set(channel, { ...state }),
+    setMissingScope: (method, needed) => void missingScopes.set(method, needed),
     waitFor,
     async close() {
       for (const s of sockets) s.terminate();

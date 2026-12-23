@@ -118,3 +118,11 @@ Before manifest v3 the app asked for no `mpim:*` scope and subscribed to no `mes
 - **Manifest v3:** `mpim:history` (the `message.mpim` event, `conversations.replies` / `.history` there) + `mpim:read`. An installed app must be updated from the manifest and REINSTALLED (new scopes), then added to the group DM.
 - **The mention:** Slack documents no `app_mention` for a group DM, so `slackEventFrom(payload, botUserId)` reads a `message.mpim` whose text mentions THE BOT as an `app_mention`-shaped event (thread key like a channel's). The bot's id = one `auth.test` (`bot.ts`, asked at the first group DM message, `isGroupDmPayload`); unknown id / a mention of another member ⇒ nothing. If Slack does send `app_mention` too, the `channel:ts` seen-set runs it once. A plain message in a linked group DM thread is the existing `plain` path.
 - Tests: `slack-core.test.ts` (`slackEventFrom` group rows), `slack-bot.test.ts` (« a group DM: … », real process + fake Slack). UNMEASURED against real Slack: whether `app_mention` fires in a group DM.
+
+## Écoute of a whole channel — access to a place (#1076)
+
+- **May the bot hear it?** `ensurePlaceReadable(api, channel)` (`src/slack-bot/place-access.ts`): one `conversations.history` read is the proof; `not_in_channel` ⇒ `conversations.join` (scope `channels:join`, manifest v5) then read again. The Slack process serves it to main as the request op `place-access` {channel} (`bot.ts` `onMain`).
+- **Refusals** (`slackPlaceRefusal`, `src/shared/slack-ecoute-channel.ts`): a private channel without the bot ⇒ the invitation to type (`/invite @Orchestra`); `missing_scope` ⇒ the permission by name + reinstall; archived ⇒ said.
+- **Heard messages** (`slackHeardMessageFrom`, same file): a channel / group `message`, top level or threaded, with a mention or from a bot (`user` = the bot id when a webhook has no user; attachments join the text). Edits, deletions, joins and DMs are not.
+- **Not wired yet (waits for #1075's écoute store and routes):** nothing in main calls `place-access` or `slackHeardMessageFrom`.
+- Tests: `place-access.test.ts`, `slack-place.test.ts` (real Slack process + fake Slack: `setChannel`, `setMissingScope`).
