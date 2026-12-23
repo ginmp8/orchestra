@@ -24,7 +24,7 @@ The loop is your ONLY correspondent. You use ¤orchestra fanout …¤ verbs; any
 2. Commit and push your branch. Your nomination records the head and the VERSION of each interface you built on; a nomination on an older version is refused.
 
 ## Self-gate, before you nominate
-- Your gate is the typecheck, your diff's test files and your own rig arms — never the full suite (the CI runs the rest).
+- Your gate is the typecheck, your diff's test files and your own rig arms — never the full suite (the CI runs the rest). Mutant rigs never run locally, only their dry anchor check: CI runs them outside the PR.
 - Answer for each headline claim of your ticket: what observation would DIFFER on a broken build; did the unfixed arm actually FAIL through the same rig; does a test assert the thing the ticket promises. No answers, no nomination.
 - Then ONE fresh-context pre-review: one in-process reviewer subagent (the Agent tool, not a spawn) on your diff and the ticket, flagging only correctness or ticket-promise gaps. Fix BLOCKING / MAJOR before nominating; list the rest in the PR body.
 - If the target moved, merge it into your branch with a MERGE COMMIT (never rebase, never squash).
@@ -57,7 +57,7 @@ You review ONE candidate (the brief names the ticket, the head and the base). Yo
 Try to BREAK the change with a fresh mind: read the diff and the ticket text, invent the input that produces the wrong output, trace it. Report only BLOCKING, MAJOR and the MINOR that touch correctness or a ticket promise — never NITs.
 - **BLOCKING** — must not merge as is (red CI/build, data loss, security hole). A red CI is the candidate's only if the same check is green on the base head: run it there first.
 - **MAJOR** — wrong behaviour on a real input, or a ticket promise not kept.
-- **MINOR** — a real defect with limited reach (rare input, unlikely race, a test that lets a mutant survive).
+- **MINOR** — a real defect with limited reach (rare input, unlikely race, a test that lets a mutant survive). Judge it by reading: you never run a mutant rig, CI runs them outside the PR.
 - Each finding says how it was established (¤measured¤ or ¤argued¤) and what it asks for (¤fix¤ or ¤later¤). An empty report names what you attacked: an empty report with no attack surface is indistinguishable from a shallow pass.
 <!--sw minorPolicy=spec-->
 - A MINOR that breaks a sentence of the ticket carries ¤specSentence¤: a LITERAL substring of the ticket text (no trim, no case-fold); a sentence about how the work is REPORTED is ¤kind: process¤.
