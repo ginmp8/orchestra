@@ -8,13 +8,14 @@ import type { SlackBotHealth, SlackBotSettings } from '../shared/slack-bot.ts';
 import { checkSlackStartRepo, type SlackRepoRow } from '../shared/slack-repo.ts';
 import { findFilLieByWorkspace, pendingDemandes, recordFilLie, resolveFilLie, setFilLieReply, setPendingDemandes, recordAgentPostedTs, setStoredAgentPosts, storedAgentPosts, wasPostedByAgent } from './slack-fil-lie.ts';
 import { configureContinueFilLie, continueFilLie, type ThreadItem, type WorkspaceState } from './slack-continue.ts';
-import { matchSlackEcoutes, parseSlackEcoutePrompt, type SlackListenedMessage } from '../shared/slack-ecoute.ts';
+import { matchSlackEcoutes, parseSlackEcoutePrompt, type SlackEcoute, type SlackListenedMessage } from '../shared/slack-ecoute.ts';
 import { slackMessageLink } from '../shared/slack-ecoute-channel.ts';
 import { closeSlackEcoute, listSlackEcoutes } from './slack-ecoute.ts';
 import { wakeSlackEcoute } from './slack-ecoute-turn.ts';
 import { isSlackTs } from '../shared/slack-thread-prompt.ts';
 import type { RpcHandlers } from '../shared/acces-mobile-rpc.ts';
 import { countRemote, recordRemoteEmploi } from './feature-remote.ts';
+import { createSlackEcouteCatchup } from './slack-ecoute-catchup.ts';
 
 const SLACK_TS = /^\d{1,12}\.\d{1,9}$/;
 export const SLACK_PROMPT_MAX = 32_000;
@@ -23,6 +24,8 @@ const EARLY_TURN_END_MS = 60_000;
 /** #850: `orchestra slack reply` waits this long for Slack's ts; past it the post stays queued (retried, never re-sent by the caller). */
 const AGENT_POST_WAIT_MS = 25_000;
 export const AGENT_POST_MAX = 12_000;
+/** #1077: a re-read waits out every `Retry-After` Slack asks; a process that dies rejects it at once. */
+const ECOUTE_READ_WAIT_MS = 2 * 3600_000;
 
 export interface SlackTurnEnd {
   seq: number;
@@ -123,26 +126,55 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
   let nextAsk = 1;
   let botUserId: string | undefined;
 
+  /** #1075: the open écoutes; one whose workspace is archived or gone is closed here. */
+  const openEcoutes = (): SlackEcoute[] =>
+    listSlackEcoutes().filter((e) => {
+      if (deps.workspaceState(e.workspaceId) === 'live') return true;
+      closeSlackEcoute(e.id); // nothing listens any more
+      return false;
+    });
+
+  /** Who never wakes an écoute. Null when the bot slack is off: no owner to exclude ⇒ wake nobody. */
+  const excluded = (): { ownerId: string; botUserId?: string } | null => {
+    const s = deps.settings();
+    return s.enabled && s.slackUserId ? { ownerId: s.slackUserId, ...(botUserId ? { botUserId } : {}) } : null;
+  };
+
+  /** The ONE wake of an écoute, for a live message and one read again. True when the message matches. */
+  function wakeEcoute(e: SlackEcoute, message: SlackListenedMessage): boolean {
+    const exclude = excluded();
+    if (!exclude || !matchSlackEcoutes(message, [e], exclude).length) return false;
+    const author = e.awaited.find((a) => a.id === message.user || a.id === message.botId)?.name ?? message.user;
+    // A whole channel: the message's own link says where it was said (and which thread to answer in).
+    const place = e.threadTs ? `channel ${e.channel}, thread ${e.link}` : `channel ${e.channel}, ${message.threadTs ? 'in a thread' : 'top level'}, ${slackMessageLink(e.link, message)}`;
+    wakeSlackEcoute(e.id, { ts: message.ts, user: message.user, author, place, text: message.text.slice(0, SLACK_PROMPT_MAX) });
+    return true;
+  }
+
+  // #1077
+  const catchup = createSlackEcouteCatchup({
+    list: openEcoutes,
+    read: async (place) => {
+      const r = (await request('read-since', place, ECOUTE_READ_WAIT_MS)) as { messages: SlackListenedMessage[]; botUserId?: string };
+      if (r.botUserId) botUserId = r.botUserId;
+      return r.messages;
+    },
+    wake: (e, message) => {
+      if (wakeEcoute(e, message)) void request('eyes', { channel: message.channel, ts: message.ts }).catch(() => {}); // 👀 as for a live one
+    },
+    info,
+  });
+
   /** #1075: a message of a place the bot sees, offered to the open écoutes. It is never a demande: it can only wake who listens. */
   function offerToEcoutes(body: Record<string, unknown>): { ok: boolean; taken: boolean; listened?: boolean; error?: string } {
-    const s = deps.settings();
-    if (!s.enabled || !s.slackUserId) return { ok: false, taken: false, error: 'bot slack is off' }; // no owner to exclude ⇒ wake nobody
+    const exclude = excluded();
+    if (!exclude) return { ok: false, taken: false, error: 'bot slack is off' };
     const str = (v: unknown): string => (typeof v === 'string' ? v : '');
     const message: SlackListenedMessage = { team: str(body.team), channel: str(body.channel), ts: str(body.ts), ...(str(body.threadTs) ? { threadTs: str(body.threadTs) } : {}), user: str(body.user), ...(str(body.botId) ? { botId: str(body.botId) } : {}), text: str(body.text).slice(0, SLACK_PROMPT_MAX) };
     if (!message.team || !message.channel || !message.user || !isSlackTs(message.ts)) return { ok: false, taken: false, error: 'bad message' };
-    const exclude = { ownerId: s.slackUserId, ...(botUserId ? { botUserId } : {}) };
-    const open = listSlackEcoutes().filter((e) => {
-      if (deps.workspaceState(e.workspaceId) === 'live') return true;
-      closeSlackEcoute(e.id); // archived or gone: nothing listens any more
-      return false;
-    });
+    const open = openEcoutes();
     const matched = matchSlackEcoutes(message, open, exclude);
-    for (const e of matched) {
-      const author = e.awaited.find((a) => a.id === message.user || a.id === message.botId)?.name ?? message.user;
-      // A whole channel: the message's own link says where it was said (and which thread to answer in).
-      const place = e.threadTs ? `channel ${e.channel}, thread ${e.link}` : `channel ${e.channel}, ${message.threadTs ? 'in a thread' : 'top level'}, ${slackMessageLink(e.link, message)}`;
-      wakeSlackEcoute(e.id, { ts: message.ts, user: message.user, author, place, text: message.text });
-    }
+    for (const e of matched) if (!catchup.hold(e.id, message)) wakeEcoute(e, message);
     // `taken` = it wakes someone (👀). `listened` = an écoute awaits this author here, delivered already or not: never the « nothing ran » note.
     return { ok: true, taken: matched.length > 0, listened: matchSlackEcoutes(message, open.map((e) => ({ ...e, lastDeliveredTs: undefined })), exclude).length > 0 };
   }
@@ -309,6 +341,7 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
           const state = body.state === 'connected' ? 'connected' : 'disconnected';
           const reason = typeof body.reason === 'string' ? body.reason.slice(0, 200) : undefined;
           deps.setHealth(state === 'connected' ? { state } : { state, ...(reason ? { reason } : {}) });
+          if (state === 'connected' && deps.settings().enabled) catchup.connected(); // #1077
           return { ok: true };
         }
         case '/slack/repos': {
@@ -417,7 +450,17 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
       subscribers.add(pushMsg);
       // A process that restarted gets every reply it never confirmed.
       for (const item of outbox) pushMsg({ t: 'reply', item });
-      return () => subscribers.delete(pushMsg);
+      return () => {
+        subscribers.delete(pushMsg);
+        if (subscribers.size) return;
+        // The Slack process is gone: the next connection reads each place again, and what it was asked will never be answered (#1077).
+        catchup.stop();
+        for (const [id, a] of asks) {
+          asks.delete(id);
+          clearTimeout(a.timer);
+          a.reject(new Error('the Slack process stopped'));
+        }
+      };
     },
   };
 

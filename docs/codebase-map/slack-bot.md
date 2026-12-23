@@ -129,6 +129,15 @@ An agent runs `orchestra slack open <thread link> --await <id|name>…` (also `s
 - **Not yet:** whole channel (#1076), catch-up after a restart or an app-closed gap (a message not yet accepted is lost), DMs, UI.
 - **Tests:** `slack-ecoute-criteria.test.ts` (criteria 1–12, running `slack-ecoute.real-host.rig.ts`: real CLI, hooks socket, host, Slack process, fake Slack; only the SDK's `query` faked), `shared/slack-ecoute.test.ts`, `main/slack-ecoute.test.ts`.
 
+### Nothing is lost after a gap (#1077)
+
+`src/main/slack-ecoute-catchup.ts` (`createSlackEcouteCatchup`, built by `createSlackRoutes`) only re-reads; the wake is the live one (`wakeEcoute` → `wakeSlackEcoute`), so the gates, the retry and `lastDeliveredTs` stay in `slack-ecoute-turn.ts`.
+- **Trigger:** `/slack/health` `connected` (every socket `hello`: after a sleep or an outage, or a process / app / daemon restart) marks each open écoute behind SYNCHRONOUSLY; a live message for it is held and leaves with the re-read — delivered first, it would move `lastDeliveredTs` past the missed ones.
+- **Read:** op `read-since` → `src/slack-bot/history.ts`: every cursor page since `lastDeliveredTs` (else the opening), mapped by `slackListenedMessageFrom` like a live event. `patient` (`api.ts`): the whole `Retry-After`, up to 30 times; one read at a time. A custom-name bot gets its bot user as on a live event (`withBotUser`); here a failed `bots.info` (other than `bot_not_found` / `missing_scope`) fails the read, so the place is read again. A whole-channel place also reads threads answered during the gap, whatever their parent's age: the channel is walked back to its start at EVERY reconnection (999 per page), and live messages of that workspace wait for it.
+- **Wake:** all of one workspace's places are read, then woken in one tick → one turn, oldest first across places (`slack-ecoute-turn.ts`); 👀 through op `eyes`. A failed read keeps its held messages and retries (5 s → 60 s); a dead process rejects what it was asked.
+- **Pending prompts:** `recoverPendingPrompts` never replays an écoute turn the host had not accepted (`isUnacceptedSlackEcouteTurn`): the turn module's retry or the re-read brings it, both would wake twice.
+- Test: `src/main/slack-ecoute-catchup-criteria.test.ts` (rig `slack-ecoute-catchup.real-host.rig.ts`, real Pause and Admission; must-fail arms as mutants).
+
 ## Group DMs (2026-12-21)
 
 Before manifest v3 the app asked for no `mpim:*` scope and subscribed to no `message.mpim`, and `slackEventFrom` dropped every group DM message: the bot could neither read nor be woken in one. Now:
