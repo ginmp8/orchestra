@@ -1404,11 +1404,8 @@ async function consume(session: Session): Promise<void> {
           if (stillQueued.size === 0) {
             void clearPendingPrompts(session.wsId);
           } else {
-            const { live } = partitionLivePrompts(
-              normalizePendingPrompts(store.getWorkspace(session.wsId)?.sdkPendingPrompts),
-              stillQueued,
-            );
-            void keepOnlyPendingPrompts(session.wsId, live);
+            // Filtered INSIDE the write chain: a list read here and written later would restore an entry withdrawn in between (#1075).
+            void mutatePendingPrompts(session.wsId, (pending) => partitionLivePrompts(pending, stillQueued).live);
           }
         }
         // Resolve any parked permission (belt & suspenders) and
@@ -3517,6 +3514,8 @@ export function recoverPendingPrompts(wsId: string, history: AgentEvent[]): Prom
 }
 
 async function recoverPendingPromptsInner(wsId: string, history: AgentEvent[]): Promise<void> {
+  // #1075: a turn thrown away unrun is withdrawn through the write chain — reading before it lands replays a turn its owner retries.
+  await pendingPromptWrites.get(wsId);
   const ws = store.getWorkspace(wsId);
   const pending = normalizePendingPrompts(ws?.sdkPendingPrompts);
   if (pending.length === 0) return;
