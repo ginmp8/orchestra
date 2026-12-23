@@ -19,7 +19,7 @@ test('record / reply / reverse lookup, persisted 0600, reloaded from disk', () =
   assert.deepEqual(resolveFilLie(key), { workspaceId: 'ws-9', lastReplyTs: '5.6' });
   assert.equal(findFilLieByWorkspace('ws-9')?.key, key);
   assert.equal(findFilLieByWorkspace('ws-other'), undefined);
-  assert.equal(filLieKey({ team: 'T1', channel: 'D1' }), 'T1:D1', 'a DM is keyed by its channel');
+  assert.equal(filLieKey({ team: 'T1', channel: 'D1', threadTs: '1.2' }), 'T1:D1:1.2', 'a DM is keyed by thread, as a channel (#1080)');
   assert.throws(() => recordFilLie('bad key', 'x'));
   fs.writeFileSync(file, '{ torn');
   configureFilLie(file);
@@ -63,6 +63,33 @@ test('#873 an agent-posted ts belongs to ONE workspace + thread: persisted, neve
     for (let i = 0; i < AGENT_POSTED_TS_MAX + 5; i++) recordAgentPostedTs({ workspaceId: 'ws-a', key, ts: `20.${i + 1}` });
     assert.equal(wasPostedByAgent('ws-a', key, '10.1'), false, 'the oldest fell off');
     assert.equal(wasPostedByAgent('ws-a', key, `20.${AGENT_POSTED_TS_MAX + 5}`), true);
+  } finally {
+    configureFilLie(null);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('#1080 upgrade: the former single link of the bot\'s DM is dropped, a channel link is kept, and a demande still owed keeps where to answer', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fil-lie-upgrade-'));
+  const file = path.join(dir, 'fil-lie.json');
+  try {
+    const now = Date.now();
+    fs.writeFileSync(file, JSON.stringify({
+      version: 1,
+      entries: { 'T1:D1': { workspaceId: 'ws-dm', lastReplyTs: '3.1' }, 'T1:C1:1.2': { workspaceId: 'ws-c' }, 'T1:D1:5.5': { workspaceId: 'ws-thread' } },
+      pending: { 'ws-dm': [{ ts: '4.1', at: now }, { ts: '4.2', at: now, key: 'T1:D1' }], 'ws-c': [{ ts: '4.3', at: now }] },
+    }));
+    configureFilLie(file);
+    assert.equal(resolveFilLie('T1:D1'), undefined);
+    assert.equal(findFilLieByWorkspace('ws-dm'), undefined);
+    assert.equal(resolveFilLie('T1:C1:1.2')?.workspaceId, 'ws-c');
+    assert.equal(resolveFilLie('T1:D1:5.5')?.workspaceId, 'ws-thread', 'a thread of the DM is not the former link');
+    assert.deepEqual(pendingDemandes('ws-dm').map((d) => [d.ts, d.key]), [['4.1', 'T1:D1'], ['4.2', 'T1:D1']]);
+    // the next write drops it from the file; the owed demandes survive a second restart
+    setPendingDemandes('ws-c', pendingDemandes('ws-c'));
+    assert.equal('T1:D1' in (JSON.parse(fs.readFileSync(file, 'utf8')) as { entries: object }).entries, false);
+    configureFilLie(file);
+    assert.deepEqual(pendingDemandes('ws-dm').map((d) => d.key), ['T1:D1', 'T1:D1']);
   } finally {
     configureFilLie(null);
     fs.rmSync(dir, { recursive: true, force: true });

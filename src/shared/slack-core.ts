@@ -29,6 +29,9 @@ export interface SlackCoreSettings {
   slackUserId: string;
   /** Path of the registered repo a fresh demande starts in. */
   defaultRepo: string;
+  /** #1080: the channel of the owner's direct conversation with the bot (bot token `conversations.list`, types=im — never `authorizations`,
+   *  which a colleague's conversation carries too). Unknown ⇒ every direct message is ignored: fail closed. */
+  botDmChannel?: string;
 }
 
 export type SlackDecision =
@@ -39,7 +42,7 @@ export type SlackDecision =
   | { kind: 'answer'; key: string; channel: string; threadTs?: string; ts: string; text: string; fallbackSend: boolean }
   | { kind: 'ignore'; reason: string };
 
-/** The fil lié key: team + channel + thread ts; a direct message is one conversation, so channel only (no thread). */
+/** The fil lié key: team + channel + thread ts. A direct message with the bot is keyed by thread like a channel (#1080). */
 export function filLieKeyOf(p: { team: string; channel: string; threadTs?: string }): string {
   return p.threadTs ? `${p.team}:${p.channel}:${p.threadTs}` : `${p.team}:${p.channel}`;
 }
@@ -85,7 +88,9 @@ export function slackEventFrom(payload: unknown, botUserId?: string): SlackEvent
   if (threadTs !== undefined && !SLACK_TS.test(threadTs)) return null;
   if (type === 'app_mention') return { type, team, channel, user, ts, ...(threadTs ? { threadTs } : {}), text, dm: false };
   if (type === 'message') {
-    if (e.subtype !== undefined || e.bot_id !== undefined) return null; // edits, deletions, bot posts (including our own)
+    // #1080: a DM with a file, or « also send as direct message », is still the owner's reply.
+    const sentToDm = str(e.channel_type) === 'im' && (e.subtype === 'file_share' || e.subtype === 'thread_broadcast');
+    if ((e.subtype !== undefined && !sentToDm) || e.bot_id !== undefined) return null; // edits, deletions, bot posts (including our own)
     if (str(e.channel_type) === 'im') return { type, team, channel, user, ts, ...(threadTs ? { threadTs } : {}), text, dm: true };
     // A group DM: Slack documents no `app_mention` there, so a `message.mpim` that mentions THE BOT is the mention (if both arrive, the
     // process's seen-set runs it once). Without the bot's id nothing is a mention: fail closed.
@@ -100,10 +105,9 @@ export function slackEventFrom(payload: unknown, botUserId?: string): SlackEvent
   return null;
 }
 
-/** The fil lié key an event belongs to (a DM: its channel; a mention at the top of a channel: its own ts is the thread root). */
+/** The fil lié key an event belongs to: its thread, else its own ts — a message at the top (channel or DM) is its thread's root. */
 export function eventKey(event: SlackEvent): string {
-  const threadTs = event.dm ? undefined : (event.threadTs ?? event.ts);
-  return filLieKeyOf({ team: event.team, channel: event.channel, threadTs });
+  return filLieKeyOf({ team: event.team, channel: event.channel, threadTs: event.threadTs ?? event.ts });
 }
 
 /** What a Slack event means. The owner check comes FIRST and nothing below it can start, send or answer for another author. */
@@ -112,12 +116,14 @@ export function decideSlackEvent(event: SlackEvent, settings: SlackCoreSettings)
   if (!ownerUserId) return { kind: 'ignore', reason: 'not-configured' };
   // Nothing runs for anyone else, and nothing is sent to them (#1078): 👀 means an écoute took the message, nothing means nobody did.
   if (event.user !== ownerUserId) return { kind: 'ignore', reason: 'not-owner' };
+  // #1080: the owner also writes to colleagues: only the conversation with the bot, positively identified, is a demande.
+  if (event.dm && (!settings.botDmChannel || event.channel !== settings.botDmChannel)) return { kind: 'ignore', reason: 'not-bot-dm' };
   const prompt = stripMentions(event.text);
   if (!prompt) return { kind: 'ignore', reason: 'empty' };
-  // A mention at the top of a channel opens its own thread: that message IS the thread root. A DM has no thread key at all.
-  const threadTs = event.dm ? undefined : (event.threadTs ?? event.ts);
+  // A message at the top of a channel or of the bot's DM opens its own thread: that message IS the thread root.
+  const threadTs = event.threadTs ?? event.ts;
   const key = eventKey(event);
-  const where = { key, channel: event.channel, ...(threadTs ? { threadTs } : {}), ts: event.ts };
+  const where = { key, channel: event.channel, threadTs, ts: event.ts };
   if (event.plain) return event.linked ? { kind: 'answer', ...where, text: prompt, fallbackSend: false } : { kind: 'ignore', reason: 'not-linked' };
   if (event.linked && event.dm) return { kind: 'answer', ...where, text: prompt, fallbackSend: true };
   if (event.linked) return { kind: 'send', ...where, prompt };

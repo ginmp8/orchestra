@@ -1,7 +1,7 @@
 // Bot slack (#813): the pure decision core.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decideSlackEvent, formatSlackReply, isGroupDmPayload, slackEventFrom, stripMentions, filLieKeyOf, parseFilLieKey, formatDuration, formatSlackFollowUp, mobileSlackLink, slackMrkdwnFrom, SLACK_REPLY_CLIP, type SlackEvent } from './slack-core.ts';
+import { decideSlackEvent, eventKey, formatSlackReply, isGroupDmPayload, slackEventFrom, stripMentions, filLieKeyOf, parseFilLieKey, formatDuration, formatSlackFollowUp, mobileSlackLink, slackMrkdwnFrom, SLACK_REPLY_CLIP, type SlackEvent } from './slack-core.ts';
 import { normalizeSlackBotSettings, patchSlackBotSettings, redactSlackTokens } from './slack-bot.ts';
 
 const S = { slackUserId: 'U0OWNER01', defaultRepo: '/repos/orchestra' };
@@ -15,11 +15,23 @@ test('a mention inside a thread keys on the thread root; a linked thread sends',
   assert.equal(d.kind, 'send');
   assert.equal((d as { key: string }).key, 'T0TEAM:C0CHAN:1700000001.000100');
 });
-test('a DM keys on the channel only', () => {
-  const d = decideSlackEvent(ev({ type: 'message', dm: true }), S);
-  assert.equal(d.kind, 'start');
-  assert.equal((d as { key: string }).key, 'T0TEAM:C0CHAN');
-  assert.equal('threadTs' in d, false);
+const BOT_DM = { ...S, botDmChannel: 'D0BOTDM' };
+const dmEv = (o: Partial<SlackEvent> = {}): SlackEvent => ev({ type: 'message', dm: true, channel: 'D0BOTDM', text: 'do it', ...o });
+test('#1080: a DM with the bot is keyed by thread like a channel', () => {
+  const top = decideSlackEvent(dmEv(), BOT_DM);
+  assert.deepEqual(top, { kind: 'start', key: 'T0TEAM:D0BOTDM:1700000001.000100', channel: 'D0BOTDM', threadTs: '1700000001.000100', ts: '1700000001.000100', prompt: 'do it', repoPath: '/repos/orchestra' });
+  const reply = decideSlackEvent(dmEv({ ts: '1700000009.000100', threadTs: '1700000001.000100' }), BOT_DM);
+  assert.equal((reply as { key: string }).key, 'T0TEAM:D0BOTDM:1700000001.000100');
+  assert.equal(eventKey(dmEv()), 'T0TEAM:D0BOTDM:1700000001.000100');
+  assert.equal(eventKey(dmEv({ ts: '1700000009.000100', threadTs: '1700000001.000100' })), 'T0TEAM:D0BOTDM:1700000001.000100');
+});
+test('#1080: only the owner\'s conversation with the bot: another direct conversation, or one not identified, starts, continues and answers nothing', () => {
+  for (const [e, s] of [
+    [dmEv({ channel: 'D0COLLEAG' }), BOT_DM],
+    [dmEv({ channel: 'D0COLLEAG', linked: true }), BOT_DM],
+    [dmEv(), S],
+    [dmEv({ linked: true }), { ...S, botDmChannel: '' }],
+  ] as const) assert.deepEqual(decideSlackEvent(e, s), { kind: 'ignore', reason: 'not-bot-dm' });
 });
 test('owner check: anyone else runs nothing and is sent nothing; an unconfigured owner, nothing at all', () => {
   for (const e of [ev({ user: 'U0OTHER002' }), ev({ user: 'U0OTHER002', linked: true }), ev({ user: 'U0OTHER002', type: 'message', dm: true })]) {
@@ -33,10 +45,10 @@ test("an owner's plain thread message / DM in a bound fil lié is an answer; a D
   const plain = ev({ type: 'message', plain: true, threadTs: '1700000000.000100', ts: '1700000009.000100', text: 'option B', linked: true });
   assert.deepEqual(decideSlackEvent(plain, S), { kind: 'answer', key: 'T0TEAM:C0CHAN:1700000000.000100', channel: 'C0CHAN', threadTs: '1700000000.000100', ts: '1700000009.000100', text: 'option B', fallbackSend: false });
   assert.deepEqual(decideSlackEvent({ ...plain, linked: false }, S), { kind: 'ignore', reason: 'not-linked' }, 'an unbound thread message is never a demande');
-  const dm = decideSlackEvent(ev({ type: 'message', dm: true, linked: true, text: 'yes' }), S);
+  const dm = decideSlackEvent(dmEv({ linked: true, text: 'yes', threadTs: '1700000000.000100' }), BOT_DM);
   assert.equal(dm.kind, 'answer');
   assert.equal((dm as { fallbackSend: boolean }).fallbackSend, true);
-  assert.equal('threadTs' in dm, false, 'a DM has no thread');
+  assert.equal((dm as { threadTs: string }).threadTs, '1700000000.000100');
 });
 test('empty text is ignored with a reason; an unset default repo still starts (the repo step answers, #816)', () => {
   assert.equal(decideSlackEvent(ev({ text: '<@U0BOT>  ' }), S).kind, 'ignore');

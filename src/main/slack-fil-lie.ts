@@ -1,4 +1,4 @@
-// Fil lié table (#813, GLOSSARY.md « Slack »): Slack team + channel + thread ts (a DM: the channel) → the ONE workspace the thread is
+// Fil lié table (#813, GLOSSARY.md « Slack »): Slack team + channel + thread ts (a direct message with the bot included, #1080) → the ONE workspace the thread is
 // linked to, plus the timestamp of the bot's last reply there. Persisted by main (a small 0600 JSON file, atomic rename); every
 // lookup goes through `resolveFilLie`. Electron-free: `node --test` drives the real file.
 
@@ -58,7 +58,7 @@ interface FilLieFile {
 /** A demande older than this is dropped on load: its turn will never end (workspace gone) — never answer a day-old mention. */
 export const PENDING_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
-/** The key of the table: team + channel + thread ts; a direct message is one conversation, so channel only. */
+/** The key of the table: team + channel + thread ts. */
 export function filLieKey(p: { team: string; channel: string; threadTs?: string }): string {
   return filLieKeyOf(p);
 }
@@ -84,11 +84,17 @@ function load(): Map<string, FilLie> {
   if (file) {
     try {
       const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<FilLieFile>;
+      // #1080 upgrade: the former single link of the bot's DM (`team:channel`, no thread) is dropped; the workspace itself is untouched.
+      /** workspace → its first link as the file holds it: where a demande stored without a `key` was to be answered. */
+      const firstKey = new Map<string, string>();
       if (parsed && typeof parsed === 'object' && parsed.entries && typeof parsed.entries === 'object') {
         for (const [k, v] of Object.entries(parsed.entries)) {
-          if (!parseFilLieKey(k) || !v || typeof v !== 'object') continue;
+          const at = parseFilLieKey(k);
+          if (!at || !v || typeof v !== 'object') continue;
           const e = v as Partial<FilLie>;
           if (typeof e.workspaceId !== 'string' || !e.workspaceId) continue;
+          if (!firstKey.has(e.workspaceId)) firstKey.set(e.workspaceId, k);
+          if (at.channel.startsWith('D') && !at.threadTs) continue;
           m.set(k, { workspaceId: e.workspaceId, ...(typeof e.lastReplyTs === 'string' && e.lastReplyTs ? { lastReplyTs: e.lastReplyTs } : {}) });
         }
       }
@@ -96,7 +102,11 @@ function load(): Map<string, FilLie> {
         for (const [ws, list] of Object.entries(parsed.pending)) {
           if (!Array.isArray(list)) continue;
           const ok = list.filter((d): d is PendingDemande => !!d && typeof d.ts === 'string' && !!d.ts && typeof d.at === 'number' && Date.now() - d.at < PENDING_MAX_AGE_MS);
-          if (ok.length) pendingTable.set(ws, ok.map((d) => ({ ts: d.ts, at: d.at, ...(typeof d.key === 'string' && parseFilLieKey(d.key) ? { key: d.key } : {}), ...(typeof d.prompt === 'string' && d.prompt ? { prompt: d.prompt } : {}) })));
+          // A demande keeps the place it was to be answered in, even when that link is dropped above.
+          if (ok.length) pendingTable.set(ws, ok.map((d) => {
+            const key = typeof d.key === 'string' && parseFilLieKey(d.key) ? d.key : firstKey.get(ws);
+            return { ts: d.ts, at: d.at, ...(key ? { key } : {}), ...(typeof d.prompt === 'string' && d.prompt ? { prompt: d.prompt } : {}) };
+          }));
         }
       }
       if (Array.isArray(parsed?.agentPosts)) {

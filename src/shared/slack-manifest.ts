@@ -17,6 +17,8 @@ export const SLACK_METHOD_SCOPES: Readonly<Record<string, readonly string[]>> = 
   'conversations.replies': ['channels:history', 'groups:history', 'im:history', 'mpim:history'],
   // DM / group DM: im:read / mpim:read; a channel / private channel (the écoute views name it): channels:read / groups:read.
   'conversations.info': ['im:read', 'mpim:read', 'channels:read', 'groups:read'],
+  // #1080: the bot's direct conversations (types=im) — how the owner's conversation with the bot is identified.
+  'conversations.list': ['im:read'],
   'users.info': ['users:read'],
   'users.list': ['users:read'],
   // An awaited bot given by its bot id (#1076).

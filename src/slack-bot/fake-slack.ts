@@ -42,7 +42,7 @@ export interface FakeSlack {
   /** A channel the bot is not simply in: `private` is invisible to it until invited, a public one answers `not_in_channel` until joined. */
   setChannel: (channel: string, state: { private?: boolean; member: boolean }) => void;
   /** The app was installed without this permission: `method` answers `missing_scope`. */
-  setMissingScope: (method: string, needed: string) => void;
+  setMissingScope: (method: string, needed: string | null) => void;
   mention: (m: { user: string; channel: string; text: string; ts: string; threadTs?: string; team?: string }) => unknown;
   /** #1075: a `message.channels` event (a plain message of a channel the bot is in; `extra` = subtype, bot_id, files…). */
   channelMessage: (m: { user: string; channel: string; text: string; ts: string; threadTs?: string; team?: string; extra?: Record<string, unknown> }) => unknown;
@@ -52,7 +52,9 @@ export interface FakeSlack {
   setUsers: (users: { id: string; name?: string; real_name?: string; deleted?: boolean; profile?: { display_name?: string; real_name?: string; bot_id?: string } }[]) => void;
   /** #1075: make `conversations.replies` / `.history` of a channel fail with Slack's code (`not_in_channel` = the bot is not there). */
   setChannelError: (channel: string, error: string | null) => void;
-  dm: (m: { user: string; channel: string; text: string; ts: string; team?: string }) => unknown;
+  dm: (m: { user: string; channel: string; text: string; ts: string; threadTs?: string; team?: string; subtype?: string }) => unknown;
+  /** #1080: the bot's direct conversations (`conversations.list` types=im): the channel and the other person. None by default. */
+  setIms: (ims: { id: string; user: string }[]) => void;
   /** #1075: Slack unreachable — sockets dropped and `apps.connections.open` refused until `false`. */
   setDown: (down: boolean) => void;
   /** Slack asks the client to reconnect. */
@@ -76,7 +78,7 @@ export async function startFakeSlack(tokens: { bot: string; app: string }): Prom
   /** Slack's reads: `replies` = one thread, oldest first; `history` = top-level only, newest first; `oldest` / `latest` exclusive, `limit` + cursor. */
   const page = (method: string, body: Record<string, unknown>, all: { ts: string; thread_ts?: string }[]): Record<string, unknown> => {
     const replies = method === 'conversations.replies';
-    const threaded = replies && all.some((m) => m.thread_ts === body.ts); // a fixture without `thread_ts` is one thread as a whole
+    const threaded = replies && all.some((m) => m.thread_ts); // a fixture without any `thread_ts` is one thread as a whole
     const scoped = all.filter((m) => (replies ? m.ts === body.ts || (threaded ? m.thread_ts === body.ts : !m.thread_ts) : !m.thread_ts || m.thread_ts === m.ts));
     // Like Slack, `replies` always starts with the thread parent, whatever `oldest` says.
     const within = scoped.filter((m) => (replies && m.ts === body.ts) || ((!body.oldest || Number(m.ts) > Number(body.oldest) || (body.inclusive === 'true' && m.ts === body.oldest)) && (!body.latest || Number(m.ts) < Number(body.latest) || (body.inclusive === 'true' && m.ts === body.latest))));
@@ -87,6 +89,7 @@ export async function startFakeSlack(tokens: { bot: string; app: string }): Prom
     return { ok: true, messages: within.slice(start, end), has_more: more, ...(more ? { response_metadata: { next_cursor: String(end) } } : {}) };
   };
   let envelope = 1;
+  let ims: { id: string; user: string }[] = [];
   let users: unknown[] = [];
   let bots: { id: string }[] = [];
   let down = false;
@@ -158,6 +161,12 @@ export async function startFakeSlack(tokens: { bot: string; app: string }): Prom
         const bot = bots.find((b) => b.id === body.bot);
         return reply(bot ? { ok: true, bot } : { ok: false, error: 'bot_not_found' });
       }
+      if (method === 'conversations.list') {
+        if (body.types !== 'im') return reply({ ok: false, error: 'invalid_types' });
+        const start = Number(body.cursor || 0);
+        const end = start + Number(body.limit || 100);
+        return reply({ ok: true, channels: ims.slice(start, end).map((c) => ({ ...c, is_im: true })), response_metadata: { next_cursor: end < ims.length ? String(end) : '' } });
+      }
       if (method === 'users.list') return reply({ ok: true, members: users, response_metadata: { next_cursor: '' } });
       return reply({ ok: true });
     });
@@ -216,7 +225,8 @@ export async function startFakeSlack(tokens: { bot: string; app: string }): Prom
     setBots: (list) => void (bots = list),
     setUsers: (list) => void (users = list),
     setChannelError: (channel, error) => void (error ? channelErrors.set(channel, error) : channelErrors.delete(channel)),
-    dm: (m) => event('message', m.team ?? 'T0TEAM', { user: m.user, channel: m.channel, channel_type: 'im', text: m.text, ts: m.ts }),
+    dm: (m) => event('message', m.team ?? 'T0TEAM', { user: m.user, channel: m.channel, channel_type: 'im', text: m.text, ts: m.ts, ...(m.threadTs ? { thread_ts: m.threadTs } : {}), ...(m.subtype ? { subtype: m.subtype } : {}) }),
+    setIms: (list) => void (ims = list),
     setDown(next) {
       down = next;
       if (next) for (const s of sockets) s.terminate();
@@ -228,7 +238,7 @@ export async function startFakeSlack(tokens: { bot: string; app: string }): Prom
     rateLimit: (method, times, after) => void limits.set(method, { left: times, after }),
     failNext: (method, error) => void failures.set(method, error),
     setChannel: (channel, state) => void channels.set(channel, { ...state }),
-    setMissingScope: (method, needed) => void missingScopes.set(method, needed),
+    setMissingScope: (method, needed) => void (needed ? missingScopes.set(method, needed) : missingScopes.delete(method)),
     waitFor,
     async close() {
       for (const s of sockets) s.terminate();

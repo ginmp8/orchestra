@@ -29,6 +29,30 @@ const USER_PAGES_MAX = 50;
 export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void>; onReply(msg: unknown): Promise<void>; onMain(msg: unknown): Promise<void> } {
   const seen = new Set<string>();
   let botUserId: string | undefined;
+  /** #1080: the owner's direct conversation with the bot, once found (the id is stable; a failed lookup is asked again). */
+  let botDm: { owner: string; channel: string } | undefined;
+
+  async function botDmChannel(owner: string): Promise<string | undefined> {
+    if (botDm?.owner === owner) return botDm.channel;
+    let cursor = '';
+    for (let page = 0; page < USER_PAGES_MAX; page++) {
+      const sent = { types: 'im', limit: 200, ...(cursor ? { cursor } : {}) };
+      const r = await d.api.call('conversations.list', sent);
+      if (!r.ok || !Array.isArray(r.channels)) {
+        d.log(slackErrorText('conversations.list', r, sent));
+        return undefined;
+      }
+      const hit = (r.channels as { id?: unknown; user?: unknown }[]).find((c) => c.user === owner && typeof c.id === 'string');
+      if (hit) {
+        botDm = { owner, channel: hit.id as string };
+        return botDm.channel;
+      }
+      cursor = String((r.response_metadata as { next_cursor?: unknown } | undefined)?.next_cursor ?? '');
+      if (!cursor) break;
+    }
+    d.log('conversations.list: no direct conversation with the owner — direct messages are ignored');
+    return undefined;
+  }
 
   /** #1075: `channel:ts` → did an écoute take it? (a redelivery, or the `app_mention` + `message` pair of one message, is offered once) */
   const offered = new Map<string, Promise<void>>();
@@ -99,14 +123,17 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
     // Is this thread already linked? Only the owner's events are looked up — the DECISION (and its owner check) is the core's, before anything is sent
     // anywhere, 👀 included.
     let linked = false;
-    if (ev.user === settings.slackUserId) {
+    if (ev.dm && ev.user === settings.slackUserId) settings.botDmChannel = await botDmChannel(ev.user);
+    // #1080: nothing of another direct conversation (its ids included) leaves this process.
+    if (ev.user === settings.slackUserId && (!ev.dm || ev.channel === settings.botDmChannel)) {
       const looked = (await d.rpc.call('/slack/lookup', { key: eventKey(ev) })) as { linked?: boolean; listener?: boolean };
       // #1078: a MENTION in a thread one workspace listens to is a later demande of it (main links the thread); a plain message is not.
       linked = looked?.linked === true || (looked?.listener === true && !ev.plain && !ev.dm);
     }
     const decision = decideSlackEvent({ ...ev, linked }, settings);
     if (decision.kind === 'ignore') {
-      if (decision.reason !== 'not-owner' && decision.reason !== 'not-linked') d.log(`event ignored: ${decision.reason}`);
+      // not-bot-dm: the owner's own conversations with others — dropped without a line.
+      if (decision.reason !== 'not-owner' && decision.reason !== 'not-linked' && decision.reason !== 'not-bot-dm') d.log(`event ignored: ${decision.reason}`);
       return;
     }
     if (decision.kind === 'answer') {
