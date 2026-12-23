@@ -170,6 +170,16 @@ test('#351-3 a dispatch prevents it (and a new worker_done re-arms it)', needsBu
   assert.deepEqual(await w.sweep(), [W]);
 });
 
+test('#351-3 a dispatch from a grandparent, filed in another run, prevents it too', needsBuild, async (t) => {
+  const w = world(t);
+  const LEAD = '55555555-0000-4000-8000-000000000001';
+  startRun(w.db, { id: LEAD, kind: 'mission', coordinator: LEAD }, DEFAULT_BUS_SWITCHES);
+  w.done();
+  bus.send(w.db, { runId: LEAD, sender: LEAD, recipient: W, kind: 'dispatch', body: 'more work' });
+  w.clock.now = w.doneAt() + 100 * HOUR;
+  assert.deepEqual(await w.sweep(), []);
+});
+
 test('#351-3 a turn prevents it: a later turn restarts the 24 h, a running one holds it', needsBuild, async (t) => {
   const w = world(t);
   w.done();
@@ -218,6 +228,8 @@ test('#351-3 an unfinished descendant prevents it until that descendant is finis
   w.store.set(GG, { id: GG, name: 'great', branch: 'great', status: 'idle', parentId: G, namedByParent: G } as Workspace);
   bus.send(w.db, { runId: W, sender: G, recipient: W, kind: 'worker_done', body: 'done too' });
   w.clock.now = Date.now() + 25 * HOUR;
+  assert.ok(!(await w.sweep()).includes(W));
+  w.store.set(G, { ...w.store.get(G)!, archived: true }); // an archived intermediate hides nothing
   assert.ok(!(await w.sweep()).includes(W));
   w.store.set(GG, { ...w.store.get(GG)!, archived: true }); // gone: nothing left to wait for
   assert.ok((await w.sweep()).includes(W));
@@ -272,6 +284,9 @@ test('#351 bus status counts the finished workers still waiting for a Congé', n
   w.done();
   assert.deepEqual(count(L), { total: 1, inRun: 1 });
   assert.deepEqual(count('other'), { total: 1, inRun: 0 });
+  w.store.set(W, { ...w.store.get(W)!, ownsRun: true }); // a sub-coordinator still counts in its launcher's run
+  startRun(w.db, { id: W, kind: 'vague', coordinator: W, parentRunId: L }, DEFAULT_BUS_SWITCHES);
+  assert.deepEqual(count(L), { total: 1, inRun: 1 });
   w.store.set(W, { ...w.store.get(W)!, conge: { by: L, at: Date.now(), outcome: 'pending' } }); // released, not archived yet: no longer waiting for one
   assert.deepEqual(count(L), { total: 0, inRun: 0 });
   w.store.set(W, { ...w.store.get(W)!, conge: undefined });

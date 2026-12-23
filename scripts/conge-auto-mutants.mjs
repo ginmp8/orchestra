@@ -26,7 +26,7 @@ export const MUTANTS = [
   ['M06-one-ms-late', [[SH, '< delayHours * 3_600_000', '<= delayHours * 3_600_000']]],
   ['M07-too-early', [[SH, '< delayHours * 3_600_000', '< (delayHours - 1) * 3_600_000']]],
   // dispatch / turn / question / descendant / Pause
-  ['M08-dispatch-ignored', [[LV, 'AND d.sequence > wd.sequence', 'AND d.sequence > wd.sequence AND 0']]],
+  ['M08-dispatch-ignored', [[LV, 'AND d.sequence > wd.sequence', 'AND d.sequence > wd.sequence AND 0'], [SW, 'AND recipient = ? AND sequence > ? LIMIT 1', 'AND recipient = ? AND sequence > ? AND 0 LIMIT 1']]],
   ['M09-later-turn-ignored', [[SH, 'Math.max(f.doneAt, f.lastTurnAt ?? 0)', 'f.doneAt']]],
   ['M10-running-ignored', [[SH, "if (f.active) return 'turn';", '']]],
   ['M11-question-ignored', [[SW, 'return readWaitingReaders(db, [{ reader: ws.id, runId: d.runIdOf(ws) }]).size > 0;', 'return false;']]],
@@ -38,6 +38,9 @@ export const MUTANTS = [
   ['M16-unfinished-released', [[SH, "if (f.doneAt === null) return 'not-finished';", '']]],
   ['M17-zero-is-not-off', [[SH, "if (delayHours <= 0) return 'off';", ''], [SW, 'if (delay <= 0 || !db) return [];', 'if (!db) return [];']]],
   ['M18-zero-normalized-to-default', [[SH, 'v >= 0 &&', 'v > 0 &&']]],
+  ['M25-other-run-dispatch-ignored', [[SW, "AND recipient = ? AND sequence > ? LIMIT 1", "AND recipient = ? AND sequence > ? AND 0 LIMIT 1"]]],
+  ['M26-archived-intermediate-hides', [[SW, 'if (w.parentId !== out[i].id || seen.has(w.id)) continue;', 'if (w.parentId !== out[i].id || seen.has(w.id) || w.archived) continue;']]],
+  ['M27-sub-coordinator-not-in-run', [[SW, 'if (ws.parentId === runId) inRun++;', 'if (d.runIdOf(ws) === runId) inRun++;']]],
   ['M19-uncovered-archived', [[SH, "if (f.refusal !== null) return 'not-covered';", ''], [SW, 'if (!ws || ws.archived || congeRefusal(ws, d.getWorkspace) !== null) continue;', 'if (!ws || ws.archived) continue;']]],
   ['M20-re-given-after-unarchive', [[SH, ' || conge.at >= doneAt', '']]],
   ['M21-giver-not-host', [[SW, "d.giveConge(id, 'host')", "d.giveConge(id, id as 'host')"]]],

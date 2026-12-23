@@ -26,8 +26,12 @@ export interface CongeAutoDeps extends CongeRosterDeps {
   log(msg: string): void;
 }
 
-const doneOf = (d: CongeRosterDeps, db: BusDb, ws: Workspace): number | null =>
-  readReleasedDone(db, { reader: ws.id, runId: d.runIdOf(ws) })?.at ?? null;
+/** The roster's finished rule, and no `dispatch` from ANY run since: a grandparent's is filed in its own run, and here « finished » archives. */
+function doneOf(d: CongeRosterDeps, db: BusDb, ws: Workspace): number | null {
+  const done = readReleasedDone(db, { reader: ws.id, runId: d.runIdOf(ws) });
+  if (!done) return null;
+  return db.prepare("SELECT 1 FROM messages WHERE kind = 'dispatch' AND recipient = ? AND sequence > ? LIMIT 1").get(ws.id, done.sequence) ? null : done.at;
+}
 
 const activeTurn = (ws: Workspace): boolean => ws.status === 'running' || (ws.sdkPendingPrompts?.length ?? 0) > 0;
 
@@ -36,17 +40,18 @@ function waiting(d: CongeRosterDeps, db: BusDb, ws: Workspace): boolean {
   return readWaitingReaders(db, [{ reader: ws.id, runId: d.runIdOf(ws) }]).size > 0;
 }
 
+/** Every live workspace below `root`, through archived intermediates too (their children may still work). */
 function descendants(d: CongeRosterDeps, root: Workspace): Workspace[] {
   const seen = new Set([root.id]);
   const out: Workspace[] = [root];
   for (let i = 0; i < out.length; i++) {
     for (const w of d.workspaces()) {
-      if (w.parentId !== out[i].id || seen.has(w.id) || w.archived) continue;
+      if (w.parentId !== out[i].id || seen.has(w.id)) continue;
       seen.add(w.id);
       out.push(w);
     }
   }
-  return out.slice(1);
+  return out.slice(1).filter((w) => !w.archived);
 }
 
 function factsOf(d: CongeAutoDeps, db: BusDb, ws: Workspace): CongeAutoFacts {
@@ -96,7 +101,7 @@ export function finishedAwaitingConge(d: CongeRosterDeps, db: BusDb, runId: stri
     const doneAt = doneOf(d, db, ws);
     if (doneAt === null || congeAnswers(ws.conge, doneAt)) continue;
     total++;
-    if (d.runIdOf(ws) === runId) inRun++;
+    if (ws.parentId === runId) inRun++; // its launcher's run — a sub-coordinator owns another
   }
   return { total, inRun };
 }

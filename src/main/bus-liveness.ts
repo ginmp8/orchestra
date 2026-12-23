@@ -221,11 +221,11 @@ export function readReleasedDone(db: BusDb, { reader, runId }: WaitingReaderKey)
      LIMIT 1
   `);
   const own = releasedQ.get(runId, reader) as { sequence: number; at: number } | undefined;
-  if (own) return own;
   // #204: a coordinator (OPS) is keyed on the run it ANCHORS, but its own task was
   // dispatched — and closed — in the PARENT run; read its completion there too.
   const parent = (db.prepare('SELECT parent_run_id AS p FROM runs WHERE id = ? AND coordinator = ?').get(runId, reader) as { p: string | null } | undefined)?.p;
-  return (parent && (releasedQ.get(parent, reader) as { sequence: number; at: number } | undefined)) || null;
+  const up = parent ? (releasedQ.get(parent, reader) as { sequence: number; at: number } | undefined) : undefined;
+  return up && (!own || up.sequence > own.sequence) ? up : (own ?? null);
 }
 
 // ─── The switch seam (#118 owns the storage; this module only READS) ─────────
