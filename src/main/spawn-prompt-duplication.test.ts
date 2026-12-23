@@ -270,3 +270,11 @@ test('wiring: the turn-result clear keeps prompts still queued behind that turn'
     'entries for turns that have not run yet must survive the turn-end clear',
   );
 });
+
+test('wiring: narrowing the pending prompts never writes back a withdrawn one; recovery waits for the writes (#1075)', () => {
+  const code = agentSdkCode();
+  const keep = code.slice(code.indexOf('function keepOnlyPendingPrompts'));
+  assert.match(keep.slice(0, keep.indexOf('\n}\n')), /normalizePendingPrompts\(store\.getWorkspace\(wsId\)\?\.sdkPendingPrompts\)\.filter\(\(p\) => ids\.has\(p\.id\)\)/);
+  const recover = code.slice(code.indexOf('async function recoverPendingPromptsInner'));
+  assert.ok(recover.indexOf('await pendingPromptWrites.get(wsId)') < recover.indexOf('normalizePendingPrompts('), 'the read comes after the writes in flight');
+});

@@ -3517,6 +3517,7 @@ export function recoverPendingPrompts(wsId: string, history: AgentEvent[]): Prom
 }
 
 async function recoverPendingPromptsInner(wsId: string, history: AgentEvent[]): Promise<void> {
+  await pendingPromptWrites.get(wsId); // #1075: a withdrawal still being written (a thrown-away écoute turn) must not be re-sent
   const ws = store.getWorkspace(wsId);
   const pending = normalizePendingPrompts(ws?.sdkPendingPrompts);
   if (pending.length === 0) return;
@@ -4490,16 +4491,19 @@ function clearPendingPrompts(wsId: string): Promise<void> {
   return next;
 }
 
-/** Replace `ws.sdkPendingPrompts` with exactly `keep` — the partial form of
+/** Narrow `ws.sdkPendingPrompts` to the entries of `keep` — the partial form of
  *  {@link clearPendingPrompts} the #112 recovery needs. Serialized on the same
  *  chain, or a racing append would resurrect what we just resolved. */
 function keepOnlyPendingPrompts(wsId: string, keep: readonly PendingPrompt[]): Promise<void> {
   const prev = pendingPromptWrites.get(wsId) ?? Promise.resolve();
   const next = prev
     .catch(() => {})
-    .then(() =>
-      persistWorkspacePatch(wsId, { sdkPendingPrompts: keep.length ? [...keep] : undefined }),
-    )
+    .then(() => {
+      // Only ever REMOVES: `keep` is a snapshot, and writing it back resurrected a prompt withdrawn since (an écoute turn sent twice, #1075).
+      const ids = new Set(keep.map((p) => p.id));
+      const left = normalizePendingPrompts(store.getWorkspace(wsId)?.sdkPendingPrompts).filter((p) => ids.has(p.id));
+      return persistWorkspacePatch(wsId, { sdkPendingPrompts: left.length ? left : undefined });
+    })
     .catch((err) => log.warn(`agent-sdk: pending-prompt replace failed for ${wsId}`, err));
   pendingPromptWrites.set(wsId, next);
   void next.then(() => {
