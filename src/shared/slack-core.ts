@@ -102,7 +102,7 @@ export function slackEventFrom(payload: unknown, botUserId?: string): SlackEvent
 
 /** The fil lié key an event belongs to (a DM: its channel; a mention at the top of a channel: its own ts is the thread root). */
 export function eventKey(event: SlackEvent): string {
-  const threadTs = event.dm ? undefined : (event.threadTs ?? event.ts);
+  const threadTs = event.dm ? event.threadTs : (event.threadTs ?? event.ts); // a threaded DM reply is its thread's (a question thread, #1081)
   return filLieKeyOf({ team: event.team, channel: event.channel, threadTs });
 }
 
@@ -114,8 +114,8 @@ export function decideSlackEvent(event: SlackEvent, settings: SlackCoreSettings)
   if (event.user !== ownerUserId) return { kind: 'ignore', reason: 'not-owner' };
   const prompt = stripMentions(event.text);
   if (!prompt) return { kind: 'ignore', reason: 'empty' };
-  // A mention at the top of a channel opens its own thread: that message IS the thread root. A DM has no thread key at all.
-  const threadTs = event.dm ? undefined : (event.threadTs ?? event.ts);
+  // A mention at the top of a channel opens its own thread: that message IS the thread root. A top-level DM has no thread key.
+  const threadTs = event.dm ? event.threadTs : (event.threadTs ?? event.ts);
   const key = eventKey(event);
   const where = { key, channel: event.channel, ...(threadTs ? { threadTs } : {}), ts: event.ts };
   if (event.plain) return event.linked ? { kind: 'answer', ...where, text: prompt, fallbackSend: false } : { kind: 'ignore', reason: 'not-linked' };

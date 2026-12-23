@@ -55,6 +55,6 @@ test('#1079: the écoute views hear every Slack health change, and read down / c
 
 test('a turn end posts only for a fil lié workspace, deduped per event', () => {
   const routes = code('src/main/slack-routes.ts');
-  assert.match(routes, /const link = findFilLieByWorkspace\(workspaceId\);\s*if \(!link\) return;/);
+  assert.match(routes, /const linkKey = findFilLieByWorkspace\(workspaceId\)\?\.key \?\? questionKeysOfWorkspace\(workspaceId\)\[0\];\s*if \(!linkKey\) return;/);
   assert.match(routes, /lastTurn\.get\(workspaceId\) === stamp\) return;/);
 });

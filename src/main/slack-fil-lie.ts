@@ -10,6 +10,9 @@ export interface FilLie {
   workspaceId: string;
   /** Slack ts of the bot's last reply in the thread — what « new messages since » is computed from (#814/#815). */
   lastReplyTs?: string;
+  /** #1081: a thread the bot opened in the owner's direct messages to ask ONE question (the value: that request's id, so a question raised
+   *  again after a restart finds its thread). Replies reach the workspace, but it is not ITS fil lié. */
+  question?: string;
 }
 
 /** One Slack demande whose turn has not ended yet: the message whose 👀 the reply swaps, and when it arrived. */
@@ -89,7 +92,7 @@ function load(): Map<string, FilLie> {
           if (!parseFilLieKey(k) || !v || typeof v !== 'object') continue;
           const e = v as Partial<FilLie>;
           if (typeof e.workspaceId !== 'string' || !e.workspaceId) continue;
-          m.set(k, { workspaceId: e.workspaceId, ...(typeof e.lastReplyTs === 'string' && e.lastReplyTs ? { lastReplyTs: e.lastReplyTs } : {}) });
+          m.set(k, { workspaceId: e.workspaceId, ...(typeof e.lastReplyTs === 'string' && e.lastReplyTs ? { lastReplyTs: e.lastReplyTs } : {}), ...(typeof e.question === 'string' && e.question ? { question: e.question } : {}) });
         }
       }
       if (parsed?.pending && typeof parsed.pending === 'object') {
@@ -138,10 +141,10 @@ export function resolveFilLie(key: string): FilLie | undefined {
   return e ? { ...e } : undefined;
 }
 
-/** Link a thread to a workspace (a fresh link has no reply yet). */
-export function recordFilLie(key: string, workspaceId: string): void {
+/** Link a thread to a workspace (a fresh link has no reply yet). `question` (#1081): see {@link FilLie.question}. */
+export function recordFilLie(key: string, workspaceId: string, opts?: { question?: string }): void {
   if (!parseFilLieKey(key)) throw new Error('bad fil lié key');
-  load().set(key, { workspaceId });
+  load().set(key, { workspaceId, ...(opts?.question ? { question: opts.question } : {}) });
   save();
 }
 
@@ -155,7 +158,7 @@ export function setFilLieReply(key: string, ts: string): void {
 
 /** Reverse lookup: the fil lié a workspace belongs to — the host posts only for these, never for agents they spawned. */
 export function findFilLieByWorkspace(workspaceId: string): { key: string; filLie: FilLie } | undefined {
-  for (const [key, e] of load()) if (e.workspaceId === workspaceId) return { key, filLie: { ...e } };
+  for (const [key, e] of load()) if (e.workspaceId === workspaceId && !e.question) return { key, filLie: { ...e } };
   return undefined;
 }
 
@@ -164,9 +167,14 @@ export function filLieKeyOfWorkspace(workspaceId: string): string | undefined {
   return findFilLieByWorkspace(workspaceId)?.key;
 }
 
-/** #1078: every thread linked to a workspace, oldest first (the mention it was born from, then the listened threads the owner mentioned the bot in). */
+/** #1078: every fil lié of a workspace, oldest first (the mention it was born from, then the listened threads the owner mentioned the bot in). */
 export function filLieKeysOfWorkspace(workspaceId: string): string[] {
-  return [...load()].filter(([, e]) => e.workspaceId === workspaceId).map(([key]) => key);
+  return [...load()].filter(([, e]) => e.workspaceId === workspaceId && !e.question).map(([key]) => key);
+}
+
+/** #1081: the question threads of a workspace (the owner's direct messages), oldest first. */
+export function questionKeysOfWorkspace(workspaceId: string): string[] {
+  return [...load()].filter(([, e]) => e.workspaceId === workspaceId && e.question).map(([key]) => key);
 }
 
 export function filLieWorkspaceIds(): Set<string> {

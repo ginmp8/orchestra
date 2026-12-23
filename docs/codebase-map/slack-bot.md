@@ -9,6 +9,17 @@ BEFORE a 👀 or a call to main, and main re-checks `body.user` on every `/slack
 no configured owner ⇒ everything ignored; a channel `message` is never a demande (the mention arrives as `app_mention` — acting on both would run it twice); it is only offered to the open écoutes (§ Écoute Slack).
 A colleague's mention or DM is ignored in silence (#1078: the automatic refusal is gone — 👀 means an écoute took the message, nothing means nobody did).
 
+## A listening agent asks the owner (#1081)
+
+A workspace with an open écoute and NO fil lié posts each question (`AskUserQuestion`, and a parked permission) as the root of a new thread in the owner's direct messages with the bot: `*<space name>* — :question: …`, options included. Orchestra shows it as before; the first answer wins.
+
+- **Where a question goes** (`routes.questionKey` then `routes.openOwnerThread`, asked by `slack-question.ts`): a fil lié ⇒ there only (as before); else listening ⇒ a new owner thread; else Orchestra only. A later question never reuses a thread.
+- **Never where a colleague reads:** Slack op `post-owner-thread` (`bot.ts`) posts to the owner's MEMBER ID (Slack opens the bot's own direct message); main refuses a returned channel that is not `D…`. No configured owner or bot off ⇒ nothing.
+- **The link:** `recordFilLie(key, ws, {question: true})`. Replies reach the workspace through the ordinary fil lié path (`/slack/answer`: pending question first, else a demande whose reply is posted in that thread). It is NOT the workspace's fil lié: `filLieKeysOfWorkspace` / `findFilLieByWorkspace` leave it out; `questionKeysOfWorkspace` lists it. `orchestra slack reply` without `--to` goes to a question thread only during that thread's demande turn (never to a colleague-readable fil lié); `--to` may name it.
+- **Answered in Orchestra** ⇒ `update-message` appends « Répondu dans Orchestra » under the question (`markAnswered`). A later option-shaped reply within 5 min gets the « already answered » note.
+- **Across a restart:** the entry keeps the request id (`question: <requestId>`), so the request raised again reuses its thread (tests `slack-owner-thread.test.ts`). **Not covered:** a Slack process that dies after the post and before answering leaves a thread linked to nothing.
+- Tests: `slack-owner-question-criteria.test.ts` (rig `slack-owner-question.real-host.rig.ts`: real CLI, host, Slack process, fake Slack, `canUseTool`; only `query` faked), mutants M58–M61 of `slack-bot-mutants`.
+
 ## Talking where an écoute listens (#1078)
 
 - **Where an agent may write** — `src/shared/slack-place.ts` (`resolveSlackPlace` / `slackPlaceAllowed` / `parseSlackLink`): its fil lié(s) and the places its OPEN écoutes cover, nothing else, checked in `routes.postFromAgent` / `editFromAgent` BEFORE the Slack process is asked. A `D…` channel is writable only as a fil lié (never a colleague's DM). `orchestra slack reply [--to <place>]` / `edit <ts> "<text>" [--to <place>]`: `<place>` = a Slack message link, an écoute id (listened thread), or `<écoute id>:<thread ts>` (listened channel — the post always goes in a thread). No `--to` = THE fil lié (exactly one). Edit finds the place from the recorded post (`agentPostedKeys`), and refuses once the écoute is closed.

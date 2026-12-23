@@ -13,6 +13,8 @@ export interface FakeSlackCall {
   body: Record<string, unknown>;
   /** Which token authorised the call (`bot` | `app` | `none` | `wrong`). */
   as: 'bot' | 'app' | 'none' | 'wrong';
+  /** The ts Slack gave a `chat.postMessage`. */
+  ts?: string;
   /** When it arrived (ms): a test reads how long the client waited after a 429. */
   at: number;
 }
@@ -52,7 +54,7 @@ export interface FakeSlack {
   setUsers: (users: { id: string; name?: string; real_name?: string; deleted?: boolean; profile?: { display_name?: string; real_name?: string; bot_id?: string } }[]) => void;
   /** #1075: make `conversations.replies` / `.history` of a channel fail with Slack's code (`not_in_channel` = the bot is not there). */
   setChannelError: (channel: string, error: string | null) => void;
-  dm: (m: { user: string; channel: string; text: string; ts: string; team?: string }) => unknown;
+  dm: (m: { user: string; channel: string; text: string; ts: string; threadTs?: string; team?: string }) => unknown;
   /** #1075: Slack unreachable — sockets dropped and `apps.connections.open` refused until `false`. */
   setDown: (down: boolean) => void;
   /** Slack asks the client to reconnect. */
@@ -141,7 +143,12 @@ export async function startFakeSlack(tokens: { bot: string; app: string }): Prom
         return reply({ ok: true, channel: { id: body.channel } });
       }
       if (method === 'chat.update') return reply(body.channel && body.ts && body.text ? { ok: true, channel: body.channel, ts: body.ts, text: body.text } : { ok: false, error: 'invalid_arguments' });
-      if (method === 'chat.postMessage') return reply({ ok: true, channel: body.channel, ts: `${nextTs++}.000100` });
+      // Like Slack: a post to a member id lands in the app's direct message with them, and answers that `D…` channel.
+      if (method === 'chat.postMessage') {
+        const ts = `${nextTs++}.000100`;
+        calls[calls.length - 1].ts = ts; // what `posts()` answers: a test replies in that thread
+        return reply({ ok: true, channel: /^[UW]/.test(String(body.channel)) ? `D${String(body.channel).slice(1)}` : body.channel, ts });
+      }
       if (method === 'conversations.replies' || method === 'conversations.history') {
         if (!body.channel) return reply({ ok: false, error: 'invalid_arguments', response_metadata: { messages: ['[ERROR] missing required field: channel'] } });
         if (method === 'conversations.replies' && !body.ts) return reply({ ok: false, error: 'invalid_arguments', response_metadata: { messages: ['[ERROR] missing required field: ts'] } });
@@ -192,7 +199,7 @@ export async function startFakeSlack(tokens: { bot: string; app: string }): Prom
     apiBase: `http://127.0.0.1:${port}/api`,
     setChannelName: (channel, name) => void channelNames.set(channel, name),
     calls,
-    posts: () => calls.filter((c) => c.method === 'chat.postMessage').map((c) => ({ channel: String(c.body.channel), ...(c.body.thread_ts ? { thread_ts: String(c.body.thread_ts) } : {}), text: String(c.body.text), ts: '' })),
+    posts: () => calls.filter((c) => c.method === 'chat.postMessage').map((c) => ({ channel: String(c.body.channel), ...(c.body.thread_ts ? { thread_ts: String(c.body.thread_ts) } : {}), text: String(c.body.text), ts: c.ts ?? '' })),
     reactionsOn: (channel, ts) => {
       const on: string[] = [];
       for (const c of calls) {
@@ -216,7 +223,7 @@ export async function startFakeSlack(tokens: { bot: string; app: string }): Prom
     setBots: (list) => void (bots = list),
     setUsers: (list) => void (users = list),
     setChannelError: (channel, error) => void (error ? channelErrors.set(channel, error) : channelErrors.delete(channel)),
-    dm: (m) => event('message', m.team ?? 'T0TEAM', { user: m.user, channel: m.channel, channel_type: 'im', text: m.text, ts: m.ts }),
+    dm: (m) => event('message', m.team ?? 'T0TEAM', { user: m.user, channel: m.channel, channel_type: 'im', text: m.text, ts: m.ts, ...(m.threadTs ? { thread_ts: m.threadTs } : {}) }),
     setDown(next) {
       down = next;
       if (next) for (const s of sockets) s.terminate();

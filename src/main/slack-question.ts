@@ -5,7 +5,7 @@
 // `filLieKeyOf`. Electron-free: every effect is a port, so the fake-Slack tests drive the real bridge.
 import { ASK_USER_QUESTION } from '../shared/ask-user-question.ts';
 import { parseAskUserQuestion, type AskQuestion } from '../shared/ask-user-question.ts';
-import { formatSlackAnswerHint, formatSlackPermission, formatSlackQuestion, parseSlackAnswer, parseSlackPermission, SLACK_ALREADY_ANSWERED_NOTE } from '../shared/slack-question.ts';
+import { formatSlackAnswerHint, formatSlackPermission, formatSlackQuestion, parseSlackAnswer, parseSlackPermission, SLACK_ALREADY_ANSWERED_NOTE, type SlackAnswerWhere } from '../shared/slack-question.ts';
 import type { AgentEvent } from '../shared/types.ts';
 
 /** An owner's thread message offered to a pending question (`/slack/answer`, after the route's owner gate; main re-checks `user` in `ownerAllows`). */
@@ -40,6 +40,10 @@ export interface SlackAnswerResult {
 export interface SlackQuestionPorts {
   /** `filLieKey` of the fil lié whose workspace is `wsId` — undefined for any other workspace (an agent it spawned never posts, c3). */
   filLieKeyOf(wsId: string): string | undefined;
+  /** #1081: a LISTENING workspace with no fil lié asks in a new thread of the owner's direct messages; undefined = it does not (Orchestra only). */
+  openOwnerThread?(wsId: string, requestId: string, body: string): Promise<OwnerThread> | undefined;
+  /** #1081: the question of an owner thread was answered in Orchestra: say so on the question itself. */
+  markAnswered?(thread: OwnerThread): void;
   /** Post `text` in the fil lié's thread. */
   postInThread(key: string, text: string): Promise<unknown>;
   /** The owner check — true ONLY when `decideSlackEvent` classifies this event as the owner's (c1). */
@@ -52,6 +56,14 @@ export interface SlackQuestionPorts {
   log?(line: string): void;
 }
 
+/** #1081: the thread the bot opened for one question: its fil lié key and the root message as posted. */
+export interface OwnerThread {
+  key: string;
+  channel: string;
+  ts: string;
+  text: string;
+}
+
 /** How long after a question settled an option-shaped owner reply in the thread is still read as ITS late answer. */
 export const SETTLED_GRACE_MS = 5 * 60_000;
 
@@ -61,10 +73,16 @@ interface PendingQuestion {
   questions: AskQuestion[];
   /** #458: a tool permission (no questions): answered `oui` / `non`. */
   permission?: boolean;
+  /** #1081: the owner thread opened for it (absent: posted in a fil lié). */
+  thread?: OwnerThread;
+  /** The answer being applied comes from Slack: the question needs no « answered in Orchestra » mark. */
+  fromSlack?: boolean;
 }
 interface SettledQuestion {
   questions: AskQuestion[];
   at: number;
+  /** #1081: a permission asked in an owner thread — its late `oui` must not reach the agent as a new message. */
+  permission?: boolean;
 }
 
 export function createSlackQuestionBridge(ports: SlackQuestionPorts) {
@@ -74,6 +92,8 @@ export function createSlackQuestionBridge(ports: SlackQuestionPorts) {
   const seen = new Set<string>();
   /** requestId → the key it was posted under: a settle is forgotten by what was stored, not by a fresh `filLieKeyOf` lookup. */
   const keyOfRequest = new Map<string, string>();
+  /** #1081: requests whose owner thread is being opened: `settled` = answered in Orchestra before Slack answered. */
+  const opening = new Map<string, { settled: boolean }>();
   const SEEN_MAX = 500;
 
   const drop = (key: string, requestId: string): PendingQuestion | undefined => {
@@ -87,36 +107,71 @@ export function createSlackQuestionBridge(ports: SlackQuestionPorts) {
     return hit;
   };
 
-  /** Feed every agent event of every workspace (`tapAnswerableEvents`): posts a fil lié's new question once, forgets a settled one. */
+  const remember = (requestId: string): void => {
+    seen.add(requestId);
+    if (seen.size > SEEN_MAX) seen.delete(seen.values().next().value as string);
+  };
+
+  /** Post a new question where its workspace asks: its fil lié, else (#1081, listening) a new owner thread, else nowhere. */
+  function ask(wsId: string, requestId: string, questions: AskQuestion[], permission: boolean, body: (where: SlackAnswerWhere) => string): void {
+    const entry: PendingQuestion = { requestId, wsId, questions, ...(permission ? { permission: true } : {}) };
+    const failed = (e: unknown): void => ports.log?.(`slack ${permission ? 'permission' : 'question'} post failed: ${e instanceof Error ? e.message : String(e)}`);
+    const add = (key: string): void => {
+      keyOfRequest.set(requestId, key);
+      pending.set(key, [...(pending.get(key) ?? []), entry]);
+    };
+    const key = ports.filLieKeyOf(wsId);
+    if (key) {
+      remember(requestId);
+      add(key);
+      ports.postInThread(key, body('ici')).catch(failed);
+      return;
+    }
+    const thread = ports.openOwnerThread?.(wsId, requestId, body('dans ce fil'));
+    if (!thread) return;
+    remember(requestId);
+    const state = { settled: false };
+    opening.set(requestId, state);
+    thread.then(
+      (t) => {
+        opening.delete(requestId);
+        entry.thread = t;
+        if (!state.settled) return add(t.key);
+        settled.set(t.key, { questions, at: ports.now(), permission });
+        ports.markAnswered?.(t);
+      },
+      (e) => {
+        opening.delete(requestId);
+        seen.delete(requestId); // still parked: the next Slack connection offers it again
+        failed(e);
+      },
+    );
+  }
+
+  /** Feed every agent event of every workspace (`tapAnswerableEvents`): posts a new question once, forgets a settled one. */
   function onAgentEvent(wsId: string, event: AgentEvent): void {
     if (event.type === 'permission-request' && event.name !== ASK_USER_QUESTION && ports.answerPermission) {
-      const key = ports.filLieKeyOf(wsId);
-      if (!key || seen.has(event.requestId)) return;
-      seen.add(event.requestId);
-      if (seen.size > SEEN_MAX) seen.delete(seen.values().next().value as string);
-      keyOfRequest.set(event.requestId, key);
-      pending.set(key, [...(pending.get(key) ?? []), { requestId: event.requestId, wsId, questions: [], permission: true }]);
-      ports.postInThread(key, formatSlackPermission(event.title ?? event.name)).catch((e) => ports.log?.(`slack permission post failed: ${e instanceof Error ? e.message : String(e)}`));
+      if (seen.has(event.requestId)) return;
+      ask(wsId, event.requestId, [], true, (where) => formatSlackPermission(event.title ?? event.name, where));
       return;
     }
     if (event.type === 'permission-request' && event.name === ASK_USER_QUESTION) {
-      const key = ports.filLieKeyOf(wsId);
-      if (!key || seen.has(event.requestId)) return;
+      if (seen.has(event.requestId)) return;
       const parsed = parseAskUserQuestion(ASK_USER_QUESTION, event.input);
       if (!parsed) return;
-      seen.add(event.requestId);
-      if (seen.size > SEEN_MAX) seen.delete(seen.values().next().value as string);
-      keyOfRequest.set(event.requestId, key);
-      pending.set(key, [...(pending.get(key) ?? []), { requestId: event.requestId, wsId, questions: parsed.questions }]);
-      ports.postInThread(key, formatSlackQuestion(parsed.questions)).catch((e) => ports.log?.(`slack question post failed: ${e instanceof Error ? e.message : String(e)}`));
+      ask(wsId, event.requestId, parsed.questions, false, (where) => formatSlackQuestion(parsed.questions, where));
       return;
     }
     if (event.type === 'answerable-resolved' && event.kind === 'permission') {
+      const state = opening.get(event.requestId);
+      if (state) state.settled = true;
       const key = keyOfRequest.get(event.requestId);
       if (!key) return;
       keyOfRequest.delete(event.requestId);
       const gone = drop(key, event.requestId);
-      if (gone) settled.set(key, { questions: gone.questions, at: ports.now() });
+      if (!gone) return;
+      settled.set(key, { questions: gone.questions, at: ports.now(), permission: !!(gone.permission && gone.thread) });
+      if (gone.thread && !gone.fromSlack) ports.markAnswered?.(gone.thread);
     }
   }
 
@@ -135,6 +190,7 @@ export function createSlackQuestionBridge(ports: SlackQuestionPorts) {
           ports.postInThread(op.key, formatSlackAnswerHint('réponds `oui` ou `non`')).catch(() => {});
           return { ok: true, handled: true, outcome: 'unclear' };
         }
+        head.fromSlack = true; // the resolution event fires inside the call
         const done = ports.answerPermission!(head.wsId, head.requestId, verdict);
         if (done.ok) return { ok: true, handled: true, outcome: 'answered' };
         drop(op.key, head.requestId);
@@ -148,6 +204,7 @@ export function createSlackQuestionBridge(ports: SlackQuestionPorts) {
         ports.postInThread(op.key, formatSlackAnswerHint(parsed.hint)).catch(() => {});
         return { ok: true, handled: true, outcome: 'unclear' };
       }
+      head.fromSlack = true;
       const applied = ports.answer(head.wsId, head.requestId, parsed.answers);
       if (applied.ok) return { ok: true, handled: true, outcome: 'answered' }; // the SDK's `answerable-resolved` moves it to `settled`
       drop(op.key, head.requestId);
@@ -158,7 +215,8 @@ export function createSlackQuestionBridge(ports: SlackQuestionPorts) {
     const late = settled.get(op.key);
     if (late && ports.now() - late.at <= SETTLED_GRACE_MS) {
       const r = parseSlackAnswer(late.questions, op.text);
-      if (r.kind === 'answer' && r.fromOptions) {
+      const verdict = late.permission ? parseSlackPermission(op.text) : 'empty';
+      if (verdict === 'allow' || verdict === 'deny' || (r.kind === 'answer' && r.fromOptions)) {
         settled.delete(op.key);
         // Never silent: a real demande that looked like an option can be sent again.
         ports.postInThread(op.key, SLACK_ALREADY_ANSWERED_NOTE).catch(() => {});
