@@ -1224,9 +1224,9 @@ async function main(rawArgv: string[]): Promise<void> {
   if (routed.route === 'noun-help') {
     const page = renderDispatchNounHelp(routed.noun, DISPATCH_TABLES);
     if (page) {
-      process.stdout.write(page);
-      // A noun that is also a hand-written command (`slack`) keeps that command's own help.
-      if (DISPATCH_TABLES.legacyCommands?.has(routed.noun)) process.stdout.write(`\n${commandHelp(routed.noun) ?? ''}`);
+      // A noun that is also a hand-written command (`slack`) keeps that command's own help, first: `<cmd> --help` starts with its usage.
+      const own = DISPATCH_TABLES.legacyCommands?.has(routed.noun) ? commandHelp(routed.noun) : undefined;
+      process.stdout.write(own ? `${own}\n${page}` : page);
       return;
     }
   }
