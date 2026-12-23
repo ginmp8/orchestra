@@ -177,7 +177,7 @@ An awaited person who answers the owner in a direct message wakes the agent too.
 - **Secret:** keyring only (Settings, `orchestra settings set slack.user-token --stdin`); the wizard shows where to paste it and writes nothing.
 - **Never posted there:** `slack-place.ts` refuses a `D` channel; the catch-up sends 👀 only for non-private messages; the standing rules say not to repeat a private message in a thread.
 - **The owner's own messages to a colleague** start nothing because a demande needs the bot's own conversation (#1080); enable `message.im` « on behalf of users » in the Slack app only AFTER the release that contains #1082.
-- **Not read again:** a reply inside a thread of a direct conversation that was sent during a gap (`readPrivateSince` reads top-level history).
+- **Catch-up bound:** `readPrivateSince` reads the history since the floor plus the threads answered during the gap under the 200 messages before it; a reply under an older message is not read again.
 - **Tests:** `src/main/slack-ecoute-private-criteria.test.ts` (rig `slack-ecoute-private.real-host.rig.ts`), the must-fail arms in `slack-bot.test.ts` (mutants `private-non-awaited-sent`, `private-user-token-posts`).
 
 ## Écoutes Slack: seeing and stopping them (#1079, spec #1072, prototype verdict D — branch `prototype/slack-ecoute`)

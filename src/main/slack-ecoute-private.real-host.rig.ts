@@ -78,7 +78,7 @@ const DM_ALICE = 'D0ALICE001';
 const DM_BOB = 'D0BOB00001';
 const DM_STRANGER = 'D0OTHER001';
 const DM_BOT = 'D0OWNBOT01';
-const READS = ['auth.test', 'conversations.history', 'conversations.list'];
+const READS = ['auth.test', 'conversations.history', 'conversations.list', 'conversations.replies'];
 
 // ---------- the fake SDK ----------
 
@@ -383,8 +383,12 @@ test('7. the catch-up after a disconnection covers these conversations', async (
   const e = await open(w, ALICE);
   fake.setDown(true);
   await until(() => host.slackBotView().health.state !== 'connected', 'the disconnection');
+  const asked = now(); // the owner's question, before the gap, answered in its thread during it
+  const answer = now();
   fake.setThread(DM_ALICE, [
     { ts: before, user: ALICE, text: 'MARKER-BEFORE-OPENING' },
+    { ts: asked, thread_ts: asked, reply_count: 1, latest_reply: answer, user: OWNER, text: 'MARKER-OWNER-QUESTION' },
+    { ts: answer, thread_ts: asked, user: ALICE, text: 'answered in the thread' },
     { ts: now(), user: ALICE, text: 'missed while away' },
     { ts: now(), user: OWNER, text: 'MARKER-OWNER-LINE' },
   ]);
@@ -393,8 +397,9 @@ test('7. the catch-up after a disconnection covers these conversations', async (
   fake.setDown(false);
   await until(() => turnsOf(w).length === 1, 'the catch-up wake', 40_000);
   assert.match(turnsOf(w)[0].text, /private conversation[\s\S]*missed while away/);
+  assert.match(turnsOf(w)[0].text, /answered in the thread/);
   assert.doesNotMatch(turnsOf(w)[0].text, /MARKER-/);
-  for (const marker of ['MARKER-BEFORE-OPENING', 'MARKER-OWNER-LINE', 'MARKER-STRANGER-MISSED']) assert.deepEqual(tapped().split('\n').filter((l) => l.startsWith('MAIN') && l.includes(marker)).map((l) => l.slice(0, 600)), [], marker);
+  for (const marker of ['MARKER-BEFORE-OPENING', 'MARKER-OWNER-QUESTION', 'MARKER-OWNER-LINE', 'MARKER-STRANGER-MISSED']) assert.deepEqual(tapped().split('\n').filter((l) => l.startsWith('MAIN') && l.includes(marker)).map((l) => l.slice(0, 600)), [], marker);
   assert.ok(!userCalls().some((c) => c.method === 'conversations.history' && c.body.channel === DM_STRANGER), 'a conversation with nobody awaited is not read');
   assert.deepEqual(writesInPrivate(from), []);
   // A second reconnection reads again and wakes nobody.

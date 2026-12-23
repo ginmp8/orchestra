@@ -30,6 +30,7 @@ export const SLACK_METHOD_SCOPES: Readonly<Record<string, readonly string[]>> = 
 export const SLACK_USER_METHOD_SCOPES: Readonly<Record<string, readonly string[]>> = {
   'conversations.list': ['im:read'],
   'conversations.history': ['im:history'],
+  'conversations.replies': ['im:history'],
   'auth.test': [],
 };
 
