@@ -622,6 +622,11 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   The authoritative surface is `QueueTray.tsx`, docked INSIDE `.av-composer`
   above the input (the transcript scrolls, so ghost bubbles there scroll out of
   reach exactly when you want to cancel one — measured on the UI prototype).
+  One LINE per prompt: `digestQueuedPrompt` (`src/shared/queued-prompt-digest.ts`) strips the text written
+  for the agent (Slack wrapper, wake order, peer header) and names the source (Slack / Fleet / Agent /
+  Auto / You); a click opens the content, `Show full prompt` the exact text. Your own prompt opens in the
+  editor. The list is capped at 40vh. `Auto` = `AgentQueuedPrompt.typedByUser === false` (absent from an older
+  daemon). Prototype with the two losing layouts: branch `prototype/queue-tray`.
   Every mutation goes through main and comes back as an `AgentQueueUpdateEvent`
   carrying the WHOLE queue (a snapshot cannot drift the way an ordered delta
   stream can under the RAF-batched queue); the fold reconciles bubbles against it

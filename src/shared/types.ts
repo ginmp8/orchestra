@@ -1678,6 +1678,8 @@ export interface AgentQueuedPrompt {
    *  as a single turn (texts joined by a blank line) instead of two. Lets the
    *  user fire off several thoughts and have the agent see them together. */
   coalesceWithNext: boolean;
+  /** Whether a person typed it (false = Orchestra or another agent). Absent from an older daemon. */
+  typedByUser?: boolean;
 }
 
 /** A local shell command run from the composer's **bash mode** (`!command`,

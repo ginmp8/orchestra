@@ -3152,59 +3152,73 @@ button.av-reasoning-head:focus-visible { outline: 2px solid var(--av-focus-borde
 
 /* ── Queue tray — prompts parked behind the in-flight turn ─────────────────
    Docked INSIDE the composer frame, above the input. It is deliberately a
-   distinct SUNKEN strip rather than more bubbles: these are not transcript
+   distinct strip rather than more bubbles: these are not transcript
    history, they are pending intent the user can still change. */
-.av-queue {
-  margin-bottom: 8px;
-  padding: 8px 10px 9px;
-  background: var(--av-surface-sunken);
-  border: 1px solid var(--av-hairline);
-  border-radius: var(--av-radius-lg, 10px);
-}
+.av-queue { margin-bottom: 8px; font-size: 12px; }
 .av-queue-head {
   display: flex; align-items: center; gap: 8px;
-  margin-bottom: 7px;
-  font-size: var(--av-fs-small);
+  padding: 0 8px 4px;
 }
 .av-queue-count { color: var(--av-text); font-weight: 620; }
 /* The turn count is the load-bearing bit — it answers "will these run as one
    turn or three?", which the raw queue length cannot. */
-.av-queue-sub { color: var(--av-text-faint); font-size: 12px; }
+.av-queue-sub { color: var(--av-text-faint); }
 .av-queue-spacer { flex: 1; }
 
-.av-queue-list { display: flex; flex-direction: column; gap: 4px; }
-
-.av-queue-row {
-  display: flex; align-items: flex-start; gap: 8px;
-  padding: 6px 8px;
+/* Capped: a long queue scrolls here, it never pushes the transcript out. */
+.av-queue-list {
+  max-height: 40vh; overflow-y: auto;
   background: var(--av-surface-raised);
   border: 1px solid var(--av-hairline);
   border-radius: 8px;
-  font-size: var(--av-fs-small);
 }
-/* A merged row visually fuses with the one below it: the flat bottom edge plus
-   the accent border reads as "these two are one turn". */
-.av-queue-row-merged {
-  border-bottom-color: var(--av-task);
-  border-bottom-left-radius: 2px;
-  border-bottom-right-radius: 2px;
-  margin-bottom: -2px;
-}
-.av-queue-num {
-  flex: none;
-  width: 17px; height: 17px; margin-top: 1px;
-  display: grid; place-items: center;
-  border-radius: 50%;
-  background: var(--av-hairline-strong);
+
+/* One line; the opened detail wraps under it. */
+.av-queue-row { display: flex; flex-wrap: wrap; align-items: center; padding-right: 4px; }
+.av-queue-row + .av-queue-row { border-top: 1px solid var(--av-hairline); }
+/* No line between two merged rows: they are one turn. */
+.av-queue-row-merged + .av-queue-row { border-top-color: transparent; }
+.av-queue-row:hover { background: var(--av-hairline-faint); }
+.av-queue-main,
+.av-queue-main:hover {
+  flex: 1; min-width: 0;
+  display: flex; align-items: center; gap: 8px;
+  padding: 5px 8px;
+  font: inherit; text-align: left;
   color: var(--av-text-dim);
-  font-size: 10px; font-family: var(--font-mono);
+  background: none; border: 0; box-shadow: none;
+  cursor: pointer;
 }
+.av-queue-main:active { transform: none; }
+.av-queue-main:focus-visible { outline: 2px solid var(--av-focus-border); outline-offset: -2px; border-radius: 8px; }
+.av-queue-glyph { flex: none; color: var(--av-text-dim); }
+.av-queue-glyph-slack { color: var(--av-thinking); }
+.av-queue-glyph-fleet { color: var(--av-warn); }
+.av-queue-glyph-agent { color: var(--av-assistant); }
+.av-queue-glyph-you { color: var(--av-user); }
+.av-queue-source { flex: none; width: 36px; }
 .av-queue-text {
   flex: 1; min-width: 0;
+  color: var(--av-text);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.av-queue-meta {
+  flex: none; max-width: 40%;
+  color: var(--av-text-faint);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.av-queue-detail {
+  flex: 0 0 100%; min-width: 0; box-sizing: border-box;
+  max-height: 180px; overflow-y: auto;
+  padding: 2px 8px 8px 30px;
   color: var(--av-text-dim);
   white-space: pre-wrap; overflow-wrap: anywhere;
-  cursor: text;
 }
+.av-queue-raw { margin: 0; font: 11px/1.5 var(--av-mono); white-space: pre-wrap; }
+.av-queue-msg { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 8px; padding: 2px 0; }
+.av-queue-msg-who { color: var(--av-text-faint); }
+.av-queue-ask { color: var(--av-text); padding: 4px 0; }
+.av-queue-btn.av-queue-full { padding: 2px 0; color: var(--av-assistant); }
 .av-queue-edit {
   flex: 1; min-width: 0;
   font: inherit; font-family: var(--font-mono); font-size: var(--av-fs-code);
@@ -3213,6 +3227,7 @@ button.av-reasoning-head:focus-visible { outline: 2px solid var(--av-focus-borde
   border: 1px solid var(--av-focus-border, var(--av-assistant));
   border-radius: 6px;
   padding: 4px 6px;
+  margin: 4px;
   resize: vertical;
 }
 .av-queue-edit:focus { outline: none; }
@@ -3230,7 +3245,7 @@ button.av-reasoning-head:focus-visible { outline: 2px solid var(--av-focus-borde
 .av-queue-btn {
   font: inherit; font-size: 12px;
   padding: 2px 7px; border-radius: 6px;
-  background: none; border: 1px solid transparent;
+  background: none; border: 1px solid transparent; box-shadow: none;
   color: var(--av-text-dim);
   cursor: pointer;
 }

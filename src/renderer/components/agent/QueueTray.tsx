@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AgentQueuedPrompt } from '../../../shared/types';
+import { digestQueuedPrompt, type QueuedPromptDigest, type QueuedPromptKind } from '../../../shared/queued-prompt-digest';
 
 /** The queue tray — prompts parked behind the in-flight turn, sitting between
  *  the transcript and the composer.
@@ -12,7 +13,10 @@ import type { AgentQueuedPrompt } from '../../../shared/types';
  *
  *  Delivery order is the list order, top-first. The header states the resulting
  *  turn count in words because "3 queued" alone doesn't say whether that's three
- *  turns or one — which is the whole point of merging. */
+ *  turns or one — which is the whole point of merging.
+ *
+ *  One line per prompt: a Slack request or a wake order carries paragraphs written
+ *  for the agent, which filled the pane. The row shows the digest; a click opens it. */
 export interface QueueTrayProps {
   queued: AgentQueuedPrompt[];
   onRemove: (id: string) => void;
@@ -76,6 +80,43 @@ export function QueueTray({
   );
 }
 
+const ICONS: Record<QueuedPromptKind, string> = {
+  slack: 'M6 2v12M10 2v12M2 6h12M2 10h12',
+  fleet: 'M8 2.5a3.5 3.5 0 0 1 3.5 3.5v3l1.2 2H3.3l1.2-2V6A3.5 3.5 0 0 1 8 2.5ZM6.8 13.5h2.4',
+  agent: 'M3 3h10v7.5H7L4 13v-2.5H3Z',
+  host: 'M8.8 2 4 9h3.4l-.6 5L12 7H8.4Z',
+  you: 'M8 8a2.7 2.7 0 1 0 0-5.4A2.7 2.7 0 0 0 8 8ZM3 13.5c.6-2.4 2.5-3.5 5-3.5s4.4 1.1 5 3.5',
+};
+
+/** An opened row that is not the user's own text: the content, then the exact prompt on demand. */
+function QueueDetail({ digest, raw }: { digest: QueuedPromptDigest; raw: string }) {
+  const [full, setFull] = useState(false);
+  return (
+    <div className="av-queue-detail">
+      {full ? (
+        <pre className="av-queue-raw">{raw}</pre>
+      ) : (
+        <>
+          {digest.thread.map((m, i) => (
+            <div className="av-queue-msg" key={i}>
+              <span className="av-queue-msg-who">
+                {m.who} {m.time}
+              </span>
+              <span>{m.text}</span>
+            </div>
+          ))}
+          <div className="av-queue-ask">{digest.title}</div>
+        </>
+      )}
+      {raw !== digest.title && (
+        <button className="av-queue-btn av-queue-full" onClick={() => setFull((f) => !f)}>
+          {full ? 'Show summary' : 'Show full prompt'}
+        </button>
+      )}
+    </div>
+  );
+}
+
 function QueueRow({
   entry,
   index,
@@ -93,6 +134,10 @@ function QueueRow({
   onMove: (id: string, dir: -1 | 1) => void;
   onCoalesce: (id: string, on: boolean) => void;
 }) {
+  const digest = useMemo(() => digestQueuedPrompt(entry.text, entry.typedByUser), [entry.text, entry.typedByUser]);
+  // Your own text opens straight in the editor; anything else opens read-only (Edit still edits the whole prompt).
+  const own = digest.kind === 'you';
+  const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(entry.text);
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -127,9 +172,6 @@ function QueueRow({
       className={`av-queue-row${entry.coalesceWithNext ? ' av-queue-row-merged' : ''}`}
       data-queue-index={index}
     >
-      <span className="av-queue-num" aria-hidden>
-        {index + 1}
-      </span>
       {editing ? (
         <textarea
           ref={ref}
@@ -156,13 +198,31 @@ function QueueRow({
           aria-label={`Edit queued message ${index + 1}`}
         />
       ) : (
-        <div
-          className="av-queue-text"
-          onDoubleClick={() => setEditing(true)}
-          title="Double-click to edit"
+        <button
+          type="button"
+          className="av-queue-main"
+          aria-expanded={own ? undefined : open}
+          onClick={() => (own ? setEditing(true) : setOpen((o) => !o))}
+          title={own ? 'Click to edit' : open ? 'Close' : 'Click to read'}
         >
-          {entry.text}
-        </div>
+          <svg
+            className={`av-queue-glyph av-queue-glyph-${digest.kind}`}
+            width="14"
+            height="14"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden
+          >
+            <path d={ICONS[digest.kind]} />
+          </svg>
+          <span className="av-queue-source">{digest.source}</span>
+          <span className="av-queue-text">{digest.title}</span>
+          {digest.meta && <span className="av-queue-meta">{digest.meta}</span>}
+        </button>
       )}
       <div className="av-queue-actions">
         <button
@@ -215,6 +275,7 @@ function QueueRow({
           ✕
         </button>
       </div>
+      {open && !editing && <QueueDetail digest={digest} raw={entry.text} />}
     </div>
   );
 }

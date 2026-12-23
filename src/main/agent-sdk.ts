@@ -2748,6 +2748,7 @@ function emitQueueUpdate(session: Session): void {
         id: m.uuid ?? '',
         text: queueEntryText(m),
         coalesceWithNext: !!m.uuid && session.coalesce.has(m.uuid),
+        typedByUser: !!m.uuid && session.humanTurns.has(m.uuid),
       })),
     }),
   );
