@@ -125,7 +125,7 @@ Scripts and the Claude Code events they fire on:
   `&& bash "$f" || true`, which turned the exit 2 into 0 so the deny never reached the CLI
   (#446; pinned by `src/main/role-guard-wiring.test.ts`, which runs the command read from
   `workspaces.ts` and its `|| true` twin).
-- **`subagent-model-guard.sh`** (#728) — PreToolUse on `Agent|Task`, written/wired ONLY for a member of a run the loop leads (`subagentModelWiring`, `src/shared/subagent-model-guard.ts`; installed command like the role guard's: no `|| true`): denies a subagent `model` other than `.orchestra/subagent-model` and journals it; details in `git.md` (#728).
+- **`subagent-model-guard.sh`** (#728) — PreToolUse on `Agent|Task`, written/wired ONLY for a member of a run the loop leads (`subagentModelWiring`, `src/shared/subagent-model-guard.ts`; installed command like the role guard's: no `|| true`): denies a `tool_input.model` naming another model than `.orchestra/subagent-model` and journals it (the payload's top-level `model` is the session's, never the parameter); details in `git.md` (#728).
 - **`role-guard.sh`** (#468, verified-fanout v2 lever 4) — PreToolUse, matcher
   `Bash|Edit|MultiEdit|Write|NotebookEdit|AskUserQuestion` (`ROLE_GUARD_MATCHER`). Script GENERATED in
   `src/shared/role-guard.ts` (`buildRoleGuardScript()` from `roleSpec()` of `fleet-roles.ts` #465, so
