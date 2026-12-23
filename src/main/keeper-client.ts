@@ -672,10 +672,14 @@ export async function probeKeeper(wsId: string): Promise<KeeperProbe | null> {
 const keeperOps = new Map<string, Promise<void>>();
 
 /** Workspaces whose delete has begun: no keeper is launched or attached for them (a wake racing the
- *  delete — A3 review F4 — would otherwise orphan a keeper/CLI). Ids are unique, so never cleared. */
+ *  delete — A3 review F4 — would otherwise orphan a keeper/CLI). Ids are unique, so only an ABORTED delete (#352) clears one. */
 const deletedWorkspaces = new Set<string>();
 export function forbidKeeperLaunch(wsId: string): void {
   deletedWorkspaces.add(wsId);
+}
+/** #352: a delete that was ABORTED (the workspace stays) lifts its own ban. */
+export function allowKeeperLaunch(wsId: string): void {
+  deletedWorkspaces.delete(wsId);
 }
 
 /** Run `op` in the workspace's keeper queue (launches, kills and — #327 — the scope stop never interleave). `op` must not itself call killKeeper or start a keeper: it would wait on itself. */

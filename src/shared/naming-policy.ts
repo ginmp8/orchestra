@@ -40,6 +40,11 @@ export function nudgeActive(ws: NamingFields): boolean {
   return !ws.branchManuallySet && !ws.namedByParent && !ws.spawnRole && (ws.autoRenameCount ?? 0) < MAX_AUTO_RENAMES;
 }
 
+/** #352: an agent spawned it — it carries the namer's pin or the frozen role (never `parentId`: a human can attach). */
+export function spawnedByAgent(ws: Pick<NamingFields, 'namedByParent' | 'spawnRole'>): boolean {
+  return !!(ws.namedByParent || ws.spawnRole);
+}
+
 /** Naming fields of a freshly created workspace: `{ branchManuallySet: false }`, plus `namedByParent: namedBy` when
  *  an agent named it at spawn (#382). `createWorkspace` spreads this — no inline `branchManuallySet: false` stays. */
 export function initialNaming(opts?: { namedBy?: string; spawnName?: string }): Pick<Workspace, 'branchManuallySet' | 'namedByParent' | 'spawnRole'> {

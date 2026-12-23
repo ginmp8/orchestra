@@ -38,6 +38,7 @@ import { startPauseTrap, stopPauseTrap } from './pause-trap';
 import { buildPauseTrapDeps, makeTurnStartObserver } from './pause-trap-host';
 import { startEventsSpool, stopEventsSpool } from './events-spool';
 import { setVeilleReliquatPort, startHibernationSweeper, stopHibernationSweeper } from './hibernation.ts';
+import { startWorkspaceCleanup, stopWorkspaceCleanup } from './workspace-cleanup.ts';
 import { productionVeilleReliquatPort } from './veille-reliquats-host.ts';
 import { startLoopScan, stopLoopScan } from './loop-scan';
 import { startUsagePolling, stopUsagePolling } from './usage';
@@ -393,6 +394,8 @@ export async function startHostServices(): Promise<void> {
   // Veille and Reliquats (#326): an idle member with live Reliquats waits the Reliquat delay (Garde mémoire setting), then its Veille stops + lists them. Registered BEFORE the first sweep.
   setVeilleReliquatPort(productionVeilleReliquatPort());
   startHibernationSweeper();
+  // #352: delete archived, agent-spawned workspaces older than the delay when nothing would be lost (first pass after 5 min, then hourly).
+  startWorkspaceCleanup();
 }
 
 /** One-shot sweeps of host state, before a renderer fetches the list. Best-effort — never blocks startup. */
@@ -497,6 +500,7 @@ export function stopHostServices(): void {
   stopMemoryPause();
   stopMemoryGuard();
   stopHibernationSweeper();
+  stopWorkspaceCleanup();
   closeAllSandboxConnections();
   // Before closeBus(): the sweep reads the bus connection, so stopping it after
   // the close would leave a timer able to fire against a closed handle.
