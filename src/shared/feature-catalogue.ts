@@ -1,4 +1,4 @@
-// #1045 (spec #1044) — the ONE list of Orchestra's 55 features and of the parts (host / frontend methods, CLI verbs, phone and Slack operations) that make each one.
+// #1045 (spec #1044) — the ONE list of Orchestra's 56 features and of the parts (host / frontend methods, CLI verbs, phone and Slack operations) that make each one.
 // `act` = a deliberate use, counted; `background` = never counted (a method that serves both a gesture and a refresh is background); `plumbing` = no feature, left out of the report.
 // feature-catalogue.test.ts fails when a method, a verb or an operation belongs to none. See docs/codebase-map/feature-report.md.
 
@@ -45,15 +45,15 @@ const partsOf = (act: Parts, background: Parts): FeaturePart[] =>
   );
 
 const groupOf = (n: number): Feature['group'] =>
-  n <= 8 ? 'Workspaces' : n <= 21 ? 'Conversation' : n <= 27 ? 'Code' : n <= 33 ? 'Fleet' : n <= 44 ? 'Services' : n <= 51 ? 'Mécanismes' : 'Filets de sécurité';
+  n === 56 ? 'Services' : n <= 8 ? 'Workspaces' : n <= 21 ? 'Conversation' : n <= 27 ? 'Code' : n <= 33 ? 'Fleet' : n <= 44 ? 'Services' : n <= 51 ? 'Mécanismes' : 'Filets de sécurité';
 
 /** `n` = the spec's number (#1044), which also gives the group. */
 const feature = (n: number, id: string, name: string, act: Parts = {}, background: Parts = {}): Feature => ({
   id,
   name,
   group: groupOf(n),
-  mechanism: n >= 45,
-  safetyNet: n >= 52,
+  mechanism: n >= 45 && n <= 55,
+  safetyNet: n >= 52 && n <= 55,
   parts: partsOf(act, background),
 });
 
@@ -167,6 +167,8 @@ export const FEATURE_CATALOGUE: readonly Feature[] = [
   feature(44, 'claude-code-update', 'Claude Code update',
     { host: 'runClaudeCodeUpdate ackClaudeCodeUpdate', cli: 'app claude-update, app claude-update-run, app claude-update-ack, watch claude-code-update' },
     { host: 'claudeCodeUpdateState' }),
+  // #1075: added after the spec's 55 — an opening is its use; a failed wake is recorded on `/slack/ecoute`.
+  feature(56, 'slack-listen', 'Écoute Slack', { cli: 'slack open' }, { cli: 'slack list, slack close', slack: '/slack/ecoute' }),
   // ── Mécanismes: firings and effects, never an emploi — every part here is background
   feature(45, 'veille', 'Veille'),
   feature(46, 'reveil', 'Réveil'),

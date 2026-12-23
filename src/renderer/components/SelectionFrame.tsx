@@ -29,7 +29,7 @@ export function SelectionFrame({ selectionKey }: { selectionKey: string | null }
   });
 
   const measure = (list: HTMLElement, frame: HTMLElement): Rect | null => {
-    const tree = [...list.querySelectorAll<HTMLElement>('.ws-item.ws-in-selected-tree:not(.ws-folded)')];
+    const tree = [...list.querySelectorAll<HTMLElement>('.ws-in-selected-tree:not(.ws-folded)')];
     const target = tree.length ? tree : [...list.querySelectorAll<HTMLElement>('.ws-item.active:not(.ws-folded)')];
     if (!target.length) return null;
     const lr = list.getBoundingClientRect();
@@ -114,7 +114,12 @@ export function SelectionFrame({ selectionKey }: { selectionKey: string | null }
     list.addEventListener('transitionrun', onT);
     const ro = new ResizeObserver(() => track(100));
     ro.observe(list);
+    // A row's note line comes and goes from its own poll, with no sidebar render: the rows below move.
+    const isNote = (n: Node) => n instanceof Element && n.classList.contains('ws-status-note');
+    const mo = new MutationObserver((ms) => { if (ms.some((m) => [...m.addedNodes, ...m.removedNodes].some(isNote))) track(100); });
+    mo.observe(list, { childList: true, subtree: true });
     return () => {
+      mo.disconnect();
       list.removeEventListener('transitionrun', onT);
       ro.disconnect();
       cancelAnimationFrame(st.current.raf);
