@@ -167,6 +167,7 @@ import { isScratchLike } from '../shared/types.ts';
 import { normalizeModelDefaults } from '../shared/model-defaults.ts';
 import { memoryGuardView, setMemoryGuardSettings } from './memory-guard-settings.ts';
 import { isBlocHtmlEnabled, setBlocHtmlEnabled } from './bloc-html-setting.ts';
+import { cleanupReport, getCleanupDelayDays, setCleanupDelayDays } from './workspace-cleanup.ts';
 import { getVagueDelays, setVagueDelays } from './vague-delays-setting.ts';
 import { getCongeDelayHours, setCongeDelayHours } from './conge-delay-setting.ts';
 import { accesMobileView, regenerateAccesMobileToken, setAccesMobileSettings } from './acces-mobile-host.ts';
@@ -423,6 +424,9 @@ export const METHOD_IPC_CHANNELS: Record<keyof ApiHandlerTable, string> = {
   setCongeDelayHours: 'settings:setCongeDelayHours',
   memoryGuard: 'settings:memoryGuard',
   setMemoryGuard: 'settings:setMemoryGuard',
+  cleanupDelayDays: 'settings:cleanupDelayDays',
+  setCleanupDelayDays: 'settings:setCleanupDelayDays',
+  workspaceCleanupReport: 'workspaces:cleanupReport',
   accesMobile: 'settings:accesMobile',
   setAccesMobile: 'settings:setAccesMobile',
   regenerateAccesMobileToken: 'settings:regenerateAccesMobileToken',
@@ -1269,6 +1273,9 @@ export const apiHandlers: ApiHandlerTable = {
   congeDelayHours: async () => getCongeDelayHours(),
   setCongeDelayHours: async (hours) => setCongeDelayHours(hours),
 
+  cleanupDelayDays: async () => getCleanupDelayDays(),
+  setCleanupDelayDays: async (days) => setCleanupDelayDays(days),
+  workspaceCleanupReport: async () => cleanupReport(),
   memoryGuard: async () => memoryGuardView(store.getMemoryGuardSettings()),
 
   // Validated, persisted, then applied HOT (the guard re-samples at once) — see memory-guard-settings.ts.

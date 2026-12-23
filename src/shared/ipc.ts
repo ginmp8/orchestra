@@ -718,6 +718,12 @@ export interface OrchestraAPI {
   blocHtmlEnabled: () => Promise<boolean>;
   /** Persist the switch; resolves with the stored value. Sessions started afterwards follow it; a running turn is untouched. */
   setBlocHtmlEnabled: (next: boolean) => Promise<boolean>;
+  /** #352: days after an agent-spawned workspace's archive before the host deletes it (if nothing would be lost). 0 = off. Default 7. */
+  cleanupDelayDays: () => Promise<number>;
+  /** Persist the delay (whole days, 0 = off). An invalid value writes nothing and resolves `{ok:false,error}`. */
+  setCleanupDelayDays: (days: number) => Promise<{ ok: true; days: number } | { ok: false; error: string }>;
+  /** #352: the dry run of the automatic delete — what would be deleted, what is kept and why. Writes nothing. */
+  workspaceCleanupReport: () => Promise<string>;
   /** The Vague endormie delays (#429): minutes before a quiet vague is declared asleep, and before the human is told after the coordinator's Relance. Defaults 10 / 15. */
   vagueDelays: () => Promise<VagueDelays>;
   /** Persist both delays (validated: whole minutes, 1 … 1440). Applies at the sweep's next pass — no restart. An invalid value writes nothing and resolves `{ok:false,error}`. */

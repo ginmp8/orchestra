@@ -31,7 +31,7 @@ const applying = new Map<string, Promise<void>>();
 const maxSequence = (db: BusDb): number => (db.prepare('SELECT COALESCE(MAX(sequence), 0) AS s FROM messages').get() as { s: number }).s;
 
 /** Was a `dispatch` sent to this worker AFTER its Congé? A copy of an older row (a re-parent forwards unread mail) is not one. */
-function dispatchedSince(db: BusDb, ws: Workspace): boolean {
+export function dispatchedSince(db: BusDb, ws: Workspace): boolean {
   const seq = ws.congeBusSeq ?? 0;
   return !!db
     .prepare(

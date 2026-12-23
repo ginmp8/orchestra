@@ -72,6 +72,7 @@ interface StoreShape {
   browserProfiles?: BrowserProfile[];
   /** Bloc HTML switch (#418, ADR 0011): the instruction at session start + rendering. Absent → ON (shared/bloc-html-setting.ts). */
   blocHtmlEnabled?: boolean;
+  cleanupDelayDays?: number;
   /** Vague endormie delays (#429), in minutes — raw, shared/vague-human.ts normalizes. Absent → 10 / 15. */
   vagueDelays?: { asleepMin?: unknown; humanMin?: unknown };
   /** #351 — hours before the host gives a forgotten Congé; 0 = off, absent → 24. Raw, shared/conge-auto.ts normalizes. */
@@ -483,6 +484,16 @@ class Store {
   }
 
   /** The Bloc HTML switch, raw (absent ⇒ undefined); callers normalize through shared/bloc-html-setting.ts. */
+  /** #352: days after the archive before the automatic delete; absent = the default. */
+  getCleanupDelayDays(): number | undefined {
+    return this.data.cleanupDelayDays;
+  }
+
+  async setCleanupDelayDays(next: number): Promise<void> {
+    this.data.cleanupDelayDays = next;
+    await this.save();
+  }
+
   getBlocHtmlEnabled(): boolean | undefined {
     return this.data.blocHtmlEnabled;
   }
