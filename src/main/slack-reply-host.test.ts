@@ -67,7 +67,7 @@ test('wiring: the hooks socket serves /slackReply through dispatchSlackReplyRequ
   assert.match(hooks, /route === '\/slackReply'[\s\S]{0,500}dispatchSlackReplyRequest\(msg\)/);
   const cli = fs.readFileSync(new URL('../cli/index.ts', import.meta.url), 'utf8');
   const verb = cli.slice(cli.indexOf("case 'slack': {"), cli.indexOf("case 'browser': {"));
-  assert.match(verb, /'\/slackReply', \{ id: ryId, key: process\.env\.ORCHESTRA_SESSION_KEY \?\? '', text \}/);
+  assert.match(verb, /'\/slackReply', \{ id: ryId, key: process\.env\.ORCHESTRA_SESSION_KEY \?\? '', text, \.\.\.\(ryTo\.value \? \{ to: ryTo\.value \} : \{\}\) \}/);
   assert.doesNotMatch(verb, /--channel|--thread|threadTs/);
   const host = fs.readFileSync(new URL('./slack-host.ts', import.meta.url), 'utf8');
   assert.match(host, /registerSlackReply\(\);/);

@@ -3885,6 +3885,12 @@ async function interruptCancellingQueued(session: Session): Promise<void> {
   await session.q.interrupt();
 }
 
+/** #1078: the turns that will end before a prompt sent NOW gets its own: the running one and those queued ahead of it. */
+export function sdkTurnsAhead(wsId: string): number {
+  const session = sessions.get(wsId);
+  return session ? (session.turnGate !== null ? 1 : 0) + session.queue.length : 0;
+}
+
 /** #1046: the human's queued prompts that Interrupt / Clear would throw away unrun — read BEFORE calling either. */
 export function sdkQueuedHumanPrompts(wsId: string): number {
   const session = sessions.get(wsId);

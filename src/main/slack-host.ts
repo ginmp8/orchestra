@@ -14,7 +14,8 @@ import { serveRpc, type RpcWire } from '../shared/acces-mobile-rpc';
 import { CLOSE_INHERITED_FDS } from '../shared/acces-mobile';
 import { projectSlackRepos } from '../shared/slack-repo';
 import { createSlackRoutes, type SlackRoutes, type SlackRoutesDeps } from './slack-routes';
-import { configureFilLie, filLieKeyOfWorkspace } from './slack-fil-lie';
+import { configureFilLie, filLieKeyOfWorkspace, pendingDemandes } from './slack-fil-lie';
+import { configureSlackEcoutes, listSlackEcoutes } from './slack-ecoute';
 import { slackThreadPrompt, threadMessagesFrom, type SlackContextDeps } from './slack-demande';
 import { setSlackReadDeps } from './slack-read-host';
 import { setSlackReplyDeps } from './slack-reply-host';
@@ -27,7 +28,7 @@ import { slackTokenVerdict } from '../shared/host-sidecars';
 import { dispatchSpawnRequest, unarchiveWorkspace } from './workspaces';
 import type { AgentEvent } from '../shared/types';
 import { noteClientsChanged } from './host-clients';
-import { sdkAnswerAskUserQuestion, sdkAnswerPermission, sdkLiveAnswerables, sdkParkedByWorkspace, sdkSend } from './agent-sdk';
+import { sdkAnswerAskUserQuestion, sdkAnswerPermission, sdkLiveAnswerables, sdkParkedByWorkspace, sdkSend, sdkTurnsAhead } from './agent-sdk';
 import {
   patchSlackBotSettings,
   redactSlackTokens,
@@ -144,7 +145,8 @@ function registerSlackRead(): void {
       const ws = store.getWorkspace(id);
       return !!ws && !ws.archived;
     },
-    filLieKeyOf: filLieKeyOfWorkspace,
+    // #1078: with several linked threads, `slack read` reads the one the current demande came from.
+    filLieKeyOf: (id) => pendingDemandes(id)[0]?.key ?? filLieKeyOfWorkspace(id),
     readThread: contextDeps.readThread,
     ownerId: () => (settings().enabled ? settings().slackUserId || undefined : undefined),
   });
@@ -164,7 +166,8 @@ function registerSlackReply(): void {
       return !!ws && !ws.archived;
     },
     filLieKeyOf: filLieKeyOfWorkspace,
-    post: (id, text) => getRoutes().postFromAgent(id, text),
+    listens: (id) => listSlackEcoutes(id).length > 0,
+    post: (id, text, to) => getRoutes().postFromAgent(id, text, to),
   });
 }
 
@@ -177,7 +180,8 @@ function registerSlackEdit(): void {
       return !!ws && !ws.archived;
     },
     filLieKeyOf: filLieKeyOfWorkspace,
-    edit: (id, ts, text) => getRoutes().editFromAgent(id, ts, text),
+    listens: (id) => listSlackEcoutes(id).length > 0,
+    edit: (id, ts, text, to) => getRoutes().editFromAgent(id, ts, text, to),
   });
 }
 
@@ -192,6 +196,7 @@ function getRoutes(): SlackRoutes {
     send: async (id, text) => {
       await sdkSend(id, text, undefined, undefined, undefined, false, false, 'human');
     },
+    turnsAhead: sdkTurnsAhead,
     workspaceState: (id) => {
       const ws = store.getWorkspace(id);
       return !ws ? 'gone' : ws.archived ? 'archived' : 'live';
@@ -341,6 +346,7 @@ export function startSlackBotHost(): void {
   registerSlackReply();
   registerSlackEdit();
   quitting = false;
+  configureSlackEcoutes(path.join(slackDir(), 'ecoutes.json'));
   void reconcile();
 }
 

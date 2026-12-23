@@ -52,24 +52,13 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
     // anywhere, 👀 included.
     let linked = false;
     if (ev.user === settings.slackUserId) {
-      const looked = (await d.rpc.call('/slack/lookup', { key: eventKey(ev) })) as { linked?: boolean };
-      linked = looked?.linked === true;
+      const looked = (await d.rpc.call('/slack/lookup', { key: eventKey(ev) })) as { linked?: boolean; listener?: boolean };
+      // #1078: a MENTION in a thread one workspace listens to is a later demande of it (main links the thread); a plain message is not.
+      linked = looked?.linked === true || (looked?.listener === true && !ev.plain && !ev.dm);
     }
     const decision = decideSlackEvent({ ...ev, linked }, settings);
     if (decision.kind === 'ignore') {
       if (decision.reason !== 'not-owner' && decision.reason !== 'not-linked') d.log(`event ignored: ${decision.reason}`);
-      return;
-    }
-    // A colleague's mention runs nothing and earns a private note (#815: only they see it); a colleague's DM gets the note
-    // as a plain reply in THEIR DM (#819): their own conversation with the bot, nobody else sees it.
-    if (decision.kind === 'ephemeral-note') {
-      if (ev.dm) {
-        const r = await d.api.call('chat.postMessage', { channel: decision.channel, text: decision.note, unfurl_links: false, unfurl_media: false });
-        if (!r.ok) d.log(`chat.postMessage (dm refusal): ${r.error ?? 'failed'}`);
-      } else {
-        const r = await d.api.call('chat.postEphemeral', { channel: decision.channel, user: decision.user, text: decision.note, ...(decision.threadTs ? { thread_ts: decision.threadTs } : {}) });
-        if (!r.ok) d.log(`chat.postEphemeral: ${r.error ?? 'failed'}`);
-      }
       return;
     }
     if (decision.kind === 'answer') {

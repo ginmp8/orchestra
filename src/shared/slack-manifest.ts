@@ -10,7 +10,6 @@ export const SLACK_METHOD_SCOPES: Readonly<Record<string, readonly string[]>> = 
   'reactions.add': ['reactions:write'],
   'reactions.remove': ['reactions:write'],
   'chat.postMessage': ['chat:write'],
-  'chat.postEphemeral': ['chat:write'],
   'chat.update': ['chat:write'],
   'conversations.history': ['channels:history', 'groups:history', 'im:history', 'mpim:history'],
   'conversations.replies': ['channels:history', 'groups:history', 'im:history', 'mpim:history'],

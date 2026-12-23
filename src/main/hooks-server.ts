@@ -67,6 +67,7 @@ import { dispatchIdentityRequest } from './session-identity-host.ts';
 import { dispatchSlackReadRequest } from './slack-read-host.ts';
 import { dispatchSlackReplyRequest } from './slack-reply-host.ts';
 import { dispatchSlackEditRequest } from './slack-edit-host.ts';
+import { slackEcouteRulesReply } from './slack-ecoute-rules-host.ts';
 import { dispatchNoAgentStart } from './noagent.ts';
 import { dispatchHandoffRequest } from './handoff-host.ts';
 import { dispatchBrowserRequest, panelsAreLocal } from './browser-cdp-host.ts';
@@ -658,6 +659,8 @@ export async function startHooksServer(): Promise<void> {
           } else if (route === '/slackReply') {
             // #850: `orchestra slack reply` — the fil lié agent posts ONE message in ITS thread; `{id, key}` verified, only the fil lié workspace allowed (slack-reply-host.ts).
             send(200, await dispatchSlackReplyRequest(msg));
+          } else if (route === '/slackEcouteRules') {
+            send(200, slackEcouteRulesReply(msg)); // #1078: the SessionStart hook's « does this workspace listen? »
           } else if (route === '/slackEdit') {
             // #873: `orchestra slack edit` — the fil lié agent corrects ONE message it posted with `reply` in ITS thread; `{id, key}` verified, the ts must be its own post (slack-edit-host.ts).
             send(200, await dispatchSlackEditRequest(msg));

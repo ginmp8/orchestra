@@ -57,7 +57,7 @@ test('wiring: hooks serves /slackEdit through dispatchSlackEditRequest, the CLI 
   assert.match(hooks, /route === '\/slackEdit'[\s\S]{0,500}dispatchSlackEditRequest\(msg\)/);
   const cli = fs.readFileSync(new URL('../cli/index.ts', import.meta.url), 'utf8');
   const verb = cli.slice(cli.indexOf("case 'slack': {"), cli.indexOf("case 'browser': {"));
-  assert.match(verb, /'\/slackEdit', \{ id: edId, key: process\.env\.ORCHESTRA_SESSION_KEY \?\? '', ts: edTs, text: edText \}/);
+  assert.match(verb, /'\/slackEdit', \{ id: edId, key: process\.env\.ORCHESTRA_SESSION_KEY \?\? '', ts: edTs, text: edText, \.\.\.\(edTo\.value \? \{ to: edTo\.value \} : \{\}\) \}/);
   assert.doesNotMatch(verb.slice(verb.indexOf("args[0] === 'edit'")), /--channel|--thread|threadTs/);
   const host = fs.readFileSync(new URL('./slack-host.ts', import.meta.url), 'utf8');
   assert.match(host, /registerSlackEdit\(\);/);

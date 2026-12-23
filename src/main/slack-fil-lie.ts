@@ -16,6 +16,10 @@ export interface FilLie {
 export interface PendingDemande {
   ts: string;
   at: number;
+  /** #1078: the thread the reply goes to — a workspace may be linked to several (absent in a file written before: its one link). */
+  key?: string;
+  /** #1078: turns that end before this demande's own (a listening workspace busy when it arrived): they answer nothing. */
+  skip?: number;
 }
 
 /** #850: a message the fil lié agent asked to post (`orchestra slack reply`) and Slack has not confirmed — persisted so an app restart still delivers it (until `/slack/replied`). */
@@ -92,7 +96,7 @@ function load(): Map<string, FilLie> {
         for (const [ws, list] of Object.entries(parsed.pending)) {
           if (!Array.isArray(list)) continue;
           const ok = list.filter((d): d is PendingDemande => !!d && typeof d.ts === 'string' && !!d.ts && typeof d.at === 'number' && Date.now() - d.at < PENDING_MAX_AGE_MS);
-          if (ok.length) pendingTable.set(ws, ok.map((d) => ({ ts: d.ts, at: d.at })));
+          if (ok.length) pendingTable.set(ws, ok.map((d) => ({ ts: d.ts, at: d.at, ...(typeof d.key === 'string' && parseFilLieKey(d.key) ? { key: d.key } : {}), ...(typeof d.skip === 'number' && d.skip > 0 ? { skip: d.skip } : {}) })));
         }
       }
       if (Array.isArray(parsed?.agentPosts)) {
@@ -160,6 +164,11 @@ export function filLieKeyOfWorkspace(workspaceId: string): string | undefined {
   return findFilLieByWorkspace(workspaceId)?.key;
 }
 
+/** #1078: every thread linked to a workspace, oldest first (the mention it was born from, then the listened threads the owner mentioned the bot in). */
+export function filLieKeysOfWorkspace(workspaceId: string): string[] {
+  return [...load()].filter(([, e]) => e.workspaceId === workspaceId).map(([key]) => key);
+}
+
 export function filLieWorkspaceIds(): Set<string> {
   return new Set([...load().values()].map((e) => e.workspaceId));
 }
@@ -199,8 +208,13 @@ export function recordAgentPostedTs(p: AgentPostedTs): void {
   save();
 }
 
+/** #1078: the places THIS workspace posted a message `ts` in (what `edit` looks the message up with). */
+export function agentPostedKeys(workspaceId: string, ts: string): string[] {
+  load();
+  return postedTsList.filter((x) => x.workspaceId === workspaceId && x.ts === ts).map((x) => x.key);
+}
+
 /** #873: did THIS workspace post `ts` in THIS thread through `orchestra slack reply`? A human's message, the bot's turn reply, another workspace's post: no. */
 export function wasPostedByAgent(workspaceId: string, key: string, ts: string): boolean {
-  load();
-  return postedTsList.some((x) => x.workspaceId === workspaceId && x.key === key && x.ts === ts);
+  return agentPostedKeys(workspaceId, ts).includes(key);
 }

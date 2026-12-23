@@ -2078,15 +2078,17 @@ async function main(rawArgv: string[]): Promise<void> {
       // #815: `orchestra slack read` — more of THIS workspace's fil lié thread. No argument names a channel or thread: the host resolves
       // the workspace from {id, session key} and reads the thread its fil lié table links (shared/slack-thread-prompt.ts, main/slack-read-host.ts).
       if (args[0] === 'reply') {
-        // #850: `orchestra slack reply "<text>"` — ONE message in THIS workspace's own thread. Same identity rule as `read`: the host resolves the thread
-        // from {id, session key}; no argument names a channel, and a workspace that is not a fil lié is refused host-side (slack-reply-host.ts).
+        // #850: `orchestra slack reply "<text>"` — ONE message where this workspace may write. Same identity rule as `read`: the host resolves the places
+        // from {id, session key}; `--to` (#1078) only chooses among its fil lié and its open écoutes, refused host-side otherwise.
         const rySplit = splitAtSeparator(args.slice(1));
-        const ryBf = takeFlag(rySplit.flagArgs, '--body-file');
-        const text = bodyOrFail('slack reply', rySplit.flagArgs, ryBf.rest, rySplit.tail, ['--body-file'], ryBf.value).trim();
+        const ryTo = takeFlag(rySplit.flagArgs, '--to');
+        if (rySplit.flagArgs.includes('--to') && !ryTo.value) fail('orchestra slack reply: --to needs a place (a Slack message link or an écoute id)');
+        const ryBf = takeFlag(ryTo.rest, '--body-file');
+        const text = bodyOrFail('slack reply', rySplit.flagArgs, ryBf.rest, rySplit.tail, ['--body-file', '--to'], ryBf.value).trim();
         if (!text) fail('orchestra slack reply: nothing to post — usage: orchestra slack reply "<text>"');
         const ryId = selfWorkspaceId();
         if (!ryId) fail('not inside an Orchestra workspace ($ORCHESTRA_WS_ID is not set)');
-        const ryRes = await request('/slackReply', { id: ryId, key: process.env.ORCHESTRA_SESSION_KEY ?? '', text }, { timeoutMs: 45_000 });
+        const ryRes = await request('/slackReply', { id: ryId, key: process.env.ORCHESTRA_SESSION_KEY ?? '', text, ...(ryTo.value ? { to: ryTo.value } : {}) }, { timeoutMs: 45_000 });
         if (!ryRes.ok) fail(`orchestra slack reply: ${ryRes.error ?? 'this Orchestra app does not serve the Slack bot (an older build answers unknown routes with an empty reply) — update the app'}`);
         process.stdout.write(
           ryRes.ts
@@ -2099,22 +2101,24 @@ async function main(rawArgv: string[]): Promise<void> {
         // #873: `orchestra slack edit <ts> "<text>"` — correct ONE message this workspace posted with `reply` (chat.update, same token). Same identity rule as `reply`;
         // the host refuses a ts this workspace did not post.
         const edSplit = splitAtSeparator(args.slice(1));
-        const edBf = takeFlag(edSplit.flagArgs, '--body-file');
+        const edTo = takeFlag(edSplit.flagArgs, '--to');
+        if (edSplit.flagArgs.includes('--to') && !edTo.value) fail('orchestra slack edit: --to needs a place (a Slack message link or an écoute id)');
+        const edBf = takeFlag(edTo.rest, '--body-file');
         const fromRest = edBf.rest.length > 0; // the ts is the first word: before any `--` when there is one, else the first word after it
         const edTs = (fromRest ? edBf.rest[0] : edSplit.tail[0]) ?? '';
         if (!/^\d{1,12}\.\d{1,9}$/.test(edTs)) fail('orchestra slack edit: the first argument is the message ts `orchestra slack reply` printed after "posted" — usage: orchestra slack edit <ts> "<text>" (or --body-file <path|->)');
         const edRest = fromRest ? edBf.rest.slice(1) : [];
         const edTail = fromRest ? edSplit.tail : edSplit.tail.slice(1);
-        const edText = bodyOrFail('slack edit', edSplit.flagArgs, edRest, edTail, ['--body-file'], edBf.value).trim();
+        const edText = bodyOrFail('slack edit', edSplit.flagArgs, edRest, edTail, ['--body-file', '--to'], edBf.value).trim();
         if (!edText) fail('orchestra slack edit: nothing to post — usage: orchestra slack edit <ts> "<text>"');
         const edId = selfWorkspaceId();
         if (!edId) fail('not inside an Orchestra workspace ($ORCHESTRA_WS_ID is not set)');
-        const edRes = await request('/slackEdit', { id: edId, key: process.env.ORCHESTRA_SESSION_KEY ?? '', ts: edTs, text: edText }, { timeoutMs: 45_000 });
+        const edRes = await request('/slackEdit', { id: edId, key: process.env.ORCHESTRA_SESSION_KEY ?? '', ts: edTs, text: edText, ...(edTo.value ? { to: edTo.value } : {}) }, { timeoutMs: 45_000 });
         if (!edRes.ok) fail(`orchestra slack edit: ${edRes.error ?? 'this Orchestra app does not serve the Slack bot or predates slack edit (an older build answers unknown routes with an empty reply) — update the app'}`);
         process.stdout.write(`edited ${edTs}\n`);
         return;
       }
-      if (args[0] !== 'read') fail('usage: orchestra slack read [--limit N] [--before <ts>] | orchestra slack reply "<text>" | orchestra slack edit <ts> "<text>"');
+      if (args[0] !== 'read') fail('usage: orchestra slack read [--limit N] [--before <ts>] | orchestra slack reply [--to <place>] "<text>" | orchestra slack edit <ts> "<text>"');
       const parsed = parseSlackReadArgs(args.slice(1));
       if (!parsed.ok) fail(`orchestra slack read: ${parsed.error}`);
       const id = selfWorkspaceId();

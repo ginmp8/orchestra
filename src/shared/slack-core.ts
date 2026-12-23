@@ -37,7 +37,6 @@ export type SlackDecision =
   /** An owner's non-mention message in a bound fil lié (or a DM): main offers it to a pending question first (`/slack/answer`); when nothing took it,
    *  `fallbackSend` says whether it is then an ordinary demande (a DM) or just context (a plain thread message). */
   | { kind: 'answer'; key: string; channel: string; threadTs?: string; ts: string; text: string; fallbackSend: boolean }
-  | { kind: 'ephemeral-note'; channel: string; user: string; threadTs?: string; note: string }
   | { kind: 'ignore'; reason: string };
 
 /** The fil lié key: team + channel + thread ts; a direct message is one conversation, so channel only (no thread). */
@@ -101,23 +100,18 @@ export function slackEventFrom(payload: unknown, botUserId?: string): SlackEvent
   return null;
 }
 
-/** What a Slack event means. The owner check comes FIRST and nothing below it can start, send or answer for another author. */
-export const NOT_OWNER_NOTE = "Ce bot n'agit que pour son propriétaire : votre message n'a rien lancé.";
-
 /** The fil lié key an event belongs to (a DM: its channel; a mention at the top of a channel: its own ts is the thread root). */
 export function eventKey(event: SlackEvent): string {
   const threadTs = event.dm ? undefined : (event.threadTs ?? event.ts);
   return filLieKeyOf({ team: event.team, channel: event.channel, threadTs });
 }
 
+/** What a Slack event means. The owner check comes FIRST and nothing below it can start, send or answer for another author. */
 export function decideSlackEvent(event: SlackEvent, settings: SlackCoreSettings): SlackDecision {
   const ownerUserId = settings.slackUserId;
   if (!ownerUserId) return { kind: 'ignore', reason: 'not-configured' };
-  if (event.user !== ownerUserId) {
-    // Nothing runs for anyone else. A mention or a DM earns a private note (posted by the ticket that owns it); a plain message is just ignored.
-    if (!event.plain) return { kind: 'ephemeral-note', channel: event.channel, user: event.user, ...(event.threadTs && !event.dm ? { threadTs: event.threadTs } : {}), note: NOT_OWNER_NOTE };
-    return { kind: 'ignore', reason: 'not-owner' };
-  }
+  // Nothing runs for anyone else, and nothing is sent to them (#1078): 👀 means an écoute took the message, nothing means nobody did.
+  if (event.user !== ownerUserId) return { kind: 'ignore', reason: 'not-owner' };
   const prompt = stripMentions(event.text);
   if (!prompt) return { kind: 'ignore', reason: 'empty' };
   // A mention at the top of a channel opens its own thread: that message IS the thread root. A DM has no thread key at all.

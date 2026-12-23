@@ -76,6 +76,7 @@ import { FANOUT_IMPLEMENTER_SKILL_TEMPLATE } from '../shared/fanout-implementer-
 import { FANOUT_LOOP_IMPLEMENTER_TEMPLATE, FANOUT_LOOP_REVIEWER_TEMPLATE } from '../shared/fanout-loop-roles.ts';
 import { blocHtmlInstructionScript } from '../shared/bloc-html-instruction.ts';
 import { slackFilLieInstructionScript } from '../shared/slack-fil-lie-instruction.ts';
+import { slackEcouteRulesScript } from '../shared/slack-ecoute-rules.ts';
 import { DEFAULT_BUS_SWITCHES, busSwitchNotice, busSwitchNoticeDecision, mechanismFromWire, serializeSwitches } from '../shared/bus-switches.ts';
 import { anyChildLive } from '../shared/refreeze-liveness.ts';
 import {
@@ -3569,6 +3570,9 @@ const HOOK_BLOC_HTML_CMD =
 // #850: the fil lié workspace's `orchestra slack reply` rule, SessionStart only (re-injected after a compaction); silent unless the CLI carries ORCHESTRA_SLACK_FIL_LIE.
 const HOOK_SLACK_FIL_LIE_CMD =
   'f="${ORCHESTRA_WORKTREE:-.}/.orchestra/slack-fil-lie-instruction.sh"; [ -f "$f" ] && bash "$f" || true';
+// #1078: the écoute standing rules, SessionStart only (after a compaction too); the script asks the host and is silent unless this workspace listens.
+const HOOK_SLACK_ECOUTE_CMD =
+  'f="${ORCHESTRA_WORKTREE:-.}/.orchestra/slack-ecoute-rules.sh"; [ -f "$f" ] && bash "$f" || true';
 
 // #233: the SessionStart readiness-sentinel hook (touched $ORCHESTRA_READY_FILE for the PTY task injector) is retired — evicted from installed settings.
 const isRetiredReadyCmd = (cmd: string): boolean => cmd.includes('ORCHESTRA_READY_FILE');
@@ -4298,6 +4302,7 @@ exit 0
 // The hook script (src/shared/bloc-html-instruction.ts): a hash-gated constant; WHETHER it prints is the env var, frozen per CLI.
 const BLOC_HTML_INSTRUCTION_SCRIPT = blocHtmlInstructionScript();
 const SLACK_FIL_LIE_INSTRUCTION_SCRIPT = slackFilLieInstructionScript();
+const SLACK_ECOUTE_RULES_SCRIPT = slackEcouteRulesScript();
 
 // Hard-enforcement companion to the reminder above, wired as a PreToolUse
 // hook on the file-mutation tools (ORCHESTRATOR_GUARD_MATCHER). An
@@ -4571,6 +4576,7 @@ const HOOKS_VERSION = createHash('sha256')
       BUS_SWITCHES_INSTRUCTION_SCRIPT,
       BLOC_HTML_INSTRUCTION_SCRIPT,
       SLACK_FIL_LIE_INSTRUCTION_SCRIPT,
+      SLACK_ECOUTE_RULES_SCRIPT,
       FIELDGUIDE_INSTRUCTION_SCRIPT,
       SPAWN_SKILL,
       COMMS_SKILL,
@@ -4606,6 +4612,7 @@ const HOOKS_VERSION = createHash('sha256')
       HOOK_BUS_SWITCHES_CMD,
       HOOK_BLOC_HTML_CMD,
       HOOK_SLACK_FIL_LIE_CMD,
+      HOOK_SLACK_ECOUTE_CMD,
       HOOK_FIELDGUIDE_CMD,
       ORCHESTRATOR_GUARD_MATCHER,
       HOOK_HOME_ROOT_GUARD_CMD,
@@ -4960,6 +4967,7 @@ export async function installOrchestraHooks(
       w('bus-switches-instruction.sh', BUS_SWITCHES_INSTRUCTION_SCRIPT),
       w('bloc-html-instruction.sh', BLOC_HTML_INSTRUCTION_SCRIPT),
       w('slack-fil-lie-instruction.sh', SLACK_FIL_LIE_INSTRUCTION_SCRIPT),
+      w('slack-ecoute-rules.sh', SLACK_ECOUTE_RULES_SCRIPT),
       w('fieldguide-instruction.sh', FIELDGUIDE_INSTRUCTION_SCRIPT),
     ]);
 
@@ -5145,6 +5153,7 @@ export async function installOrchestraHooks(
     upsertHookCommand(sessionStartList, HOOK_BUS_SWITCHES_CMD);
     upsertHookCommand(sessionStartList, HOOK_BLOC_HTML_CMD);
     upsertHookCommand(sessionStartList, HOOK_SLACK_FIL_LIE_CMD);
+    upsertHookCommand(sessionStartList, HOOK_SLACK_ECOUTE_CMD);
     // Parent's swarm field guide, re-injected at every context reset (the
     // script self-silences without a parent or a guide file).
     upsertHookCommand(sessionStartList, HOOK_FIELDGUIDE_CMD);

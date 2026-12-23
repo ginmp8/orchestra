@@ -148,8 +148,7 @@ test('criterion 3 (Slack): the process’s hello, health and settings calls, and
   try {
     // connected = hello and health already went through; the colleague's event reads the settings
     await h.mention('1700000001.000100', 'do it', { user: COLLEAGUE });
-    await h.fake.waitFor(() => h.fake.calls.some((c) => c.method === 'chat.postEphemeral'));
-    await settle();
+    await settle(); // nothing is sent to a colleague (#1078); the control below proves the event path is live
     assert.deepEqual(await counted(h.home), []);
     await h.mention('1700000002.000100', 'control');
     await h.fake.waitFor(() => h.spawns() === 1);
