@@ -19,6 +19,14 @@ import { slackThreadPrompt, threadMessagesFrom, type SlackContextDeps } from './
 import { setSlackReadDeps } from './slack-read-host';
 import { setSlackReplyDeps } from './slack-reply-host';
 import { setSlackEditDeps } from './slack-edit-host';
+import { setSlackListenDeps, type SlackThreadCheck } from './slack-ecoute-host';
+import { configureSlackEcouteTurn } from './slack-ecoute-turn';
+import { configureSlackEcoutes } from './slack-ecoute';
+import { recordEmploi } from './feature-store';
+import { pauseRefusalById } from './pause-gate';
+import { wakeHeldForMemory } from './admission-wake';
+import { sdkStartAndDeliver } from './sdk-delivery';
+import type { SlackDirectoryUser } from '../shared/slack-ecoute';
 import { sessionKeys } from './session-identity-host';
 import { readLastDemandeIn, recordLastDemandeIn } from './slack-last-demande';
 import { createSlackQuestionBridge, type SlackQuestionBridge } from './slack-question';
@@ -27,7 +35,7 @@ import { slackTokenVerdict } from '../shared/host-sidecars';
 import { dispatchSpawnRequest, unarchiveWorkspace } from './workspaces';
 import type { AgentEvent } from '../shared/types';
 import { noteClientsChanged } from './host-clients';
-import { sdkAnswerAskUserQuestion, sdkAnswerPermission, sdkLiveAnswerables, sdkParkedByWorkspace, sdkSend } from './agent-sdk';
+import { sdkAnswerAskUserQuestion, sdkAnswerPermission, sdkLiveAnswerables, sdkParkedByWorkspace, sdkSend, sdkLastTurnInput } from './agent-sdk';
 import {
   patchSlackBotSettings,
   redactSlackTokens,
@@ -52,8 +60,15 @@ function installedBotPath(): string {
   return path.join(orchestraHome(), 'bin', 'slack-bot.js');
 }
 
+/** Test seam (#1075): run the Slack process from a source file instead of the installed bundle. */
+let testScript: { script: string; execArgv: string[] } | null = null;
+export function setSlackBotScriptForTest(script: string | null, execArgv: string[] = []): void {
+  testScript = script ? { script, execArgv } : null;
+}
+
 /** Copy the bundle out of the install dir (asar / AppImage mount): ELECTRON_RUN_AS_NODE must not read from the asar. */
 function installBundle(): string | null {
+  if (testScript) return testScript.script;
   const src = path.join(__dirname, 'slack-bot.js');
   if (!fs.existsSync(src)) {
     log.warn(`slack bundle missing at ${src} — bot slack unavailable`);
@@ -181,6 +196,39 @@ function registerSlackEdit(): void {
   });
 }
 
+/** #1075: the écoutes — the gates of a wake turn, and `orchestra slack open | list | close` (hooks socket). */
+function registerSlackEcoute(): void {
+  configureSlackEcoutes(null, (l) => log.warn(l));
+  const workspaceState = (id: string): 'live' | 'archived' | 'gone' => {
+    const ws = store.getWorkspace(id);
+    return !ws ? 'gone' : ws.archived ? 'archived' : 'live';
+  };
+  configureSlackEcouteTurn({
+    workspaceState,
+    paused: (id) => pauseRefusalById(id, 'auto') !== null,
+    heldForMemory: async (id, retry) => {
+      const ws = store.getWorkspace(id);
+      return !!ws && wakeHeldForMemory(ws, retry, { site: 'slack-ecoute' });
+    },
+    start: (id, text) => sdkStartAndDeliver(id, text), // automatic origin — never the human's
+    onFailed: () => void recordEmploi(orchestraHome(), { feature: 'slack-listen', part: '/slack/ecoute', source: 'host', outcome: 'failed' }),
+    log: (l) => log.warn(l),
+  });
+  setSlackListenDeps({
+    verify: (id, key) => sessionKeys().verify(id, key),
+    isLiveWorkspace: (id) => workspaceState(id) === 'live',
+    bot: () => slackBotView().health,
+    ownerId: () => settings().slackUserId,
+    checkThread: async (channel, ts) => {
+      const check = (await askSlackProcess('check-thread', { channel, ts }, 30_000)) as SlackThreadCheck;
+      if (check.botUserId) getRoutes().noteBotUserId(check.botUserId);
+      return check;
+    },
+    listUsers: async () => (await askSlackProcess('list-users', {}, 90_000)) as SlackDirectoryUser[],
+  });
+}
+
+/** The routes served to the Slack process. */
 function getRoutes(): SlackRoutes {
   routes ??= createSlackRoutes({
     threadPrompt: (i) => slackThreadPrompt(i, contextDeps),
@@ -208,6 +256,7 @@ function getRoutes(): SlackRoutes {
     },
     onDemande: (at) => demandeListener?.(at),
     answerFromSlack: (i) => (answerPort ? answerPort(i) : getQuestions().answerFromSlack(i)),
+    turnInput: sdkLastTurnInput, // #1075: read while the `turn-end` is broadcast, before the next queued turn starts
     featureHome: orchestraHome, // #1047
     info: (l) => log.info(l),
   });
@@ -254,9 +303,10 @@ function startChild(): void {
   const env: NodeJS.ProcessEnv = { ELECTRON_RUN_AS_NODE: '1', PATH: process.env.PATH ?? '/usr/bin:/bin' };
   const startedAt = Date.now();
   const viaBash = process.platform === 'linux' && fs.existsSync('/bin/bash');
+  const argv = [...(testScript?.execArgv ?? []), script];
   const c = viaBash
-    ? spawn('/bin/bash', ['-c', CLOSE_INHERITED_FDS, 'orchestra-slack-bot', process.execPath, script], { env, stdio: ['pipe', 'pipe', 'pipe', 'pipe'] })
-    : spawn(process.execPath, [script], { env, stdio: ['pipe', 'pipe', 'pipe', 'pipe'] });
+    ? spawn('/bin/bash', ['-c', CLOSE_INHERITED_FDS, 'orchestra-slack-bot', process.execPath, ...argv], { env, stdio: ['pipe', 'pipe', 'pipe', 'pipe'] })
+    : spawn(process.execPath, argv, { env, stdio: ['pipe', 'pipe', 'pipe', 'pipe'] });
   const channel = c.stdio[3] as unknown as (RpcWire & { on(e: 'error', cb: () => void): unknown }) | null;
   if (channel) {
     channel.on('error', () => {});
@@ -340,6 +390,7 @@ export function startSlackBotHost(): void {
   registerSlackRead();
   registerSlackReply();
   registerSlackEdit();
+  registerSlackEcoute();
   quitting = false;
   void reconcile();
 }

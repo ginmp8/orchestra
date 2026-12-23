@@ -469,6 +469,12 @@ mission.
 _Avoid_: session (a workspace outlives its sessions), Slack workspace (that is
 Slack's own word for a team)
 
+**Écoute Slack** (Slack listening):
+A workspace's standing wait for named people to write in a Slack place. Their
+message wakes its agent, as context and never as an order; anyone else's wakes
+nobody. It lasts until it is closed or the workspace is archived or deleted.
+_Avoid_: subscription, watch, demande slack (only the owner asks)
+
 ### Feature report
 
 **Feature**:

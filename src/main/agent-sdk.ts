@@ -3250,6 +3250,11 @@ function dequeueUnstartedTurn(wsId: string, uuid: string): void {
  *  prove the SAME turn was silent across both. A single sample cannot
  *  distinguish "wedged" from "between messages", which is why the decision
  *  function demands a matching turn uuid. */
+/** #1075: the text of the turn the live session last started — what a `turn-end` closes (read by the Slack host's reply rule). */
+export function sdkLastTurnInput(wsId: string): string | undefined {
+  return sessions.get(wsId)?.lastTurnInput;
+}
+
 /** #747 — the live session's own turn clock (epoch ms; null = no live session / none yet): what the Boucle reads beside the spool-fed `lastTurnStartAt` and idle clock (shared/turn-clock.ts). */
 export function sdkTurnClock(wsId: string): { startedAt: number | null; endedAt: number | null } | null {
   const session = sessions.get(wsId);
