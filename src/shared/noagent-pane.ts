@@ -1,6 +1,6 @@
 // The pane of a NO-AGENT workspace (#612): a dashboard of its fan-out run (journal → ticket rows) above its raw log (Chromium noise hidden, tail only).
 // Pure — no fs, no Electron: `src/main/noagent-pane.ts` reads the files and feeds this; the renderer only draws the result. Prototype: variant B « Tableau de bord ».
-import { shortenTitle } from './space-name.ts';
+import { followUpNames, followUpRoot, shortenTitle } from './space-name.ts';
 import { waitingText } from './boucle-wait.ts';
 import { emptyTiming, foldTiming, type BoucleTiming, type PastBoucle } from './boucle-timing.ts';
 
@@ -346,7 +346,8 @@ const ORDER: Record<TicketState, number> = { started: 0, nominated: 1, planned: 
 
 /** The dashboard: rows sorted by what needs looking at (in progress, in review, planned, parked, merged), stable inside a state, with the tiles' counts. */
 export function boardView(b: Board, titles: Record<string, string>): BoardView {
-  const rows = b.order.map((id, i) => ({ r: { ...b.rows[id], title: titles[id] ?? '' }, i })).sort((a, c) => ORDER[a.r.state] - ORDER[c.r.state] || a.i - c.i).map((x) => x.r);
+  const fixes = followUpNames(b.order, titles);
+  const rows = b.order.map((id, i) => ({ r: { ...b.rows[id], title: titles[id] ?? fixes[id] ?? '' }, i })).sort((a, c) => ORDER[a.r.state] - ORDER[c.r.state] || a.i - c.i).map((x) => x.r);
   const n = (s: TicketState): number => rows.filter((r) => r.state === s).length;
   return { rows, total: rows.length, merged: n('merged'), inReview: n('nominated'), inProgress: n('started'), parked: n('parked'), retried: b.retried, errors: b.errors, passes: b.passes, end: b.end, timing: b.timing };
 }
@@ -363,8 +364,11 @@ export function bouclePhase(b: Board | null, running: boolean, o: { utc?: boolea
   if (!running) return { kind: 'stopped', ...merged, text: 'arrêtée' };
   const d = b.deferred;
   if (d && !d.released) return { kind: 'deferred', text: `différée — ${waitingText(d, { dateHeld: d.dateHeld, open: d.open }, o) || 'conditions'}` };
-  const total = b.order.length;
-  return { kind: 'running', ...merged, text: total > 0 ? `en cours — ${ids.length}/${total} fusionnés` : 'en cours — démarrage' };
+  // The plan's own tickets, then the follow-ups the loop opened on merged ones: a total that grows on its own reads as a mistake.
+  const count = (list: string[]): string => `${list.filter((id) => ids.includes(id)).length}/${list.length}`;
+  const planned = b.order.filter((id) => !followUpRoot(id));
+  const fixes = b.order.filter((id) => followUpRoot(id));
+  return { kind: 'running', ...merged, text: b.order.length > 0 ? `en cours — ${count(planned)} fusionnés${fixes.length ? ` · corrections ${count(fixes)}` : ''}` : 'en cours — démarrage' };
 }
 
 /** What the pane gets per refresh (the host answers `noAgentPane`). */

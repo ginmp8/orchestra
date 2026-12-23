@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SPACE_NAME_MAX, checkSpaceName, nameUnderHeader, orderByTicket, roleLook, shortenTitle, spaceLabel, ticketGroups, ticketRow } from './space-name.ts';
+import { SPACE_NAME_MAX, checkSpaceName, followUpNames, followUpRoot, nameUnderHeader, orderByTicket, roleLook, rowName, shortenTitle, spaceLabel, ticketGroups, ticketRow, ticketText } from './space-name.ts';
+import { followUpIdOf } from './fanout-open-point.ts';
 import { parsePlanNames } from './noagent-pane.ts';
 
 const row = (id: string, branch: string, createdAt: number, ticket?: string, spaceName?: string) => ({ id, branch, createdAt, parentId: 'p', ...(ticket ? { ticket } : {}), ...(spaceName ? { spaceName } : {}) });
@@ -60,7 +61,31 @@ test('under its header a row says only what the header does not', () => {
   assert.equal(nameUnderHeader('Exportation', 'Export'), 'Exportation');
 });
 
+test('a row nobody named never repeats its branch under its ticket\'s name', () => {
+  const r = row('r', 'review-901-op3', 2, '901-op3');
+  assert.equal(rowName(r, 'impl-901-op3'), '');
+  assert.equal(rowName(r), 'review-901-op3', 'alone, the branch is all there is');
+  assert.equal(rowName({ ...r, spaceName: 'Export, corrections' }, 'Export'), 'corrections');
+});
+
+test('the ticket column reads the ticket a human can open', () => {
+  assert.deepEqual(['901', '901-op3', 'NMC-12', 'NMC-12-op1'].map(ticketText), ['#901', '#901', 'NMC-12', 'NMC-12']);
+});
+
 test('plan names: the plan\'s own short name, else its title cut', () => {
   assert.deepEqual(parsePlanNames(JSON.stringify({ tickets: [{ id: '1', title: 'A long title', name: 'Court' }, { id: '2', title: 'x'.repeat(60) }] })), { 1: 'Court', 2: `${'x'.repeat(39)}…` });
   assert.deepEqual(parsePlanNames(''), {});
+});
+
+test('a follow-up id names the planned ticket it corrects, through a chain; any other id is not one', () => {
+  assert.equal(followUpRoot(followUpIdOf({ about: '1075', id: 3 })), '1075');
+  assert.equal(followUpRoot('1075-op3-op12'), '1075');
+  assert.equal(followUpRoot('NMC-12-op1'), 'NMC-12');
+  for (const id of ['1075', 'NMC-12', '1075-op0', '1075-open3', '-op3']) assert.equal(followUpRoot(id), null, id);
+});
+
+test('follow-ups are numbered per corrected ticket, in the order they were opened, whatever the order given', () => {
+  assert.deepEqual(followUpNames(['7-op10', '7', '8-op4', '7-op3', '9-op5'], { 7: 'Export', 8: 'Import' }), {
+    '7-op3': 'Correction 1 : Export', '7-op10': 'Correction 2 : Export', '8-op4': 'Correction 1 : Import', '9-op5': 'Correction 1',
+  });
 });

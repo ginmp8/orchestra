@@ -632,7 +632,7 @@ governed by the flags of the **innermost** run of its two parties).
   rename (`workspace rename … --space-name`, ignored once there is a name), the human (sidebar double-click, or `orchestra workspace name <id> "<name>"`
   — host method `setSpaceName(id, name, ticket?)`). None of them touches the git branch.
   `Workspace.ticket` is RECORDED at launch, never read out of a name: always by the Boucle (`loopNaming`, `fanout-acceptance-wiring.ts`: ticket + the
-  accepted plan's `name`, else its title through `shortenTitle`), optional elsewhere (`--ticket`; later `workspace name … --ticket <id>|none`).
+  accepted plan's `name`, else its title through `shortenTitle`; a follow-up `<id>-op<n>` is not in the plan: « Correction 2 : <its ticket's name> », `followUpNames`), optional elsewhere (`--ticket`; later `workspace name … --ticket <id>|none`).
   `roleLook(ws)` = the role's word + colour family. `orderByTicket(kids)` = the children's order (no ticket first, then each ticket by its first agent,
   inside a ticket by launch); `ticketGroups` + `ticketRow` = how its rows read (renderer-ipc-ui.md « Row name + ticket rows »). Tests: `space-name.test.ts`.
 - **`branchManuallySet`** = human-pinned (UI edit, out-of-band `git branch -m` adopted by
