@@ -20,6 +20,8 @@ export interface TicketTiming {
   /** Head the last reviewer was briefed on / head the implementer was last ordered to move (12 chars, '' = none). */
   briefed: string;
   owed: string;
+  /** The newest head the loop read ('' = none): a verdict on an older one starts no correction. */
+  head: string;
 }
 export interface BoucleTiming {
   /** The run's first event; a Boucle différée starts at its release, not when it began to wait. */
@@ -38,7 +40,9 @@ interface Ev { kind?: unknown; ts?: unknown; ticket?: unknown; reason?: unknown;
 const txt = (v: unknown): string => (typeof v === 'string' ? v : '');
 /** Two cuts (8 / 12 chars) of one head. */
 const sameHead = (a: string, b: string): boolean => !!a && !!b && (a.startsWith(b) || b.startsWith(a));
-const fresh = (ts: string): TicketTiming => ({ start: ts, end: null, segments: [{ phase: 'impl', from: ts, to: null }], stage: 'coding', waitsFor: [], briefed: '', owed: '' });
+const fresh = (ts: string): TicketTiming => ({ start: ts, end: null, segments: [{ phase: 'impl', from: ts, to: null }], stage: 'coding', waitsFor: [], briefed: '', owed: '', head: '' });
+
+const MIN_FIX_MS = 60000;
 
 /** Move an open ticket to `stage`; a new segment only when its phase changes. */
 function move(x: TicketTiming | undefined, stage: Stage, ts: string, waitsFor: string[] = []): void {
@@ -46,9 +50,16 @@ function move(x: TicketTiming | undefined, stage: Stage, ts: string, waitsFor: s
   x.stage = stage;
   x.waitsFor = waitsFor;
   const cur = x.segments[x.segments.length - 1];
-  if (cur.phase === PHASE_OF[stage]) return;
+  const phase = PHASE_OF[stage];
+  if (cur.phase === phase) return;
+  // no agent corrects, commits and pushes in under a minute: the new head was pushed before the verdict
+  if (cur.phase === 'fix' && between(cur.from, ts) < MIN_FIX_MS && x.segments.length > 1) {
+    const prev = x.segments[x.segments.length - 2];
+    if (prev.phase === phase && prev.to === cur.from) { x.segments.pop(); prev.to = null; } else cur.phase = phase;
+    return;
+  }
   cur.to = ts;
-  x.segments.push({ phase: PHASE_OF[stage], from: ts, to: null });
+  x.segments.push({ phase, from: ts, to: null });
 }
 
 /** One line of a `pass` event, the loop's own reading of a ticket (`passSummaryOf`): `T status@head waits <turn state> <who>`. */
@@ -58,6 +69,7 @@ function foldPassLine(t: BoucleTiming, line: string, ts: string): void {
   const [, id, head, turn, who] = m;
   const x = t.tickets[id];
   if (!x) return;
+  if (head !== 'none') x.head = head;
   const ordered = sameHead(x.owed, head);
   switch (turn) {
     case 'implementing': case 'nomination': case 'connect': move(x, 'coding', ts); return;
@@ -106,19 +118,23 @@ export function foldTiming(t: BoucleTiming, e: Ev): void {
       if (e.reason !== 'implementer-nominated' && !known) move(x, 'ci', ts);
       return;
     }
-    case 'head': if (e.reason === 'new-head' && (status === 'nominated' || status === 'gated')) move(x, 'ci', ts); return;
+    case 'head': if (x && head && (e.reason === 'new-head' || e.reason === 'connected')) x.head = head; if (e.reason === 'new-head' && (status === 'nominated' || status === 'gated')) move(x, 'ci', ts); return;
     case 'pr-open': if (x && (x.stage === 'coding' || x.stage === 'waiting')) move(x, 'ci', ts); return;
-    case 'review-brief': if (x) x.briefed = head; move(x, 'review', ts); return;
+    case 'review-brief': if (x) { x.briefed = head; if (head) x.head = head; } move(x, 'review', ts); return;
     case 'replace': if (e.role === 'reviewer') { if (x && head) x.briefed = head; move(x, 'review', ts); } return;
     case 'reread': move(x, 'review', ts); return;
-    case 'record': move(x, e.verdict === 'approve' ? 'approved' : 'fixing', ts); return;
+    case 'record': // changes asked on a head already replaced: the new one is handed in, nobody corrects
+      if (e.verdict !== 'approve' && x?.head && head && !sameHead(x.head, head)) move(x, 'ci', ts);
+      else move(x, e.verdict === 'approve' ? 'approved' : 'fixing', ts);
+      return;
     case 'approval-carried': move(x, 'approved', ts); return;
     case 'order': {
       const order = txt(e.order);
       if (order === 'connect') move(x, 'coding', ts);
       else if (order === 'corrections' || order === 'ci' || order === 'sync' || order === 'fix' || order === 'point' || order === 'contract' || (order === 'push' && e.reason !== 'empty-head')) {
         if (x && head) x.owed = head;
-        move(x, 'fixing', ts);
+        // sent while the reviewer reads or the implementer still codes: that phase goes on, as the loop's next pass says
+        if (x && x.stage !== 'review' && x.stage !== 'coding' && x.stage !== 'waiting') move(x, 'fixing', ts);
       }
       return;
     }

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { axisTicks, emptyTiming, foldTiming, median, panWindow, phaseShares, timingEnd, took, zoomWindow } from './boucle-timing.ts';
 
-const at = (min: number): string => new Date(Date.UTC(2026, 11, 22, 10, min)).toISOString();
+const at = (min: number): string => new Date(Date.UTC(2026, 11, 22, 10, 0, min * 60)).toISOString();
 const fold = (...evs: Array<[number, Record<string, unknown>]>) => { const t = emptyTiming(); for (const [m, e] of evs) foldTiming(t, { ...e, ts: at(m) }); return t; };
 const A = { ticket: 'A' };
 const shape = (t: ReturnType<typeof fold>, id = 'A') => t.tickets[id].segments.map((s) => [s.phase, s.from, s.to]);
@@ -74,4 +74,21 @@ test('the zoom keeps the time under the pointer in place, stops at 2 min, stays 
   assert.deepEqual(panWindow({ from: 25 * min, to: 75 * min }, span, -90 * min), { from: 0, to: 50 * min });
   assert.equal(panWindow(null, span, min), null);
   assert.deepEqual(axisTicks(10 * min, 42 * min), [45, 50]);
+});
+
+test('no phantom correction: a verdict on a replaced head, an order sent mid-review or mid-coding, a head pushed before its verdict', () => {
+  const H1 = 'aaaaaaaaaaaa', H2 = 'bbbbbbbbbbbb';
+  const pass = (head: string, turn: string) => ({ kind: 'pass', tickets: [`A nominated@${head.slice(0, 8)} waits ${turn} x`] });
+  const review: Array<[number, Record<string, unknown>]> = [[0, { kind: 'start', ...A }], [10, { kind: 'nominate', head: H1, ...A }], [12, { kind: 'review-brief', head: H1, ...A }]];
+  const asked = { kind: 'record', verdict: 'changes-requested', head: H1, ...A };
+  // #1078 of the run 29d1eeb2: the verdict on H1 came 10 min after H2; the wait must not be cut, even when the next pass is late
+  assert.deepEqual(shape(fold(...review, [20, pass(H2, 'review')], [30, asked], [33, pass(H2, 'review')], [40, { kind: 'review-brief', head: H2, ...A }])).slice(2),
+    [['review', at(12), at(20)], ['wait', at(20), at(40)], ['review', at(40), null]]);
+  // the verdict on the CURRENT head still starts one
+  assert.deepEqual(shape(fold(...review, [20, pass(H1, 'review')], [30, asked], [45, pass(H2, 'review')])).slice(3), [['fix', at(30), at(45)], ['wait', at(45), null]]);
+  for (const order of ['ci', 'sync', 'point']) assert.deepEqual(shape(fold(...review, [15, { kind: 'order', order, head: H1, ...A }], [18, pass(H1, 'review')])).slice(2), [['review', at(12), null]], order);
+  assert.deepEqual(shape(fold([0, { kind: 'start', ...A }], [5, { kind: 'order', order: 'point', ...A }], [8, pass('none', 'implementing')])), [['impl', at(0), null]]);
+  // under a minute from verdict to new head
+  assert.deepEqual(shape(fold(...review, [30, asked], [30.5, { kind: 'review-brief', head: H2, ...A }])).slice(2), [['review', at(12), null]]);
+  assert.deepEqual(shape(fold(...review, [30, asked], [30.5, pass(H2, 'review')])).slice(2), [['review', at(12), at(30)], ['wait', at(30), null]]);
 });
