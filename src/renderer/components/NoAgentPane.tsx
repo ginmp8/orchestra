@@ -1,7 +1,7 @@
 // #612 — the pane of a NO-AGENT workspace: a dashboard of the fan-out run it owns (tickets read from the run journal) above its raw log. Host side: src/main/noagent-pane.ts; parsing: shared/noagent-pane.ts.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
-import { axisTicks, between, median, phaseShares, timingEnd, took, TIMING_PHASES, type BoucleTiming, type PastBoucle, type TimingPhase } from '../../shared/boucle-timing';
+import { axisTicks, between, median, panWindow, phaseShares, timingEnd, took, zoomWindow, TIMING_PHASES, type BoucleTiming, type PastBoucle, type TimeWindow, type TimingPhase } from '../../shared/boucle-timing';
 import { ago, lineTone, splitStamp, stateText, ticketLabel, type BoardRow, type BoardView, type LogView, type NoAgentPaneData, type RunReportView } from '../../shared/noagent-pane';
 
 const REFRESH_MS = 3000; // the cadence App.tsx already polls `runScriptStatus` at for a no-agent workspace
@@ -182,14 +182,62 @@ function TimeSummary({ timing, end, total, past, board }: { timing: BoucleTiming
 function TicketTimeline({ rows, timing, end, running }: { rows: BoardRow[]; timing: BoucleTiming | null; end: string; running: boolean }) {
   const start = timing?.start ?? end;
   const span = Math.max(1, between(start, end));
-  const pc = (ms: number): string => `${(ms / span) * 100}%`;
-  const ticks = timing ? axisTicks(span) : [];
+  const ref = useRef<HTMLDivElement>(null);
+  const [win, setWin] = useState<TimeWindow>(null);
+  const drag = useRef<number | null>(null);
+  const from = win?.from ?? 0;
+  const len = win ? win.to - win.from : span;
+  const pc = (ms: number): string => `${(ms / len) * 100}%`; // a length
+  const at = (ms: number): string => pc(ms - from); // a place on the axis
+  const ticks = timing ? axisTicks(len, from) : [];
+  const trackOf = (e: Event | React.SyntheticEvent): DOMRect | null => (timing && (e.target as Element).closest('.av-noagent-track')?.getBoundingClientRect()) || null;
+  const zoom = (factor: number) => setWin((w) => zoomWindow(w, span, factor, 0.5));
+  // Ctrl + wheel (a trackpad pinch too) zooms at the pointer, a sideways wheel pans; native listener: React's wheel is passive and could not stop the page.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      const r = trackOf(e);
+      if (!r) return;
+      const px = e.deltaMode === 1 ? 16 : 1;
+      const side = e.shiftKey ? e.deltaX || e.deltaY : Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : 0;
+      if (e.ctrlKey || e.metaKey) setWin((w) => zoomWindow(w, span, Math.exp(-Math.max(-100, Math.min(100, e.deltaY * px)) * 0.004), (e.clientX - r.left) / r.width));
+      else if (side && win) setWin((w) => panWindow(w, span, ((side * px) / r.width) * len));
+      else return;
+      e.preventDefault();
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  });
   return (
-    <div className="av-noagent-tl" data-testid="noagent-tickets">
-      {timing && <div className="av-noagent-legend">{TIMING_PHASES.map((p) => <span key={p}><i className={`av-noagent-ph-${p}`} />{PHASE_LABEL[p]}</span>)}</div>}
+    <div
+      ref={ref}
+      className={`av-noagent-tl${win ? ' av-noagent-zoomed' : ''}`}
+      data-testid="noagent-tickets"
+      onDoubleClick={(e) => { if (trackOf(e)) setWin(null); }}
+      onPointerDown={(e) => { if (win && e.button === 0 && trackOf(e)) { drag.current = e.clientX; (e.target as Element).closest('.av-noagent-track')!.setPointerCapture(e.pointerId); } }}
+      onPointerMove={(e) => {
+        const x = drag.current;
+        const w = ref.current?.querySelector('.av-noagent-track')?.getBoundingClientRect().width;
+        if (x === null || !w) return;
+        drag.current = e.clientX;
+        setWin((v) => panWindow(v, span, ((x - e.clientX) / w) * len));
+      }}
+      onLostPointerCapture={() => { drag.current = null; }}
+    >
+      {timing && (
+        <div className="av-noagent-legend">
+          {TIMING_PHASES.map((p) => <span key={p}><i className={`av-noagent-ph-${p}`} />{PHASE_LABEL[p]}</span>)}
+          <div className="av-noagent-zoom" title="Ctrl + wheel on the bars zooms at the pointer, drag moves, double-click shows everything">
+            <button type="button" aria-label="Zoom out" disabled={!win} onClick={() => zoom(1 / 1.6)}>−</button>
+            <button type="button" aria-label="Zoom in" onClick={() => zoom(1.6)}>+</button>
+            <button type="button" disabled={!win} onClick={() => setWin(null)}>Fit</button>
+          </div>
+        </div>
+      )}
       <div className="av-noagent-tlrow av-noagent-tlhead">
         <span>Ticket</span><span>State</span>
-        <div className="av-noagent-track">{ticks.map((m) => <span key={m} style={{ left: pc(m * 60000) }}>{m === 0 ? '0' : took(m * 60000)}</span>)}</div>
+        <div className="av-noagent-track">{ticks.map((m) => <span key={m} style={{ left: at(m * 60000) }}>{m === 0 ? '0' : took(m * 60000)}</span>)}</div>
         <span>{running ? 'So far' : 'Took'}</span><span>PR</span>
       </div>
       {rows.map((r) => {
@@ -205,10 +253,10 @@ function TicketTimeline({ rows, timing, end, running }: { rows: BoardRow[]; timi
             </div>
             <div><span className={`av-noagent-state av-noagent-state-${r.state}`} title={chip.awaited}>{chip.label}</span></div>
             <div className="av-noagent-track">
-              {ticks.map((m) => <em key={m} style={{ left: pc(m * 60000) }} />)}
+              {ticks.map((m) => <em key={m} style={{ left: at(m * 60000) }} />)}
               {x?.segments.map((s, i) => {
                 const to = s.to ?? end;
-                return <i key={i} className={`av-noagent-ph-${s.phase}`} data-phase={s.phase} title={`${PHASE_LABEL[s.phase]}: ${took(between(s.from, to))} (${clock(s.from)} → ${s.to || !running ? clock(to) : 'now'})`} style={{ left: pc(between(start, s.from)), width: `max(2px, calc(${pc(between(s.from, to))} - 1px))` }} />;
+                return <i key={i} className={`av-noagent-ph-${s.phase}`} data-phase={s.phase} title={`${PHASE_LABEL[s.phase]}: ${took(between(s.from, to))} (${clock(s.from)} → ${s.to || !running ? clock(to) : 'now'})`} style={{ left: at(between(start, s.from)), width: `max(2px, calc(${pc(between(s.from, to))} - 1px))` }} />;
               })}
             </div>
             <span className="av-noagent-num">{x ? took(between(x.start, x.end ?? end)) : '—'}</span>

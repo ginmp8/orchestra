@@ -3800,6 +3800,12 @@ button.av-reasoning-head:focus-visible { outline: 2px solid var(--av-focus-borde
 .av-noagent-tlname > :first-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .av-noagent-track { position: relative; align-self: stretch; min-height: 18px; }
 .av-noagent-track > * { position: absolute; }
+.av-noagent-zoomed .av-noagent-track { overflow-x: clip; cursor: grab; user-select: none; touch-action: pan-y; }
+.av-noagent-zoomed .av-noagent-track:active { cursor: grabbing; }
+.av-noagent-zoom { display: flex; gap: 4px; margin-left: auto; }
+.av-noagent-zoom > button { min-width: 24px; padding: 1px 7px; border: 1px solid var(--av-hairline-strong); border-radius: 5px; background: transparent; color: var(--av-text); font: inherit; cursor: pointer; }
+.av-noagent-zoom > button:hover:not(:disabled) { background: var(--av-surface-raised); }
+.av-noagent-zoom > button:disabled { opacity: 0.4; cursor: default; }
 .av-noagent-track > i { top: 50%; height: 16px; margin-top: -8px; border-radius: 3px; }
 .av-noagent-track > em { top: -4px; bottom: -4px; width: 1px; background: var(--av-hairline); }
 .av-noagent-track > span { top: 50%; transform: translateY(-50%); white-space: nowrap; }

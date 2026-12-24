@@ -163,12 +163,32 @@ export function median(xs: number[]): number {
 }
 
 /** Axis marks in minutes from 0: at most 7, on a round step, none so close to the right edge that its label would leave the axis. */
-export function axisTicks(spanMs: number): number[] {
-  const min = spanMs / 60000;
+export function axisTicks(spanMs: number, fromMs = 0): number[] {
+  const min = spanMs / 60000, first = fromMs / 60000;
   const step = [1, 5, 10, 15, 30, 60, 120, 240, 480, 1440].find((m) => min / m <= 7) ?? Math.ceil(min / 7 / 1440) * 1440;
-  const out = [0];
-  for (let m = step; m < min * 0.94; m += step) out.push(m);
+  const out = fromMs > 0 ? [] : [0];
+  for (let m = fromMs > 0 ? Math.ceil(first / step) * step : step; m < first + min * 0.94; m += step) out.push(m);
   return out;
+}
+
+/** The part of the run's clock the timeline shows, in ms from its start; null = all of it (and it follows a running Boucle). */
+export type TimeWindow = { from: number; to: number } | null;
+const MIN_WINDOW_MS = 2 * 60000;
+
+/** Zoom by `factor` (> 1 = closer) keeping the time at `at` (0–1 across the axis) in place; back to null once everything fits. */
+export function zoomWindow(w: TimeWindow, span: number, factor: number, at: number): TimeWindow {
+  const from = w?.from ?? 0, len = (w?.to ?? span) - from;
+  const next = Math.max(Math.min(MIN_WINDOW_MS, span), len / factor);
+  if (next >= span) return null;
+  return panWindow({ from: from + at * (len - next), to: from + at * (len - next) + next }, span, 0);
+}
+
+/** Slide the window by `by` ms, held inside the run. */
+export function panWindow(w: TimeWindow, span: number, by: number): TimeWindow {
+  if (!w) return null;
+  const len = w.to - w.from;
+  const from = Math.max(0, Math.min(span - len, w.from + by));
+  return { from, to: from + len };
 }
 
 /** `40 s` / `12 min` / `2 h 39` / `1 d 03 h`. */

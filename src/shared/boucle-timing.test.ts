@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { axisTicks, emptyTiming, foldTiming, median, phaseShares, timingEnd, took } from './boucle-timing.ts';
+import { axisTicks, emptyTiming, foldTiming, median, panWindow, phaseShares, timingEnd, took, zoomWindow } from './boucle-timing.ts';
 
 const at = (min: number): string => new Date(Date.UTC(2026, 11, 22, 10, min)).toISOString();
 const fold = (...evs: Array<[number, Record<string, unknown>]>) => { const t = emptyTiming(); for (const [m, e] of evs) foldTiming(t, { ...e, ts: at(m) }); return t; };
@@ -61,4 +61,17 @@ test('the same head journaled again on every pass cuts neither the correction no
     [23, again], [24, pass('corrections')], [25, again], [30, { kind: 'nominate', reason: 'nominated', head: 'bbbbbbbbbbbb', ...A }],
   );
   assert.deepEqual(shape(t), [['impl', at(0), at(10)], ['wait', at(10), at(12)], ['review', at(12), at(20)], ['fix', at(20), at(30)], ['wait', at(30), null]]);
+});
+
+test('the zoom keeps the time under the pointer in place, stops at 2 min, stays inside the run and ends on « everything »', () => {
+  const min = 60000, span = 100 * min;
+  assert.deepEqual(zoomWindow(null, span, 2, 0.5), { from: 25 * min, to: 75 * min });
+  assert.deepEqual(zoomWindow({ from: 25 * min, to: 75 * min }, span, 2, 0), { from: 25 * min, to: 50 * min });
+  assert.deepEqual(zoomWindow(null, span, 1000, 1), { from: 98 * min, to: 100 * min });
+  assert.equal(zoomWindow({ from: 25 * min, to: 75 * min }, span, 0.5, 0.2), null);
+  assert.equal(zoomWindow(null, min, 2, 0.5), null, 'a run shorter than the smallest window has no zoom');
+  assert.deepEqual(panWindow({ from: 25 * min, to: 75 * min }, span, 90 * min), { from: 50 * min, to: 100 * min });
+  assert.deepEqual(panWindow({ from: 25 * min, to: 75 * min }, span, -90 * min), { from: 0, to: 50 * min });
+  assert.equal(panWindow(null, span, min), null);
+  assert.deepEqual(axisTicks(10 * min, 42 * min), [45, 50]);
 });
