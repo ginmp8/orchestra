@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { SlackBotSettingsView } from '../../shared/slack-bot';
 import { slackStripCopy } from '../../shared/slack-state';
-import { countText, NO_DIRECT_MESSAGES_TEXT, placeText, sinceText, whoText } from '../../shared/slack-ecoute-view';
+import { alsoPrivateText, countText, NO_DIRECT_MESSAGES_TEXT, placeText, sinceText, whoText } from '../../shared/slack-ecoute-view';
 import { spaceLabel } from '../../shared/space-name';
 import { useStore } from '../store';
 import { SlackLogo } from './SlackLogo';
@@ -79,7 +79,7 @@ export function SlackBotStrip({ onOpen }: { onOpen: () => void }) {
             {list.map((e) => {
               const w = workspaces.find((x) => x.id === e.workspaceId);
               const name = w ? spaceLabel(w) : e.workspaceId;
-              const detail = `attend ${whoText(e)} · ${placeText(e)} · ${sinceText(e.openedAt, clock)}`;
+              const detail = `attend ${whoText(e)} · ${placeText(e)}${alsoPrivateText(!!ecoutes?.noDirectMessages)} · ${sinceText(e.openedAt, clock)}`;
               return (
                 <div className="se-fleet-row" role="listitem" key={e.id} data-se-item={e.id}>
                   <SlackLogo down={down} />

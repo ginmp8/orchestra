@@ -131,7 +131,8 @@ try {
   // #1082 — with the owner's user token the views stop saying it
   await cdp.eval(`window.orchestra.setSlackBotToken('user', ${q(TOKENS.user)}).then(() => 1)`, 30000);
   const covered = await waitFor(async () => { const s = await state(); return s.fleet?.tone === 'ok' && s.strip && !s.strip.noDm && !s.fleet.noDm ? s : null; }, 30000, 'the views once direct messages are covered');
-  clause('dm-covered', covered.strip.lines.length === 2, JSON.stringify({ strip: covered.strip.noDm, fleet: covered.fleet.noDm }));
+  const DM = 'et dans tes messages privés', texts = (x) => [...x.strip.lines, ...x.fleet.rows].map((r) => r.text);
+  clause('dm-covered', covered.strip.lines.length === 2 && covered.fleet.rows.length === 3 && texts(covered).every((t) => t.includes(DM)) && !texts(s1).some((t) => t.includes(DM)), JSON.stringify(texts(covered)));
   await shot('dm-covered');
 
   // 5 — Stop closes the écoute on the host and every view follows

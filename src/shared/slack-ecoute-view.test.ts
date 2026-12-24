@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { countText, markLabel, newerEcoutes, placeText, sinceText, wakePlace, whoText, type SlackEcouteView } from './slack-ecoute-view.ts';
+import { alsoPrivateText, countText, markLabel, newerEcoutes, placeText, sinceText, wakePlace, whoText, type SlackEcouteView } from './slack-ecoute-view.ts';
 import { buildSlackEcoutePrompt } from './slack-ecoute.ts';
 import { buildRenderItems } from './agent-render-items.ts';
 import { digestQueuedPrompt } from './queued-prompt-digest.ts';
@@ -19,6 +19,8 @@ test('wording: who, where, since, count, the mark label', () => {
   assert.equal(sinceText(0, 25 * 60_000), 'depuis 25 min');
   assert.equal(sinceText(0, 2 * 3_600_000 + 1), 'depuis 2 h');
   assert.equal(sinceText(0, 72 * 3_600_000), 'depuis 3 j');
+  assert.equal(alsoPrivateText(false), ' et dans tes messages privés');
+  assert.equal(alsoPrivateText(true), '', 'nothing promised while direct messages are not covered');
   assert.equal(countText(0), 'aucune écoute');
   assert.equal(countText(2), '2 écoutes');
   assert.equal(markLabel([view()], true), 'Slack coupé — Attend Alice');

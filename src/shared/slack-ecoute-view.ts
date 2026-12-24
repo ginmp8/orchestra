@@ -19,6 +19,9 @@ export interface SlackEcouteSnapshot {
 
 export const NO_DIRECT_MESSAGES_TEXT = 'Messages privés non couverts';
 
+/** What follows the place when the awaited people's direct messages to the owner wake the agent too (#1082). */
+export const alsoPrivateText = (noDirect: boolean): string => (noDirect ? '' : ' et dans tes messages privés');
+
 /** An answer that is no snapshot (a host or a test stub that does not serve écoutes) is ignored. */
 export const newerEcoutes = (cur: SlackEcouteSnapshot | null, next: SlackEcouteSnapshot | null): SlackEcouteSnapshot | null => (!Array.isArray(next?.ecoutes) || (cur && cur.rev > next.rev) ? cur : next);
 
