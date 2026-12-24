@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useStore } from '../store';
-import { markLabel, NO_DIRECT_MESSAGES_TEXT, placeText, sinceText, whoText, type SlackEcouteView } from '../../shared/slack-ecoute-view';
+import { alsoPrivateText, markLabel, NO_DIRECT_MESSAGES_TEXT, placeText, sinceText, whoText, type SlackEcouteView } from '../../shared/slack-ecoute-view';
 import { SlackLogo } from './SlackLogo';
 
 /** The wall clock while something on screen shows « depuis … ». */
@@ -89,7 +89,7 @@ export function SlackEcouteMark({ wsId }: { wsId: string }) {
                 <div>
                   Attend <span className="se-who">{whoText(e)}</span>
                 </div>
-                <div className="se-where">dans {placeText(e)}</div>
+                <div className="se-where">dans {placeText(e)}{alsoPrivateText(noDirect)}</div>
                 <div className="se-since">{sinceText(e.openedAt, now)}</div>
               </div>
             ))}
@@ -126,6 +126,7 @@ export function SlackEcouteStrip({ workspaceId }: { workspaceId: string }) {
               >
                 {placeText(e)}
               </a>
+              {alsoPrivateText(noDirect)}
             </span>
           </span>
           <span className="se-since">{sinceText(e.openedAt, now)}</span>
