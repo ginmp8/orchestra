@@ -200,8 +200,9 @@ function TicketTimeline({ rows, timing, end, running }: { rows: BoardRow[]; timi
       const r = trackOf(e);
       if (!r) return;
       const px = e.deltaMode === 1 ? 16 : 1;
+      // a pinch sends deltas of 1–10, a wheel notch ~100: a strong rate for the first, a cap (×2.2 per event) for the second
       const side = e.shiftKey ? e.deltaX || e.deltaY : Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : 0;
-      if (e.ctrlKey || e.metaKey) setWin((w) => zoomWindow(w, span, Math.exp(-Math.max(-100, Math.min(100, e.deltaY * px)) * 0.004), (e.clientX - r.left) / r.width));
+      if (e.ctrlKey || e.metaKey) setWin((w) => zoomWindow(w, span, Math.exp(-Math.max(-40, Math.min(40, e.deltaY * px)) * 0.02), (e.clientX - r.left) / r.width));
       else if (side && win) setWin((w) => panWindow(w, span, ((side * px) / r.width) * len));
       else return;
       e.preventDefault();
@@ -229,8 +230,8 @@ function TicketTimeline({ rows, timing, end, running }: { rows: BoardRow[]; timi
         <div className="av-noagent-legend">
           {TIMING_PHASES.map((p) => <span key={p}><i className={`av-noagent-ph-${p}`} />{PHASE_LABEL[p]}</span>)}
           <div className="av-noagent-zoom" title="Ctrl + wheel on the bars zooms at the pointer, drag moves, double-click shows everything">
-            <button type="button" aria-label="Zoom out" disabled={!win} onClick={() => zoom(1 / 1.6)}>−</button>
-            <button type="button" aria-label="Zoom in" onClick={() => zoom(1.6)}>+</button>
+            <button type="button" aria-label="Zoom out" disabled={!win} onClick={() => zoom(1 / 2)}>−</button>
+            <button type="button" aria-label="Zoom in" onClick={() => zoom(2)}>+</button>
             <button type="button" disabled={!win} onClick={() => setWin(null)}>Fit</button>
           </div>
         </div>
