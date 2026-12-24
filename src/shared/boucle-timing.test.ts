@@ -86,9 +86,17 @@ test('no phantom correction: a verdict on a replaced head, an order sent mid-rev
     [['review', at(12), at(20)], ['wait', at(20), at(40)], ['review', at(40), null]]);
   // the verdict on the CURRENT head still starts one
   assert.deepEqual(shape(fold(...review, [20, pass(H1, 'review')], [30, asked], [45, pass(H2, 'review')])).slice(3), [['fix', at(30), at(45)], ['wait', at(45), null]]);
-  for (const order of ['ci', 'sync', 'point']) assert.deepEqual(shape(fold(...review, [15, { kind: 'order', order, head: H1, ...A }], [18, pass(H1, 'review')])).slice(2), [['review', at(12), null]], order);
+  for (const order of ['ci', 'point']) assert.deepEqual(shape(fold(...review, [15, { kind: 'order', order, head: H1, ...A }], [18, pass(H1, 'review')])).slice(2), [['review', at(12), null]], order);
   assert.deepEqual(shape(fold([0, { kind: 'start', ...A }], [5, { kind: 'order', order: 'point', ...A }], [8, pass('none', 'implementing')])), [['impl', at(0), null]]);
   // under a minute from verdict to new head
   assert.deepEqual(shape(fold(...review, [30, asked], [30.5, { kind: 'review-brief', head: H2, ...A }])).slice(2), [['review', at(12), null]]);
   assert.deepEqual(shape(fold(...review, [30, asked], [30.5, pass(H2, 'review')])).slice(2), [['review', at(12), at(30)], ['wait', at(30), null]]);
+});
+
+test('a SYNC sent mid-review is a correction until the new head, whatever the passes and a re-sent brief say (#1082 of the run 0c9e43f9)', () => {
+  const H1 = 'aaaaaaaaaaaa', H2 = 'bbbbbbbbbbbb';
+  const pass = (head: string) => ({ kind: 'pass', tickets: [`A nominated@${head.slice(0, 8)} waits review x`] });
+  const t = fold([0, { kind: 'start', ...A }], [10, { kind: 'nominate', head: H1, ...A }], [12, { kind: 'review-brief', head: H1, ...A }], [16, { kind: 'order', order: 'sync', head: H1, ...A }],
+    [16.1, pass(H1)], [17, { kind: 'review-brief', head: H1, ...A }], [18, pass(H1)], [19, { kind: 'review-brief', head: H2, ...A }], [20, pass(H2)]);
+  assert.deepEqual(shape(t).slice(2), [['review', at(12), at(16)], ['fix', at(16), at(19)], ['review', at(19), null]]);
 });

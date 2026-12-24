@@ -34,6 +34,8 @@ test('R1 the reviewer brief makes the head\'s CI the first proof, waits N min fo
   assert.ok(t.indexOf('CI is the FIRST proof') < t.indexOf('"source":"ran"'), 'CI is read before the local run is allowed');
   assert.match(t, /Read the checks of the pull request at THIS head \(aaaaaaaaaaaa\) before you start any test stack/);
   assert.match(t, new RegExp(`wait for it, up to ${CI_FIRST_WAIT_MIN} min`));
+  assert.match(t, /same polling loop \(`gh pr view <PR> --json headRefOid,mergeable`\): another head = STOP waiting at once/);
+  assert.match(t, /`CONFLICTING` = a new head is coming/);
   assert.match(t, /Only where the CI of this head did not prove the test, run it yourself and say why/);
   for (const w of RAN_WHY) assert.ok(t.includes(w), `the reason ${w} is named`);
   assert.match(t, /"source":"ran","why":"path-filter\|ci-pending\|outside-ci"/);

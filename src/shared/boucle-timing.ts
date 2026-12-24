@@ -22,6 +22,8 @@ export interface TicketTiming {
   owed: string;
   /** The newest head the loop read ('' = none): a verdict on an older one starts no correction. */
   head: string;
+  /** The head a SYNC was ordered on ('' = none): it is about to be replaced, so its review counts as correction. */
+  sync: string;
 }
 export interface BoucleTiming {
   /** The run's first event; a Boucle différée starts at its release, not when it began to wait. */
@@ -40,13 +42,14 @@ interface Ev { kind?: unknown; ts?: unknown; ticket?: unknown; reason?: unknown;
 const txt = (v: unknown): string => (typeof v === 'string' ? v : '');
 /** Two cuts (8 / 12 chars) of one head. */
 const sameHead = (a: string, b: string): boolean => !!a && !!b && (a.startsWith(b) || b.startsWith(a));
-const fresh = (ts: string): TicketTiming => ({ start: ts, end: null, segments: [{ phase: 'impl', from: ts, to: null }], stage: 'coding', waitsFor: [], briefed: '', owed: '', head: '' });
+const fresh = (ts: string): TicketTiming => ({ start: ts, end: null, segments: [{ phase: 'impl', from: ts, to: null }], stage: 'coding', waitsFor: [], briefed: '', owed: '', head: '', sync: '' });
 
 const MIN_FIX_MS = 60000;
 
 /** Move an open ticket to `stage`; a new segment only when its phase changes. */
 function move(x: TicketTiming | undefined, stage: Stage, ts: string, waitsFor: string[] = []): void {
   if (!x || x.end) return;
+  if (stage === 'review' && sameHead(x.sync, x.head)) stage = 'fixing';
   x.stage = stage;
   x.waitsFor = waitsFor;
   const cur = x.segments[x.segments.length - 1];
@@ -133,8 +136,9 @@ export function foldTiming(t: BoucleTiming, e: Ev): void {
       if (order === 'connect') move(x, 'coding', ts);
       else if (order === 'corrections' || order === 'ci' || order === 'sync' || order === 'fix' || order === 'point' || order === 'contract' || (order === 'push' && e.reason !== 'empty-head')) {
         if (x && head) x.owed = head;
-        // sent while the reviewer reads or the implementer still codes: that phase goes on, as the loop's next pass says
-        if (x && x.stage !== 'review' && x.stage !== 'coding' && x.stage !== 'waiting') move(x, 'fixing', ts);
+        if (x && head && order === 'sync') x.sync = head;
+        // sent while the reviewer reads or the implementer still codes: that phase goes on, as the loop's next pass says; a SYNC replaces the head under review
+        if (x && (x.stage !== 'review' || order === 'sync') && x.stage !== 'coding' && x.stage !== 'waiting') move(x, 'fixing', ts);
       }
       return;
     }
