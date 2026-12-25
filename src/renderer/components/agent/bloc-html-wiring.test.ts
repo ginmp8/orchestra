@@ -22,7 +22,7 @@ test('a placeholder lasts only while the reply is being written: a done reply wi
 });
 
 test('ONLY the assistant text path passes blocs; every other MarkdownView caller stays code', () => {
-  const callers = ['agent/MessageBubble.tsx', 'agent/PeerMessageGroup.tsx', 'agent/TaskNoticeGroup.tsx', 'agent/PermissionDialog.tsx', 'agent/ReasoningRow.tsx'];
+  const callers = ['agent/MessageBubble.tsx', 'agent/PeerMessageGroup.tsx', 'agent/TaskNoticeGroup.tsx', 'agent/PermissionDialog.tsx', 'agent/ReasoningRow.tsx', 'agent/SlackWakeRow.tsx'];
   for (const c of callers) {
     const s = code(`${DIR}/${c}`);
     const uses = s.match(/<MarkdownView[\s\S]*?\/>/g) ?? [];

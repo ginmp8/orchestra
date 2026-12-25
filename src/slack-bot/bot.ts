@@ -33,6 +33,7 @@ const PRIVATE_TRIES = 3;
 const USER_PAGES_MAX = 50;
 /** The people are listed again for an unknown id at most this often. */
 const PEOPLE_RETRY_MS = 10 * 60_000;
+const MENTION = /<@([UW][A-Z0-9]+)>/g;
 
 export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload: unknown): Promise<void>; onReply(msg: unknown): Promise<void>; onMain(msg: unknown): Promise<void> } {
   const seen = new Set<string>();
@@ -112,18 +113,16 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
   /** Names for the mentions of a message. Never waited for: a late message would fall behind the écoute's delivery floor. */
   const people = new Map<string, string>();
   let peopleAskedAt = 0;
-  function learnPeople(): void {
-    if (Date.now() - peopleAskedAt < PEOPLE_RETRY_MS) return;
+  /** Only for a message an écoute took or reads again: one that wakes nobody causes no Slack call. */
+  function learnPeople(text: string): void {
+    if (![...text.matchAll(MENTION)].some((m) => !people.has(m[1])) || Date.now() - peopleAskedAt < PEOPLE_RETRY_MS) return;
     peopleAskedAt = Date.now();
     void listUsers().then((r) => typeof r === 'string' && d.log(r), () => {});
   }
   /** `<@U1>` → `<@U1|Name>`, Slack's own labelled form. */
   const withNames = <T extends { text: string }>(m: T): T => ({
     ...m,
-    text: m.text.replace(/<@([UW][A-Z0-9]+)>/g, (all, id: string) => {
-      if (!people.has(id)) learnPeople();
-      return people.get(id) ? `<@${id}|${people.get(id)}>` : all;
-    }),
+    text: m.text.replace(MENTION, (all, id: string) => (people.get(id) ? `<@${id}|${people.get(id)}>` : all)),
   });
 
   const access = createPrivateAccess({
@@ -199,7 +198,9 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
     if (!done) {
       done = withBotUser(m).then((heard) => d.rpc.call('/slack/ecoute', { ...withNames(heard) })).then(
         async (r) => {
-          if ((r as { taken?: boolean } | undefined)?.taken === true) await react('reactions.add', 'eyes', m.channel, m.ts);
+          if ((r as { taken?: boolean } | undefined)?.taken !== true) return;
+          learnPeople(m.text);
+          await react('reactions.add', 'eyes', m.channel, m.ts);
         },
         (e) => {
           offered.delete(id); // main did not answer: a redelivery asks again
@@ -446,6 +447,7 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
       } catch (e) {
         failed.private = why(e);
       }
+      learnPeople(messages.map((x) => x.text).join(' '));
       return void (await respond({ ok: true, result: { messages: messages.map(withNames), failed, ...(botUserId ? { botUserId } : {}) } }));
     }
     if (m.op === 'eyes') {
@@ -469,7 +471,6 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
 
   /** Tells main whether direct messages are covered — before the socket opens, and at each connection while the token is unchecked. */
   async function start(): Promise<void> {
-    learnPeople();
     const c = await access.coverage();
     if (!c.unchecked) await d.rpc.call('/slack/dm', { ...c }).catch(() => {});
   }
