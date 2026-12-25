@@ -1,7 +1,8 @@
 // #612 — the pane of a NO-AGENT workspace: a dashboard of the fan-out run it owns (tickets read from the run journal) above its raw log. Host side: src/main/noagent-pane.ts; parsing: shared/noagent-pane.ts.
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useStore } from '../store';
 import { axisTicks, between, median, panWindow, phaseShares, timingEnd, took, zoomWindow, TIMING_PHASES, type BoucleTiming, type PastBoucle, type TimeWindow, type TimingPhase } from '../../shared/boucle-timing';
+import { waitTree, type StoryItem } from '../../shared/boucle-story';
 import { ago, lineTone, splitStamp, stateText, ticketLabel, type BoardRow, type BoardView, type LogView, type NoAgentPaneData, type RunReportView } from '../../shared/noagent-pane';
 
 const REFRESH_MS = 3000; // the cadence App.tsx already polls `runScriptStatus` at for a no-agent workspace
@@ -269,6 +270,71 @@ function TicketTimeline({ rows, timing, end, running }: { rows: BoardRow[]; timi
   );
 }
 
+/** Said of a ticket nobody holds up. */
+const DOING: Record<string, string> = { planned: 'not started yet', coding: 'its agent is writing it', fixing: 'its agent is correcting it', review: 'a reviewer is reading it', ci: 'its tests are running', approved: 'approved, about to merge', parked: 'parked: a person must decide' };
+const andList = (xs: ReactNode[]): ReactNode => xs.map((x, i) => <Fragment key={i}>{i > 0 && (i === xs.length - 1 ? ' and ' : ', ')}{x}</Fragment>);
+const nameOf = (b: BoardView, id: string): string => b.names?.[id] || b.rows.find((r) => r.ticket === id)?.title || '';
+const TicketName = ({ b, id }: { b: BoardView; id: string }) => { const n = nameOf(b, id); return <span title={b.rows.find((r) => r.ticket === id)?.title || undefined}><b>{n || ticketLabel(id)}</b>{n && <span className="av-noagent-id">{ticketLabel(id)}</span>}</span>; };
+
+/** What holds the run up: the open tickets, each above the ones that wait for it. */
+function WaitTree({ b, end, running }: { b: BoardView; end: string; running: boolean }) {
+  const nodes = waitTree(b.rows);
+  if (nodes.length === 0) return null;
+  return (
+    <section className="av-noagent-sec" data-testid="noagent-waits">
+      <h2>{!running ? 'Not finished' : nodes.some((n) => n.depth > 0) ? 'What everything waits for' : 'In progress'}</h2>
+      {nodes.map(({ row: r, depth }) => {
+        const seg = b.timing?.tickets[r.ticket]?.segments.at(-1);
+        const last = b.story?.filter((x) => x.tickets.includes(r.ticket)).at(-1);
+        const on = r.waitsFor.length > 0 && (r.state === 'waiting' || r.state === 'approved');
+        return (
+          <div key={r.ticket} className={`av-noagent-node${depth === 0 && running ? ' av-noagent-node-root' : ''}`} style={{ marginLeft: `min(${depth * 24}px, ${depth * 6}%)` }} data-ticket={r.ticket} data-depth={depth}>
+            <TicketName b={b} id={r.ticket} />
+            <span className="av-noagent-when">{running && seg && !seg.to ? took(between(seg.from, end)) : ''}</span>
+            <div className="av-noagent-dim">
+              {on ? <>{r.state === 'approved' ? 'approved, ' : ''}waits for {andList(r.waitsFor.map((id) => nameOf(b, id) || ticketLabel(id)))}</> : running || r.state === 'parked' ? DOING[r.state] ?? r.state : 'left open'}
+              {last && r.state !== 'parked' && <> · {clock(last.ts)} {last.text}</>}
+            </div>
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+const FEED_FIRST = 30;
+const QUIET_MS = 15 * 60000;
+/** What changed, newest first. */
+function Feed({ b, story, now, running }: { b: BoardView; story: StoryItem[]; now: string; running: boolean }) {
+  const [all, setAll] = useState(false);
+  if (story.length === 0) return null;
+  const items = [...story].reverse();
+  const shown = all ? items : items.slice(0, FEED_FIRST);
+  const quiet = (from: string, to: string) => between(from, to) >= QUIET_MS && <div className="av-noagent-quiet">{took(between(from, to))} with nothing new</div>;
+  const day = (iso: string): string => new Date(iso).toDateString();
+  return (
+    <section className="av-noagent-sec" data-testid="noagent-feed">
+      <h2>What changed</h2>
+      {running && quiet(items[0].ts, now)}
+      {shown.map((x, i) => (
+        <Fragment key={`${x.ts}-${items.length - i}`}>
+          {i > 0 && quiet(x.ts, items[i - 1].ts)}
+          {day(x.ts) !== day(i > 0 ? items[i - 1].ts : now) && <div className="av-noagent-quiet">{new Date(x.ts).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })}</div>}
+          <div className={`av-noagent-item${x.tickets.length ? '' : ' av-noagent-item-run'}`}>
+            <span className="av-noagent-when">{clock(x.ts)}</span>
+            <div>
+              {x.tickets.length > 0 && <>{andList(x.tickets.map((id) => <TicketName key={id} b={b} id={id} />))}: </>}
+              <span className={x.tone ? `av-noagent-say-${x.tone}` : undefined}>{x.text}</span>
+              {x.detail && <div className="av-noagent-dim">{x.detail}</div>}
+            </div>
+          </div>
+        </Fragment>
+      ))}
+      {items.length > shown.length && <button type="button" className="av-noagent-more" onClick={() => setAll(true)}>Show the {items.length - shown.length} older</button>}
+    </section>
+  );
+}
+
 export function NoAgentPane({ workspaceId, isActive }: { workspaceId: string; isActive: boolean }) {
   const name = useStore((s) => { const w = s.workspaces.find((x) => x.id === workspaceId); return w ? w.spaceName ?? w.name : ''; });
   const [data, setData] = useState<NoAgentPaneData | null>(null);
@@ -328,11 +394,13 @@ export function NoAgentPane({ workspaceId, isActive }: { workspaceId: string; is
           </div>
           {timing && Object.keys(timing.tickets).length > 0 && <TimeSummary timing={timing} end={endAt} total={total} past={b.past ?? []} board={b} />}
           <TicketTimeline rows={b.rows} timing={timing} end={endAt} running={running} />
+          <WaitTree b={b} end={endAt} running={running} />
         </>
       )}
       {data.log.report && <RunReport r={data.log.report} titles={Object.fromEntries((b?.rows ?? []).filter((x) => x.title).map((x) => [x.ticket, x.title]))} />}
+      {b?.story && <Feed b={b} story={b.story} now={data.now} running={running} />}
       <details className="av-noagent-details" open={!b} key={b ? 'fanout' : 'script'}>
-        <summary>{b ? 'Raw log (noise hidden)' : 'Last output'}</summary>
+        <summary>{b ? 'Technical log' : 'Last output'}</summary>
         <LogLines log={data.log} tail />
       </details>
     </div>
