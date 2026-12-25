@@ -973,7 +973,7 @@ const ARM_FNS = {
       const tid = await waitFor(async () => (await raw.call('Target.getTargets')).result?.targetInfos?.find((x) => idOf(x.url) === id)?.targetId ?? null, 8000, `proxy target for id ${id}`);
       const sid = (await raw.call('Target.attachToTarget', { targetId: tid, flatten: true })).result.sessionId;
       const timed = async (method, params) => { const t0 = Date.now(); const r = await Promise.race([raw.callOn(sid, method, params), sleep(6000).then(() => ({ error: { message: 'NO ANSWER in 6 s' } }))]); return { ms: Date.now() - t0, err: r.error?.message ?? null }; };
-      return { raw, timed };
+      return { raw, timed, sid };
     };
     const rateOf = async (id) => { const o = await Cdp.connect((await targetOf(ctx, id)).webSocketDebuggerUrl); const a = await o.eval('__hd.ticks()'), ta = Date.now(); await sleep(1000); const r = +(((await o.eval('__hd.ticks()')) - a) / ((Date.now() - ta) / 1000)).toFixed(1); o.close(); return r; };
     const appLeaf = () => { const tree = JSON.parse(sh('swaymsg', ['-t', 'get_tree'])); const walk = (n) => { if (n.pid === ctx.app.pid && !(n.nodes || []).length) return n; for (const c of [...(n.nodes || []), ...(n.floating_nodes || [])]) { const r = walk(c); if (r) return r; } return null; }; return walk(tree); };
@@ -1002,7 +1002,7 @@ const ARM_FNS = {
         const W = kind === 'tab' ? ctx.W1 : ctx.world.workspaces[1];
         const pool = kind === 'tab' ? ctx.ids[ctx.W1.id].slice(0, 7) : ctx.ids[W.id];
         const id = pool[Math.floor(i / 2) % pool.length];
-        const { raw, timed } = await openRaw(W, id);
+        const { raw, timed, sid } = await openRaw(W, id);
         const ctl = [await timed('Input.dispatchMouseEvent', wheel), await timed('Page.captureScreenshot', { format: 'png' })]; // displayed and painting: both work
         await sleep(1500); // the control's lease lingered out and its unpin finished: the darkness below follows no action by less than ~0.9 s
         const dark = await M.dark(); const visibleBySway = appLeaf()?.visible ?? null;
