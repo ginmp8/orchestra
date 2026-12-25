@@ -54,7 +54,7 @@ async function slowRun(run: string) {
 const ciEnd = (events: Array<Record<string, unknown>>, head: string): number => events.find((e) => e.ev === 'ci-start' && e.head === head)!.doneAt as number;
 
 // ── criterion 1 ───────────────────────────────────────────────────────────────────────────────────────────────────
-test('criterion 1: a new head\'s review order leaves without waiting for its CI — the first head and the fix head', async () => {
+test('criterion 1: a new head\'s review order leaves without waiting for its CI, the first head and the fix head', async () => {
   const { r } = await slowRun('p1153-order');
   assert.equal(r.result.exit, 0, `${r.result.reason ?? ''} ${JSON.stringify(r.result.report.parked)}`);
   const orders = r.world.events.filter((e) => e.ev === 'review-spawn' || e.ev === 'review-wake');
@@ -156,7 +156,7 @@ test('criterion 7a (must fail): an approval recorded with a pending criterion', 
   assert.equal(readState(stateFile(home, 'r1'))!.tickets.T1.reviews, undefined);
 });
 
-test('criterion 7b (must fail): a review order held for CI — even a CI longer than the whole wait bound holds no order', async () => {
+test('criterion 7b (must fail): a review order held for CI, even a CI longer than the whole wait bound holds no order', async () => {
   const home = tmp();
   const sc = slowScenario('p1153-held');
   sc.timing = { ciMs: 90 * 60_000 };
@@ -187,7 +187,7 @@ test('criterion 5: a re-read of the same head after a pending verdict still gets
   assert.deepEqual([last.verdict, last.ci, last.ran], ['approve', 2, 0]);
 });
 
-test('criterion 5: a CI log that throws on every later read does not lift the wait bound — the reviewer is told', async () => {
+test('criterion 5: a CI log that throws on every later read does not lift the wait bound, the reviewer is told', async () => {
   const home = tmp();
   const told: string[] = [];
   const r = await runDummyLoop({
