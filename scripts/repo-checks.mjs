@@ -39,18 +39,21 @@ const checkRuns = Promise.all(checks.map(async (f) => {
 }));
 
 let passed = 0;
-const testRun = (async () => {
-  if (!tests.length) return;
-  const r = await run(['scripts/hermetic-test.mjs', `--test-concurrency=${concurrency}`, '--test-timeout=150000', '--test-reporter=./scripts/repo-checks-reporter.mjs', '--test-reporter-destination=stdout', ...tests]);
+const runTests = async (files, parallel) => {
+  if (!files.length) return;
+  const r = await run(['scripts/hermetic-test.mjs', `--test-concurrency=${parallel}`, '--test-timeout=150000', '--test-reporter=./scripts/repo-checks-reporter.mjs', '--test-reporter-destination=stdout', ...files]);
   let named = 0;
   for (const line of r.out.split('\n')) {
     const [kind, file, name, message] = line.split('\t');
     if (kind === 'RED') { named++; reds.push(`RED ${file} — ${name}: ${message}`); }
     else if (kind === 'SKIP' && !skipsAllowed.has(name)) reds.push(`RED ${file} — skipped, so nothing was checked: ${name}`);
-    else if (kind === 'PASS') passed = Number(file);
+    else if (kind === 'PASS') passed += Number(file);
   }
   if (r.code !== 0 && !named) reds.push(`RED scripts/hermetic-test.mjs — the test run exited ${r.code} and named no test\n${tail(`${r.out}${r.err}`)}`);
-})();
+};
+// node --test orders its files by name: the slowest ones get their own run, so none of them starts last.
+const first = tests.filter((t) => (list.startFirst ?? []).includes(t));
+const testRun = Promise.all([runTests(first, Math.max(1, first.length)), runTests(tests.filter((t) => !first.includes(t)), concurrency)]);
 
 await Promise.all([checkRuns, testRun]);
 const seconds = ((Date.now() - started) / 1000).toFixed(1);

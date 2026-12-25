@@ -6,9 +6,16 @@
   "scripts/check-no-app-host.mjs",
   "scripts/check-no-bus-run-stale.mjs",
   "scripts/check-no-old-verbs-in-generated.mjs",
+  "scripts/check-rig-paths.mjs",
   "scripts/check-run-position-single-reader.mjs",
   "scripts/check-single-debugger-attacher.mjs",
   "scripts/check-spawn-account-single-resolver.mjs"
+ ],
+ "startFirst": [
+  "src/shared/ci-rigs.test.ts",
+  "src/shared/fanout-star.test.ts",
+  "src/main/bus-single-migrator.test.ts",
+  "src/shared/fanout-role-texts.test.ts"
  ],
  "tests": [
   "src/cli/fanout-contract-plan.test.ts",
@@ -21,7 +28,6 @@
   "src/cli/fanout-seat-records.test.ts",
   "src/cli/fanout-switches.test.ts",
   "src/cli/fanout-verifier-switch.test.ts",
-  "src/cli/help-complete.test.ts",
   "src/cli/host-down.test.ts",
   "src/cli/no-bus-run-stale.test.ts",
   "src/cli/roles-follow-position.test.ts",
@@ -177,7 +183,6 @@
   "src/shared/bus-wake-coalesce.test.ts",
   "src/shared/child-env.test.ts",
   "src/shared/ci-junit.test.ts",
-  "src/shared/ci-paths.test.ts",
   "src/shared/ci-rigs.test.ts",
   "src/shared/cli-chromium.test.ts",
   "src/shared/cli-registry-tools.test.ts",
@@ -232,6 +237,7 @@
   "src/cli/fanout-freeze-check.test.ts": "takes 13 s when run beside the others, too slow for the 90 s budget; the CI suite runs it",
   "src/cli/fanout-harness-amend.test.ts": "takes 18 s when run beside the others, too slow for the 90 s budget; the CI suite runs it",
   "src/cli/generated-texts.test.ts": "takes 31 s when run beside the others, too slow for the 90 s budget; the CI suite runs it",
+  "src/cli/help-complete.test.ts": "spawns the CLI once per verb, about 30 s: too slow for the 90 s budget; the CI suite runs it",
   "src/cli/help.test.ts": "takes 24 s when run beside the others, too slow for the 90 s budget; the CI suite runs it",
   "src/cli/old-names-removed.test.ts": "takes 90 s when run beside the others, too slow for the 90 s budget; the CI suite runs it",
   "src/keeper/keeper-docker-relay.test.ts": "takes 14 s when run beside the others, too slow for the 90 s budget; the CI suite runs it",
@@ -270,6 +276,7 @@
   "src/main/slack-ecoute-private-criteria.test.ts": "takes 43 s when run beside the others, too slow for the 90 s budget; the CI suite runs it",
   "src/main/slack-owner-question-criteria.test.ts": "takes 20 s when run beside the others, too slow for the 90 s budget; the CI suite runs it",
   "src/main/spawn-dispatch.test.ts": "takes 6 s when run beside the others, too slow for the 90 s budget; the CI suite runs it",
+  "src/shared/ci-paths.test.ts": "its repo-wide gate (`paths --check`) runs as scripts/check-rig-paths.mjs; the rest drives the generator, about 30 s",
   "src/shared/fanout-loop-bus-orders.test.ts": "takes 15 s when run beside the others, too slow for the 90 s budget; the CI suite runs it",
   "src/shared/fanout-loop-events.test.ts": "takes 90 s when run beside the others, too slow for the 90 s budget; the CI suite runs it",
   "src/shared/fanout-loop-ladder.test.ts": "takes 49 s when run beside the others, too slow for the 90 s budget; the CI suite runs it",
