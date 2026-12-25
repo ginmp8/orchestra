@@ -77,6 +77,8 @@ export interface AcceptanceHostDeps {
   /** #788 rule 1 — mark the run ENDED on the bus (the wake sweep reads it: mail of a closed run wakes nobody) / open it again for a rerun. Absent = the run is not marked (the members are still archived). */
   closeRun?: (run: string) => void;
   reopenRun?: (run: string) => void;
+  /** #1179 — take an archived member back: its workspace and worktree are the ones it had. */
+  unarchive?: (id: string) => Promise<void>;
   /** #1014 — the live workspace that launched the run's Boucle (its parent); null = none. Absent = no Avis de fin de boucle is sent from this host. */
   parentOf?: (run: string) => string | null;
   /** Post a bus status to `to` (in ITS run); throws when it cannot. */
@@ -97,7 +99,7 @@ export type AcceptanceHostResult =
   | { ok: true; op: 'order'; delivered: Record<string, string> } // #747: per asked workspace — `sent` | `held` | `failed` | `dead` (not live) | `refused` (not a member of the run)
   | { ok: true; op: 'end'; members: EndedMember[]; closed: boolean } // #788: every member of the ended run, archived (or not), and whether the bus run is marked ended
   | { ok: true; op: 'notice'; outcome: NoticeOutcome } // #1014: the Avis de fin de boucle of a `fanout run` refused before any loop existed
-  | { ok: true; op: 'begin'; reopened: boolean } // #788: the run is led again
+  | { ok: true; op: 'begin'; reopened: boolean; restored?: string[] } // #788: the run is led again; #1179: the members taken back
   | { ok: true; op: 'release'; released: string[] } // #628: the implementers archived (the Boucle replaces them)
   | Extract<PlanHostResult, { ok: true }> // #604: `fanout plan`
   | { ok: true; op: 'frozen' | 'amended'; notified: string[]; failed: Array<{ id: string; error: string }>; note?: string }
@@ -159,7 +161,12 @@ export async function dispatchFanoutAcceptance(input: Record<string, unknown>, d
       const ids = asked.filter((id) => ofRun.has(id));
       if (input.op === 'begin') { // #788: a rerun of the run: it is open again before anything is started
         if (deps.reopenRun) deps.reopenRun(run);
-        return { ok: true, op: 'begin', reopened: !!deps.reopenRun };
+        const restored: string[] = [];
+        for (const id of ids) { // #1179: a member of this run that exists and is archived; one that cannot come back is replaced by the start step
+          if (!deps.unarchive || !deps.isWorkspace(id) || (deps.isLive ?? deps.isWorkspace)(id)) continue;
+          try { await deps.unarchive(id); restored.push(id); } catch { /* stays archived */ }
+        }
+        return { ok: true, op: 'begin', reopened: !!deps.reopenRun, ...(restored.length ? { restored } : {}) };
       }
       if (input.op === 'end') { // #788 rule 1: the loop's run is over (any exit but a pause) — every member recorded in the state is stopped (archived: transcript and branch stay), then the run is marked ended on the bus
         if (!deps.archive) return { ok: false, error: 'this host does not archive agents (end is not wired)' };
