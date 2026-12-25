@@ -202,7 +202,6 @@
   "src/shared/naming-migration.test.ts",
   "src/shared/queue-stall.test.ts",
   "src/shared/repo-checks.test.ts",
-  "src/shared/repo-checks.test.ts",
   "src/shared/rig-runtime-world.test.ts",
   "src/shared/slack-ecoute-docs.test.ts",
   "src/shared/slack-fil-lie-instruction.test.ts",

@@ -75,6 +75,7 @@ whole map instead of hand-editing.
 - `npx tsc --noEmit` — the typecheck, and the static gate this repo actually runs.
   (`pnpm run lint` is declared in `package.json` but eslint is not a dependency, so
   it exits `eslint: command not found` — use the typecheck instead.)
+- `pnpm run check:repo` — the fast repo-wide checks (every `scripts/check-*.mjs` + the source-scanning tests of `scripts/repo-checks.json`, < 90 s); run it before a push. A new check script or source-scanning test goes in that list, or in its `excluded` with a reason. In a Boucle, `fanout nominate` / `status fixed` need `orchestra fanout check` to have passed it.
 - `pnpm run test` — `node --test --experimental-strip-types 'src/**/*.test.ts'`
   (built-in runner; pure logic lives in `src/shared/` so it's testable without Electron).
   A `pretest` hook runs `build:cli` first, because the 12 `src/cli/*` tests

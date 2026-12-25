@@ -3,6 +3,7 @@
 //   node scripts/repo-checks.mjs [--root <repo>]   → exit 0 all green · 1 a red or a skipped test
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readList } from './lib/repo-scan.mjs';
@@ -14,6 +15,8 @@ const list = readList(root);
 // ALL_TESTS: this set runs as a whole, whatever the branch changed. CI_JUNIT_FILE stays the suite's.
 const { CI_JUNIT_FILE: _junit, NODE_TEST_CONTEXT: _ctx, ...env } = { ...process.env, ALL_TESTS: '1' };
 const reds = [];
+// Capped: several members run this at once, each in a memory-capped scope.
+const concurrency = Math.max(2, Math.min(6, os.availableParallelism() - 1));
 const present = (f) => fs.existsSync(path.join(root, f)) || (reds.push(`RED ${f} — listed in scripts/repo-checks.json but the file does not exist`), false);
 
 const run = (args) => new Promise((resolve) => {
@@ -38,7 +41,7 @@ const checkRuns = Promise.all(checks.map(async (f) => {
 let passed = 0;
 const testRun = (async () => {
   if (!tests.length) return;
-  const r = await run(['scripts/hermetic-test.mjs', '--test-timeout=150000', '--test-reporter=./scripts/repo-checks-reporter.mjs', '--test-reporter-destination=stdout', ...tests]);
+  const r = await run(['scripts/hermetic-test.mjs', `--test-concurrency=${concurrency}`, '--test-timeout=150000', '--test-reporter=./scripts/repo-checks-reporter.mjs', '--test-reporter-destination=stdout', ...tests]);
   let named = 0;
   for (const line of r.out.split('\n')) {
     const [kind, file, name, message] = line.split('\t');
