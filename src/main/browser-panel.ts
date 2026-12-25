@@ -396,6 +396,12 @@ export function setBrowserProfileResolver(fn: ((wsId: string) => BrowserProfileI
   profileOf = fn;
 }
 
+/** The synchro Chrome's own session cookies (#1161) keep their attributes: they are not promoted. It copies them again at the next start. */
+let syncWroteSessionCookie: ((ses: Electron.Session, cookie: Electron.Cookie) => boolean) | null = null;
+export function setSyncCookieProbe(fn: ((ses: Electron.Session, cookie: Electron.Cookie) => boolean) | null): void {
+  syncWroteSessionCookie = fn;
+}
+
 const FLUSH_COOKIES_MS = 1500;
 /** A cookie is promoted this long after its LAST change: a site that rewrites it at every request costs one `set`, and what is promoted is the cookie as it is THEN
  *  (re-read), never the snapshot the event carried. A logout or rotation the main process SEES before the write is honoured (pre-write guard); one that lands inside the
@@ -506,7 +512,7 @@ function persistSignIns(ses: Electron.Session): void {
     changedSeq.set(key, ++seq);
     if (genuineRemoval) foreign.set(key, { seq, removed: true, cookie });
     else if (!removed && !isOwnWrite(key, cookie)) foreign.set(key, { seq, removed: false, cookie });
-    if (!removed && promoteSessionCookie(cookie, 0)) {
+    if (!removed && promoteSessionCookie(cookie, 0) && !syncWroteSessionCookie?.(ses, cookie)) {
       if (!pending.has(key)) pending.set(key, setTimeout(() => promote(key, cookie), PROMOTE_DEBOUNCE_MS));
     }
     if (flushTimer) return;

@@ -174,6 +174,19 @@ export function seatPending(wc: DebuggerHost): boolean {
   return !!seats.get(wc)?.timer;
 }
 
+/** One command per entry over a short-lived hold, for a `WebContents` that is no tab (#1161: the synchro Chrome writes partitioned cookies
+ *  from a throwaway view). A refused command answers null. */
+export async function seatSendAll(wc: DebuggerHost, method: string, params: ReadonlyArray<Record<string, unknown>>): Promise<unknown[]> {
+  seatAcquire(wc, 'cookies');
+  try {
+    const out: unknown[] = [];
+    for (const p of params) out.push(await wc.debugger.sendCommand(method, p).catch(() => null));
+    return out;
+  } finally {
+    seatRelease(wc, 0, false);
+  }
+}
+
 /** The proxy's command/event channel over `wc`'s debugger. It does not attach: take the seat first. */
 export function seatChannel(wc: DebuggerHost): CdpTabChannel {
   const dbg = wc.debugger;
