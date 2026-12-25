@@ -592,6 +592,7 @@ function registerFrontend(): void {
   handle('dialog:pickDir', async () => {
     const res = await dialog.showOpenDialog(getMainWindow(), {
       properties: ['openDirectory'],
+      defaultPath: app.getPath('home'), // Electron 43+ otherwise opens in Downloads (#1159)
     });
     if (res.canceled || res.filePaths.length === 0) return null;
     return res.filePaths[0];

@@ -110,7 +110,7 @@ function declare() {
     assert.equal(unlock.status, 0, `gnome-keyring-daemon --login: ${unlock.stderr}`);
     const start = spawnSync('gnome-keyring-daemon', ['--start', '--components=secrets'], { env: toolEnv, encoding: 'utf8', timeout: 15000 });
     assert.equal(start.status, 0, `gnome-keyring-daemon --start: ${start.stderr}`);
-    // the Safe Storage item(s): what a new version must leave as it was. null without `secret-tool` (libsecret-tools), where only the decryption is judged.
+    // the Safe Storage item(s): what a new version must leave as it was. read with `secret-tool` (libsecret-tools).
     const items = () => {
       const r = spawnSync('secret-tool', ['search', '--all', '--unlock', 'xdg:schema', 'chrome_libsecret_os_crypt_password_v2'], { env: toolEnv, encoding: 'utf8', timeout: 15000 });
       if (r.error) return null;
@@ -271,6 +271,7 @@ function declare() {
     assert.equal(W.oldWhoami.title, 'signed-in', 'control: the previous version was signed in');
     const now = await panel(W.app, W.w1, '/whoami');
     assert.equal(now.title, 'signed-in', `the persistent and the session cookie still travel: ${now.cookie}`);
+    assert.ok(W.itemsBefore?.length, '`secret-tool` (libsecret-tools) sees the keyring item the previous version wrote');
     assert.deepEqual(W.keyring.items(), W.itemsBefore, 'the new version left the keyring item of the previous one as it was');
     assert.equal(W.oldSecrets.accountApiKeys?.[W.rig.acctB.id]?.enc, true, 'control: the previous version sealed the key with the keyring, not in clear');
     assert.equal(W.oldKeyed.cred, W.apiKey, 'control: the previous version used the key');
@@ -351,10 +352,16 @@ function declare() {
     for (const v of [un.neverAttached, un.detachedAfterShown]) assert.deepEqual([v.screenshot, v.press, v.insert, v.wheel], ['hangs', 'settles', 'settles', 'hangs']);
     const mv3 = (await probe('mv3-extension')).reply;
     assert.deepEqual([mv3?.sw, mv3?.action, mv3?.offscreen, mv3?.privacy, mv3?.windows], [true, 'object', 'object', 'undefined', 'undefined'], 'the MV3 APIs a password manager still misses');
+    const hidden = await probe('hidden-tab');
+    for (const r of [...(hidden.displayed ?? []), ...(hidden.undisplayed ?? []), hidden.undisplayedNewTab]) assert.deepEqual([r?.capture, r?.clicks, r?.scrolled, r?.afterFlip <= 2], ['fresh', 1, true, true], `a hidden tab is driven, displayed or not, and the flip alone throttles it again: no sway verdict, no « unpin » (${JSON.stringify(hidden)})`);
+    const nav = await probe('nav-rethrottle');
+    for (const [k, runs] of Object.entries(nav)) if (Array.isArray(runs)) for (const r of runs) assert.equal(r.after > 3, k.endsWith('at-start'), `a navigated hidden page stays unthrottled unless throttling is re-applied at commit (${k}: ${JSON.stringify(r)})`);
+    assert.ok(Object.keys(nav).filter((k) => k.endsWith('-at-commit')).length === 2, nav.error);
     const emu = await probe('detach-overrides');
     const seen = ({ spinMs, ...rest }) => rest; // spinMs is a timing: only the throttle check reads it
     assert.deepEqual([emu.overridden?.width, emu.overridden?.ua, emu.overridden?.focus, emu.overridden?.cspBypassed, emu.offline, emu.scriptsDisabled], [333, true, true, true, true, true], `control: the overrides applied (${JSON.stringify(emu)})`);
     assert.ok(emu.overridden.spinMs > 2 * emu.clean.spinMs, 'control: the CPU throttle applied');
+    assert.deepEqual([emu.clean?.worker, emu.overridden?.worker], ['worker', 'network'], 'control: the service worker was bypassed');
     assert.deepEqual(seen(emu.left), seen(emu.clean), 'detach() drops every override, so no reset is written');
     assert.ok(emu.left.spinMs < 2 * emu.clean.spinMs && emu.uaRestored, `the throttle and the user agent are dropped too (${JSON.stringify(emu)})`);
 

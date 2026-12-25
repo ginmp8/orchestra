@@ -74,7 +74,10 @@ export function readAttachToken(home: string): string | null {
 // sun_path holds 107 bytes: Node 20 cut a longer path silently, Node 24 refuses it — cut it as before, so a long ORCHESTRA_HOME still attaches (#1159).
 export function defaultAttachSocketPath(home: string): string {
   const full = Buffer.from(path.join(home, HOSTD_ATTACH_SOCKET_NAME));
-  return full.length <= 107 ? full.toString() : full.subarray(0, 107).toString();
+  if (full.length <= 107) return full.toString();
+  let end = 107;
+  while (end > 0 && (full[end] & 0xc0) === 0x80) end--; // never mid-character: U+FFFD would be 3 bytes and over 107 again
+  return full.subarray(0, end).toString();
 }
 
 /** Sync, at boot: is something at the attach socket path? (A cheap hint — `attachHostdClient` is the real answer; a stale file makes the attach fail and the app runs as the host.) */

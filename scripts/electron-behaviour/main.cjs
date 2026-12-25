@@ -169,46 +169,65 @@ const scenarios = {
     return out;
   },
 
-  // a window nothing displays (DPMS off; another sway workspace): is a frame still delivered, is it FRESH, does input land?
-  async 'dark-window'() {
+  // the app's hidden-tab path (under a visible cover view, throttled when idle, unthrottled for an action), displayed then on an undisplayed workspace
+  async 'hidden-tab'() {
     const { execFileSync } = require('node:child_process');
     const sway = (...a) => execFileSync('swaymsg', a, { encoding: 'utf8' });
-    const base = await serve(page('<style>body{margin:0;height:3000px;background:#c81e8a}</style><script>window.__c = 0; addEventListener("mousedown", () => window.__c++)</script>'));
+    const base = await serve(page('<style>body{margin:0;height:3000px;background:#c81e8a}</style><script>window.__c = 0; window.__t = 0; setInterval(() => window.__t++, 50); addEventListener("mousedown", () => window.__c++)</script>'));
     const w = mkWin();
-    const view = new WebContentsView();
-    w.contentView.addChildView(view);
-    view.setBounds({ x: 0, y: 0, width: 800, height: 600 });
-    const wc = view.webContents;
-    await wc.loadURL(base);
-    wc.debugger.attach('1.3');
-    await sleep(800);
-    const bounded = (p, ms = 3000) => Promise.race([p, sleep(ms).then(() => 'hangs')]);
+    const bounded = (p, ms = 3000) => Promise.race([p.catch((e) => `error ${e.message}`), sleep(ms).then(() => 'hangs')]);
+    const make = async (visible, under) => {
+      const view = new WebContentsView({ webPreferences: { backgroundThrottling: true } });
+      w.contentView.addChildView(view, under ? 0 : undefined);
+      view.setBounds({ x: 0, y: 0, width: 800, height: 600 });
+      await view.webContents.loadURL(base);
+      if (!visible) { await sleep(600); view.setVisible(false); }
+      return view;
+    };
+    const cover = await make(true);
+    const rate = async (wc) => { const a = await wc.executeJavaScript('window.__t'); await sleep(2000); return Math.round(((await wc.executeJavaScript('window.__t')) - a) / 2); };
     let n = 0;
-    const act = async () => {
-      const green = (n++ % 2) === 0; // a colour painted AFTER the display went dark tells a fresh frame from an old one
+    const act = async (wc) => {
+      const green = (n++ % 2) === 0, want = green ? [30, 138, 60] : [30, 60, 200];
       await wc.executeJavaScript(`document.body.style.background = '${green ? '#1e8a3c' : '#1e3cc8'}'; scrollTo(0, 0); window.__c = 0`);
-      const want = green ? [30, 138, 60] : [30, 60, 200];
       await sleep(600);
-      const fresh = (img) => { const b = img.toBitmap(); const px = [b[2], b[1], b[0]]; return px.every((v, i) => Math.abs(v - want[i]) < 30) ? 'fresh' : `stale ${px}`; };
-      const capture = await bounded(wc.capturePage().then(fresh, (e) => e.message));
-      const shot = await bounded(wc.debugger.sendCommand('Page.captureScreenshot', { format: 'png' }).then((r) => fresh(nativeImage.createFromBuffer(Buffer.from(r.data, 'base64'))), (e) => e.message));
+      const capture = await bounded(wc.capturePage().then((img) => { const b = img.toBitmap(); const px = [b[2], b[1], b[0]]; return px.every((v, i) => Math.abs(v - want[i]) < 30) ? 'fresh' : `stale ${px}`; }, (e) => e.message));
       const mouse = (type, extra) => wc.debugger.sendCommand('Input.dispatchMouseEvent', { type, x: 100, y: 100, ...extra });
       await bounded(mouse('mousePressed', { button: 'left', clickCount: 1 }));
       await bounded(mouse('mouseReleased', { button: 'left', clickCount: 1 }));
       await bounded(mouse('mouseWheel', { deltaX: 0, deltaY: 200 }));
       await sleep(700);
       const { clicks, scrolled } = await wc.executeJavaScript('({ clicks: window.__c, scrolled: scrollY > 0 })');
-      return { capture, shot, clicks, scrolled };
+      return { capture, clicks, scrolled };
     };
-    const out = { displayed: await act() };
-    sway('output', '*', 'dpms', 'off');
-    await sleep(2500);
-    out.dpmsOff = [await act(), await act()];
-    sway('output', '*', 'dpms', 'on');
-    await sleep(800);
+    const lease = async (view, again) => {
+      const wc = view.webContents;
+      const idle = await rate(wc);
+      wc.setBackgroundThrottling(false);
+      await bounded(wc.capturePage(), 900); // the wake capture
+      const done = await act(wc);
+      wc.setBackgroundThrottling(true);
+      await sleep(1500);
+      const afterFlip = await rate(wc); // no further capture: is the page throttled again by the flip alone?
+      let afterUnpin = null;
+      if (again && afterFlip > 3) { await bounded(wc.capturePage(), 900); await sleep(1500); afterUnpin = await rate(wc); }
+      return { idle, ...done, afterFlip, afterUnpin };
+    };
+    const hidden = await make(false, true);
+    hidden.webContents.debugger.attach('1.3');
+    const out = { displayed: [await lease(hidden, true), await lease(hidden, true)] };
     sway('workspace', '9');
-    await sleep(2500);
-    out.undisplayed = [await act(), await act()];
+    await sleep(1500);
+    out.undisplayed = [await lease(hidden, true), await lease(hidden, true)];
+    // never composited: navigated out of the window, then put under the cover (the surface pulse)
+    const fresh = new WebContentsView({ webPreferences: { backgroundThrottling: true } });
+    fresh.setBounds({ x: 0, y: 0, width: 800, height: 600 });
+    await fresh.webContents.loadURL(base);
+    w.contentView.addChildView(fresh, 0);
+    await sleep(600);
+    fresh.setVisible(false);
+    fresh.webContents.debugger.attach('1.3');
+    out.undisplayedNewTab = await lease(fresh, true);
     sway('workspace', '1');
     return out;
   },
@@ -218,6 +237,8 @@ const scenarios = {
     let hits = 0;
     const seen = [];
     const base = await serve((q, res) => {
+      if (q.url === '/sw.js') { res.setHeader('content-type', 'text/javascript'); res.end("self.addEventListener('install', () => self.skipWaiting()); self.addEventListener('activate', (e) => e.waitUntil(clients.claim())); self.addEventListener('fetch', (e) => { if (e.request.url.includes('/sw-probe')) e.respondWith(new Response('worker')); });"); return; }
+      if (q.url.startsWith('/sw-probe')) { res.end('network'); return; }
       if (q.url.startsWith('/cached')) { hits += 1; res.setHeader('cache-control', 'max-age=600'); res.end('c'); return; }
       seen.push(q.headers['x-probe'] ?? null);
       res.setHeader('content-type', 'text/html');
@@ -242,6 +263,7 @@ const scenarios = {
       zone: await js('Intl.DateTimeFormat().resolvedOptions().timeZone'),
       locale: await js('new Intl.NumberFormat().resolvedOptions().locale'),
       focus: await js('document.hasFocus()'),
+      worker: await js(`fetch('/sw-probe', { cache: 'no-store' }).then((r) => r.text(), () => 'failed')`),
       online: await js(`fetch('/o?' + Math.random(), { cache: 'no-store' }).then(() => true, () => false)`),
       header: await js(`fetch('/h?' + Math.random(), { cache: 'no-store' }).then(() => true, () => false)`).then(() => seen[seen.length - 1]),
       cached: await (async () => { await js(`fetch('/cached').then((r) => r.text())`); const n = hits; await js(`fetch('/cached').then((r) => r.text())`); return hits === n; })(),
@@ -254,6 +276,8 @@ const scenarios = {
       return { scripts, cspBypassed };
     };
     const snapshot = async () => ({ ...(await state()), ...(await onNewDocument()), spinMs: Math.round(await spin()) });
+    await js(`navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready).then(() => true)`);
+    await wc.loadURL(base); // now controlled by the worker
     const clean = await snapshot();
     wc.debugger.attach('1.3');
     const send = (m, p) => wc.debugger.sendCommand(m, p);
@@ -270,6 +294,7 @@ const scenarios = {
     await send('Emulation.setFocusEmulationEnabled', { enabled: true });
     await send('Network.setExtraHTTPHeaders', { headers: { 'x-probe': 'yes' } });
     await send('Network.setCacheDisabled', { cacheDisabled: true });
+    await send('Network.setBypassServiceWorker', { bypass: true });
     await send('Page.setBypassCSP', { enabled: true });
     await send('Fetch.enable', { patterns: [{ urlPattern: '*/i?*' }] });
     const overridden = { ...(await state()), ...(await onNewDocument()), spinMs: Math.round(await spin()) };

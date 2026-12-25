@@ -20,3 +20,10 @@ test('the attach socket of a long ORCHESTRA_HOME listens and connects; a short h
   const got = await new Promise<string>((res, rej) => { let b = ''; net.createConnection(sock).on('data', (d) => { b += d; }).on('end', () => res(b)).on('error', rej); });
   assert.equal(got, 'ok');
 });
+
+test('a long ORCHESTRA_HOME with accents is cut between characters, never to more than 107 bytes', () => {
+  for (const pad of ['', 'a']) { // one of the two puts the cut inside an « é »
+    const sock = defaultAttachSocketPath(`/h/${pad}${'é'.repeat(80)}`);
+    assert.ok(Buffer.byteLength(sock) <= 107 && Buffer.byteLength(sock) >= 106 && !sock.includes('�'), `${Buffer.byteLength(sock)}: ${sock}`);
+  }
+});
