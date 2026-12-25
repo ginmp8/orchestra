@@ -5904,6 +5904,10 @@ button.danger-primary:active {
 .mg-toggle { display: flex; gap: 10px; align-items: flex-start; margin: 4px 0 8px; cursor: pointer; }
 .mg-toggle > input { margin-top: 3px; }
 .mg-toggle > span { display: flex; flex-direction: column; gap: 2px; }
+.slack-bot-settings { overflow-y: auto; }
+.sb-wait-repos { margin: 0 0 10px 23px; }
+.sb-wait-repos .mg-toggle { margin: 6px 0 0; }
+.sb-wait-repo-name { font-size: 12px; }
 /* the window's fields scroll inside the dialog (flex child, min-height 0); the refusal line and Done below it never scroll away */
 .memory-guard-settings .mg-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; margin: 0 -6px; padding: 0 6px; }
 .memory-guard-settings .mg-error { flex: none; margin-top: 8px; }

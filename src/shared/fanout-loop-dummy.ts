@@ -460,6 +460,20 @@ export class DummyWorld {
   /** idle-rule: the loop ends a silent reviewer on purpose (the host archives it). */
   /** #788: the run is over and its members released (the host marked it ended) */
   ended = false;
+  /** #1179: the released members (archived: the workspace and its worktree stay) — `begin` takes them back; a turn in flight is gone */
+  private readonly shelvedImpls = new Map<string, Impl>();
+  private readonly shelvedRevs = new Map<string, Rev>();
+  shelve(ws: string): void {
+    const a = this.impls.get(ws), r = this.revs.get(ws);
+    if (a) { a.gen++; if (a.mode === 'running') a.mode = 'connect'; this.shelvedImpls.set(ws, a); this.impls.delete(ws); }
+    if (r) { this.shelvedRevs.set(ws, r); this.revs.delete(ws); }
+  }
+  takeBack(ws: string): boolean {
+    const a = this.shelvedImpls.get(ws), r = this.shelvedRevs.get(ws);
+    if (a) { a.lastActive = this.t; this.shelvedImpls.delete(ws); this.impls.set(ws, a); }
+    if (r) { r.lastActive = this.t; this.shelvedRevs.delete(ws); this.revs.set(ws, r); }
+    return !!(a || r);
+  }
   releaseReviewer(ticket: string): void { this.actedWhilePaused('release-reviewer', ticket); for (const [ws, r] of this.revs) if (r.ticket === ticket) { this.revs.delete(ws); this.ev('review-released', ticket, { ws }); } }
   /** #747 case 3: why the host counts the member as working though its session reads idle. */
   workingBy(ws: string): 'process' | 'container' | null { const a = this.impls.get(ws); return a && this.t < a.workUntil ? 'process' : a?.hostCountsContainers && a.containers > 0 ? 'container' : null; }
@@ -520,6 +534,7 @@ export class DummyWorld {
     const a = this.impls.get(ws);
     if (!a) return;
     a.lastActive = this.t;
+    if (/^RESUME /.test(text)) { this.ev('resume-order', a.ticket, { ws }); a.gen++; a.mode = 'running'; this.arm(a); return; } // #1179: a member taken back goes on where its turn was cut
     if (a.ignore > 0) { a.ignore--; this.ev('message-ignored', a.ticket, { ws, text: text.split('\n')[0] }); return; } // #731: the turn read it and ended having done nothing
     if (/^STOP YOUR CONTAINERS /.test(text)) { // #753 rule 2: the loop asks a WAITING member to stop what it started
       this.ev('containers-order', a.ticket, { ws, held: a.containers, again: /still up/.test(text) });
@@ -797,6 +812,7 @@ export function buildDummy(i: { home: string; run: string; scenario: Scenario; t
         implementerLive: (id) => w.impls.has(id),
         repoPath: () => undefined,
         spawn: async ({ name, task, reuseBranch }) => {
+          if (w.ended) return { ok: false, error: `run ${i.run} is closed` }; // the real host refuses a spawn into a closed run
           const ticket = i.scenario.repo.tickets.find((t) => implementerName(t.id) === name)?.id ?? Object.keys(readLoopState(i.home, i.run)?.tickets ?? {}).find((id) => implementerName(id) === name) /* #733: a follow-up ticket the loop opened */ ?? ticketOfBranch(name) ?? null;
           if (!ticket) return { ok: false, error: `the dummy fleet knows no ticket for ${name}` };
           const r = w.spawnImpl(ticket, reuseBranch ? name : name, task.includes(LOOP_BRIEF));
@@ -831,13 +847,13 @@ export function buildDummy(i: { home: string; run: string; scenario: Scenario; t
     async costOf(ticket) { return { tokens: 1000 * w.events.filter((e) => e.ticket === ticket).length }; },
     async endRun(how?: { exit: number; reason: string }): Promise<EndedMember[]> { // #788 rule 1: the host stops every member of the ended run (archived; the branch stays) and marks the run ended
       const out: EndedMember[] = [];
-      for (const [ws, a] of [...w.impls]) { w.impls.delete(ws); out.push({ ws, role: 'implementer', ticket: a.ticket, dir: null, archived: true, live: false }); }
-      for (const [ws, r] of [...w.revs]) { w.revs.delete(ws); out.push({ ws, role: 'reviewer', ticket: r.ticket, dir: null, archived: true, live: false }); }
+      for (const [ws, a] of [...w.impls]) { w.shelve(ws); out.push({ ws, role: 'implementer', ticket: a.ticket, dir: null, archived: true, live: false }); }
+      for (const [ws, r] of [...w.revs]) { w.shelve(ws); out.push({ ws, role: 'reviewer', ticket: r.ticket, dir: null, archived: true, live: false }); }
       w.ended = true;
       w.ev('run-ended', undefined, { released: out.length, ...(how ? { exit: how.exit, reason: how.reason } : {}) }); // #1014: what the loop told the host
       return out;
     },
-    async beginRun() { w.ended = false; w.ev('run-begun', undefined, {}); },
+    async beginRun(back: string[] = []) { w.ended = false; const restored = back.filter((ws) => w.takeBack(ws)); w.ev('run-begun', undefined, restored.length ? { restored } : {}); },
     async replace(ticket) { for (const [ws, a] of w.impls) if (a.ticket === ticket) { w.impls.delete(ws); w.ev('impl-replaced', ticket, { ws }); w.paused && w.ev('act-while-paused', ticket, { what: 'replace' }); } },
     async runPause() { return w.paused ? { by: w.pauseBy, since: w.pauseSince, resuming: false } : null; },
   };

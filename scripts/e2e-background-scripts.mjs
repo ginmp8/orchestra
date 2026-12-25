@@ -13,9 +13,11 @@ const ctx = contain(argv);
 const out = ctx.flag('--out', path.join(ctx.RIG_DIR, 'shots'));
 fs.mkdirSync(out, { recursive: true });
 const NAME = 'Watch the rig counter and report every change it makes while the agent sleeps';
+// no description: the CLI then sends the whole command as the task's description
+const UNNAMED = `cd /tmp; cat <<'EOF' >/dev/null\n${'a long heredoc line; '.repeat(40)}\nEOF\nsleep 25; echo fg-done`;
 let launched = false, foreground = false;
 const api = await startFakeApi({ reply: (r) => {
-  if (foreground && r.stream && r.tools) { foreground = false; return { toolUse: { name: 'Bash', input: { command: 'sleep 25; echo fg-done', description: 'Hold the turn' } } }; }
+  if (foreground && r.stream && r.tools) { foreground = false; return { toolUse: { name: 'Bash', input: { command: UNNAMED } } }; }
   if (launched || !r.stream || !r.tools) return undefined;
   launched = true;
   return { toolUse: { name: 'Bash', input: { command: 'i=0; while true; do i=$((i+1)); echo "tick $i rig-marker $(printf %0200d 0)"; sleep 1; done', description: NAME, run_in_background: true } } };
@@ -94,9 +96,10 @@ try {
   const fg = await waitFor(async () => (await tasks()).find((t) => t.status === 'running' && t.foreground), 60000, 'the foreground task');
   const young = await state();
   const held = await waitFor(async () => { const s = await state(); return s.title ? s : null; }, 20000, 'the foreground command in the strip');
+  const stripHeight = await cdp.eval(`document.querySelector('.av-view.active .bg-scripts').getBoundingClientRect().height`);
   await shot('5-foreground');
   await waitFor(async () => (await state()).title === null, 40000, 'the strip to go at the command end');
-  clause('foreground', young.title === null && held.title === 'Hold the turn' && held.count === null && held.placed, JSON.stringify({ fg, held }));
+  clause('foreground', young.title === null && held.title === 'L’agent attend la fin d’une commande' && held.last?.startsWith('cat <<') && stripHeight < 60 && held.count === null && held.placed, JSON.stringify({ fg, held, stripHeight }));
 } catch (e) { bad++; console.log(`FAIL drive — ${e.message}\nstate ${JSON.stringify(await state().catch(() => null))} tasks ${JSON.stringify(await tasks().catch((x) => String(x)))}`); await shot('failure').catch(() => {}); console.log(fs.readFileSync(h.logFile, 'utf8').slice(-2500)); }
 const left = await h.stop(); await api.stop();
 console.log(`${bad ? 'RIG FAIL' : 'RIG PASS'} (${bad} bad) — processes left ${left.length}`);

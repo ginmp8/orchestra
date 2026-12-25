@@ -70,7 +70,8 @@ function foldPassLine(t: BoucleTiming, line: string, ts: string): void {
   const m = /^(\S+) \S+@(\S+) waits ([a-z-]+)(?: (\S+))?/.exec(line);
   if (!m) return;
   const [, id, head, turn, who] = m;
-  const x = t.tickets[id];
+  // a ticket whose first start was held for memory never journals `start`: the loop's reading that its agent has the turn starts its clock
+  const x = t.tickets[id] ?? (turn === 'start' ? undefined : (t.tickets[id] = fresh(ts)));
   if (!x) return;
   if (head !== 'none') x.head = head;
   const ordered = sameHead(x.owed, head);

@@ -139,6 +139,11 @@ try {
   clause('C10 excluded-never-read', !ids.includes(idOf(PRIVATE)) && !judged.some((j) => j.includes('confidentiel')), `${judged.length} judge calls, none about ${PRIVATE}`);
   clause('C3 oldest-first-five-then-more', s.first && s.rows.map((r) => r.name).join('|') === ASKED.slice(0, 5).map((a) => a[0]).join('|') && s.more === 'Voir les 2 autres', `${s.rows.map((r) => r.name).join(', ')} · ${s.more}`);
   await shot('five-and-more');
+  // The section stays put while the list scrolls (the list is shortened here so that it always overflows).
+  const pin = await cdp.eval(`(() => { const s = document.querySelector('.waiting-section'), l = document.querySelector('.ws-list'); l.style.maxHeight = '80px';
+    const before = s.getBoundingClientRect().top; l.scrollTop = 9999; const r = { scrolled: l.scrollTop, moved: s.getBoundingClientRect().top - before };
+    l.scrollTop = 0; l.style.maxHeight = ''; return r; })()`);
+  clause('C3 stays-while-list-scrolls', pin.scrolled > 0 && pin.moved === 0, JSON.stringify(pin));
   await click('.waiting-more');
   const all = await waitFor(async () => { const x = await section(); return x.rows.length === 7 ? x : null; }, 10000, 'all rows');
   clause('C3 voir-les-autres', all.rows.map((r) => r.name).join('|') === ASKED.map((a) => a[0]).join('|') && all.more === 'Réduire', all.rows.map((r) => r.name).join(', '));

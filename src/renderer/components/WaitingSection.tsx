@@ -55,9 +55,11 @@ export function WaitingSection({ onOpen }: Props) {
         <span>T’attend</span>
         <b>{rows.length}</b>
       </div>
-      {shown.map(({ wait, ws }) => (
-        <Row key={wait.id} wait={wait} ws={ws} now={now} onOpen={onOpen} />
-      ))}
+      <div className="waiting-rows">
+        {shown.map(({ wait, ws }) => (
+          <Row key={wait.id} wait={wait} ws={ws} now={now} onOpen={onOpen} />
+        ))}
+      </div>
       {hidden > 0 && (
         <button type="button" className="waiting-more" onClick={() => setMore(!more)}>
           {more ? 'Réduire' : `Voir les ${hidden} autres`}
