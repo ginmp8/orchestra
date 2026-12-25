@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // #1159 — the Electron update, one test per acceptance criterion:  pnpm run test:electron-upgrade [-- --app <dir>/orchestra] [--old <dir>/orchestra] [--base <scratch>]
-// The PREVIOUS release (v0.5.494, Electron 33) writes a store, a bus, a profil navigateur sign-in, encrypted secrets and starts a keeper; this tree's PACKAGED app then opens
+// The PREVIOUS release (v0.5.495, Electron 33) writes a store, a bus, a profil navigateur sign-in, encrypted secrets and starts a keeper; this tree's PACKAGED app then opens
 // the SAME data. Real keepers and `claude` CLI against a local fake API, a private gnome-keyring, inside the contained sway rig (the human's runtime dir hidden).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -26,9 +26,9 @@ const BASE = path.resolve(opt('base', path.join(REAL_HOME, '.cache', 'eu')));
 const TARGET_ELECTRON = '45.8.2';
 /** The previous release: the AppImage a user upgrades FROM, pinned by its published digest. */
 const PREV = {
-  tag: 'v0.5.494', electron: '33.4.11',
-  x64: ['Orchestra-x64.AppImage', 'c6e8e10bd5a91e399a5422de57ea10a353c5ed1cf1933b160e37eaa6773e9ecb'],
-  arm64: ['Orchestra-arm64.AppImage', 'abab7493c60f03b032c95f0b2b434457e4a4abbdef2389f8a55ea11e3f5fddc8'],
+  tag: 'v0.5.495', electron: '33.4.11',
+  x64: ['Orchestra-x64.AppImage', '08659efe4f61586824a24eeafa1b9155bf2f72487931c70b220516d0975b5b5a'],
+  arm64: ['Orchestra-arm64.AppImage', 'ee640128d300a1136129f2080ea5456d5f342f1697b86fe550e8b1241b44e8ed'],
 };
 
 // ───────────────────────────── outer: build the new packaged app, fetch the previous one, re-enter inside the contained rig ─────────────────────────────
@@ -110,7 +110,14 @@ function declare() {
     assert.equal(unlock.status, 0, `gnome-keyring-daemon --login: ${unlock.stderr}`);
     const start = spawnSync('gnome-keyring-daemon', ['--start', '--components=secrets'], { env: toolEnv, encoding: 'utf8', timeout: 15000 });
     assert.equal(start.status, 0, `gnome-keyring-daemon --start: ${start.stderr}`);
-    return { appEnv: { DBUS_SESSION_BUS_ADDRESS: address, ORCHESTRA_KEYRING: 'probe', XDG_DATA_HOME: data }, stop: () => { try { process.kill(-bus.pid, 'SIGKILL'); } catch { /* gone */ } } };
+    // the Safe Storage item(s): what a new version must leave as it was. null without `secret-tool` (libsecret-tools), where only the decryption is judged.
+    const items = () => {
+      const r = spawnSync('secret-tool', ['search', '--all', '--unlock', 'xdg:schema', 'chrome_libsecret_os_crypt_password_v2'], { env: toolEnv, encoding: 'utf8', timeout: 15000 });
+      if (r.error) return null;
+      const lines = `${r.stdout}\n${r.stderr}`.split('\n').filter((l) => /^(secret|created|modified|attribute\.application) = /.test(l)).sort();
+      return lines.length ? lines.map((l) => (l.startsWith('secret') ? `secret = sha256:${crypto.createHash('sha256').update(l).digest('hex').slice(0, 12)}` : l)) : null;
+    };
+    return { items, appEnv: { DBUS_SESSION_BUS_ADDRESS: address, ORCHESTRA_KEYRING: 'probe', XDG_DATA_HOME: data }, stop: () => { try { process.kill(-bus.pid, 'SIGKILL'); } catch { /* gone */ } } };
   }
 
   // ── the fixture site: a sign-in (persistent + session cookie), a page that refuses Chromium below 140, and what each request carried ──
@@ -185,12 +192,10 @@ function declare() {
     await api(old, `saveLinearKey(${j(`lin_api_upgrade_${crypto.randomUUID().slice(0, 8)}`)})`);
     await api(old, `saveAccountApiKey(${j(rig.acctB.id)}, ${j(W.apiKey)})`);
     await api(old, `saveAccountBaseUrl(${j(rig.acctB.id)}, ${j(W.fake.url)})`);
-    const made = await api(old, `browserProfileCreate('upgrade')`);
-    assert.ok(made.ok, `profile create: ${made.message}`);
-    const attached = await api(old, `browserProfileAttach(${j(W.w1)}, ${j(made.profile.id)})`);
-    assert.ok(attached.ok, `profile attach: ${attached.message}`);
-    W.profileId = made.profile.id;
+    // w1 carries the profil principal (#1160): the one profil navigateur a workspace of the previous version signs into
     await panel(old, W.w1, '/login');
+    W.profileId = (await api(old, 'browserProfiles()')).sort((x, y) => x.createdAt - y.createdAt)[0]?.id;
+    assert.ok(W.profileId, 'the profil principal of the previous version is listed');
     W.oldWhoami = await panel(old, W.w1, '/whoami');
     W.oldRefused = await panel(old, W.w1, '/chrome140');
     await prompt(old, W.w1, 'UPGRADE-W1-OLD');
@@ -220,6 +225,7 @@ function declare() {
     W.betweenKeepers = ofKind('keeper');
 
     // ── the NEW version opens the same data ──
+    W.itemsBefore = W.keyring.items();
     W.app = await launchApp({ ...rig, appBin: NEW_BIN }, { extraEnv: W.keyring.appEnv });
     await waitFor(() => new RegExp(`electron=${TARGET_ELECTRON.replaceAll('.', '\\.')}`).test(logText()), 'the new version to start');
     await waitFor(async () => (await api(W.app, 'listWorkspaces()')).length === 3, 'the 3 workspaces in the new version');
@@ -265,6 +271,7 @@ function declare() {
     assert.equal(W.oldWhoami.title, 'signed-in', 'control: the previous version was signed in');
     const now = await panel(W.app, W.w1, '/whoami');
     assert.equal(now.title, 'signed-in', `the persistent and the session cookie still travel: ${now.cookie}`);
+    assert.deepEqual(W.keyring.items(), W.itemsBefore, 'the new version left the keyring item of the previous one as it was');
     assert.equal(W.oldSecrets.accountApiKeys?.[W.rig.acctB.id]?.enc, true, 'control: the previous version sealed the key with the keyring, not in clear');
     assert.equal(W.oldKeyed.cred, W.apiKey, 'control: the previous version used the key');
     assert.equal(await api(W.app, 'getLinearKeySource()'), 'stored');
