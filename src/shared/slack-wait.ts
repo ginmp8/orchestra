@@ -59,7 +59,7 @@ export function formatSlackWait(i: { line: string; question?: string; lastMessag
   return [`:hourglass_flowing_sand: ${i.changed ? 'La demande a changé : ' : ''}*${line}*`, ...whole, ...(tail ? [slackMrkdwnFrom(tail)] : []), `_Réponds dans ce fil._${link ? ` · ${link}` : ''}`].join('\n\n');
 }
 
-const APPROVAL_CORE = new Set(['ok', 'okay', 'okey', 'oki', 'k', 'oui', 'ouais', 'yes', 'yep', 'yeah', 'go', 'send', 'envoie', 'vasy', 'allez', 'approved', 'approve', 'lgtm', 'valide', 'valid', 'parfait', 'nickel', 'daccord', 'dac', 'cestbon', 'ship', 'sure', 'fonce', 'banco', 'approuve', 'proceed', '+1', 'confirme', 'confirmed', 'entendu', 'carrement']);
+const APPROVAL_CORE = new Set(['ok', 'okay', 'okey', 'oki', 'k', 'oui', 'ouais', 'yes', 'yep', 'yeah', 'go', 'send', 'envoie', 'vasy', 'allez', 'approved', 'approve', 'lgtm', 'valide', 'valid', 'parfait', 'nickel', 'daccord', 'dac', 'cestbon', 'ship', 'sure', 'fonce', 'banco', 'approuve', 'proceed', '+1', 'confirme', 'confirmed', 'entendu', 'carrement', 'autorise', 'autoriser', 'allow']); // the last three: what `parseSlackPermission` takes as yes
 const APPROVAL_FILLER = new Set(['it', 'ahead', 'merci', 'thanks', 'stp', 'please', 'svp', 'alors', 'then', 'tres', 'bien', 'super', 'top', 'for', 'me', 'je', 'cest', 'pour', 'moi', 'le', 'la', 'les', 'y']);
 const APPROVAL_EMOJI = /^(?:\+1|thumbsup|white_check_mark|heavy_check_mark|ok_hand|rocket)$/;
 /** Says nothing either way: dropped, and no approval on its own. */
