@@ -307,6 +307,12 @@ if (DAEMON) {
     assert.ok(isOpen(unsure), 'and stays listed');
     // Judged again, sure this time: it is posted then.
     await endsWaiting(unsure, 'Confirmer le format');
+    // « Il m'attendait » (#1137) opens a wait no model was sure of: listed, not sent.
+    const missed = await workspace('Marked by hand');
+    await cliOk('wait', 'missed', missed.id);
+    await sleep(800);
+    assert.ok(isOpen(missed), 'listed');
+    assert.equal(waitPosts(missed).length, 0, 'not sent');
     await waitPost(unsure);
   });
 

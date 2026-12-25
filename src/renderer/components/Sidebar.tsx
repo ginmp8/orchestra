@@ -362,6 +362,27 @@ function JudgingToggle({ w, onDone }: { w: Workspace; onDone: () => void }) {
   );
 }
 
+/** #1137 « Il m'attendait »: the judge missed a wait on this workspace — list it and count the miss. Offered when nothing is listed for it. */
+function MissedWaitButton({ w, onDone }: { w: Workspace; onDone: () => void }) {
+  const listed = useStore((s) => s.humanWaits.some((x) => x.workspaceId === w.id));
+  if (w.noAgent || listed) return null;
+  return (
+    <button
+      className="ws-icon-btn"
+      title="Il m’attendait — list it under « T’attend » and count one miss for the judge"
+      aria-label={`Il m’attendait : ${spaceLabel(w)}`}
+      data-missed-wait={w.id}
+      onClick={(e) => {
+        e.stopPropagation();
+        onDone();
+        void window.orchestra.markMissedWait(w.id);
+      }}
+    >
+      <HourglassIcon />
+    </button>
+  );
+}
+
 function SandboxUploadIcon() {
   // Cloud with an up arrow — "ship this workspace to the always-on sandbox".
   return (
@@ -1562,6 +1583,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                   <>
                     <UnreadToggle w={w} onToggle={onToggleUnread} />
                     <JudgingToggle w={w} onDone={rowActions.hideNow} />
+                    <MissedWaitButton w={w} onDone={rowActions.hideNow} />
                     <NoAgentRestart w={w} onDone={rowActions.hideNow} />
                     <PauseRowActions wsId={w.id} rect={{ top: r.top, bottom: r.bottom, right: r.right }} />
                     {childIsGit ? (
@@ -2289,6 +2311,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                         <>
                           <UnreadToggle w={w} onToggle={onToggleUnread} />
                           <JudgingToggle w={w} onDone={rowActions.hideNow} />
+                          <MissedWaitButton w={w} onDone={rowActions.hideNow} />
                           <NoAgentRestart w={w} onDone={rowActions.hideNow} />
                     <PauseRowActions wsId={w.id} rect={{ top: r.top, bottom: r.bottom, right: r.right }} />
                           {!w.host ? (

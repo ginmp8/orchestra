@@ -2,6 +2,7 @@
 // approval. Pure and Electron-free; the effects are in src/main/slack-wait.ts.
 import type { HumanWait } from './human-waits.ts';
 import type { SlackBotSettings } from './slack-bot.ts';
+import { MISSED_WAIT_LINE } from './wait-figures.ts';
 import { escapeSlackText, mobileSlackLink, slackMrkdwnFrom } from './slack-core.ts';
 import type { RepoEntry } from './types.ts';
 
@@ -11,7 +12,7 @@ export const SLACK_WAIT_TAIL = 700;
 /** May this wait be posted? The messages are on (bot, global switch, the workspace's repo), the wait is a sure one in words, and no fil lié
  *  asks already. A formal question, a permission and a gate keep their own answer path: a text reply would not answer them. */
 export function shouldPostWait(i: {
-  wait: Pick<HumanWait, 'kind' | 'sure'>;
+  wait: Pick<HumanWait, 'kind' | 'sure' | 'line'>;
   settings: Pick<SlackBotSettings, 'enabled' | 'slackUserId' | 'waitMessages'>;
   /** The workspace's registered repo; undefined = none (a scratch workspace): the global switch alone decides. */
   repo: Pick<RepoEntry, 'slackWaitMessages'> | undefined;
@@ -24,6 +25,8 @@ export function shouldPostWait(i: {
     i.repo?.slackWaitMessages !== false &&
     i.wait.kind === 'words' &&
     i.wait.sure &&
+    // « Il m'attendait » (#1137): opened by the human, no model was sure of anything.
+    i.wait.line !== MISSED_WAIT_LINE &&
     !i.hasFilLie
   );
 }

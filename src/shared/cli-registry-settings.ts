@@ -22,6 +22,8 @@ export const SETTINGS_ENTRIES: CliRegistryEntry[] = [
   s('set-effort-defaults', 'setEffortDefaults', 'patch the default efforts', [PATCH('efforts')], { writes: true }),
   s('wait-judge', 'waitJudgeEnabled', 'are turn ends judged (« T\'attend »)'),
   s('set-wait-judge', 'setWaitJudgeEnabled', 'turn the judging of turn ends on / off', [pos('enabled', 'boolean')], { writes: true }),
+  s('wait-judge-model', 'waitJudgeModel', 'the model that judges a turn end for « T\'attend »'),
+  s('set-wait-judge-model', 'setWaitJudgeModel', 'choose the judging model (an unknown one is refused)', [pos('model', 'string')], { writes: true }),
   s('bloc-html', 'blocHtmlEnabled', 'is Bloc HTML on'),
   s('set-bloc-html', 'setBlocHtmlEnabled', 'turn Bloc HTML on / off', [pos('enabled', 'boolean')], { writes: true }),
   s('vague-delays', 'vagueDelays', 'the Vague endormie delays'),

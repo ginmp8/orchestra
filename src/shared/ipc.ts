@@ -3,6 +3,7 @@ import type { BusSnapshot, BusRunSummary } from './bus-view.ts';
 import type { NoAgentPaneData } from './noagent-pane.ts';
 import type { BusSwitches } from './bus-switches.ts';
 import type { ModelDefaults } from './model-defaults.ts';
+import type { MarkMissedWaitResult } from './wait-figures.ts';
 import type { MemoryGuardSettings, MemoryGuardSetResult, MemoryGuardView } from './memory-guard.ts';
 import type { CapSwitchSummary } from './memory-cap-view.ts';
 import type { AccesMobileSettings, AccesMobileSetResult, AccesMobileView } from './acces-mobile.ts';
@@ -742,6 +743,12 @@ export interface OrchestraAPI {
   /** Persist both delays (validated: whole minutes, 1 … 1440). Applies at the sweep's next pass — no restart. An invalid value writes nothing and resolves `{ok:false,error}`. */
   setVagueDelays: (next: VagueDelays) => Promise<{ ok: true; delays: VagueDelays } | { ok: false; error: string }>;
   /** #351 — hours before the host releases a forgotten worker (0 = off, default 24). */
+  /** #1137: the model that judges a turn end for « T'attend ». */
+  waitJudgeModel: () => Promise<string>;
+  /** #1137: choose it; an unknown model is refused (throws the reason). */
+  setWaitJudgeModel: (model: string) => Promise<string>;
+  /** #1137: « Il m'attendait » — open the wait the judge missed on this workspace and count one miss per turn. */
+  markMissedWait: (workspaceId: string) => Promise<MarkMissedWaitResult>;
   congeDelayHours: () => Promise<number>;
   setCongeDelayHours: (hours: number) => Promise<{ ok: true; hours: number } | { ok: false; error: string }>;
   /** The marks of the asleep vagues the human was told about (#429) — the boot / reload pull; later changes ride `onVagueMarks`. */
