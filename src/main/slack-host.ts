@@ -15,6 +15,7 @@ import { CLOSE_INHERITED_FDS } from '../shared/acces-mobile';
 import { projectSlackRepos } from '../shared/slack-repo';
 import { createSlackRoutes, type SlackRoutes, type SlackRoutesDeps } from './slack-routes';
 import { configureFilLie, filLieKeyOfWorkspace, questionKeysOfWorkspace } from './slack-fil-lie';
+import { configureSlackHeld } from './slack-held';
 import { spaceLabel } from '../shared/space-name';
 import { configureSlackEcoutes, listSlackEcoutes } from './slack-ecoute';
 import { slackThreadPrompt, threadMessagesFrom, type SlackContextDeps } from './slack-demande';
@@ -347,6 +348,7 @@ function startChild(): void {
     return;
   }
   configureFilLie(path.join(slackDir(), 'fil-lie.json'));
+  configureSlackHeld(path.join(slackDir(), 'held.json')); // #1140
   // Allowlisted env: nothing of main's environment (no API key, no token) reaches the network-facing process.
   const env: NodeJS.ProcessEnv = { ELECTRON_RUN_AS_NODE: '1', PATH: process.env.PATH ?? '/usr/bin:/bin' };
   const startedAt = Date.now();

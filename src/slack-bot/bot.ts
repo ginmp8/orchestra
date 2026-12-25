@@ -1,7 +1,7 @@
 // The Slack process's behaviour (#813): an event → the owner check → 👀 → main's `/slack/start` | `/slack/send`; main's reply items
 // → one thread post + the reaction swap. Every decision is `shared/slack-core.ts`; main re-checks everything on its side.
 
-import { decideSlackEvent, eventKey, isGroupDmPayload, parseFilLieKey, slackEventFrom, type SlackCoreSettings } from '../shared/slack-core.ts';
+import { decideSlackEvent, eventKey, isGroupDmPayload, parseFilLieKey, slackEventFrom, type SlackCoreSettings, type SlackDecision } from '../shared/slack-core.ts';
 import { escapeSlackText } from '../shared/slack-core.ts';
 import { slackTextOf } from '../shared/slack-blocks-text.ts';
 import { isSlackTs, sharedTextOf } from '../shared/slack-thread-prompt.ts';
@@ -267,6 +267,35 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
       } else if (ans.handled) await react('reactions.add', 'white_check_mark', decision.channel, decision.ts);
       return;
     }
+    // #1140: a direct message that would start a demande is first offered to main — held while a sent wait is open, or read as the choice.
+    if (decision.kind === 'start' && ev.dm) {
+      const held = await hold(ev.user, decision, ev.threadTs !== undefined, sharedTextOf((payload as { event?: unknown }).event));
+      if (held !== 'start') return held === undefined ? undefined : startDemande(ev.user, { ...decision, ...held });
+    }
+    return startDemande(ev.user, decision);
+  }
+
+  /** `'start'` = nothing holds it, go on as today; an object = the held message the owner picked « nouvelle demande » for; undefined = done. */
+  async function hold(user: string, m: { key: string; channel: string; ts: string; prompt: string }, threaded: boolean, shared: string): Promise<'start' | { ts: string; prompt: string } | undefined> {
+    let r: { ok?: boolean; taken?: boolean; picked?: string; start?: { ts?: unknown; text?: unknown }; error?: string };
+    try {
+      r = (await d.rpc.call('/slack/hold', { user, key: m.key, ts: m.ts, prompt: m.prompt, threaded, ...(shared ? { shared } : {}) }, SPAWN_TIMEOUT_MS)) as typeof r;
+    } catch (e) {
+      r = { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
+    if (!r?.ok) {
+      // Fail closed: a message main could not judge starts nothing.
+      d.log(`hold refused: ${String(r?.error ?? 'unknown').slice(0, 200)}`);
+      await react('reactions.add', 'x', m.channel, m.ts);
+      return undefined;
+    }
+    if (!r.taken) return 'start';
+    if (r.picked) await react('reactions.add', 'white_check_mark', m.channel, m.ts); // on the choice itself
+    return r.picked === 'new' && typeof r.start?.ts === 'string' && typeof r.start.text === 'string' ? { ts: r.start.ts, prompt: r.start.text } : undefined;
+  }
+
+  /** The demande itself: the repo step and the start, or the send into a linked thread. */
+  async function startDemande(user: string, decision: Extract<SlackDecision, { kind: 'start' | 'send' }>): Promise<void> {
     await react('reactions.add', 'eyes', decision.channel, decision.ts); // before main answers, or a fast refusal's ❌ could land first
     let res: { ok?: boolean; error?: string };
     if (decision.kind === 'start') {
@@ -279,7 +308,7 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
           { key: decision.key, ts: decision.ts, text: decision.prompt },
           {
             repos: async () => {
-              const r = (await d.rpc.call('/slack/repos', { user: ev.user })) as { ok?: boolean; repos?: SlackRepoRow[]; error?: string };
+              const r = (await d.rpc.call('/slack/repos', { user })) as { ok?: boolean; repos?: SlackRepoRow[]; error?: string };
               if (!r?.ok || !Array.isArray(r.repos)) throw new Error(String(r?.error ?? 'repos unavailable'));
               return r.repos;
             },
@@ -290,7 +319,7 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
             },
             start: async (req) => {
               asked = true;
-              const r = (await d.rpc.call('/slack/start', { ...req, user: ev.user }, SPAWN_TIMEOUT_MS)) as { ok?: boolean; id?: string; error?: string };
+              const r = (await d.rpc.call('/slack/start', { ...req, user }, SPAWN_TIMEOUT_MS)) as { ok?: boolean; id?: string; error?: string };
               return r?.ok && typeof r.id === 'string' ? { ok: true, id: r.id } : { ok: false, error: String(r?.error ?? 'unknown') };
             },
           },
@@ -300,10 +329,10 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
         broke = true;
         res = { ok: false, error: e instanceof Error ? e.message : String(e) };
       }
-      if (!asked) await d.rpc.call('/slack/refused', { user: ev.user, failed: broke }).catch(() => {});
+      if (!asked) await d.rpc.call('/slack/refused', { user, failed: broke }).catch(() => {});
     } else {
       try {
-        res = (await d.rpc.call('/slack/send', { key: decision.key, prompt: decision.prompt, ts: decision.ts, user: ev.user }, SPAWN_TIMEOUT_MS)) as { ok?: boolean; error?: string };
+        res = (await d.rpc.call('/slack/send', { key: decision.key, prompt: decision.prompt, ts: decision.ts, user }, SPAWN_TIMEOUT_MS)) as { ok?: boolean; error?: string };
       } catch (e) {
         res = { ok: false, error: e instanceof Error ? e.message : String(e) };
       }
@@ -451,7 +480,12 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
       return void (await respond({ ok: true, result: { messages: messages.map(withNames), failed, ...(botUserId ? { botUserId } : {}) } }));
     }
     if (m.op === 'eyes') {
-      await react('reactions.add', 'eyes', String(m.body?.channel ?? ''), String(m.body?.ts ?? '')); // #1077: a message read again woke someone
+      const [channel, ts, swap] = [String(m.body?.channel ?? ''), String(m.body?.ts ?? ''), m.body?.swap];
+      // #1140 `swap`: the 👀 of a held message comes off again (`none`), or becomes ✅ when its answer was taken at once.
+      if (swap !== undefined) {
+        await react('reactions.remove', 'eyes', channel, ts);
+        if (swap === 'white_check_mark') await react('reactions.add', swap, channel, ts);
+      } else await react('reactions.add', 'eyes', channel, ts); // #1077: a message read again woke someone
       return void (await respond({ ok: true }));
     }
     if (m.op !== 'read-thread') return void (await respond({ ok: false, error: 'unknown op' }));
