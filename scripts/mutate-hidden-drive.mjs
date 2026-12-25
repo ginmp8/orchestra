@@ -15,7 +15,7 @@ const DRIVE = 'src/shared/browser-hidden-drive.ts';
 const TABS = 'src/main/browser-panel-tabs.test.ts';
 const CORE_T = 'src/shared/cdp-proxy-core-hidden-drive.test.ts';
 const DRIVE_T = 'src/shared/browser-hidden-drive.test.ts';
-const CAP = 'return (await drawnFrame(wc, deadline)) && drawnFrame(wc, deadline);';
+const CAP = 'if (!(await drawnFrame(wc, deadline))) return null;';
 const BOUNDS = 'for (const tab of panel.tabs) tab.view.setBounds(panel.attachedId === tab.id ? rect : parkedBounds(rect));';
 
 const MUTANTS = [
@@ -38,6 +38,8 @@ const MUTANTS = [
   { id: 'lease-end-hides-the-shown-tab', file: BP, test: TABS, pattern: 'lease ending while the human looks',
     from: "      if (tab.surface === 'parked') {", to: "      if ((tab.surface as string) !== 'hidden') {" },
   { id: 'first-frame-returned', file: BP, test: TABS, pattern: 'throws it away', from: CAP, to: 'return drawnFrame(wc, deadline);' },
+  { id: 'no-settle-between-the-two-copies', file: BP, test: TABS, pattern: 'settle delay',
+    from: '  await new Promise((r) => setTimeout(r, FRAME_SETTLE_MS));\n', to: '' },
   { id: 'input-not-gated-on-a-frame', file: BP, test: TABS, pattern: 'is REFUSED, not sent into the void',
     from: '    if (!(await freshFrame(wc))) {', to: '    if (false as boolean) {' },
   { id: 'framed-mark-survives-a-navigation', file: BP, test: TABS, pattern: 'once per drawn document',

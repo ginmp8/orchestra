@@ -51,7 +51,7 @@ const MUTANTS = {
   'park-on-screen': { file: 'main', arms: ['c2', 'c7'], why: 'the parked view sits INSIDE the window: the agent\'s page shows on the human\'s screen',
     edits: [[new RegExp(`return\\{x:-\\(${ID}\\+${ID}\\),y:0,`), 'return{x:0,y:0,']] },
   'no-discard': { file: 'main', arms: ['c5'], why: 'the first frame copied after the view is shown is returned: a capture can show an earlier state',
-    edits: [[new RegExp(`return await (${ID})\\((${ID}),(${ID})\\)&&\\1\\(\\2,\\3\\)\\}`), 'return $1($2,$3)}']] },
+    edits: [[new RegExp(`return await (${ID})\\((${ID}),(${ID})\\)\\?\\(await new Promise\\(${ID}=>setTimeout\\(${ID},${ID}\\)\\),\\1\\(\\2,\\3\\)\\):null\\}`), 'return $1($2,$3)}']] },
 };
 const KINDS_ONLY = flag('--kinds', null), LOAD_K = Number(flag('--load', '0')), RUNS_STALE = Number(flag('--runs-stale', '120')), STALE_GAP = Number(flag('--gap', '600'));
 const RUNS8 = Number(flag('--runs8', '48')), RUNS40 = Number(flag('--runs40', '40')), RUNS_FRESH = Number(flag('--runs-fresh', '12'));

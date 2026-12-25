@@ -626,6 +626,18 @@ test('a screenshot first waits for the renderer to present the current state, th
   assert.deepEqual(order, ['presented', 'copy', 'copy']);
 });
 
+test('the copy that is returned is asked for a settle delay after the one thrown away (#1164)', async () => {
+  const ws = newWs();
+  openShown(ws);
+  const wc = wcOf(bp.getActiveTab(ws)!);
+  const at: number[] = [];
+  const copy = wc.capturePage.bind(wc);
+  wc.capturePage = () => { at.push(performance.now()); return copy(); };
+  await bp.capture(ws);
+  assert.equal(at.length, 2);
+  assert.ok(at[1]! - at[0]! >= 140, `copies ${Math.round(at[1]! - at[0]!)} ms apart`);
+});
+
 test('two screenshots of one tab never overlap (#406)', async () => {
   const ws = newWs();
   const tab = bp.ensurePanel(ws).tabs[0]!;

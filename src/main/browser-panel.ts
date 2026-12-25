@@ -1579,10 +1579,14 @@ async function drawnFrame(wc: Electron.WebContents, deadline: number): Promise<E
     await new Promise((r) => setTimeout(r, 30));
   }
 }
+/** The frame a copy request asks for arrives ~110 ms later on a view the window does not paint: a back-to-back second copy was stale 1 time in 20. */
+const FRAME_SETTLE_MS = 150;
 /** The frame that counts is the SECOND: the first copied after a view is shown can be the one from before (measured, Electron 45). */
 async function freshFrame(wc: Electron.WebContents): Promise<Electron.NativeImage | null> {
   const deadline = Date.now() + CAPTURE_DEADLINE_MS;
-  return (await drawnFrame(wc, deadline)) && drawnFrame(wc, deadline);
+  if (!(await drawnFrame(wc, deadline))) return null;
+  await new Promise((r) => setTimeout(r, FRAME_SETTLE_MS));
+  return drawnFrame(wc, deadline);
 }
 
 /** Resolves once the renderer has submitted a frame of the CURRENT document (two rAF; bounded: a page blocked on a dialog runs none). */
