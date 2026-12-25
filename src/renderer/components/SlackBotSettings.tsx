@@ -241,7 +241,7 @@ export function SlackBotSettings({ onClose }: Props) {
           <input type="checkbox" data-sb-wait-messages checked={s?.waitMessages ?? true} disabled={!s} onChange={(e) => void apply({ waitMessages: e.target.checked })} />
           <span>
             <span className="field-label">Message me when an agent waits for me</span>
-            <span className="field-hint">A wait of « T'attend » arrives in your direct messages with the bot; reply in its thread. On by default, sent as the delay and quiet hours below say.</span>
+            <span className="field-hint">A wait of « T'attend » arrives in your direct messages with the bot; reply in its thread. On by default, sent as the delay and quiet hours above say.</span>
           </span>
         </label>
         {s?.waitMessages && repos.length > 0 && (

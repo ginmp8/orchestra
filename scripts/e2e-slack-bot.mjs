@@ -211,6 +211,17 @@ try {
   for (const type of ['mousePressed', 'mouseReleased']) await cdp.send('Input.dispatchMouseEvent', { type, x: sr.x, y: sr.y, button: 'left', clickCount: 1 });
   const dlgAfter = await waitFor(() => cdp.eval(`!!document.querySelector('.slack-bot-settings')`), 5000, 'Settings > Bot Slack to open');
   clause('strip/click-opens-settings', dlgBefore === false && dlgAfter === true, `settings dialog ${dlgBefore} -> ${dlgAfter}; shot ${await shotStrip('strip-5-click-opened-settings.png')}`);
+  // #1139: when a wait is sent — the dialog shows the defaults, and what is typed there is what the host holds
+  const waitFields = () => cdp.eval(`(() => { const q = (s) => document.querySelector('.slack-bot-settings ' + s); return { on: q('[data-sb-wait-messages]')?.checked, delay: q('[data-sb-delay]')?.value, start: q('[data-sb-quiet="quietStart"]')?.value, end: q('[data-sb-quiet="quietEnd"]')?.value }; })()`);
+  const shotDialog = async (name, sel) => { await cdp.eval(`document.querySelector('.slack-bot-settings ${sel}')?.scrollIntoView({ block: 'center' })`); await sleep(300); fs.mkdirSync(OUT, { recursive: true }); fs.writeFileSync(path.join(OUT, name), await cdp.shot()); return path.join(OUT, name); };
+  const shown = await waitFor(async () => { const f = await waitFields(); return f.delay !== '' ? f : null; }, 5000, 'the wait settings');
+  clause('wait-settings/defaults', shown.on === true && shown.delay === '0' && shown.start === '22:00' && shown.end === '08:00', `dialog ${JSON.stringify(shown)}; shot ${await shotDialog('dialog-1-wait-settings.png', '[data-sb-delay]')}`);
+  await cdp.eval(`document.querySelector('.slack-bot-settings [data-sb-delay]').focus(); document.querySelector('.slack-bot-settings [data-sb-delay]').select()`);
+  await cdp.send('Input.insertText', { text: '15' });
+  for (const type of ['keyDown', 'keyUp']) await cdp.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+  const typed = await waitFor(async () => { const v = await view(); return v.settings.waitDelayMin === 15 ? v.settings : null; }, 5000, 'the typed delay saved');
+  clause('wait-settings/typed-delay-is-saved', typed.waitDelayMin === 15, `host settings ${JSON.stringify(typed)}; shot ${await shotDialog('dialog-2-wait-switch.png', '[data-sb-wait-messages]')}`);
+  await cdp.eval(`window.orchestra.setSlackBot({ waitDelayMin: 0 })`);
   await cdp.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); document.querySelector('.modal-backdrop')?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));`);
 
   // a colleague
