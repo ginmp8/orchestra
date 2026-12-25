@@ -457,25 +457,32 @@ URL bar, and each workspace's tabs come back after an app restart. The tabs regi
   clauses are the only oracle for that (DOM cannot see paint). `Browser.close` over the debug port is a graceful quit that reaches
   `before-quit` (the flush); a SIGKILL restart relies on the 400 ms debounce alone — both are driven.
 
-## Profils navigateur (#400, ADR 0010) — attach, persist, delete
+## Profils navigateur (#400, ADR 0010; #1160, ADR 0019) — the profil principal, navigation éphémère
 
-A **profil navigateur** is a named, persistent sign-in the HUMAN creates in Settings > Browser and attaches to a workspace from the
-panel's URL bar. A workspace with none keeps **navigation éphémère** (the default). Spec #388 stories 18-26.
+Every workspace's panel carries the one **profil principal** (a named, persistent sign-in) with nothing to attach, however the workspace was
+created. The HUMAN can put one workspace in **navigation éphémère** from the panel's URL bar; that choice is recorded and holds.
 
+- **Which profile is the principal.** The OLDEST in `store.browserProfiles` (`mainProfile`: min `createdAt`, ties → first listed), named
+  "Principal". The host's `store.load()` adopts it (`adoptMainBrowserProfile` → pure `adoptMainProfile`: none → one is created; else the oldest
+  is renamed, its id and so its partition and sign-ins unchanged; another profile already named "Principal" gets a suffix); a second start
+  changes nothing. It can be neither renamed nor deleted (`main-profile`); `create` keeps a newer `createdAt`, so a new profile never takes its place.
+  Older extra profiles stay on disk, unused (Settings can rename / delete them).
 - **What a profile is.** `BrowserProfile {id, name, createdAt}` (`shared/types.ts`; id = `BrowserProfileId` = `bp-` + 12 hex, minted by main) in
-  `store.json` (`browserProfiles`, `store.getBrowserProfiles()` normalizes it); the workspace carries `Workspace.browserProfileId?` (absent =
-  ephemeral; a dangling id — profile deleted, store hand-edited — reads as ephemeral through `effectiveProfileId`). The partition is
-  `persist:orchestra-profile-<id>` (on disk under `<userData>/Partitions/`), shared by every workspace that attaches it; the ephemeral one stays
-  `orchestra-browser-<wsId>` (in memory, no directory). **ALL tabs of a workspace use ONE partition**: `Panel.partition` / `Panel.profileId`
-  are fixed at `ensurePanel` (resolved through `setBrowserProfileResolver`, installed by `browser-profiles-host.ts`) and read by `buildTab` — the
-  ONLY place a partition is chosen (restored tabs and agent tabs included). `BrowserPanelState.profileId?` is what the panel really runs on.
+  `store.json` (`browserProfiles`, `store.getBrowserProfiles()` normalizes it). `Workspace.browserProfileId?` records only the human's choice:
+  `'ephemeral'` (`EPHEMERAL_CHOICE`, not a minted id so never a partition) = navigation éphémère; absent — or any other id (an older
+  attachment, a dangling one) — = the principal (`effectiveProfileId`). The partition is `persist:orchestra-profile-<id>` (on disk under
+  `<userData>/Partitions/`), shared by every workspace; the ephemeral one stays `orchestra-browser-<wsId>` (in memory, no directory).
+  **ALL tabs of a workspace use ONE partition**: `Panel.partition` / `Panel.profileId` are fixed at `ensurePanel` (resolved through
+  `setBrowserProfileResolver`, installed by `browser-profiles-host.ts`) and read by `buildTab` — the ONLY place a partition is chosen
+  (restored tabs and agent tabs included). `BrowserPanelState.profileId?` is what the panel really runs on.
 - **Pure rules — `src/shared/browser-profile.ts`** (`browser-profile.test.ts`): id/name validity (`checkProfileName`: 1..40 chars, unique
   case-insensitively among the OTHER profiles), `partitionFor(wsId, profileId|undefined)` / `profilePartition` (throws on a non-minted id — free
-  text never reaches a partition name), `effectiveProfileId`, `decideAttach` (attach / switch / detach / unknown; `changed:false` = nothing to
-  rebuild), `decideDelete` (the carriers to detach), `isHumanProfileCaller`, `PROFILE_AT_REST_WARNING` (the always-on create warning).
+  text never reaches a partition name), `mainProfile`, `adoptMainProfile`, `effectiveProfileId`, `decideAttach` (only the principal or éphémère;
+  `record` = what goes on the workspace, `changed:false` = nothing to rebuild), `decideDelete` (never the principal; the records to forget),
+  `isHumanProfileCaller`, `PROFILE_AT_REST_WARNING` (the always-on warning).
 - **Service — `src/main/browser-profiles.ts`** (Electron-free, `browser-profiles.test.ts`): `create/rename/remove/attach`, serialized (a second click
-  waits for the first). **Delete order matters**: every carrier is detached (record cleared — as an explicit `undefined`, because the renderer MERGES a
-  `workspace:update`, an absent key would keep the old id there — and the open panel rebuilt ephemeral; the only writers into
+  waits for the first). **Delete order matters** (never the principal): every record naming the profile is cleared (as an explicit `undefined`, because the renderer
+  MERGES a `workspace:update`, an absent key would keep the old value there — and an open panel still on it is moved; the only writers into
   the partition die first, and are awaited) → the partition's storage is cleared → ONLY THEN the profile is forgotten; a failed clear keeps the profile (`storage`
   refusal, retryable) instead of dropping a profile whose sign-ins are still on disk. The emptied `Partitions/orchestra-profile-<id>` directory itself stays (a live session holds it); its cookie DB / storage are empty and its id is never reused. Attach records the id THEN rebuilds the panel, rolling the
   record back if the rebuild throws. Wiring to the store / `session` / panel: `browser-profiles-host.ts` (`clearStorage` = `clearStorageData`
@@ -504,8 +511,8 @@ panel's URL bar. A workspace with none keeps **navigation éphémère** (the def
   (design mode, legacy tools) are not migrated: a lease taken across the swap errors on its next `send` (accepted gap).
   **#395/#397 note:** an agent's target / session held across an attach or delete is on a REPLACED page — the proxy announces it (`targetCreated` new id → `targetDestroyed` old) and the daemon re-attaches; #397's `refTabId` / `agentSwitch` (pinned by tab id) are cleared by the rebuild.
 - **Back to navigation éphémère forgets the old ephemeral session (review F9).** A workspace's ephemeral partition is an in-memory session that lives as long as the process,
-  so detaching (or deleting its profile) would hand back sign-ins made BEFORE the attach. `assign(ws, null)` from a profile — and every carrier of a deleted profile — first
-  clears that session (`clearEphemeral`: storage + cache + auth cache); attach / switch / an already-ephemeral detach never do (that session may be on screen).
+  so detaching (or deleting its profile) would hand back sign-ins made BEFORE the attach. `assign(ws, null)` from the principal first
+  clears that session (`clearEphemeral`: storage + cache + auth cache); going back to the principal or an already-ephemeral workspace never does (that session may be on screen).
 - **ONLY the human can change a profile (story 26).** The five channels (`browserProfiles:list|create|rename|delete`, `browser:profileAttach`) are
   registered by `registerBrowserProfilesIpc` (`browser-profiles-ipc.ts`) — deliberately NOT in `api-handlers.ts`'s generic table (omitted from
   `ServableApi`; same split as `pause-ui-host.ts`). Every WRITE refuses (`not-human`, logged) unless the sender is the app's own main window top
@@ -513,7 +520,7 @@ panel's URL bar. A workspace with none keeps **navigation éphémère** (the def
   no mobile route exists — `browser-profiles-wiring.test.ts` scans every agent surface for the operations (with a positive control) and
   `scripts/e2e-browser-profiles.mjs` arm `human` drives them for real (CLI verbs → rc≠0, socket routes → `{}`, the agent's page has no bridge, a
   hidden FOREIGN window invoking all four write channels over the main-process inspector → `not-human`, nothing moved; the app's own window works).
-  A spawn that names a profile is #401's rule (parent must hold it) and writes the record on the NEW workspace directly, never through this service.
+  A spawn writes no record at all (below).
 - **Partition-wide / cross-site cookie access is refused for a profile workspace** (OPS ruling 2026-10-26; #395's fix round + its seam review + #400's review F2/F3).
   `agent-browser cookies clear` reaches the CDP as `Network.clearBrowserCookies`, which wipes the WHOLE partition — with a profile shared by workspaces A and B, A's agent
   would sign B out. The rule is `decideAgentCdp({method, params, profileId, pageUrl, frameUrls})` (`shared/browser-profile.ts`), asked by `makePanelPort.refuseMethod`
@@ -528,11 +535,11 @@ panel's URL bar. A workspace with none keeps **navigation éphémère** (the def
   `cookies set --url <other>` → `Network.setCookies` (refused). **What it does NOT stop (accepted, stated plainly):** the agent can navigate to another site of the profile and
   use that sign-in there (the point of a profile), and in-page script / `network requests|har` Cookie headers show what the page itself sends — it bounds what CDP can LIFT
   from the jar, not what a page can do. Ephemeral workspaces are never refused. **Agent-visible friction (by design, the refusal text says so):** on a profile workspace `cookies get` is refused while the page embeds a frame from another host (an SSO / IdP iframe) and works again on a page without one; `cookies clear` is always refused — delete the one cookie by name or ask the human.
-- **Settings > Browser — `BrowserSettings.tsx`** (globe icon in the sidebar header, `store.browserSettingsOpen`): create / rename (id kept) /
-  delete (the confirmation says how many workspaces lose it), the per-profile usage count, and the ALWAYS-on `[data-profile-warning="create"]` notice
-  above the create field + a "not encrypted on disk" tag per row (ADR 0010: warn, never refuse — see At rest below for why it is unconditional).
-- **URL bar — `BrowserPanel.tsx`**: a chip (`[data-browser-profile-chip]`, `data-profile-id`) beside the URL form shows the profile or
-  "Ephemeral"; it opens an INLINE bar (`[data-browser-profile-bar]`: Ephemeral + every profile + "Manage profiles…") — inline on purpose, a dropdown
+- **Settings > Browser — `BrowserSettings.tsx`** (globe icon in the sidebar header, `store.browserSettingsOpen`): the principal row (how many
+  workspaces carry it; no rename / delete), older unused profiles with rename / delete, "Ephemeral browsing: N workspaces", and the ALWAYS-on
+  `[data-profile-warning="at-rest"]` notice + a "not encrypted on disk" tag per row (ADR 0010: warn, never refuse — see At rest below). No create form.
+- **URL bar — `BrowserPanel.tsx`**: a chip (`[data-browser-profile-chip]`, `data-profile-id`) beside the URL form shows "Principal" or
+  "Ephemeral"; it opens an INLINE bar (`[data-browser-profile-bar]`: Principal + Ephemeral + "Manage profiles…") — inline on purpose, a dropdown
   would open under the native view, which paints above the DOM. Design mode is disarmed before the rebuild.
 - **Persistence.** Cookies/localStorage live in the profile's `persist:` partition; a restart restores each workspace's tabs (#393) on it, signed in.
   `persistSignIns` (PROFILE sessions only, never an ephemeral one; one listener per session) does two things on every cookie `changed`: (1) **promotes
@@ -548,7 +555,7 @@ panel's URL bar. A workspace with none keeps **navigation éphémère** (the def
   unpartitioned jar (a rare same-name collision with a first-party cookie); not detectable through the 33 API.
 - **At rest (review F1).** The profile's Cookies DB holds every sign-in in CLEAR on this build: Electron's `EnableCookieEncryption` fuse is off (stock 33.4.11;
   the repo flips none) so `value` is plaintext and `encrypted_value` empty WHATEVER the keyring state (measured by rig clause
-  `warning-matches-the-cookie-db-sign-in-is-stored-in-clear`; the same holds for `persist:claude-login-*`). Hence the create warning is unconditional and does not depend
+  `warning-matches-the-cookie-db-sign-in-is-stored-in-clear`; the same holds for `persist:claude-login-*`). Hence the warning is unconditional and does not depend
   on #389's `SecretsState` (which governs `secrets.json`). Flipping the fuse in `afterPack` is a ONE-WAY change for existing persistent partitions: a separate
   decision (LEAD). A built-app rig must still pass `--password-store=basic` (the human's live keyring is never bound, G10b / incident Q2).
 - **The fuse, measured (#407, 2026-10-30) — NOT flipped; verdict HARD-NO-GO (ADR 0010 has the prose).** Rig `scripts/e2e-cookie-fuse.sh <release/linux-arm64-unpacked>` copies the
@@ -573,14 +580,19 @@ panel's URL bar. A workspace with none keeps **navigation éphémère** (the def
   under the unlocked keyring is itself a `v11` row (it poisons any chain that follows — the Y diagnostic writes none); **the rig's stub `claude` must EXIT on `--version`**: the app probes it at start
   and a stub that sleeps outlives the app holding its inherited Chromium shm fds — 187 of them filled the member's 6 GiB memory scope with 5.3 GiB of shmem and the kernel killed the driver (the
   rig now censuses the scope after every boot); a "kill stray rig processes" guard must never match on the rig path alone (it SIGKILLed its own gui-slot / contained-rig parents).
-- **Passed at spawn (#401, spec stories 27-28).** `orchestra workspace spawn --profile <id|name>` hands the SPAWNER's profile to the worker; nothing else does. The pure rule is `decideSpawnProfile` (`shared/spawn-profile.ts`, `spawn-profile.test.ts`): honoured only when the spawning workspace holds that profile (`effectiveProfileId(caller.browserProfileId, store.getBrowserProfiles())`), the caller is the vouched live session of `from` (ADR 0008 session key), and the spawn is not `--detached`; else the worker is still created in navigation éphémère and the CLI warns (refusal text names only the profile the caller holds). The decision runs at the RECORD BUILD (`createWorkspace`'s `profileAtCreation` thunk, after the worktree add) and the id is written straight into the NEW record — no panel exists yet, so the worker's first `ensurePanel` resolves the partition from the record; it never goes through the human-only attach IPC (`browser-profiles-wiring.test.ts` keeps `hooks-server.ts`/CLI profile-op-free; `spawn-profile-wiring.test.ts` pins the spawn path). The profile service (`browser-profiles.ts`) exposes read-only `deleting()` (raised in the same synchronous turn as `remove()`'s carrier scan via `whileDeleting`, cleared in `finally`) which the spawn reads through `spawn-profile-gate.ts`, so a worker is never handed a profile whose delete already scanned its carriers; a delete merely queued behind another op finds the new child in its own scan and detaches it. An agent can neither name a profile its spawner does not hold nor attach one to an EXISTING workspace. `/whoami` shows the held profile only to its vouched self. Proof: `scripts/verify-spawn-profile-host.mjs` (real dispatch, spawn HELD inside `git worktree add` while the parent/profile/session changes), built-app rig `scripts/e2e-spawn-profile.sh` (worker panel `who:` == parent's sid; refused ⇒ `anon`), 59 mutants `scripts/spawn-profile-mutants.mjs`.
+- **`spawn --profile` (#401, since #1160).** Every new workspace carries the principal, so `createWorkspace` writes NO profile record.
+  `decideSpawnProfile({requested, profiles})` (`shared/spawn-profile.ts`) only answers the flag: the principal (id or name) → "carried";
+  anything else → a `warning: --profile not applied` and the worker starts on the principal all the same. A spawn can put no workspace in
+  navigation éphémère, and a child of an éphémère workspace is signed in. Proof: `spawn-profile-wiring.test.ts`, built-app rig
+  `scripts/e2e-spawn-profile.sh` (human-created, agent-spawned, detached, child of an éphémère one: all `who:` == the sid signed in once;
+  the installed skill text).
 - **Accepted gaps.** (F8) A delete is LOGICAL: the oracle is cookie rows; SQLite free pages / leveldb tombstones / `Network Persistent State` stay on disk unmeasured, and
   nothing reconciles `Partitions/orchestra-profile-*` against the profile list at boot (a lost `store.json` leaves unlisted sign-ins with no UI to delete them).
 - **Tests.** `browser-profile.test.ts`, `browser-profiles.test.ts`, `browser-profiles-ipc.test.ts`, `browser-panel-profiles.test.ts` (REAL panel over a stub
   Electron: which partition every tab is on; reprofile keeps ids/active/URLs, destroys old views, re-composites the new one),
   `browser-profiles-wiring.test.ts`; 151 in-place mutants `node scripts/mutate-browser-profiles.mjs` (`--check` = anchors live); built-app rig `scripts/e2e-browser-profiles.sh <app-dir>`
-  (arms `settings,attach,human,restore,delete,flush,session,logout,rebuild,cdp` — `logout` sweeps session-cookie login→logout cycles at 225–275 ms in a profile workspace and in an ephemeral control and requires 0 resurrected; `cdp` drives the REAL `orchestra browser` CLI (host-resolved agent identity, pinned agent-browser) against a profile SHARED by two workspaces and reads the CDP methods it emitted from the proxy trace: `cookies get` → `Network.getCookies` (allowed), `cookies clear` → `Network.clearBrowserCookies` (refused, never reached the debugger), `cookies set --url <other site>` → `Network.setCookies` (refused) —, run ONLY through `scripts/e2e-contained-rig.sh` — the private runtime world of incident Q2 — with the driver taking `XDG_RUNTIME_DIR` from `scripts/lib/rig-runtime.mjs`, `--password-store=basic` handed to the app and its `ctl/scratch-env` clause asserting what the DRIVER handed it (`/proc/<pid>/environ` goes blind once a D-Bus address is set); oracles: the cookie jar read FROM each tab's page (`/whoami`), `Partitions/` and the cookie DB
-  on disk, compositor pixels, store.json) + 26 rebuilt-app mutants `node scripts/e2e-browser-profiles-mutants.mjs`. Fixture: shared site (#395) + `pages/profiles.html`, `pages/profiles-logout.html`.
+  (a PRE-UPDATE store; arms `update,settings,attach,human,restore,delete,flush,session,logout,rebuild,cdp` — `logout` sweeps session-cookie login→logout cycles at 225–275 ms in a profile workspace and in an ephemeral control and requires 0 resurrected; `cdp` drives the REAL `orchestra browser` CLI (host-resolved agent identity, pinned agent-browser) against the principal SHARED by two workspaces and reads the CDP methods it emitted from the proxy trace: `cookies get` → `Network.getCookies` (allowed), `cookies clear` → `Network.clearBrowserCookies` (refused, never reached the debugger), `cookies set --url <other site>` → `Network.setCookies` (refused) —, run ONLY through `scripts/e2e-contained-rig.sh` — the private runtime world of incident Q2 — with the driver taking `XDG_RUNTIME_DIR` from `scripts/lib/rig-runtime.mjs`, `--password-store=basic` handed to the app and its `ctl/scratch-env` clause asserting what the DRIVER handed it (`/proc/<pid>/environ` goes blind once a D-Bus address is set); oracles: the cookie jar read FROM each tab's page (`/whoami`), `Partitions/` and the cookie DB
+  on disk, compositor pixels, store.json) + 27 rebuilt-app mutants `node scripts/e2e-browser-profiles-mutants.mjs` (`--check-anchors` = anchors live). Fixture: shared site (#395) + `pages/profiles.html`, `pages/profiles-logout.html`.
 
 ## Popups (#396) — `_blank` → tab, OAuth → native child window, budget
 
@@ -1203,7 +1215,7 @@ discovery and "create target" onto the panel tabs (Electron has no `Target.creat
   (png painted, jpeg+quality, default path), `click` (ref, coordinates, miss control), `type`, `form-input` (fill replaces, input/change events),
   `evaluate`, `scroll`, `load-wait` (`open` returns after the load), `reveal` (a navigation opens the pane for the user; a read-only command does not), `hidden-panel` (the removed server's
   rule: screenshot/click/mouse/press/type/fill refused fast, nothing queued; open/snapshot/get/eval/wait/scroll/cookies/storage keep working),
-  `skill-profile` (the skill's profile section on the composed build: the human IPC attaches a profile, `cookies get` works, `cookies clear` / a foreign-site `cookies set` are refused, no agent profile verb; the ephemeral control runs `cookies clear` fine), `skill-tabs` (the skill's Tabs section on the composed build: `tab list` marks who opened each tab, a ref does not survive a tab switch, the human's tab cannot be closed — `browser_tab_not_owner`, the agent's own can), `focus` (the skill's "not observed to move the human's keyboard focus", per documented command — an OBSERVATION: nothing reachable in this rig moves the composer's focus, not a compositor click, a CDP click, `Page.bringToFront`, nor a main-process `webContents.focus()`, so the instrument has no positive control and no mutant), `table` (the skill's remaining commands: dblclick, hover, check/uncheck, select, focus, get value, is visible, reload, `snapshot -c/-s/-d`, `--annotate`, `scroll --selector`) and `skill` (the skill exists in a NEW worktree the app just
+  `skill-profile` (the skill's signed-in-pane claims on the composed build: on the principal `cookies get` works, `cookies clear` / a foreign-site `cookies set` are refused, no agent profile verb; in navigation éphémère, the control, `cookies clear` runs), `skill-tabs` (the skill's Tabs section on the composed build: `tab list` marks who opened each tab, a ref does not survive a tab switch, the human's tab cannot be closed — `browser_tab_not_owner`, the agent's own can), `focus` (the skill's "not observed to move the human's keyboard focus", per documented command — an OBSERVATION: nothing reachable in this rig moves the composer's focus, not a compositor click, a CDP click, `Page.bringToFront`, nor a main-process `webContents.focus()`, so the instrument has no positive control and no mutant), `table` (the skill's remaining commands: dblclick, hover, check/uncheck, select, focus, get value, is visible, reload, `snapshot -c/-s/-d`, `--annotate`, `scroll --selector`) and `skill` (the skill exists in a NEW worktree the app just
   created, byte-equal to `BROWSER_SKILL`; its example completes the fixture flow; the same flow with a label not on the page / without the click / with the old bracket-only ref regex
   FAILS). `hidden-wait` is the hidden-pane `wait`/`errors` observations on their OWN never-shown workspace (W4): split out of `hidden-panel` because a refusal that HANGS parks the workspace's agent-browser daemon and turned a later visible-pane CONTROL red (INVALID verdict, found by the post-reboot sweep; the retired `frames-guard` mutant did it). Since #406 `hidden-panel` asserts the LIFT — `fill` / `screenshot` / `click` / `type` / `press` / `hover` / `mouse` WORK on a background workspace's tab and the human's workspace is untouched; its must-FAIL is the `hidden-refused` mutant (re-adds the refusal to the built chunk). The `hidden-wait` observations (`wait "<sel>"` on a never-shown pane, `errors`) are unchanged and still hold. 14 in-place bundle mutants (`--list`), each restored byte-exact + `cmp`.
 - **Measured differences from the removed tools** (all in the skill): `type` / `keyboard type` = `Input.insertText` exactly like the old `type` (no

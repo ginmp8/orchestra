@@ -84,8 +84,7 @@ void app.whenReady().then(async () => {
   bindProfilesMirror(profiles);
   await profiles.refresh();
   const t0 = Date.now();
-  // index.ts passes `effectiveProfileId(undefined, …)`; the `??` only holds until #1160 gives « no recorded choice » the profil principal
-  startChromeSync({ principal: () => effectiveProfileId(undefined, profiles.getProfiles()) ?? profiles.getProfiles()[0]?.id });
+  startChromeSync({ principal: () => effectiveProfileId(undefined, profiles.getProfiles()) }); // as index.ts
   say({ ready: true, startMs: Date.now() - t0 });
 
   readline.createInterface({ input: process.stdin }).on('line', (line) => {
