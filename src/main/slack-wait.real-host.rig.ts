@@ -1,6 +1,6 @@
-// #1138 — a wait of « T'attend » told in Slack and answered there. The whole flow, wired as the product wires it: the REAL wait store → the REAL
-// host (`startSlackBotHost`) → the REAL Slack process against a FAKE Slack → the REAL session queue, where only the SDK's `query` is replaced; the
-// switches through the REAL CLI → hooks socket → host handlers. The daemon restart is a SECOND process on the same home (RIG_ROLE=daemon).
+// #1138 — a wait of « T'attend » told in Slack and answered there. The whole flow, wired as the product wires it: a turn end → the REAL judge host
+// (#1135; only the `claude` program is replaced) → the REAL wait store → the REAL host (`startSlackBotHost`) → the REAL Slack process against a FAKE
+// Slack → the REAL session queue, where only the SDK's `query` is replaced; the composer's handler and the REAL CLI → hooks socket for the rest. The daemon restart is a SECOND process on the same home (RIG_ROLE=daemon).
 // Run by slack-wait-criteria.test.ts under scripts/.r2-register.mjs. All names, ids and messages are invented (public repo).
 
 import { test, before, after } from 'node:test';
@@ -24,6 +24,33 @@ if (!DAEMON) {
   process.env.DOCKER_HOST = 'unix:///nonexistent-docker.sock';
   fs.mkdirSync(process.env.ORCHESTRA_HOME, { recursive: true });
 }
+/** One file per verdict still to give: `{match, out}`; the fake model consumes the one whose `match` ends the judged message. */
+const VERDICTS = path.join(root, 'verdicts');
+if (!DAEMON) {
+  const bin = path.join(root, 'bin');
+  fs.mkdirSync(bin);
+  fs.mkdirSync(VERDICTS);
+  fs.writeFileSync(path.join(bin, 'claude'), `#!${process.execPath}
+const fs = require('fs'), path = require('path');
+if (process.argv.includes('--version')) { console.log('2.1.355 (Claude Code)'); process.exit(0); }
+let input = '';
+process.stdin.on('data', (d) => { input += d; });
+process.stdin.on('end', () => {
+  const said = /<agent_final_message>\\n([\\s\\S]*?)\\n<\\/agent_final_message>/.exec(input)?.[1] ?? '';
+  let out = { verdict: 'termine', sure: true, line: '' };
+  for (const f of fs.readdirSync(${JSON.stringify(VERDICTS)})) {
+    const at = path.join(${JSON.stringify(VERDICTS)}, f);
+    const v = JSON.parse(fs.readFileSync(at, 'utf8'));
+    if (said !== v.match) continue;
+    out = v.out;
+    fs.rmSync(at);
+    break;
+  }
+  console.log(JSON.stringify({ is_error: false, result: '', structured_output: out }));
+});
+`, { mode: 0o755 });
+  process.env.PATH = `${bin}:${process.env.PATH}`;
+}
 
 const TOKENS = { bot: 'xoxb-1111-fake-bot-token-AAAA', app: 'xapp-1-fake-app-token-BBBB' };
 const { startFakeSlack } = await import('../slack-bot/fake-slack.ts');
@@ -41,6 +68,8 @@ const { store } = await import('./store.ts');
 await (store as unknown as { load?: () => Promise<void> }).load?.();
 const sdk = await import('./agent-sdk.ts');
 const host = await import('./slack-host.ts');
+const judgeHost = await import('./wait-judge-host.ts');
+const { apiHandlers } = await import('./api-handlers.ts');
 const hooks = await import('./hooks-server.ts');
 const waits = await import('./human-waits.ts');
 const { setSlackToken } = await import('./secrets.ts');
@@ -109,8 +138,11 @@ const until = async (pred: () => boolean, what: string, ms = 20_000): Promise<vo
 };
 const connectedNow = (): boolean => host.slackBotView().health.state === 'connected';
 
+let judging = false;
 async function startHost(): Promise<void> {
   await hooks.startHooksServer();
+  if (!judging) judgeHost.startWaitJudgeHost();
+  judging = true;
   host.setSlackBotScriptForTest(path.join(ROOT, 'src/slack-bot/index.ts'), ['--experimental-strip-types', '--disable-warning=ExperimentalWarning']);
   host.startSlackBotHost();
 }
@@ -154,16 +186,30 @@ if (DAEMON) {
   const turnsOf = (ws: Ws): Turn[] => turns.filter((t) => t.ws === ws.id);
 
   const MESSAGE = 'I drafted the monthly summary.\nShall I publish it? Reply SEND OK.';
-  /** The turn ends on `message`, then the wait it leaves is opened — what the judge does (#1135). */
+  let verdictN = 0;
+  /** A turn (a machine one unless the first still runs) ends on `message`; the judge (#1135) reads it and opens or updates the wait. */
   async function endsWaiting(ws: Ws, line: string, o: { message?: string; sure?: boolean } = {}) {
-    says.set(ws.id, o.message ?? MESSAGE);
+    // Numbered: a judgement still running for an earlier turn (any workspace) must not take this verdict.
+    const message = `${o.message ?? MESSAGE}\n(tour ${++verdictN})`;
+    const sure = o.sure !== false;
+    const verdict = path.join(VERDICTS, `${verdictN}.json`);
+    // The turn of an earlier reply ends first: it must not be the one that says `message`.
+    if (!running.has(ws.id)) {
+      await until(() => !sdk.sdkRunningTurn(ws.id), 'the earlier turn to end');
+      await sleep(100);
+    }
+    fs.writeFileSync(verdict, JSON.stringify({ match: message, out: { verdict: 'attend', sure, line } }));
+    says.set(ws.id, message);
     holding.delete(ws.id);
     if (running.has(ws.id)) finish(ws.id);
-    else await sdk.sdkSend(ws.id, 'go on', undefined, undefined, undefined, false, false, 'auto' as never);
-    await until(() => !sdk.sdkRunningTurn(ws.id), 'the turn to end');
-    await sleep(100);
-    return waits.openHumanWait({ workspaceId: ws.id, kind: 'words', line, sure: o.sure !== false });
+    else await sdk.sdkSend(ws.id, 'go on');
+    await until(() => !fs.existsSync(verdict), `the judge about « ${line} »`);
+    await until(() => waits.wordsWaitOf(ws.id)?.line === line && waits.wordsWaitOf(ws.id)?.sure === sure, `the wait « ${line} »`);
+    await sleep(150);
+    return waits.wordsWaitOf(ws.id)!;
   }
+  /** The human writes from the composer — the window's own handler. */
+  const composer = (ws: Ws, text: string): Promise<void> => (apiHandlers as unknown as { agentSdkSend(id: string, text: string): Promise<void> }).agentSdkSend(ws.id, text);
   const isOpen = (ws: Ws): boolean => waits.listHumanWaits().some((w) => w.workspaceId === ws.id);
 
   const waitPosts = (ws: Ws): ReturnType<typeof fake.posts> => fake.posts().filter((p) => p.text.startsWith(`*${ws.name}* — `));
@@ -206,10 +252,12 @@ if (DAEMON) {
     fake.setIms([{ id: DM, user: OWNER }]);
     await startHost();
     await until(() => fake.connections() === 1 && connectedNow(), 'the Slack process to connect', 30_000);
+    await cliOk('settings', 'set', 'wait-judge.enabled', 'true');
   });
 
   after(async () => {
     host.stopSlackBotHost();
+    judgeHost.stopWaitJudgeHost();
     hooks.stopHooksServer();
     await fake.close().catch(() => {});
     fs.rmSync(root, { recursive: true, force: true });
@@ -225,7 +273,7 @@ if (DAEMON) {
     const p = await waitPost(ws);
     assert.equal(p.channel, OWNER, 'the owner’s direct message with the bot');
     assert.equal(p.thread_ts, undefined, 'its own thread');
-    await waits.settleHumanWait(waits.listHumanWaits().find((w) => w.workspaceId === ws.id)!.id, 'dismissed');
+    await cliOk('wait', 'settle', waits.wordsWaitOf(ws.id)!.id);
   });
 
   test('2. a sure wait posts ONE message with the five parts; an unsure one posts nothing', async () => {
@@ -234,7 +282,7 @@ if (DAEMON) {
     await endsWaiting(unsure, 'Confirmer le format', { sure: false });
     const wait = await endsWaiting(ws, 'Valider la relance des clients', { message: 'I drafted the reminder.\n**Shall I send it?** Reply SEND OK.' });
     const p = await waitPost(ws);
-    await waits.openHumanWait({ workspaceId: ws.id, kind: 'words', line: wait.line, sure: true }); // judged again: still the same wait
+    await endsWaiting(ws, wait.line, { message: 'I drafted the reminder.\n**Shall I send it?** Reply SEND OK.' }); // judged again: still the same wait
     await sleep(800);
     assert.equal(waitPosts(ws).length, 1, 'one message');
     assert.match(p.text, /^\*Relance mensuelle\* — /, 'the workspace');
@@ -245,7 +293,7 @@ if (DAEMON) {
     assert.equal(waitPosts(unsure).length, 0, 'the unsure one posts nothing');
     assert.ok(isOpen(unsure), 'and stays listed');
     // Judged again, sure this time: it is posted then.
-    await waits.openHumanWait({ workspaceId: unsure.id, kind: 'words', line: 'Confirmer le format', sure: true });
+    await endsWaiting(unsure, 'Confirmer le format');
     await waitPost(unsure);
   });
 
@@ -259,6 +307,7 @@ if (DAEMON) {
     assert.notEqual(pa.ts, pb.ts);
     const count = store.workspaces.length;
     const [beforeA, beforeB] = [turnsOf(a).length, turnsOf(b).length];
+    says.set(b.id, 'Access noted, I carry on.');
     await replies(pb, 'the access is given');
     await until(() => turnsOf(b).some((t) => t.text.includes('the access is given')), 'the reply at beta');
     await until(() => !isOpen(b), 'beta’s wait ended');
@@ -268,7 +317,7 @@ if (DAEMON) {
     assert.ok(isOpen(a), 'alpha still waits');
     assert.equal(store.workspaces.length, count, 'no workspace started');
     assert.equal(marks(pb).length, 0, 'answered in Slack: no « Répondu dans Orchestra »');
-    await until(() => fake.posts().some((p) => p.channel === DM && p.thread_ts === pb.ts && p.text.includes('Shall I publish it?')), 'the agent’s answer in that thread');
+    await until(() => fake.posts().some((p) => p.channel === DM && p.thread_ts === pb.ts && p.text.includes('Access noted, I carry on.')), 'the agent’s answer in that thread');
   });
 
   test('4. a wait answered or settled in Orchestra marks its message', async () => {
@@ -278,7 +327,8 @@ if (DAEMON) {
     await endsWaiting(dismissed, 'Relire la note');
     const pa = await waitPost(answered);
     const pd = await waitPost(dismissed);
-    for (const [ws, how] of [[answered, 'answered'], [dismissed, 'dismissed']] as const) await waits.settleHumanWait(waits.listHumanWaits().find((w) => w.workspaceId === ws.id)!.id, how);
+    await composer(answered, 'the date is the 12th');
+    await cliOk('wait', 'settle', waits.wordsWaitOf(dismissed.id)!.id);
     await until(() => marks(pa).length > 0 && marks(pd).length > 0, 'both messages marked');
     await sleep(300);
     for (const p of [pa, pd]) {
@@ -292,7 +342,8 @@ if (DAEMON) {
     const ws = await workspace('Settled thread');
     await endsWaiting(ws, 'Valider le brouillon');
     const old = await waitPost(ws);
-    await waits.settleHumanWait(waits.listHumanWaits().find((w) => w.workspaceId === ws.id)!.id, 'answered');
+    await composer(ws, 'the draft is fine');
+    await until(() => !isOpen(ws), 'answered in Orchestra');
     // The agent now waits for something else: a late « ok » on the old thread must not approve it.
     await endsWaiting(ws, 'Supprimer les anciennes données');
     const second = await waitPost(ws, 2);
@@ -309,6 +360,9 @@ if (DAEMON) {
     assert.equal(marks(second).length, 0);
     await replies(old, 'ok, but rename the file first');
     await until(() => turnsOf(ws).some((t) => t.text.includes('ok, but rename the file first')), 'any other text reaches the agent');
+    await until(() => !isOpen(ws), 'and answers what the agent waits for now');
+    await sleep(400);
+    assert.equal(marks(second).length, 0, 'answered in Slack, not in Orchestra');
 
     // A thread settled by the Slack answer itself: the second « ok » is not passed on either.
     const twice = await workspace('Twice ok');
@@ -360,7 +414,6 @@ if (DAEMON) {
     assert.equal(waitPosts(kept).length, 0, 'the repo switched off never posts');
     assert.ok(isOpen(kept), 'its wait stays listed');
     // The app's switches are the same host handlers (`window.orchestra.setRepoSlackWaitMessages` / `setSlackBot`).
-    const { apiHandlers } = await import('./api-handlers.ts');
     await apiHandlers.setSlackBot({ waitMessages: false });
     await apiHandlers.setRepoSlackWaitMessages(quiet, true);
     await sleep(600);
@@ -378,7 +431,8 @@ if (DAEMON) {
     const d = await waitPost(down);
     host.stopSlackBotHost();
     await until(() => fake.connections() === 0, 'the process gone');
-    await waits.settleHumanWait(waits.listHumanWaits().find((w) => w.workspaceId === down.id)!.id, 'answered');
+    await composer(down, 'the quote is accepted');
+    await until(() => !isOpen(down), 'answered in Orchestra');
     host.startSlackBotHost();
     await until(() => fake.connections() === 1 && connectedNow(), 'connected again', 30_000);
     await until(() => marks(d).length > 0, 'the wait ended meanwhile is marked');
@@ -416,12 +470,13 @@ if (DAEMON) {
     assert.equal(turnsOf(ws).length, before + 1, 'only the turn that asked again ran');
     assert.ok(isOpen(ws));
     // Judged again, unsure: nothing is posted, and « ok » still does not approve what the thread never said.
-    await waits.openHumanWait({ workspaceId: ws.id, kind: 'words', line: 'Archiver le dossier', sure: false });
+    await endsWaiting(ws, 'Archiver le dossier', { message: 'Maybe the folder should be archived.', sure: false });
     await replies(p, 'ok');
     await until(() => refused() === 3, 'the « ok » for an unsaid request is refused');
-    await waits.openHumanWait({ workspaceId: ws.id, kind: 'words', line: 'Supprimer les anciennes données', sure: true });
+    await endsWaiting(ws, 'Supprimer les anciennes données', { message: 'Shall I also delete the old data?' });
+    const asked = turnsOf(ws).length;
     await replies(p, 'ok');
-    await until(() => turnsOf(ws).length === before + 2 && !isOpen(ws), 'the « ok » written after the update is the answer');
+    await until(() => turnsOf(ws).length === asked + 1 && !isOpen(ws), 'the « ok » written after the update is the answer');
     assert.equal(marks(p).length, 0);
   });
 

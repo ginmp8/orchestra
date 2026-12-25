@@ -1,42 +1,103 @@
-// PLACEHOLDER of #1135's store (frozen interface v1), replaced by it at CONNECT: the signatures #1138 calls, in a file of its own.
-import fs from 'node:fs';
-import path from 'node:path';
-import { randomUUID } from 'node:crypto';
-import { orchestraHome } from './platform';
-import type { HumanWait, HumanWaitKind } from '../shared/human-waits.ts';
+// « T'attend » (#1135) — the ONE store of the waits (in store.json, apart from the workspace status). Every opening, update and settling goes through here:
+// it persists, tells the in-daemon subscribers and pushes the whole open set to the clients.
 
-type How = 'answered' | 'dismissed' | 'archived' | 'deleted' | 'termine';
-const listeners = new Set<() => void>();
-const file = (): string => path.join(orchestraHome(), 'human-waits-placeholder.json');
-const read = (): HumanWait[] => {
-  try {
-    return JSON.parse(fs.readFileSync(file(), 'utf8')) as HumanWait[];
-  } catch {
-    return [];
-  }
-};
-const write = (all: HumanWait[]): void => {
-  fs.writeFileSync(file(), JSON.stringify(all));
-  for (const l of [...listeners]) l();
-};
+import { randomBytes } from 'node:crypto';
+import { log } from './logger';
+import { platform } from './platform';
+import { store } from './store';
+import {
+  HUMAN_WAIT_ENDS,
+  byWaitAge,
+  cleanWaitLine,
+  type HumanWait,
+  type HumanWaitChange,
+  type HumanWaitEnd,
+  type HumanWaitKind,
+  type OpenHumanWait,
+} from '../shared/human-waits.ts';
 
-export function onHumanWaitsChange(listener: () => void): () => void {
+type Listener = (change: HumanWaitChange) => void;
+const listeners = new Set<Listener>();
+
+export function onHumanWaitsChange(listener: Listener): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
+
+/** The open waits, oldest first. */
 export function listHumanWaits(): HumanWait[] {
-  return read().sort((a, b) => a.openedAt - b.openedAt);
+  return [...store.getHumanWaits()].sort(byWaitAge);
 }
-export async function openHumanWait(input: { workspaceId: string; kind: HumanWaitKind; line: string; sure?: boolean }, now: number = Date.now()): Promise<HumanWait> {
-  const all = read();
-  const had = all.find((w) => w.workspaceId === input.workspaceId && w.kind === input.kind);
-  const wait: HumanWait = had ? { ...had, line: input.line, sure: input.sure !== false } : { id: randomUUID(), workspaceId: input.workspaceId, kind: input.kind, line: input.line, sure: input.sure !== false, openedAt: now };
-  write(had ? all.map((w) => (w.id === had.id ? wait : w)) : [...all, wait]);
+
+/** The open wait in words of a workspace (at most one). */
+export function wordsWaitOf(workspaceId: string): HumanWait | undefined {
+  return store.getHumanWaits().find((w) => w.workspaceId === workspaceId && w.kind === 'words');
+}
+
+export function broadcastHumanWaits(): void {
+  platform.broadcast('human-waits:update', { waits: listHumanWaits() });
+}
+
+function publish(change: HumanWaitChange): void {
+  for (const listener of [...listeners]) {
+    try {
+      listener(change);
+    } catch (e) {
+      log.warn('human-waits: a subscriber failed', e);
+    }
+  }
+  broadcastHumanWaits();
+}
+
+/** Open a workspace's wait, or update the one already open (which keeps its age). */
+export async function openHumanWait(input: OpenHumanWait, now: number = Date.now()): Promise<HumanWait> {
+  const all = store.getHumanWaits();
+  const line = cleanWaitLine(input.line);
+  const sure = input.sure !== false;
+  const existing = all.find((w) =>
+    input.id !== undefined ? w.id === input.id : w.workspaceId === input.workspaceId && w.kind === input.kind,
+  );
+  if (existing) {
+    if (existing.line === line && existing.sure === sure) return existing;
+    const updated: HumanWait = { ...existing, line, sure };
+    const saved = store.setHumanWaits(all.map((w) => (w.id === existing.id ? updated : w)));
+    publish({ type: 'updated', wait: updated }); // before the disk write: a settle arriving meanwhile must be told AFTER
+    await saved;
+    return updated;
+  }
+  // 8 hex: `orchestra wait list` prints an id's first 8 characters, and `wait settle` takes it back.
+  const wait: HumanWait = { id: input.id ?? randomBytes(4).toString('hex'), workspaceId: input.workspaceId, kind: input.kind, line, sure, openedAt: now };
+  const saved = store.setHumanWaits([...all, wait]);
+  publish({ type: 'opened', wait });
+  await saved;
   return wait;
 }
-export async function settleHumanWait(id: string, _how: How = 'dismissed'): Promise<{ ok: boolean }> {
-  const all = read();
-  if (!all.some((w) => w.id === id)) return { ok: false };
-  write(all.filter((w) => w.id !== id));
+
+/** End one wait. `{ ok: false }` when it is not open (already settled by another surface). */
+export async function settleHumanWait(id: string, how: HumanWaitEnd = 'dismissed'): Promise<{ ok: boolean }> {
+  if (!HUMAN_WAIT_ENDS.includes(how)) throw new Error(`unknown end of wait: ${String(how)} (${HUMAN_WAIT_ENDS.join(', ')})`);
+  const all = store.getHumanWaits();
+  const wait = all.find((w) => w.id === id);
+  if (!wait) return { ok: false };
+  const saved = store.setHumanWaits(all.filter((w) => w.id !== id));
+  publish({ type: 'settled', wait, how });
+  await saved;
   return { ok: true };
+}
+
+/** End the waits of a workspace (of one `kind` when given): its human wrote, or it is archived / deleted. */
+export async function settleWorkspaceWaits(workspaceId: string, how: HumanWaitEnd, kind?: HumanWaitKind): Promise<void> {
+  for (const w of store.getHumanWaits().filter((x) => x.workspaceId === workspaceId && (!kind || x.kind === kind))) {
+    await settleHumanWait(w.id, how);
+  }
+}
+
+/** At host start: end the waits of workspaces that are gone, then push the set to whoever is already attached. */
+export async function reconcileHumanWaits(): Promise<void> {
+  for (const w of store.getHumanWaits()) {
+    const ws = store.getWorkspace(w.workspaceId);
+    if (!ws) await settleHumanWait(w.id, 'deleted');
+    else if (ws.archived) await settleHumanWait(w.id, 'archived');
+  }
+  broadcastHumanWaits();
 }

@@ -32,7 +32,7 @@ A sure wait in words is posted as the root of its own thread of the owner's dire
 - **Reply** — a wait thread is a bot thread like a question thread (`questionKeysOfWorkspace`; never the fil lié). `sendInto` asks `waitReply` BEFORE any await: open wait ⇒ marked `slack`, sent as the human, `settleHumanWait(id, 'answered')`; settled wait + bare approval (`isBareApproval`: every word approves) ⇒ refused with a note; any other text ⇒ an ordinary demande that also answers the workspace's open wait (marked `slack`); workspace deleted ⇒ refused with a note, never re-created.
 - **Settled in Orchestra** — a thread whose wait is gone and was not answered in Slack gets « Répondu dans Orchestra » (`markAnswered`), at once or at the next connection.
 - **Limit** — a daemon that stops between Slack taking the post and main recording it posts that wait again (as #1081).
-- Tests: `slack-wait-criteria.test.ts` (rig `slack-wait.real-host.rig.ts`: real CLI, wait store, host, Slack process, fake Slack; daemon restart = a second process), `shared/slack-wait.test.ts`, mutants `wait-*` of `slack-bot-mutants`.
+- Tests: `slack-wait-criteria.test.ts` (rig `slack-wait.real-host.rig.ts`: real judge host, wait store, composer, CLI, host, Slack process, fake Slack; daemon restart = a second process), `shared/slack-wait.test.ts`, mutants `wait-*` of `slack-bot-mutants`.
 
 ## Talking where an écoute listens (#1078)
 
