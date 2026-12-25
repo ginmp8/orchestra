@@ -53,6 +53,7 @@ import { primeLocalSyncStates, syncAllRepos } from './repo-sync';
 import { startPromptQueueFlusher, stopPromptQueueFlusher } from './prompt-queue';
 import { reconcileParkedCounts, startInboxWatcher, stopInboxWatcher } from './inbox-tray';
 import { startHumanGatesWatcher, stopHumanGatesWatcher, reconcileHumanGates } from './human-gates';
+import { startWaitJudgeHost, stopWaitJudgeHost } from './wait-judge-host';
 import { startSessionWatchdog, stopSessionWatchdog, setBootWedgeRunResolver } from './session-watchdog';
 import { reapKeepersNow, startResourceMonitor, stopResourceMonitor } from './resource-monitor';
 import { startDockerSweep, stopDockerSweep } from './docker-sweep-host';
@@ -222,6 +223,8 @@ export async function startHostServices(): Promise<void> {
   // paints/clears correctly at boot (the DB row is the source of truth).
   startHumanGatesWatcher();
   reconcileHumanGates();
+  // #1135 « T'attend » — judge turn ends (off by default) and end a wait when its human writes.
+  startWaitJudgeHost();
   // #257 — the fleet Pause overview push (rides the same bus-dir watch) + a boot publish: a pause may have landed while the app was down.
   startPauseUiWatcher();
   reconcilePauseUi();
@@ -494,6 +497,7 @@ export function stopHostServices(): void {
   stopPromptQueueFlusher();
   stopInboxWatcher();
   stopHumanGatesWatcher();
+  stopWaitJudgeHost();
   stopPauseUiWatcher();
   stopSessionWatchdog();
   stopResourceMonitor();

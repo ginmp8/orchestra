@@ -26,6 +26,7 @@ import type {
 } from '../shared/types';
 import type { InboxBlock } from '../shared/inbox-blocks';
 import type { HumanGateView } from '../shared/human-gates';
+import type { HumanWait } from '../shared/human-waits';
 import type { PauseMode } from '../shared/pause-lifecycle';
 import type { PauseUiOverview, PauseUiReleaseResult, PauseUiWriteResult } from '../shared/pause-ui';
 import { newerOverview } from '../shared/pause-ui-view';
@@ -138,6 +139,8 @@ interface State {
    *  surface B (the sidebar "Asks" section) aggregates the whole fleet, and
    *  surface A filters it by `askedBy === workspaceId`. */
   humanGates: HumanGateView[];
+  /** « T'attend » (#1135): the open waits; replaced wholesale on every `human-waits:update` push. */
+  humanWaits: HumanWait[];
   /** Fleet Pause state (#257): carriers + rosters + Bilan, per-orchestrator controls, per-workspace badges. The bus is the source of truth; this is a cache replaced
    *  WHOLESALE on every `pause:update` push and by every write's own reply (a snapshot cannot drift). null = not loaded yet; `available:false` = the bus is down (say so — never
    *  paint it as "nothing is paused"). */
@@ -292,6 +295,7 @@ export const useStore = create<State>((set, get) => ({
   parkedInbox: {},
   parkedInboxGen: {},
   humanGates: [],
+  humanWaits: [],
   pauseOverview: null,
   memoryBanner: null,
   watchers: null,
@@ -434,7 +438,7 @@ export const useStore = create<State>((set, get) => ({
         slog.warn(`startup load: ${what} failed — rendering as empty`, e);
         return fallback;
       });
-    const [repos, workspaces, syncStates, accountUsage, workspaceAccounts, accounts, globalUsage, selfTuneRuns, tickets, humanGatesRes, pauseOverview, memoryBanner, watchers, blocHtmlEnabled, vagueMarks, slackEcoutes] =
+    const [repos, workspaces, syncStates, accountUsage, workspaceAccounts, accounts, globalUsage, selfTuneRuns, tickets, humanGatesRes, pauseOverview, memoryBanner, watchers, blocHtmlEnabled, vagueMarks, slackEcoutes, humanWaits] =
       await Promise.all([
         window.orchestra.listRepos(),
         window.orchestra.listWorkspaces(),
@@ -462,6 +466,8 @@ export const useStore = create<State>((set, get) => ({
         orEmpty('vagueMarks', window.orchestra.vagueMarks(), null as VagueMarks | null),
         // #1079: the Slack écoutes for the initial paint (they outlive an app restart); later changes ride `slack:ecoutes`.
         orEmpty('slackEcoutes', window.orchestra.slackEcoutes(), null as SlackEcouteSnapshot | null),
+        // #1135: the « T'attend » waits for the initial paint (they outlive a daemon restart); later changes ride `human-waits:update`.
+        orEmpty('listHumanWaits', window.orchestra.listHumanWaits(), []),
       ]);
     slog.info(
       `loaded ${workspaces.length} workspace(s), ${repos.length} repo(s), ${accounts.length} account(s), ${tickets.length} ticket(s)`,
@@ -487,6 +493,7 @@ export const useStore = create<State>((set, get) => ({
       globalUsage: globalUsage ?? null,
       selfTuneRuns,
       humanGates: humanGatesRes?.gates ?? [],
+      humanWaits,
       // a push that landed while this read was in flight is NEWER than this reply: keep it (rev-stamped by the host)
       pauseOverview: pauseOverview ? newerOverview(get().pauseOverview, pauseOverview) : pauseOverview,
       memoryBanner: memoryBanner ? newerBanner(get().memoryBanner, memoryBanner) : get().memoryBanner,
@@ -966,6 +973,9 @@ window.orchestra.onInboxUpdate((wsId, count) => {
 // fresh render and one after a restart.
 window.orchestra.onHumanGatesUpdate((gates) => {
   useStore.setState({ humanGates: gates });
+});
+window.orchestra.onHumanWaitsUpdate((waits) => {
+  useStore.setState({ humanWaits: waits });
 });
 /** Read a workspace's background tasks from the host and bring the window's in line. The window forgets them on every reload (a daemon restart reloads it) and the CLI only re-announces them on a change. */
 export async function syncBackgroundTasks(workspaceId: string): Promise<void> {

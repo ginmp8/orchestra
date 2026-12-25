@@ -8,6 +8,7 @@ import { GearIcon, GitHubIcon } from './icons';
 import { SidebarAppearanceSettings } from './SidebarAppearanceSettings';
 import { densityVars, useSidebarDensity } from '../sidebar-density';
 import { buildParentOf, hiddenDotKind, isFolded as isRowFolded, repoColor, rollupStatus, rollupTitle, splitEmptyRepos } from '../sidebar-tree';
+import { launcherOf } from '../../shared/conge';
 import { useStore } from '../store';
 import type {
   EnvStatusItem,
@@ -28,6 +29,8 @@ import {
 import { groupByHost, hostLabel } from '../host-grouping';
 import { queuedTickets as selectQueuedTickets } from '../../shared/linear-tickets-queue';
 import { AsksSection } from './AsksSection';
+import { WaitingSection } from './WaitingSection';
+import { WaitJudgeSettings } from './WaitJudgeSettings';
 import { WorkspaceStatusGlyph, statusGlyphTitle } from './WorkspaceStatusGlyph';
 import { QueueStallBadge } from './QueueStallBadge';
 import { BootStallBadge } from './BootStall';
@@ -169,6 +172,14 @@ function BlocHtmlIcon() {
     <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
       <rect x="3" y="4" width="18" height="16" rx="2" />
       <path d="M10 9.5 7.5 12l2.5 2.5M14 9.5l2.5 2.5-2.5 2.5" />
+    </svg>
+  );
+}
+
+function HourglassIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <path d="M6 3h12M6 21h12M7 3v3l5 6-5 6v3M17 3v3l-5 6 5 6v3" />
     </svg>
   );
 }
@@ -318,6 +329,35 @@ function UnreadToggle({
       onClick={(e) => onToggle(e, w)}
     >
       <BookmarkIcon filled={!!w.markedUnread} />
+    </button>
+  );
+}
+
+/** #1135: keep a workspace's messages from the « T'attend » judge. An agent with a parent is never judged, so it has no button. */
+function JudgingToggle({ w, onDone }: { w: Workspace; onDone: () => void }) {
+  // Hidden only for who is never judged: a child whose parent is gone IS judged, so it keeps its exclusion.
+  const hasLiveParent = useStore((s) => !!launcherOf(w, (id) => s.workspaces.find((x) => x.id === id)));
+  if (w.noAgent || w.host || hasLiveParent) return null;
+  const excluded = !!w.judgingExcluded;
+  const label = excluded ? `Let « T’attend » judge ${spaceLabel(w)}` : `Exclude ${spaceLabel(w)} from « T’attend »`;
+  return (
+    <button
+      className={`ws-icon-btn${excluded ? ' unread-on' : ''}`}
+      title={excluded ? 'Excluded from « T’attend » — no model reads this workspace. Click to allow it.' : 'Exclude from « T’attend » — no model will read this workspace’s messages'}
+      aria-label={label}
+      aria-pressed={excluded}
+      data-judging-toggle={w.id}
+      onClick={(e) => {
+        e.stopPropagation();
+        onDone();
+        void window.orchestra.setJudgingExcluded(w.id, !excluded);
+      }}
+    >
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+        <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
+        <circle cx="12" cy="12" r="3" />
+        {excluded && <path d="M3 3l18 18" />}
+      </svg>
     </button>
   );
 }
@@ -804,6 +844,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
   const [modelDefaultsOpen, setModelDefaultsOpen] = useState(false);
   const [memoryGuardOpen, setMemoryGuardOpen] = useState(false);
   const [blocHtmlOpen, setBlocHtmlOpen] = useState(false);
+  const [waitJudgeOpen, setWaitJudgeOpen] = useState(false);
   const [vagueSettingsOpen, setVagueSettingsOpen] = useState(false);
   const [accesMobileOpen, setAccesMobileOpen] = useState(false);
   const [slackBotOpen, setSlackBotOpen] = useState(false);
@@ -1520,6 +1561,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                 content: (
                   <>
                     <UnreadToggle w={w} onToggle={onToggleUnread} />
+                    <JudgingToggle w={w} onDone={rowActions.hideNow} />
                     <NoAgentRestart w={w} onDone={rowActions.hideNow} />
                     <PauseRowActions wsId={w.id} rect={{ top: r.top, bottom: r.bottom, right: r.right }} />
                     {childIsGit ? (
@@ -1756,6 +1798,16 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
           >
             <BlocHtmlIcon />
           </button>
+          {/* « T'attend » (#1135): the judging switch, off by default. */}
+          <button
+            className="header-icon-btn"
+            onClick={() => setWaitJudgeOpen(true)}
+            title="T’attend — list the agents that wait for you"
+            aria-label="T’attend settings"
+            data-wait-judge-open
+          >
+            <HourglassIcon />
+          </button>
           {/* Vague endormie (#429): the two delays — asleep after, tell the human after the coordinator's Relance. Live, no restart. */}
           <button
             className="header-icon-btn header-text-icon"
@@ -1907,6 +1959,8 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
             No agents running. Click <strong>+ New</strong> above to start a workspace, a scratch session, or an orchestrator.
           </div>
         )}
+        {/* « T'attend » (#1135): at the top — the first thing seen. */}
+        <WaitingSection onOpen={setActive} />
         {orchestratorTrees.length > 0 && (
           <div className="repo-section orchestrator-section">
             <div className="repo-header">
@@ -2234,6 +2288,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                       content: (
                         <>
                           <UnreadToggle w={w} onToggle={onToggleUnread} />
+                          <JudgingToggle w={w} onDone={rowActions.hideNow} />
                           <NoAgentRestart w={w} onDone={rowActions.hideNow} />
                     <PauseRowActions wsId={w.id} rect={{ top: r.top, bottom: r.bottom, right: r.right }} />
                           {!w.host ? (
@@ -2523,6 +2578,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
         )}
         {memoryGuardOpen && <MemoryGuardSettings onClose={() => setMemoryGuardOpen(false)} />}
         {blocHtmlOpen && <BlocHtmlSettings onClose={() => setBlocHtmlOpen(false)} />}
+        {waitJudgeOpen && <WaitJudgeSettings onClose={() => setWaitJudgeOpen(false)} />}
         {vagueSettingsOpen && <VagueEndormieSettings onClose={() => setVagueSettingsOpen(false)} />}
         {browserSettingsOpen && <BrowserSettings onClose={() => setBrowserSettingsOpen(false)} />}
         {accesMobileOpen && <AccesMobileSettings onClose={() => setAccesMobileOpen(false)} />}

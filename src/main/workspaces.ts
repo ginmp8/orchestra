@@ -78,6 +78,7 @@ import { blocHtmlInstructionScript } from '../shared/bloc-html-instruction.ts';
 import { slackFilLieInstructionScript } from '../shared/slack-fil-lie-instruction.ts';
 import { slackEcouteRulesScript } from '../shared/slack-ecoute-rules.ts';
 import { closeSlackEcoutesOf } from './slack-ecoute.ts';
+import { settleWorkspaceWaits } from './human-waits.ts';
 import { DEFAULT_BUS_SWITCHES, busSwitchNotice, busSwitchNoticeDecision, mechanismFromWire, serializeSwitches } from '../shared/bus-switches.ts';
 import { anyChildLive } from '../shared/refreeze-liveness.ts';
 import {
@@ -800,6 +801,7 @@ export async function archiveWorkspace(id: string, opts: { byConge?: { busSeq: (
     };
     await store.upsertWorkspace(updated);
     closeRunsOf([ws.id]); // #437: the run this agent coordinates closes with it (every archived descendant's too — the loop covers the subtree)
+    await settleWorkspaceWaits(ws.id, 'archived'); // #1135
     platform.broadcast('workspace:update', updated);
   }
 }
@@ -1017,6 +1019,7 @@ export async function deleteWorkspace(id: string, opts: DeleteOptions = {}): Pro
   }
   await store.removeWorkspace(id);
   removingWorktrees.delete(id);
+  await settleWorkspaceWaits(id, 'deleted'); // #1135
   closeSlackEcoutesOf(id); // #1075
   expireBusAsksForDeleted(id);
   forgetSessionKey(id); // #379: a deleted workspace has no session to vouch for
@@ -1054,6 +1057,7 @@ export async function deleteWorkspaces(
   if (removed.length === 0) return;
   await store.removeWorkspaces(removed);
   for (const id of removed) {
+    await settleWorkspaceWaits(id, 'deleted'); // #1135
     closeSlackEcoutesOf(id); // #1075
     expireBusAsksForDeleted(id);
     forgetSessionKey(id); // #379
@@ -1145,6 +1149,7 @@ export async function pruneOrphanedWorkspaces(): Promise<void> {
       await stopNoAgentCommand(ws.id, 'deleted'); // #612: its detached command would otherwise keep running in a deleted cwd
       closeRunsOf([ws.id]); // #437: an out-of-band removal (worktree gone) is a delete too
       await store.removeWorkspace(ws.id);
+      await settleWorkspaceWaits(ws.id, 'deleted'); // #1135
       closeSlackEcoutesOf(ws.id); // #1075
       expireBusAsksForDeleted(ws.id);
       forgetSessionKey(ws.id); // #379
