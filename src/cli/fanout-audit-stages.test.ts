@@ -1,0 +1,162 @@
+// #1155 — `orchestra fanout audit`: where each ticket's time went, one test per acceptance criterion, through the verb. Journals come from the loop itself (dummy runs) or from a fixture shaped like the run the ticket was cut from.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { runAudit } from './fanout-audit.ts';
+import type { FanoutDeps } from './fanout-state.ts';
+import { parseScenario, runDummyLoop } from '../shared/fanout-loop-dummy.ts';
+import { eventsFile, readEvents, type LoopEvent } from '../shared/fanout-loop-events.ts';
+import { applyTicketPatch, newState, setPlan, stateFile, writeStateAtomic } from '../shared/fanout-state.ts';
+import { ticketStages, type StagesSummary, type TicketStageSplit } from '../shared/fanout-audit-stages.ts';
+
+const here = path.dirname(new URL(import.meta.url).pathname);
+const FIXTURE = path.join(here, '..', 'shared', 'fanout-audit-fixtures', 'ci-waits-unsent-finding.jsonl');
+const NOW = '2026-01-02T17:40:00.000Z';
+type T = { after: (fn: () => void) => void };
+const mkHome = (t: T): string => { const d = fs.mkdtempSync(path.join(process.env.TMPDIR ?? os.tmpdir(), 'fanout-stages-')); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
+const audit = (home: string, args: string[], now = NOW): string => {
+  const r = runAudit(args, { env: { ORCHESTRA_HOME: home }, cwd: home, now: () => now } as unknown as FanoutDeps);
+  assert.equal(r.code, 0, r.stderr);
+  return r.stdout;
+};
+const split = (home: string, run: string, now = NOW): StagesSummary => (JSON.parse(audit(home, [run, '--json'], now)) as { summary: { stages: StagesSummary } }).summary.stages;
+/** a journal put in place of a run's: what `audit` reads */
+const journal = (t: T, lines: string[]): string => { const home = mkHome(t); const f = eventsFile(home, 'fx'); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, `${lines.join('\n')}\n`); return home; };
+const fixtureLines = (): string[] => fs.readFileSync(FIXTURE, 'utf8').trim().split('\n');
+/** run a dummy scenario through the real loop, which writes the journal the audit reads */
+async function loopRun(t: T, name: string, options: { maxPasses?: number } = {}): Promise<{ home: string; run: string; events: LoopEvent[] }> {
+  const home = mkHome(t);
+  const scenario = parseScenario(JSON.parse(fs.readFileSync(path.join(here, '..', 'shared', 'fanout-loop-scenarios', `${name}.json`), 'utf8')));
+  await runDummyLoop({ home, scenario, options: { stallMs: 30 * 60_000, maxPasses: options.maxPasses ?? 1500 } });
+  const run = scenario.run ?? 'dummy-run';
+  return { home, run, events: readEvents(eventsFile(home, run)).events };
+}
+const SCENARIOS = ['rts7', 'red-ci', 'slow-ci', 'changes-requested', 'open-point-deadlock', 'conflicting-sibling', 'park-cascade', 'reread-fixed-no-commit', 'pause-again', 'ci-missing-lost'];
+const tenths = (x: number): number => Math.round(x * 10);
+const sumOf = (x: TicketStageSplit): number => Object.values(x.minutes).reduce((a: number, v) => a + (v === 'unknown' ? 0 : v), 0);
+
+/** every `stages` line of a text audit: its total and the figures after it */
+const printed = (text: string): Array<{ total: number; figures: number[]; line: string }> => text.split('\n').filter((l) => /^ {2}stages {4}[\d.]+ min /.test(l)).map((line) => ({ line, total: Number(/stages\s+([\d.]+) min/.exec(line)![1]), figures: [...line.slice(line.indexOf(': ') + 2).matchAll(/ ([\d.]+)(?= ·|$)/g)].map((m) => Number(m[1])) }));
+function assertAddUp(s: StagesSummary, events: LoopEvent[], name: string): void {
+  for (const [id, x] of Object.entries(s.tickets)) {
+    if (x.end !== 'merged') continue;
+    const start = events.find((e) => e.kind === 'start' && e.ticket === id)!;
+    const merge = events.find((e) => e.ticket === id && (e.kind === 'merge' || e.kind === 'adopt'))!;
+    assert.deepEqual([x.from, x.to], [start.ts, merge.ts], `${name} ${id}: from its first start to its merge`);
+    assert.equal(tenths(x.elapsedMin!), Math.round((Date.parse(merge.ts) - Date.parse(start.ts)) / 6000), `${name} ${id}: the elapsed time`);
+    assert.equal(tenths(sumOf(x)), tenths(x.elapsedMin!), `${name} ${id}: stages add up to it`);
+  }
+}
+
+test('criterion 1: per ticket, minutes writing / review / CI / corrections / waiting / merging add up to start → merge', async (t) => {
+  let seen = 0;
+  for (const name of SCENARIOS) {
+    const { home, run, events } = await loopRun(t, name);
+    const s = split(home, run);
+    assertAddUp(s, events, name);
+    for (const p of printed(audit(home, [run]))) { seen++; assert.equal(tenths(p.figures.reduce((a, b) => a + b, 0)), tenths(p.total), `${name}: ${p.line}`); }
+  }
+  assert.ok(seen >= 15, `printed stage lines: ${seen}`);
+  const text = audit(journal(t, fixtureLines()), ['fx']);
+  assert.match(text, /stages {4}130\.0 min start → merge: writing 30\.0 · in review 21\.0 · waiting for CI 59\.0 · in corrections 19\.0 · waiting on another ticket 0\.0 · merging 1\.0\n/);
+});
+
+test('criterion 2: stages that overlap count once, by the written rule', async (t) => {
+  const home = journal(t, fixtureLines());
+  const s = split(home, 'fx');
+  const at = (id: string, hhmm: string): string => s.tickets[id]!.spans.find((p) => Date.parse(p.from) <= Date.parse(`2026-01-02T${hhmm}:00.000Z`) && Date.parse(`2026-01-02T${hhmm}:00.000Z`) < Date.parse(p.to))!.stage;
+  assert.equal(at('10', '15:56'), 'corrections', 'a CI order while the review is still running: in corrections wins');
+  assert.equal(at('10', '16:05'), 'waiting-ci', 'a CI wait while the review is owed: waiting for CI wins');
+  assert.equal(at('10', '17:15'), 'waiting-ci', 'approved with its CI still running: not merging yet');
+  assert.equal(at('11', '17:00'), 'waiting-ticket', 'no PR before the CONNECT: it waits on the other ticket');
+  assert.equal(at('11', '17:20'), 'corrections', 'the CONNECT order while the PR is under review: in corrections wins');
+  const events = readEvents(eventsFile(home, 'fx')).events;
+  for (const [id, x] of Object.entries(s.tickets)) {
+    assert.deepEqual(x.spans, ticketStages(events, id, NOW), 'the audit prints what ticketStages says');
+    x.spans.forEach((p, i) => { assert.ok(Date.parse(p.to) > Date.parse(p.from)); if (i) assert.equal(p.from, x.spans[i - 1]!.to, `${id}: no gap, no overlap`); });
+  }
+  assert.match(audit(home, ['fx']), /overlap rule {2}writing = before the first candidate; then, when stages overlap, one counts: in corrections > waiting on another ticket > waiting for CI > merging > in review/);
+});
+
+test('criterion 3: a losses line per ticket — red CI re-runs, findings not sent, minutes blocked and by which', async (t) => {
+  const text = audit(journal(t, fixtureLines()), ['fx']);
+  assert.match(text, /losses {4}CI re-runs ended red 1 \(8\.0 min\) · findings recorded, not sent 1: dismissed-question \(review 3, sent 12\.0 min later\) · blocked by another ticket 0\.0 min\n/);
+  assert.match(text, /losses {4}CI re-runs ended red 0 · findings recorded, not sent 0 · blocked by another ticket 93\.0 min \(10 93\.0\)\n/);
+  const red = await loopRun(t, 'red-ci');
+  const s = split(red.home, red.run);
+  assert.ok(red.events.some((e) => e.kind === 'ci-rerun' && e.ticket === 'T1'));
+  assert.ok(s.tickets.T1!.losses.ciRerunsRed >= 1, 'the loop re-ran the red and it ended red');
+  const flaky = await loopRun(t, 'ci-flaky');
+  assert.equal(Object.values(split(flaky.home, flaky.run).tickets).reduce((a, x) => a + x.losses.ciRerunsRed, 0), 0, 'a re-run that ended green is no loss');
+});
+
+test('criterion 4: the run summary has the same totals and names the ticket that blocked the others longest', async (t) => {
+  const { home, run } = await loopRun(t, 'rts7');
+  const s = split(home, run);
+  const rows = Object.values(s.tickets);
+  for (const st of Object.keys(s.total.minutes) as Array<keyof typeof s.total.minutes>) assert.equal(tenths(s.total.minutes[st] as number), tenths(rows.reduce((a, x) => a + (x.minutes[st] as number), 0)), st);
+  assert.equal(tenths(s.total.losses.blockedMin), tenths(rows.reduce((a, x) => a + x.losses.blockedMin, 0)));
+  const by = new Map<string, number>();
+  for (const x of rows) for (const [k, v] of Object.entries(x.losses.blockedBy)) by.set(k, (by.get(k) ?? 0) + tenths(v));
+  const [top, mins] = [...by].sort((a, b) => b[1] - a[1])[0]!;
+  assert.deepEqual([s.longestBlocker!.ticket, tenths(s.longestBlocker!.minutes)], [top, mins]);
+  assert.match(audit(home, [run]), new RegExp(`\\n {2}stages {8}ticket-minutes over ${rows.length} ticket\\(s\\): writing [\\d.]+[^\\n]*\\n {2}losses {8}CI re-runs[^\\n]*\\n {2}blocker {7}${top} blocked the others longest: ${(mins / 10).toFixed(1)} min`));
+  assert.match(audit(journal(t, fixtureLines()), ['fx']), /blocker {7}10 blocked the others longest: 93\.0 min \(11\)/);
+});
+
+test('criterion 5: an unmerged ticket shows its stages up to now; a stage the journal cannot tell is unknown', (t) => {
+  const home = journal(t, fixtureLines());
+  const s = split(home, 'fx');
+  assert.deepEqual([s.tickets['11']!.end, s.tickets['11']!.to, s.tickets['11']!.elapsedMin], ['open', NOW, 154]);
+  assert.equal(split(home, 'fx', '2026-01-02T18:40:00.000Z').tickets['11']!.elapsedMin, 214, 'one hour later, one hour more');
+  assert.match(audit(home, ['fx']), /154\.0 min start → now \(not merged\): writing 34\.0 · in review 11\.0/);
+  const noStart = journal(t, fixtureLines().filter((l) => !l.includes('"kind":"start"')));
+  const text = audit(noStart, ['fx']);
+  assert.match(text, /stages {4}start unknown, start → merge: writing unknown · /);
+  assert.equal(split(noStart, 'fx').tickets['10']!.elapsedMin, null);
+});
+
+test('criterion 6: journals written before this change still render', async (t) => {
+  const { home, run, events } = await loopRun(t, 'rts7');
+  // before the loop said its waits, its CI reads, or what a nomination follows
+  const old = events.filter((e) => !['stall-wait-start', 'stall-wait-end', 'criteria-ci', 'pass', 'receipt', 'deliver'].includes(e.kind)).map((e) => { const { follows: _f, findings: _g, checks: _c, ...rest } = e; return rest; });
+  fs.writeFileSync(eventsFile(home, run), `${old.map((e) => JSON.stringify(e)).join('\n')}\n`);
+  const text = audit(home, [run]);
+  assert.match(text, /in review [\d.]+ · waiting for CI unknown · /);
+  assert.match(text, /RUN SUMMARY/);
+  const bare = journal(t, [JSON.stringify({ kind: 'plan', reason: 'applied', ts: '2026-01-02T10:00:00.000Z' }), JSON.stringify({ kind: 'merge', ticket: 'T1', reason: 'x', ts: '2026-01-02T10:05:00.000Z' })]);
+  assert.match(audit(bare, ['fx']), /TICKET T1\n[\s\S]*losses {4}/);
+});
+
+test('criterion 7: a journal shaped like the run of the ticket shows its CI waits and its unsent finding', (t) => {
+  const s = split(journal(t, fixtureLines()), 'fx');
+  const a = s.tickets['10']!;
+  assert.equal(a.minutes['waiting-ci'], 59);
+  assert.deepEqual(a.spans.filter((p) => p.stage === 'waiting-ci').map((p) => `${p.from.slice(11, 16)}-${p.to.slice(11, 16)}`), ['15:47-15:55', '16:01-16:12', '16:27-16:40', '16:43-16:55', '16:59-17:12', '17:14-17:16']);
+  assert.deepEqual(a.losses.unsent, [{ id: 'dismissed-question', review: 3, sentAfterMin: 12, closedByReview: 5 }]);
+});
+
+test('criterion 8a (must fail): a stage sum different from the elapsed time', async (t) => {
+  // seconds that do not divide into tenths of a minute: rounding each stage alone would drift from the total
+  const shifted = fixtureLines().map((l, i) => l.replace(/:(\d\d)\.000Z/, (_m, sec: string) => `:${String((Number(sec) + (i % 9) * 7) % 60).padStart(2, '0')}.000Z`));
+  const home = journal(t, shifted);
+  for (const p of printed(audit(home, ['fx']))) assert.equal(tenths(p.figures.reduce((a, b) => a + b, 0)), tenths(p.total), p.line);
+  for (const x of Object.values(split(home, 'fx').tickets)) assert.equal(tenths(sumOf(x)), tenths((Date.parse(x.to!) - Date.parse(x.from!)) / 60_000));
+});
+
+test('criterion 8b (must fail): an unknown stage printed as 0', (t) => {
+  const noWaits = journal(t, fixtureLines().filter((l) => !l.includes('"kind":"stall-wait-')));
+  const text = audit(noWaits, ['fx']);
+  assert.doesNotMatch(text, /waiting for CI [\d.]+/, 'no figure at all for a stage that cannot be told');
+  assert.equal((text.match(/waiting for CI unknown/g) ?? []).length, 3, 'both tickets and the run');
+  assert.equal(split(noWaits, 'fx').tickets['10']!.minutes['waiting-ci'], 'unknown');
+  // a ticket of the plan the journal never names: nothing about it is 0
+  const home = journal(t, fixtureLines());
+  let state = setPlan(newState('fx', { now: NOW, switches: { seatRecords: 'on' } as never }), ['10', '11', '12'], 'declare', NOW);
+  for (const id of ['10', '11', '12']) state = applyTicketPatch(state, id, { dependsOn: [] }, NOW);
+  writeStateAtomic(stateFile(home, 'fx'), state);
+  assert.match(audit(home, ['fx', '--ticket', '12']), /TICKET 12 \[\w+\]\n {2}\(no event\)\n {2}stages {4}unknown — the journal holds no time for this ticket\n {2}losses {4}unknown\n/);
+  assert.ok(Object.values(split(home, 'fx').tickets['12']!.minutes).every((v) => v === 'unknown'));
+});

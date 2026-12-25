@@ -13,6 +13,9 @@ export const AUDIT_USAGE = `usage: orchestra fanout audit <run> [--ticket <id>] 
   — one timeline per ticket (the plan, its choices, heads, orders, wakes, replacements, reviews with their findings and downgrades, points, holds, refusals, merge or park and who must act),
   — then the run summary with EXACT counts: orders by type, wakes, replacements by role and reason, holds, deadlock breaks, refusals by reason, rule-3 downgrades, "as today" answers, pauses with their durations, parks, the human's commands.
   --ticket <id>  only that ticket's timeline, its own summary, and the WHOLE run's summary (a filter never changes the run's counts)   --all  keep the "still waiting" lines (skip / state / mail / wait start-end) in the timelines   --json  the same as one JSON document
+  Each ticket ends with where its time went (#1155), from the journal alone: minutes writing / in review / waiting for CI / in corrections / waiting on another ticket / merging, from its first start to its merge (or to now). One minute counts once:
+  before the first candidate it is writing; then in corrections > waiting on another ticket > waiting for CI > merging > in review. A stage the journal cannot tell reads \`unknown\`, never 0. Its losses: CI re-runs that ended red, findings recorded and not sent,
+  minutes blocked by another ticket and by which. The run summary has the totals and names the ticket that blocked the others longest.
   A count never reads prose: it counts events; a line the log said again (\`repeat\`) is counted once. \`journal-write-failed\` = the events the loop could not write (counted in loop.json: the journal cannot count its own gaps).
   Exit 1 when the run has no journal (a loop older than the journal never wrote one) or it cannot be read.`;
 
@@ -34,7 +37,7 @@ export function runAudit(args: string[], deps: FanoutDeps): RunResult {
     let afterEnd: AuditInput['afterEnd'] = null;
     try { const ended = readLoopState(home, run)?.loop.ended; if (ended) afterEnd = afterEndOf(ended); } catch { /* the after-end count is evidence: never a gate on the audit */ }
     const tickets = Object.entries(st?.tickets ?? {}).map(([id, t]) => ({ id, title: titleOf(t.spec), status: t.status }));
-    const input: AuditInput = { run, file, events, bad, journalFailed, afterEnd, tickets: st?.plan?.tickets?.length ? orderBy(tickets, st.plan.tickets) : tickets };
+    const input: AuditInput = { run, file, events, bad, journalFailed, afterEnd, now: deps.now(), tickets: st?.plan?.tickets?.length ? orderBy(tickets, st.plan.tickets) : tickets };
     const ticket = p.vals['--ticket'];
     const warn = bad ? `warning: ${bad} unreadable line(s) in ${file} (a torn write after a kill?) — counted, not read\n` : '';
     if (p.bools.has('--json')) return { code: 0, stdout: `${JSON.stringify(auditJson(input, ticket ? { ticket } : {}))}\n`, stderr: warn };
