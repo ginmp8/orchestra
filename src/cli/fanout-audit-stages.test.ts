@@ -268,3 +268,24 @@ test('a crashed loop, which writes only the release line, stops the clock', (t) 
   const x = walk(t, [...candidate, line(20, 'end', { ticket: undefined, phase: 'release', step: 'finish', exit: 1 })]);
   assert.deepEqual([x.minutes.review, x.minutes.unknown], [10, 980]);
 });
+
+test('a red sent with its re-run is corrections only once the re-run confirms it (#1151)', (t) => {
+  const told = [...candidate, line(12, 'ci-rerun', { reason: 'red-first-time', pr: 1, checks: ['a', 'b'] }), line(12, 'order', { order: 'ci', reason: 'ci-red-rerunning', checks: ['a', 'b'] })];
+  const green = walk(t, [...told, line(20, 'flaky', { checks: ['a', 'b'] }), line(20, 'order', { order: 'ci-flaky', reason: 'ci-red-cleared', checks: ['a', 'b'] }), line(30, 'record', { head: 'h1', verdict: 'approve' }), merged(31)]);
+  assert.deepEqual([green.minutes.corrections, green.minutes['waiting-ci'], green.minutes.review, green.losses.ciRerunsRed], [0, 8, 12, 0]);
+  const red = walk(t, [...told, line(20, 'order', { order: 'ci-flaky', reason: 'ci-red-cleared', checks: ['a'] }), line(20, 'flaky', { checks: ['a'] }), line(20, 'skip', { reason: 'ci-red-already-told', head: 'h1', checks: ['b'] }), line(50, 'head', { head: 'h2' }), merged(51, 'h2')]);
+  assert.deepEqual([red.minutes['waiting-ci'], red.minutes.corrections, red.losses.ciRerunsRed, red.losses.ciRerunsRedMin], [8, 30, 1, 8]);
+});
+
+test('the loop tells a red with its re-run: nothing is red until the re-run confirms it', async (t) => {
+  for (const [name, confirmedBy, red] of [['ci-flaky', 'flaky', 0], ['red-ci', 'skip', 1]] as const) {
+    const r = await loopRun(t, name);
+    const rerun = r.events.find((e) => e.kind === 'ci-rerun' && e.ticket === 'T1')!.ts;
+    assert.ok(r.events.some((e) => e.kind === 'order' && e.reason === 'ci-red-rerunning' && e.ts === rerun), `${name}: the loop told the author with the re-run`);
+    const end = r.events.find((e) => e.ticket === 'T1' && e.kind === confirmedBy && (confirmedBy === 'flaky' || e.reason === 'ci-red-already-told'))!.ts;
+    const x = split(r.home, r.run).tickets.T1!;
+    assert.deepEqual([x.losses.ciRerunsRed, x.losses.ciRerunsRedMin], [red, red * (Date.parse(end) - Date.parse(rerun)) / 60_000], name);
+    assert.ok(x.spans.some((p) => p.stage === 'waiting-ci' && p.from === rerun && p.to === end), `${name}: waiting for CI while the re-run runs`);
+    assert.ok(x.spans.every((p) => p.stage !== 'corrections' || p.from >= end), `${name}: no correction before the re-run ends`);
+  }
+});

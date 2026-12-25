@@ -1330,7 +1330,7 @@ it today; the human answers in the app UI (surfaces A+B — see
   `startHumanGatesWatcher()` (`src/main/human-gates.ts`) watches the bus DB
   directory (the #149 `-wal`-basename idiom, immune to WAL inode recycle),
   debounces, and broadcasts `human-gates:update` (diffed — a `check` touches the
-  WAL too) plus mirrors a per-workspace `openHumanGateCount` (#88 pattern). The
+  WAL too) plus `syncHumanWaits()` (#1136: a gate is a row of « T'attend »). The
   watch is the shared resilient watcher (#330, `watchers.md`: retried after EMFILE,
   one forced `reconcileHumanGates` on recovery). A UI
   resolve broadcasts immediately. Startup `reconcileHumanGates()` repairs a gate

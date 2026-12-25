@@ -8,7 +8,7 @@ import { ERRORED_REESCALATE_MS, INCIDENT_GAP_MS, RETRY_BACKOFF_MS, isTransientTu
 const MALFORMED = 'API Error: API returned an empty or malformed response (HTTP 200) — check for a proxy or gateway intercepting the request. This was the non-streaming retry of streaming request, which failed with: no_events, StreamNoEventsError; 0 stream events received.';
 const MIN = 60_000;
 
-function world(opts: { account?: (id: string) => string; coordinator?: string | null } = {}) {
+function world(opts: { account?: (id: string) => string; coordinator?: string | null; stopped?: (ws: string) => void } = {}) {
   let now = 1_700_000_000_000;
   const timers: { at: number; fn: () => void; dead: boolean }[] = [];
   const journal: TurnErrorEvent[] = [];
@@ -23,6 +23,7 @@ function world(opts: { account?: (id: string) => string; coordinator?: string | 
     resend: async (ws, text) => { sent.push({ ws, text }); if (resendRejects) throw new Error('run en pause'); },
     escalate: (ws, body) => { const to = opts.coordinator === undefined ? 'ops' : opts.coordinator; if (to === null) return null; rows.push({ ws, to, body }); return to; },
     accountOf: opts.account ?? (() => 'pool'),
+    stopped: opts.stopped,
     notify: (_t, body) => toasts.push(body),
     journal: (e) => journal.push(e),
   });
@@ -210,4 +211,18 @@ test('R4 other accounts are other incidents; a quiet gap longer than 30 min open
   await w.advance(INCIDENT_GAP_MS + 1); w.err('c'); w.err('d');
   assert.equal(w.toasts.length, 2, 'a new incident after the gap');
   assert.equal(w.host.counters().incidents, 2);
+});
+
+test('#1136 a turn is reported stopped only when nothing will retry it: refused outright, or the last retry failed', async () => {
+  const stopped: string[] = [];
+  const w = world({ stopped: (ws) => stopped.push(ws) });
+  w.err('refused', 'bad request', 400);
+  assert.deepEqual(stopped, ['refused']);
+  w.err('flaky');
+  for (const ms of RETRY_BACKOFF_MS) {
+    assert.deepEqual(stopped, ['refused'], 'a retry is pending: not stopped');
+    await w.advance(ms);
+    w.err('flaky');
+  }
+  assert.deepEqual(stopped, ['refused', 'flaky']);
 });
