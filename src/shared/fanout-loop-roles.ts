@@ -28,6 +28,7 @@ The loop is your ONLY correspondent. You use ¤orchestra fanout …¤ verbs; any
 - Answer for each headline claim of your ticket: what observation would DIFFER on a broken build; did the unfixed arm actually FAIL through the same rig; does a test assert the thing the ticket promises. No answers, no nomination.
 - Then ONE fresh-context pre-review: one in-process reviewer subagent (the Agent tool, not a spawn) on your diff and the ticket, flagging only correctness or ticket-promise gaps. Fix BLOCKING / MAJOR before nominating; list the rest in the PR body.
 - If the target moved, merge it into your branch with a MERGE COMMIT (never rebase, never squash).
+- Repo with ¤repoChecks¤: ¤orchestra fanout check <ticket> --head <sha> --run <run>¤ before ¤nominate¤ or ¤status <ticket> fixed¤ (else refused). Rerun a red test alone, not its whole rig.
 <!--sw preNominationChecks=on-->
 - Run the repo's fast checks from a clean worktree at the candidate head: ¤orchestra fanout check <ticket> --run <run named in your brief>¤. A nomination is refused without a passing record for that head's tree.
 <!--/sw-->

@@ -62,7 +62,34 @@ const REFUSED_FLAGS: ReadonlySet<string> = new Set([
   '--confirm-interactive', '--allowed-domains', '--idle-timeout', '--webgpu', '--user-agent',
 ]);
 
-export type BrowserPlan = { ok: true; args: string[]; refs: string[] } | { ok: false; error: string };
+export type BrowserPlan = { ok: true; args: string[]; refs: string[]; signIn?: SignInArgs } | { ok: false; error: string };
+
+/** `orchestra browser sign-in` (#1163) is Orchestra's own command: it is never handed to agent-browser. */
+export const SIGNIN_COMMAND = 'sign-in';
+export interface SignInArgs {
+  item?: string;
+  json: boolean;
+}
+const SIGNIN_USAGE = 'usage: orchestra browser sign-in [--item <id|title|username>] [--json]';
+
+function parseSignIn(argv: readonly string[], rest: readonly string[]): BrowserPlan {
+  const json = argv.includes('--json');
+  let item: string | undefined;
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i]!;
+    if (a === '--json') continue;
+    const eq = a.startsWith('--item=');
+    if ((a === '--item' || eq) && item === undefined) {
+      const v = eq ? a.slice('--item='.length) : rest[++i];
+      if (v && !v.startsWith('-')) {
+        item = v;
+        continue;
+      }
+    }
+    return { ok: false, error: `orchestra browser sign-in: cannot read ${a}.\n${SIGNIN_USAGE}` };
+  }
+  return { ok: true, args: [...argv], refs: [], signIn: { ...(item !== undefined ? { item } : {}), json } };
+}
 
 const REF = /^@e\d+$/;
 
@@ -85,6 +112,7 @@ export function planBrowserCommand(argv: readonly string[]): BrowserPlan {
   if (command.startsWith('-')) {
     return { ok: false, error: `orchestra browser: put the command first and options after it (got ${command} before the command).\n${usage}` };
   }
+  if (command === SIGNIN_COMMAND) return parseSignIn(argv, argv.slice(idx + 1));
   if (command in REFUSED_COMMANDS) {
     return { ok: false, error: `orchestra browser: '${command}' is not available — ${REFUSED_COMMANDS[command]}.` };
   }

@@ -31,9 +31,9 @@ export function readTestFile(file: string, log: CiTestLog): CiReadItem {
 }
 
 export interface ReadClaim { k: string; test: string; file: string; claim: string; result?: 'green' | 'red'; why?: string }
-/** One claim per criterion that has a test the reviewer proved by `ci` or `ran` (`not-runnable` is already a BLOCKING finding, never an approval). */
+/** One claim per criterion that has a test the reviewer proved by `ci` or `ran` (`not-runnable` is already a BLOCKING finding, never an approval; `pending` claims nothing). */
 export function readClaimsOf(tests: Record<string, CriterionTest> | undefined): ReadClaim[] {
-  return Object.entries(tests ?? {}).filter(([, t]) => t.test !== null && t.source !== 'not-runnable').map(([k, t]) => ({ k, test: t.test!, file: parseTestRef(t.test!)?.path ?? '', claim: t.source === 'ci' ? 'ci' : `ran:${t.why ?? 'unstated'}`, ...(t.result ? { result: t.result } : {}), ...(t.why ? { why: t.why } : {}) })).filter((c) => c.file).sort((a, b) => Number(a.k) - Number(b.k));
+  return Object.entries(tests ?? {}).filter(([, t]) => t.test !== null && t.source !== 'not-runnable' && t.source !== 'pending').map(([k, t]) => ({ k, test: t.test!, file: parseTestRef(t.test!)?.path ?? '', claim: t.source === 'ci' ? 'ci' : `ran:${t.why ?? 'unstated'}`, ...(t.result ? { result: t.result } : {}), ...(t.why ? { why: t.why } : {}) })).filter((c) => c.file).sort((a, b) => Number(a.k) - Number(b.k));
 }
 
 export type Verdict = 'agree' | 'disagree' | 'hold-pending' | 'hold-no-run';
@@ -79,9 +79,9 @@ export function criteriaTestsOfBody(body: string | null | undefined): Record<str
 }
 
 export interface LoopProof { k: string; test: string; read: 'ci' | 'ci-red'; job: string; jobId: string; line: string }
-interface PreSide { loop?: { ciPre?: Record<string, { head: string; criteria: Record<string, string> }>; ciReads?: Record<string, { head: string; reads: Record<string, { read: string; job?: string; jobId?: string; line?: string }> }> } }
+interface PreSide { loop?: { ciPre?: Record<string, { head: string; since?: string; state?: 'wait' | 'ready' | 'expired'; criteria: Record<string, string> }>; ciReads?: Record<string, { head: string; reads: Record<string, { read: string; job?: string; jobId?: string; line?: string }> }> } }
 /** What the loop proved from the CI log of `head` before the reviewer was briefed (`proven`: a JUnit report holds the file — green or red) and what is left for the reviewer to run (`left`: criterion → what the CI said: `absent` / `job-skipped` / `no-report`, or `unread` once the wait is spent). */
-export function ciProvenOf(s: PreSide, ticket: string, head: string): { proven: LoopProof[]; left: Array<{ k: string; test: string; read: string }> } {
+export function ciProvenOf(s: PreSide, ticket: string, head: string): { proven: LoopProof[]; left: Array<{ k: string; test: string; read: string }>; /** #1153: present = the CI of the head is still running — nothing is left to run locally, the loop sends its reading */ awaiting?: true } {
   const pre = s.loop?.ciPre?.[ticket], reads = s.loop?.ciReads?.[ticket];
   const proven: LoopProof[] = [], left: Array<{ k: string; test: string; read: string }> = [];
   if (!pre || pre.head !== head) return { proven, left };
@@ -90,18 +90,35 @@ export function ciProvenOf(s: PreSide, ticket: string, head: string): { proven: 
     if (r && (r.read === 'ci' || r.read === 'ci-red') && r.job && r.jobId && r.line) proven.push({ k, test, read: r.read, job: r.job, jobId: r.jobId, line: r.line });
     else left.push({ k, test, read: r?.read ?? 'unread' });
   }
-  return { proven, left };
+  return { proven, left, ...(pre.state === 'wait' ? { awaiting: true as const } : {}) };
 }
 
 /** The brief's lines for what the loop already proved: the exact record to write, and what is left to run (and why it may). Nothing when the loop proved nothing and read nothing. */
 export function renderProvenSection(p: ReturnType<typeof ciProvenOf>): string[] {
   if (!p.proven.length && !p.left.length) return [];
   const rec = (x: LoopProof): string => `{"test":"${x.test}","result":"${x.read === 'ci' ? 'green' : 'red'}","source":"ci","job":"${x.job}","line":"${x.line.replace(/"/g, '\\"')}"}`;
+  const provenLines = p.proven.map((x) => `- criterion ${x.k} (${x.test}): ${x.read === 'ci' ? 'PASSED' : 'FAILED (red = BLOCKING)'} in JUnit report « ${x.job} » (artifact ${x.jobId}) — « ${x.line} » → \`${rec(x)}\``);
+  if (p.awaiting && p.left.length) return [ // #1153: the order went out before the CI ended
+    'The CI of THIS head is still running. Do NOT run these tests locally — CI is about to prove them.',
+    `Read the candidate now. As soon as you have a defect to fix and have finished reading, record changes-requested AT ONCE, marking each criterion CI has not proven yet as pending: ${p.left.map((x) => `\`"${x.k}":{"test":"${x.test}","source":"pending"}\``).join(', ')}.`,
+    'No defect to fix: record nothing yet and end your turn — the loop sends you its CI reading when the CI ends (do not poll it yourself), and you approve then.',
+    ...(provenLines.length ? ['What the LOOP already proved from the JUnit reports of this head (record each exactly so):', ...provenLines] : []),
+  ];
   return [
     ...(p.proven.length ? ['Already proven by the LOOP from the JUnit reports of the CI of THIS head (it read them itself — do NOT run these locally; record each exactly so):'] : []),
-    ...p.proven.map((x) => `- criterion ${x.k} (${x.test}): ${x.read === 'ci' ? 'PASSED' : 'FAILED (red = BLOCKING)'} in JUnit report « ${x.job} » (artifact ${x.jobId}) — « ${x.line} » → \`${rec(x)}\``),
+    ...provenLines,
     ...(p.left.length ? [`Run locally ONLY the criteria the JUnit reports do not prove: ${p.left.map((x) => `${x.k} (${x.read === 'absent' ? 'a JUnit report was published and the file is not in it → why outside-ci' : x.read === 'job-skipped' ? 'every job was skipped, a filter kept the suite off → why path-filter' : x.read === 'no-report' ? `${NO_REPORT_WORDING} → why outside-ci` : 'the CI of this head was not readable in time → why ci-pending'})`).join('; ')}.`] : ['Every test is proven by CI: no local run, no test stack.']),
   ];
+}
+
+/** #1153 — the one message to the reviewer that was briefed while the CI ran: the loop's reading once the CI ended (`waitedMin` null), or that it stops waiting. */
+export function renderCiReading(i: { ticket: string; head: string; proven: ReturnType<typeof ciProvenOf>; waitedMin: number | null; record: string }): string {
+  return [
+    `CI READING ${i.ticket} ${i.head.slice(0, 12)}`,
+    i.waitedMin === null ? `The CI of ${i.head.slice(0, 12)} has ended — the loop's reading of it:` : `The CI of ${i.head.slice(0, 12)} is still not readable after ${i.waitedMin} min: the loop stops waiting. Run what it does not prove (unless the PR reads CONFLICTING: a new head is coming):`,
+    ...renderProvenSection(i.proven),
+    `Record your verdict on this head now: ${i.record}`,
+  ].join('\n');
 }
 
 /** The brief lines for ticket `ticket` at `head`, from the loop's sidecar (what `fanout review` hands to `renderBriefOf`). */

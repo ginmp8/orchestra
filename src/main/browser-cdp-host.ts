@@ -29,6 +29,9 @@ import {
 import { orchestraHome } from './platform/index.ts';
 import { sessionKeys } from './session-identity-host.ts';
 import { store } from './store.ts';
+import { appendCallJournal } from './call-journal.ts';
+import { spaceLabel } from '../shared/space-name.ts';
+import { disposeSignIn, signIn, signInScrubber } from './signin-host.ts';
 import { BROWSER_CALL_METHOD, routeBrowserRequest, serveForwardedBrowserCall, type BrowserPanelCall, type BrowserReply } from './browser-request-route.ts';
 import type { HostRequestHandlers } from './hostd-reverse-call.ts';
 import { bindHostRequestHandlers } from './hostd-reverse-wiring.ts';
@@ -200,7 +203,8 @@ export function ensureEndpoint(wsId: string): Promise<Endpoint> {
       const trace = process.env.ORCHESTRA_CDP_TRACE
         ? (dir: string, m: unknown): void => blog.info(`cdp[${wsId.slice(0, 8)}] ${dir} ${JSON.stringify(m).slice(0, 400)}`)
         : undefined;
-      const server = await startCdpProxy(makePanelPort(wsId), trace ? { trace } : {});
+      // #1163: what the connexion assistée filled never leaves over CDP — replies, events (a POST body) and the trace.
+      const server = await startCdpProxy(makePanelPort(wsId), { ...(trace ? { trace } : {}), scrub: (m) => signInScrubber.value(m) });
       blog.info(`cdp proxy for ${wsId} on 127.0.0.1:${server.port}`);
       return { wsId, server, session: randomBytes(6).toString('hex'), daemon: false };
     })();
@@ -255,6 +259,7 @@ export async function disposeEndpoint(wsId: string): Promise<void> {
 }
 
 export async function disposeAllEndpoints(): Promise<void> {
+  disposeSignIn(); // the `op` terminal (and the approval it holds) ends with the app
   // Quit does not wait for the graceful `close` below: SIGTERM our daemons first, synchronously (identity re-read per pid).
   try {
     terminateDaemonsOf(layout());
@@ -327,11 +332,16 @@ export type { BrowserReply } from './browser-request-route.ts';
  * (`hostd-reverse-call.ts`), or refused with « open Orchestra ».
  */
 export function dispatchBrowserRequest(msg: Record<string, unknown>): Promise<BrowserReply> {
-  return routeBrowserRequest(msg, {
+  const routed = routeBrowserRequest(msg, {
     verify: (id, key) => sessionKeys().verify(id, key),
     workspaceState: (id) => {
       const ws = store.getWorkspace(id);
       return !ws ? 'unknown' : ws.archived ? 'archived' : 'live';
+    },
+    // the label the human reads on its sidebar row
+    workspaceName: (id) => {
+      const ws = store.getWorkspace(id);
+      return ws ? spaceLabel(ws) : undefined;
     },
     panelsHere: panelsAreLocal,
     servePanel: (call) =>
@@ -340,6 +350,22 @@ export function dispatchBrowserRequest(msg: Record<string, unknown>): Promise<Br
         return !!again && !again.archived;
       }),
   });
+  // #1163: a sign-in uses the human's 1Password — one journal line says who asked, for which site and how it ended (never a value).
+  return routed.then((reply) => {
+    if (msg.op === 'sign-in' && typeof msg.id === 'string') journalSignIn(msg.id.trim(), reply);
+    return reply;
+  });
+}
+
+function journalSignIn(caller: string, reply: BrowserReply): void {
+  const signed = reply.ok && 'signIn' in reply ? reply.signIn : null;
+  const ok = signed?.status === 'signed-in';
+  const reason = signed ? [signed.site, ok ? '' : signed.status].filter(Boolean).join(' ') : reply.ok ? '' : reply.code;
+  try {
+    appendCallJournal({ at: Date.now(), caller, method: 'browser.signIn', target: null, outcome: ok ? 'ok' : 'refused', ...(reason ? { reason } : {}) });
+  } catch (e) {
+    blog.warn('could not journal a sign-in request', e);
+  }
 }
 
 /** True when this process owns the browser panels (the app as host); false in the daemon, whose panels live in the attached app. */
@@ -353,6 +379,16 @@ export const panelsAreLocal = (): boolean => bp.hasPanelHost();
 export async function servePanelCall(call: BrowserPanelCall, stillOpen: (id: string) => boolean): Promise<BrowserReply> {
   const id = call.wsId;
   try {
+    // #1163: the connexion assistée drives the active tab itself (no agent-browser daemon); it never opens the panel.
+    if (call.op === 'sign-in') {
+      const active = bp.getActiveTab(id);
+      const settled = active ? noteAgentCommand(id, active.id) : null; // #1165: signing in is browsing too
+      try {
+        return { ok: true, signIn: await signIn(call) };
+      } finally {
+        settled?.();
+      }
+    }
     const pending = ensureEndpoint(id);
     const ep = await pending;
     // The workspace may have been archived / deleted while the proxy came up (destroyPanel disposes it): do not reveal, connect or resurrect.

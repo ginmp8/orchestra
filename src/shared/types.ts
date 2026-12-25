@@ -177,10 +177,9 @@ export interface Workspace {
   /** Fast mode asked for on this workspace's session (deck bar toggle); absent = off. The CLI ignores it on a model
    *  that has none, and bills it at a higher price — so only the human's toggle or the CLI verb sets it. */
   sdkFastMode?: boolean;
-  /** The profil navigateur attached to this workspace's browser panel (#400, ADR 0010): all its tabs use that profile's
-   *  persistent partition. Absent = navigation éphémère (the default). Set by the human-facing IPC
-   *  (`browserProfileAttach`), and at CREATION only by an agent spawn handing on the profile its spawner holds (#401); nothing attaches
-   *  one to an existing workspace but the human. A dangling id (profile deleted) reads as ephemeral. */
+  /** The human's recorded choice for this workspace's browser panel (#1160, ADR 0019): `EPHEMERAL_CHOICE` = navigation
+   *  éphémère; absent = the profil principal. Set only by the human-facing IPC (`browserProfileAttach`). Read it through
+   *  `effectiveProfileId`: any other id (attached before #1160) is the profil principal too. */
   browserProfileId?: BrowserProfileId;
   /** Last Claude Agent SDK session id for this workspace's structured session.
    *  Captured from the SDK stream and persisted so re-opening the structured view
@@ -356,6 +355,16 @@ export interface Workspace {
    * workspace's stall age jump backwards to `createdAt`, which for an old
    * workspace reads as a stall of days. */
   lastTurnStartAt?: number;
+  /** #1137: epoch ms the session's last turn ended — the turn a « il m'attendait » is counted against. */
+  lastTurnEndAt?: number;
+  /** #1137: the `lastTurnEndAt` of the turn the judge read and called finished: the only turn a miss can be counted on. */
+  missableTurn?: number;
+  /** #1137: the model of the judge's last verdict on this workspace: what its waits and misses are counted under. */
+  judgedModel?: string;
+  /** #1137: the `lastTurnEndAt` a miss was already counted for. */
+  missCountedTurn?: number;
+  /** #1137: the wait « il m'attendait » opened: its « rien à faire » is not the judge's wrong alert. */
+  missedWaitId?: string;
   /** How many peer messages are parked on disk for this workspace, in
    * `~/.orchestra/inbox/<id>.txt` (issue #88). Maintained by the main process
    * (inbox-tray.ts), which already reads that file to drive the inbox tray.
@@ -376,14 +385,9 @@ export interface Workspace {
    * refreshed on every inbox mutation and by the directory watcher. Absent is
    * equivalent to 0. */
   parkedInboxCount?: number;
-  /** Count of OPEN human-directed decision gates (#161) this workspace's agent
-   * has opened and is waiting on — mirrored onto the record for the SAME reason
-   * as {@link Workspace.parkedInboxCount}: the sidebar's "Asks" surface (B) must
-   * badge a workspace whose pane nobody has opened, where the renderer has no
-   * per-pane gate cache. The bus DB row is the source of truth; this is a
-   * broadcast mirror refreshed on every gate open/resolve and by the bus
-   * directory watcher. Absent is equivalent to 0. */
-  openHumanGateCount?: number;
+  /** How many « T'attend » waits are open on this workspace (#1136: words, formal question, permission, gate, stop) —
+   * a mirror of the daemon's wait store that drives the row's En attente glyph. Absent is equivalent to 0. */
+  openHumanWaitCount?: number;
   /** Epoch MILLISECONDS at which the usage limit that killed the last turn
    * resets — set alongside `lastStopReason: 'usage_limit'` (#74), and the
    * clock the auto-resume driver waits out.
@@ -2223,6 +2227,15 @@ export interface BrowserTabInfo {
   openedBy: BrowserTabOpener;
 }
 
+/** #1163 — a connexion assistée waiting on the human: who asks, for which site. Pushed on `browser:signin`; `pending:false` ends it. */
+export interface BrowserSignInNotice {
+  id: number;
+  wsId: string;
+  wsName: string;
+  site: string;
+  pending: boolean;
+}
+
 /** The live navigation state of one workspace's browser panel, pushed to the
  *  renderer over `browser:event` so the URL bar / title / nav buttons reflect
  *  BOTH manual and agent-driven navigation. The url / title / loading / nav /
@@ -2256,8 +2269,8 @@ export interface BrowserPanelState {
  *  embedded in its `persist:` partition name. `Workspace.browserProfileId` and a spawn's profile argument (#401) carry it. */
 export type BrowserProfileId = string;
 
-/** A profil navigateur: a named, persistent browser identity (cookies, storage, sign-ins) the human creates in
- *  Settings > Browser and attaches to a workspace on purpose. Stored in the app store, outliving any workspace. */
+/** A profil navigateur: a named, persistent browser identity (cookies, storage, sign-ins). The profil principal (the
+ *  oldest, #1160) is carried by every workspace not in navigation éphémère. Stored in the app store. */
 export interface BrowserProfile {
   id: BrowserProfileId;
   name: string;
@@ -2273,6 +2286,7 @@ export type BrowserProfileRefusal =
   | 'duplicate'
   | 'unknown-profile'
   | 'unknown-workspace'
+  | 'main-profile'
   | 'not-human'
   | 'storage'
   | 'failed';

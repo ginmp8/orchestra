@@ -133,6 +133,7 @@ export function foldTiming(t: BoucleTiming, e: Ev): void {
     case 'approval-carried': move(x, 'approved', ts); return;
     case 'order': {
       const order = txt(e.order);
+      if (order === 'ci' && e.reason === 'ci-red-rerunning') return; // #1151: sent with the re-run, the ticket still waits on its CI
       if (order === 'connect') move(x, 'coding', ts);
       else if (order === 'corrections' || order === 'ci' || order === 'sync' || order === 'fix' || order === 'point' || order === 'contract' || (order === 'push' && e.reason !== 'empty-head')) {
         if (x && head) x.owed = head;
@@ -142,6 +143,7 @@ export function foldTiming(t: BoucleTiming, e: Ev): void {
       }
       return;
     }
+    case 'skip': if (e.reason === 'ci-red-already-told') foldTiming(t, { ...e, kind: 'order', order: 'ci' }); return; // #1151: the re-run confirmed it: now it is a correction
     case 'state': if ((status === 'nominated' || status === 'gated') && x && (x.stage === 'coding' || x.stage === 'waiting')) move(x, 'ci', ts); return;
     case 'adopt': if (e.reason === 'merged-on-forge' || e.reason === 'merged-outside-the-loop' || e.reason === 'reconcile-verb') close(); return;
     case 'command':

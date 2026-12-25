@@ -11,6 +11,7 @@ import { StructuredView } from './components/StructuredView';
 import { SetupBanner } from './components/SetupBanner';
 import { PromptQueueBanner } from './components/PromptQueueBanner';
 import { MemoryBanner } from './components/MemoryBanner';
+import { SignInBanner } from './components/SignInBanner';
 import { HostLinkBanner } from './components/HostLinkBanner';
 import { AppUpdateBanner } from './components/AppUpdateBanner';
 import { SandboxControlBar } from './components/SandboxControlBar';
@@ -360,24 +361,6 @@ export function App() {
     });
   }, []);
 
-  // Auto-clear the yellow "unread" dot whenever the active workspace is in
-  // `waiting` and the orchestra window is currently focused. This is the
-  // single source of truth for "user has seen this" — it doesn't depend on a
-  // specific event firing or on main's focus snapshot at event time.
-  useEffect(() => {
-    if (!activeId) return;
-    const active = workspaces.find((w) => w.id === activeId);
-    if (!active || active.status !== 'waiting') return;
-    const clearIfFocused = () => {
-      if (document.hasFocus()) {
-        void window.orchestra.markSeen(activeId).catch(() => {});
-      }
-    };
-    clearIfFocused();
-    window.addEventListener('focus', clearIfFocused);
-    return () => window.removeEventListener('focus', clearIfFocused);
-  }, [activeId, workspaces]);
-
   const liveWorkspaces = workspaces.filter((w) => !w.archived);
   const active = liveWorkspaces.find((w) => w.id === activeId);
 
@@ -529,6 +512,7 @@ export function App() {
       <main className="main">
         {!loaded && <div className="empty">Loading…</div>}
         {/* #289: the memory banner also shows with no active workspace (the Welcome screen). */}
+        {loaded && !active && <SignInBanner />}
         {loaded && !active && <HostLinkBanner />}
         {loaded && !active && <MemoryBanner />}
         {loaded && !active && <AppUpdateBanner />}
@@ -745,6 +729,7 @@ export function App() {
                 colliding with sibling keys (RunTerminal also keys by
                 `active.id`). */}
             {/* Memory banner (#289, D-pick3): GLOBAL — the same one on every workspace — above the pane row like the banners around it. */}
+            <SignInBanner />
             <HostLinkBanner />
             <MemoryBanner />
             <AppUpdateBanner />

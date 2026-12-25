@@ -61,6 +61,9 @@ function rig(init?: { profiles?: BrowserProfile[]; workspaces?: Array<{ id: stri
 }
 
 const P = (id: string, name: string): BrowserProfile => ({ id, name, createdAt: 1 });
+/** A is the profil principal (the oldest, listed first); B an older-style extra profile. */
+const MAIN = P(A, 'Principal');
+const EXTRA: BrowserProfile = { id: B, name: 'Prod', createdAt: 2 };
 
 test('create: validates the name, mints an id, stores it; duplicate / empty refused with nothing written', async () => {
   const r = rig({ profiles: [P(A, 'Staging')] });
@@ -84,62 +87,49 @@ test('create: an id that is already taken is re-minted, never reused', async () 
   assert.equal((ok as { profile: BrowserProfile }).profile.id, 'bp-000000000002');
 });
 
-test('rename: keeps the id and the partition, refuses a clash with ANOTHER profile, unknown id refused', async () => {
-  const r = rig({ profiles: [P(A, 'Staging'), P(B, 'Prod')] });
-  assert.equal((await r.svc.rename(A, 'STAGING')).ok, true, 're-casing its own name is fine');
-  assert.deepEqual(r.profiles().find((p) => p.id === A), { id: A, name: 'STAGING', createdAt: 1 });
-  const clash = await r.svc.rename(A, 'prod');
-  assert.equal((clash as { reason: string }).reason, 'duplicate');
-  assert.equal(r.profiles().find((p) => p.id === A)!.name, 'STAGING', 'unchanged after a refusal');
+test('rename: keeps the id, refuses a clash with ANOTHER profile and the profil principal; unknown id refused', async () => {
+  const r = rig({ profiles: [MAIN, EXTRA] });
+  assert.equal((await r.svc.rename(B, 'PROD')).ok, true, 're-casing its own name is fine');
+  assert.deepEqual(r.profiles().find((p) => p.id === B), { id: B, name: 'PROD', createdAt: 2 });
+  assert.equal(((await r.svc.rename(B, 'principal')) as { reason: string }).reason, 'duplicate');
+  assert.equal(((await r.svc.rename(A, 'Mine')) as { reason: string }).reason, 'main-profile');
+  assert.deepEqual(r.profiles().map((p) => p.name), ['Principal', 'PROD'], 'unchanged after a refusal');
   assert.equal(((await r.svc.rename('bp-cccccccccccc', 'X')) as { reason: string }).reason, 'unknown-profile');
   assert.equal(r.calls.some((c) => c.startsWith('reprofile') || c.startsWith('clear')), false, 'a rename never touches a panel or storage');
 });
 
-test('attach: records the id on the workspace THEN rebuilds its panel on that profile; returns the new state', async () => {
-  const r = rig({ profiles: [P(A, 'Staging')], workspaces: [{ id: 'w1' }] });
-  const res = await r.svc.assign('w1', A);
-  assert.equal(res.ok, true);
-  assert.deepEqual(r.calls, [`record:w1=${A}`, `reprofile:w1=${A}`]);
-  assert.equal((res as { state: BrowserPanelState }).state.profileId, A);
-  assert.equal(r.workspaces[0].browserProfileId, A);
+test('create: a clock step never makes a new profile older than the profil principal', async () => {
+  const r = rig({ profiles: [{ id: A, name: 'Principal', createdAt: 5000 }] });
+  const res = await r.svc.create('Later'); // now() = 1000
+  assert.equal(res.ok && res.profile?.createdAt, 5001);
 });
 
-test('attach: switching and detaching; the same profile again rebuilds nothing new (reprofilePanel is told the same id)', async () => {
-  const r = rig({ profiles: [P(A, 'Staging'), P(B, 'Prod')], workspaces: [{ id: 'w1', browserProfileId: A }] });
-  assert.equal((await r.svc.assign('w1', B)).ok, true);
-  assert.equal(r.workspaces[0].browserProfileId, B);
-  assert.equal((await r.svc.assign('w1', null)).ok, true);
-  assert.equal(r.workspaces[0].browserProfileId, undefined, 'detach clears the record');
-  assert.equal(r.calls.at(-1), 'reprofile:w1=-');
+test('assign: navigation éphémère records the choice THEN rebuilds the panel signed out; back to the profil principal clears the record', async () => {
+  const r = rig({ profiles: [MAIN, EXTRA], workspaces: [{ id: 'w1' }] });
+  const off = await r.svc.assign('w1', null);
+  assert.equal(off.ok, true);
+  // the old ephemeral session is cleared BEFORE the panel is rebuilt on it (F9)
+  assert.deepEqual(r.calls, ['ephemeral:w1', 'record:w1=ephemeral', 'reprofile:w1=-']);
+  assert.equal(r.workspaces[0].browserProfileId, 'ephemeral');
   r.calls.length = 0;
-  assert.equal((await r.svc.assign('w1', null)).ok, true);
-  assert.deepEqual(r.calls, ['reprofile:w1=-'], 'already detached: no record write');
-});
-
-test('F9: leaving a profile for navigation éphémère first CLEARS the workspace\'s old ephemeral session (sign-ins made before the attach must not resurface); attach / switch / an already-ephemeral detach never clear it', async () => {
-  const r = rig({ profiles: [P(A, 'Staging'), P(B, 'Prod')], workspaces: [{ id: 'w1' }, { id: 'w2', browserProfileId: A }] });
-  await r.svc.assign('w1', A);   // ephemeral → profile: the ephemeral session is left alone (it may still be on screen until the rebuild)
-  await r.svc.assign('w1', B);   // profile → profile
-  assert.equal(r.calls.some((c) => c.startsWith('ephemeral:')), false, 'no clear on attach / switch');
-  r.calls.length = 0;
-  await r.svc.assign('w1', null); // profile → ephemeral: cleared BEFORE the panel is rebuilt on it
-  assert.deepEqual(r.calls, ['ephemeral:w1', 'record:w1=-', 'reprofile:w1=-']);
-  r.calls.length = 0;
-  await r.svc.assign('w1', null); // already ephemeral: nothing to clear (that session may be IN USE)
+  await r.svc.assign('w1', null); // already there: nothing to clear (that session may be IN USE)
   assert.deepEqual(r.calls, ['reprofile:w1=-']);
+  r.calls.length = 0;
+  const on = await r.svc.assign('w1', A);
+  assert.equal((on as { state: BrowserPanelState }).state.profileId, A);
+  assert.deepEqual(r.calls, ['record:w1=-', `reprofile:w1=${A}`]);
+  assert.equal(r.workspaces[0].browserProfileId, undefined);
 });
 
-test('attach: an unknown profile or workspace is refused and NOTHING moves', async () => {
-  const r = rig({ profiles: [P(A, 'Staging')], workspaces: [{ id: 'w1' }] });
-  const bad = await r.svc.assign('w1', 'bp-eeeeeeeeeeee');
-  assert.equal((bad as { reason: string }).reason, 'unknown-profile');
-  const noWs = await r.svc.assign('ghost', A);
-  assert.equal((noWs as { reason: string }).reason, 'unknown-workspace');
+test('assign: another profile, an unknown profile or workspace is refused and NOTHING moves', async () => {
+  const r = rig({ profiles: [MAIN, EXTRA], workspaces: [{ id: 'w1' }] });
+  for (const target of [B, 'bp-eeeeeeeeeeee']) assert.equal(((await r.svc.assign('w1', target)) as { reason: string }).reason, 'unknown-profile');
+  assert.equal(((await r.svc.assign('ghost', A)) as { reason: string }).reason, 'unknown-workspace');
   assert.deepEqual(r.calls, []);
 });
 
-test('attach: when the panel cannot move, the record is rolled back and the error surfaces', async () => {
-  const r = rig({ profiles: [P(A, 'Staging')], workspaces: [{ id: 'w1' }] });
+test('assign: when the panel cannot move, the record is rolled back and the error surfaces', async () => {
+  const r = rig({ profiles: [MAIN], workspaces: [{ id: 'w1' }] });
   const deps2: BrowserProfilesDeps = {
     getProfiles: () => r.profiles(),
     setProfiles: async () => {},
@@ -161,73 +151,50 @@ test('attach: when the panel cannot move, the record is rolled back and the erro
     now: () => 0,
   };
   const svc = createBrowserProfilesService(deps2);
-  await assert.rejects(() => svc.assign('w1', A), /main window not ready/);
+  await assert.rejects(() => svc.assign('w1', null), /main window not ready/);
   assert.equal(r.workspaces[0].browserProfileId, undefined, 'record restored');
-  assert.deepEqual(r.calls, [`record:w1=${A}`, 'record:w1=-']);
+  assert.deepEqual(r.calls, ['record:w1=ephemeral', 'record:w1=-']);
 });
 
-test('delete: detaches every carrier, reloads ephemeral, clears storage, THEN forgets the profile — in that order', async () => {
-  const r = rig({
-    profiles: [P(A, 'Staging'), P(B, 'Prod')],
-    workspaces: [{ id: 'w1', browserProfileId: A }, { id: 'w2' }, { id: 'w3', browserProfileId: B }, { id: 'w4', browserProfileId: A }],
-  });
-  const res = await r.svc.remove(A);
-  assert.equal(res.ok, true);
-  assert.deepEqual(r.calls, [
-    'record:w1=-', 'ephemeral:w1', 'reprofile:w1=-',
-    'record:w4=-', 'ephemeral:w4', 'reprofile:w4=-',
-    'settle',
-    `stop:${A}`,
-    `clear:${A}`,
-    `setProfiles:${B}`,
-  ]);
-  assert.deepEqual(r.workspaces.map((w) => w.browserProfileId), [undefined, undefined, B, undefined], 'w3 keeps ITS profile');
-  assert.deepEqual(r.profiles().map((p) => p.id), [B]);
+test('delete: the profil principal is refused with nothing touched', async () => {
+  const r = rig({ profiles: [MAIN, EXTRA], workspaces: [{ id: 'w1' }], openOn: ['w1'] });
+  assert.equal(((await r.svc.remove(A)) as { reason: string }).reason, 'main-profile');
+  assert.equal(((await r.svc.remove('bp-eeeeeeeeeeee')) as { reason: string }).reason, 'unknown-profile');
+  assert.deepEqual(r.calls, []);
+  assert.deepEqual(r.profiles().map((p) => p.id), [A, B]);
 });
 
-test('delete: a failed storage clear KEEPS the profile (retryable) and says so; the carriers are already ephemeral', async () => {
-  const r = rig({ profiles: [P(A, 'Staging')], workspaces: [{ id: 'w1', browserProfileId: A }], clearFails: true });
-  const res = await r.svc.remove(A);
-  assert.equal(res.ok, false);
+test('delete: another profile — records forgotten, open panels on it moved to what their record says, views settled, storage cleared, THEN forgotten', async () => {
+  const r = rig({ profiles: [MAIN, EXTRA], workspaces: [{ id: 'w1', browserProfileId: B }, { id: 'w2', browserProfileId: 'ephemeral' }], openOn: ['w1'] });
+  assert.equal((await r.svc.remove(B)).ok, true);
+  assert.deepEqual(r.calls, ['record:w1=-', `reprofile:w1=${A}`, 'settle', `stop:${B}`, `clear:${B}`, `setProfiles:${A}`]);
+  assert.deepEqual(r.workspaces.map((w) => w.browserProfileId), [undefined, 'ephemeral']);
+});
+
+test('delete: a failed storage clear KEEPS the profile (retryable) and says so', async () => {
+  const r = rig({ profiles: [MAIN, EXTRA], clearFails: true });
+  const res = await r.svc.remove(B);
   assert.equal((res as { reason: string }).reason, 'storage');
   assert.match((res as { message: string }).message, /disk on fire/);
-  assert.deepEqual(r.profiles().map((p) => p.id), [A], 'profile still on record');
-  assert.equal(r.workspaces[0].browserProfileId, undefined);
+  assert.deepEqual(r.profiles().map((p) => p.id), [A, B], 'profile still on record');
   assert.equal(r.calls.some((c) => c.startsWith('setProfiles')), false);
 });
 
-test('delete: unknown profile refused with nothing touched; a profile nobody carries still clears its storage', async () => {
-  const r = rig({ profiles: [P(A, 'Staging')], workspaces: [{ id: 'w1' }] });
-  assert.equal(((await r.svc.remove('bp-eeeeeeeeeeee')) as { reason: string }).reason, 'unknown-profile');
-  assert.deepEqual(r.calls, []);
-  assert.equal((await r.svc.remove(A)).ok, true);
-  assert.deepEqual(r.calls, ['settle', `stop:${A}`, `clear:${A}`, 'setProfiles:']);
-});
-
-test('delete: an OPEN panel still on the profile though its record says otherwise is moved off it too, before the wipe', async () => {
-  const r = rig({ profiles: [P(A, 'Staging')], workspaces: [{ id: 'w1' }, { id: 'w2', browserProfileId: A }], openOn: ['w1', 'w2'] });
-  await r.svc.remove(A);
-  // w2 is a recorded carrier (record cleared + moved); w1's record is clean but its views still run on A (a half-failed earlier move): moved, nothing recorded
-  assert.deepEqual(r.calls, ['record:w2=-', 'ephemeral:w2', 'reprofile:w2=-', 'ephemeral:w1', 'reprofile:w1=-', 'settle', `stop:${A}`, `clear:${A}`, 'setProfiles:']);
-});
-
-test('delete: views still closing after the wait ⇒ the profile is KEPT, nothing wiped, the delete can be retried (carriers are already ephemeral)', async () => {
-  const r = rig({ profiles: [P(A, 'Staging')], workspaces: [{ id: 'w1', browserProfileId: A }], settleTimesOut: true });
-  const res = await r.svc.remove(A);
-  assert.equal(res.ok, false);
+test('delete: views still closing after the wait ⇒ the profile is KEPT, nothing wiped', async () => {
+  const r = rig({ profiles: [MAIN, EXTRA], settleTimesOut: true });
+  const res = await r.svc.remove(B);
   assert.equal((res as { reason: string }).reason, 'storage');
   assert.match((res as { message: string }).message, /still closing/);
-  assert.equal(r.calls.some((c) => c.startsWith('clear:') || c.startsWith('stop:') || c.startsWith('setProfiles')), false, 'no wipe, no stop, profile kept');
-  assert.deepEqual(r.profiles().map((p) => p.id), [A]);
+  assert.equal(r.calls.some((c) => c.startsWith('clear:') || c.startsWith('stop:') || c.startsWith('setProfiles')), false);
 });
 
 test('operations are serialized: create + delete fired together never interleave their read-modify-writes', async () => {
-  const r = rig({ profiles: [P(A, 'Staging')], latency: true });
-  const [c, d] = await Promise.all([r.svc.create('New'), r.svc.remove(A)]);
+  const r = rig({ profiles: [MAIN, EXTRA], latency: true });
+  const [c, d] = await Promise.all([r.svc.create('New'), r.svc.remove(B)]);
   assert.equal(c.ok && d.ok, true);
-  assert.deepEqual(r.profiles().map((p) => p.name), ['New'], 'both applied, neither lost');
-  const r2 = rig({ profiles: [], latency: true });
+  assert.deepEqual(r.profiles().map((p) => p.name), ['Principal', 'New'], 'both applied, neither lost');
+  const r2 = rig({ profiles: [MAIN], latency: true });
   const [x, y] = await Promise.all([r2.svc.create('One'), r2.svc.create('Two')]);
   assert.equal(x.ok && y.ok, true);
-  assert.deepEqual(r2.profiles().map((p) => p.name), ['One', 'Two'], 'two creates in a row both land');
+  assert.deepEqual(r2.profiles().map((p) => p.name), ['Principal', 'One', 'Two'], 'two creates in a row both land');
 });

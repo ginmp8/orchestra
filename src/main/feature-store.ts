@@ -8,6 +8,8 @@ import type Database from 'better-sqlite3';
 import { loadDatabaseCtor } from './bus-binding.ts';
 import { defaultHostLockDeps, ownRecord, probePid } from './host-lock.ts';
 import { FEATURE_CATALOGUE, FEATURE_IDS, PART_NAMES, isCounted } from '../shared/feature-catalogue.ts';
+import { WAIT_FIGURES, type WaitFigure, type WaitFigureRow } from '../shared/wait-figures.ts';
+import { isKnownJudgeModel } from '../shared/wait-judge-model.ts';
 import { dayOf, daysBefore, durationBucket, EMPLOI_OUTCOMES, EMPLOI_SOURCES, type EmploiOutcome, type EmploiSource, type FeatureStoreRows } from '../shared/feature-report.ts';
 
 export const FEATURE_STORE_FILE = 'feature-usage.sqlite';
@@ -29,6 +31,8 @@ const MIGRATIONS: readonly string[] = [
   // #1048: one row per mécanisme firing; `effect` NULL while undecided, `host` = `<pid>.<start ticks>` of the process that can still decide it.
   `CREATE TABLE firings (id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, feature TEXT NOT NULL, source TEXT NOT NULL, effect TEXT, host TEXT NOT NULL);
    CREATE INDEX firings_day ON firings (day);`,
+  // #1137: the judge's figures — day, figure, model; no text, no line, no workspace.
+  `CREATE TABLE judge_figures (day TEXT NOT NULL, figure TEXT NOT NULL, model TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, figure, model))`,
 ];
 
 function construct(home: string, opts: Record<string, unknown> = {}): FeatureDb {
@@ -61,7 +65,7 @@ const insertCountedSince = (db: FeatureDb, feature: string, day: string): void =
 
 function prune(db: FeatureDb, now: number): void {
   const cutoff = daysBefore(now, FEATURE_RETENTION_DAYS);
-  for (const table of ['daily', 'abandons', 'durations', 'firings']) {
+  for (const table of ['daily', 'abandons', 'durations', 'firings', 'judge_figures']) {
     if (db.prepare(`SELECT 1 FROM ${table} WHERE day < ? LIMIT 1`).get(cutoff)) db.prepare(`DELETE FROM ${table} WHERE day < ?`).run(cutoff);
   }
 }
@@ -197,6 +201,24 @@ export function recordAbandon(home: string, x: { feature: string; part: string; 
   });
 }
 
+/** #1137: one count of the judge. Only a declared figure and a model of the list are ever written; never throws. */
+export function recordWaitFigure(home: string, x: { figure: WaitFigure; model: string; at?: number }): void {
+  const now = Date.now();
+  const at = x.at ?? now;
+  if (!WAIT_FIGURES.includes(x.figure) || !isKnownJudgeModel(x.model) || !Number.isFinite(new Date(at).getTime())) return;
+  writeFeatureStore(home, now, (db) => {
+    db.prepare('INSERT INTO judge_figures (day, figure, model, n) VALUES (?, ?, ?, 1) ON CONFLICT DO UPDATE SET n = n + 1').run(dayOf(at), x.figure, x.model);
+  });
+}
+
+function judgeRowsOf(db: FeatureDb, cutoff: string): WaitFigureRow[] {
+  try {
+    return db.prepare('SELECT day, figure, model, n FROM judge_figures WHERE day >= ?').all(cutoff) as WaitFigureRow[];
+  } catch {
+    return []; // a store opened read-only before the table existed
+  }
+}
+
 /** A firing still undecided whose host is gone can no longer be observed: unknown. */
 function firingsOf(db: FeatureDb, home: string, cutoff: string): FeatureStoreRows['firings'] {
   try {
@@ -215,6 +237,7 @@ function rowsOf(db: FeatureDb, home: string, now: number): Omit<FeatureStoreRows
     abandons: all<FeatureStoreRows['abandons'][number]>('SELECT * FROM abandons WHERE day >= ?'),
     durations: all<FeatureStoreRows['durations'][number]>('SELECT * FROM durations WHERE day >= ?'),
     firings: firingsOf(db, home, cutoff),
+    judge: judgeRowsOf(db, cutoff),
     countedSince: Object.fromEntries((db.prepare('SELECT feature, day FROM counted_since').all() as { feature: string; day: string }[]).map((r) => [r.feature, r.day])),
   };
 }

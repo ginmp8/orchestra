@@ -310,6 +310,9 @@ const api: OrchestraAPI = {
   setBlocHtmlEnabled: (next) => ipcRenderer.invoke('settings:setBlocHtmlEnabled', next),
   vagueDelays: () => ipcRenderer.invoke('settings:vagueDelays'),
   setVagueDelays: (next) => ipcRenderer.invoke('settings:setVagueDelays', next),
+  waitJudgeModel: () => ipcRenderer.invoke('settings:waitJudgeModel'),
+  setWaitJudgeModel: (model) => ipcRenderer.invoke('settings:setWaitJudgeModel', model),
+  markMissedWait: (workspaceId) => ipcRenderer.invoke('wait:missed', workspaceId),
   congeDelayHours: () => ipcRenderer.invoke('settings:congeDelayHours'),
   setCongeDelayHours: (hours) => ipcRenderer.invoke('settings:setCongeDelayHours', hours),
   vagueMarks: () => ipcRenderer.invoke('vague:marks'),
@@ -435,6 +438,11 @@ const api: OrchestraAPI = {
     const listener = (_e: unknown, list: unknown) => cb(list as never);
     ipcRenderer.on('browser:agentBrowsing', listener);
     return () => ipcRenderer.off('browser:agentBrowsing', listener);
+  },
+  onBrowserSignIn: (cb) => {
+    const listener = (_e: unknown, notice: unknown) => cb(notice as never);
+    ipcRenderer.on('browser:signin', listener);
+    return () => ipcRenderer.off('browser:signin', listener);
   },
   onRepoSyncState: (cb) => {
     const listener = (_e: unknown, s: unknown) => cb(s as never);

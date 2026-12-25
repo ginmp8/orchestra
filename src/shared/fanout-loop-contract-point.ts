@@ -5,7 +5,7 @@ import type { LoopCtx } from './fanout-loop.ts';
 import { LoopKilled } from './fanout-loop-kill.ts';
 import { withLoop } from './fanout-loop-side.ts';
 import { head12 } from './fanout-loop-events.ts';
-import { mustFixOf, renderBatch } from './fanout-loop-corrections.ts';
+import { mustFixOf, noteBatchSent, renderBatch } from './fanout-loop-corrections.ts';
 import { OPEN_POINT_FIXED_RULE, openPointsOf, openPointsOpen } from './fanout-open-point.ts';
 import { CONTRACT_POINT_MAX_ASKS, answeredCurrent, applyContractAnswer, contractPlanRequest, countAsk, parseContractAnswer, recordContractAnswer, settleContractPoint } from './fanout-contract-point.ts';
 import { contractVersion } from './fanout-contracts.ts';
@@ -106,6 +106,7 @@ export async function stepContractPoint(ctx: LoopCtx, p0: OpenPoint): Promise<vo
     const impl = t.implementer;
     if (!impl || !deps.fleet.live(impl)) { ctx.waitOn(`point:${p.id}:start`, deps.options.stallMs); return; } // `start` puts a fresh implementer on the ticket; the order follows next pass
     await deps.fleet.wake(impl, renderContractConfirmedOrder(s, p));
+    ctx.update((x) => withLoop(noteBatchSent(x, p.from, impl), x.loop));
     ctx.did(`contract point ${p.id}: order to ${impl} — ${c.id} confirmed, change the code`, { kind: 'order', order: 'contract', ticket: p.from, actor: impl, reason: 'contract-confirmed', point: p.id, contract: c.id, ...(t.head ? { head: head12(t.head) } : {}) });
     ctx.update((x) => withLoop(settleContractPoint(x, p.id, { how: 'decided', text: `contract ${c.id} confirmed by the plan step (${ci.answer?.reason.slice(0, 300) ?? ''}): ${p.from} is ordered to change its code`, now }), x.loop));
     ctx.did(`contract point ${p.id} settled: ${c.id} confirmed`, { kind: 'point-decide', point: p.id, ticket: p.from, rule: 'plan-step', actor: 'loop', reason: 'contract-confirmed', from: p.from, contract: c.id });
@@ -125,6 +126,7 @@ export async function stepContractPoint(ctx: LoopCtx, p0: OpenPoint): Promise<vo
     const o = cur.loop.pointOrders[key];
     const send = async (k: number, total: number): Promise<'wait'> => {
       await deps.fleet.wake(impl, renderContractAmendedOrder(cur, p, id, k));
+      ctx.update((x) => withLoop(noteBatchSent(x, id, impl), x.loop));
       ctx.update((x) => ({ ...x, loop: { ...x.loop, pointOrders: { ...x.loop.pointOrders, [key]: { head, n: k, at: now, total } } } }));
       ctx.did(`contract point ${p.id}: order ${k} to ${impl} — ${c.id} amended, ${id} pushes a new head and answers version ${contractVersion(c)}`, { kind: 'order', order: 'contract', ticket: id, actor: impl, reason: 'contract-amended', point: p.id, contract: c.id, n: k, total, ...(head ? { head: head12(head) } : {}) });
       return 'wait';

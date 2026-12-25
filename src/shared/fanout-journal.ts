@@ -28,7 +28,7 @@ export function recordEvent(next: FanoutState, ticket: string, input: RecordInpu
   };
 }
 
-/** #749 (criteriaTests=on) — the verdict's tests as two typed events: `criteria-map` (what each criterion's test is: `<n>=<path>::<name>` / `<n>=none`, the counts, the verdict) and `criteria-run` (what the reviewer's run on the head said: `<n>=green|red`, no run for a criterion with no test). Nothing when the switch is off or the ticket has no numbered criterion. */
+/** #749 (criteriaTests=on) — the verdict's tests as two typed events: `criteria-map` (what each criterion's test is: `<n>=<path>::<name>` / `<n>=none`, the counts, the verdict) and `criteria-run` (what the reviewer's run on the head said: `<n>=green|red`, no run for a criterion with no test, nor for one still pending on CI, which the map counts apart). Nothing when the switch is off or the ticket has no numbered criterion. */
 function criteriaTestBase(next: FanoutState, ticket: string): { rv: ReviewEntry; n: number; c: ReturnType<typeof testsCounts>; ks: string[]; base: Pick<EventInput, 'ticket' | 'head' | 'verdict' | 'actor' | 'review'> } | null {
   const t = next.tickets[ticket];
   const rv = t.reviews?.[t.reviews.length - 1];
@@ -39,11 +39,11 @@ function criteriaTestBase(next: FanoutState, ticket: string): { rv: ReviewEntry;
 }
 export function criteriaMapEvent(next: FanoutState, ticket: string): EventInput[] {
   const x = criteriaTestBase(next, ticket);
-  return x ? [{ kind: 'criteria-map', ...x.base, reason: 'mapped', criteriaCount: x.n, withTest: x.c.withTest, none: x.c.none, ran: x.c.ran, ci: x.c.ci, notRunnable: x.c.notRunnable, ...(x.c.ran > 0 ? { ranWhy: Object.entries(x.c.ranWhy).map(([why, n]) => `${why}=${n}`) } : {}), tests: x.ks.map((k) => `${k}=${x.rv.tests?.[k]?.test ?? 'none'}`), ...(x.c.ci + x.c.notRunnable > 0 ? { sources: x.ks.filter((k) => x.rv.tests?.[k]?.source === 'ci' || x.rv.tests?.[k]?.source === 'not-runnable').map((k) => `${k}=${x.rv.tests![k].source}`) } : {}) }] : [];
+  return x ? [{ kind: 'criteria-map', ...x.base, reason: 'mapped', criteriaCount: x.n, withTest: x.c.withTest, none: x.c.none, ran: x.c.ran, ci: x.c.ci, notRunnable: x.c.notRunnable, ...(x.c.pending ? { pending: x.c.pending } : {}), ...(x.c.ran > 0 ? { ranWhy: Object.entries(x.c.ranWhy).map(([why, n]) => `${why}=${n}`) } : {}), tests: x.ks.map((k) => `${k}=${x.rv.tests?.[k]?.test ?? 'none'}`), ...(x.c.ci + x.c.notRunnable + x.c.pending > 0 ? { sources: x.ks.filter((k) => x.rv.tests?.[k]?.source === 'ci' || x.rv.tests?.[k]?.source === 'not-runnable' || x.rv.tests?.[k]?.source === 'pending').map((k) => `${k}=${x.rv.tests![k].source}`) } : {}) }] : [];
 }
 export function criteriaRunEvent(next: FanoutState, ticket: string): EventInput[] {
   const x = criteriaTestBase(next, ticket);
-  return x ? [{ kind: 'criteria-run', ...x.base, reason: 'run', green: x.c.green, red: x.c.red, runs: x.ks.filter((k) => x.rv.tests?.[k]?.test && x.rv.tests[k].source !== 'not-runnable').map((k) => `${k}=${x.rv.tests![k].result}`) }] : [];
+  return x ? [{ kind: 'criteria-run', ...x.base, reason: 'run', green: x.c.green, red: x.c.red, runs: x.ks.filter((k) => x.rv.tests?.[k]?.test && x.rv.tests[k].source !== 'not-runnable' && x.rv.tests[k].source !== 'pending').map((k) => `${k}=${x.rv.tests![k].result}`) }] : [];
 }
 
 /** The points that were open before and are settled after (a `record --addressed` on an approved head): one `point-settle` each. */

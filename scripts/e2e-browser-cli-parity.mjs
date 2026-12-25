@@ -1130,16 +1130,18 @@ Object.assign(ARM_FNS, ARM_FNS10);
 
 const ARM_FNS11 = {
   async 'skill-profile'(ctx) {
-    // The skill's claims about a workspace WITH a browser profile (#400 policy seam), on the composed build: the HUMAN attaches (here: the app's own window IPC, as the Settings UI does);
-    // the agent can still read cookies of the page but cannot wipe the shared partition. Ephemeral workspace first = the control that the same command works without a profile.
+    // The skill's claims about the signed-in pane (#400 policy seam, #1160), on the composed build: every workspace carries the profil principal, so the agent can read the page's
+    // cookies but cannot wipe the shared partition. Navigation éphémère first (chosen by the HUMAN: the app's own window IPC) = the control that the same command works there.
     const { W1, FIX, ui } = ctx; const A = 'skill-profile';
     await selectWs(ctx, W1); await openPane(ctx);
+    const main = await ui.eval(`window.orchestra.browserProfiles().then((l) => l.find((p) => p.name === 'Principal')?.id ?? null)`);
+    const eph = await ui.eval(`window.orchestra.browserProfileAttach(${sel(W1.id)}, null).then((r) => r.ok)`);
+    await waitFor(async () => (await cli(ctx, W1, ['get', 'url'])).code === 0, 15000, 'the rebuilt panel to answer');
     await cli(ctx, W1, ['open', `${FIX}/cli.html?profile=1`]);
     const before = await cli(ctx, W1, ['cookies', 'clear']);
-    clause(A, 'ctl/cookies-clear-works-on-an-ephemeral-workspace', before.code === 0, `no profile attached: ${show(before)}`);
-    const made = await ui.eval(`window.orchestra.browserProfileCreate('b399-profile').then((r) => r.profile?.id ?? null)`);
-    const att = made ? await ui.eval(`window.orchestra.browserProfileAttach(${sel(W1.id)}, ${sel(made)}).then((r) => ({ ok: r.ok, profileId: r.state?.profileId ?? null }))`) : null;
-    clause(A, 'ctl/the-human-ipc-created-and-attached-a-profile', !!made && att?.ok === true && att?.profileId === made, `create → ${made}; attach → ${JSON.stringify(att)}`);
+    clause(A, 'ctl/cookies-clear-works-on-an-ephemeral-workspace', eph === true && before.code === 0, `navigation éphémère: ${show(before)}`);
+    const att = main ? await ui.eval(`window.orchestra.browserProfileAttach(${sel(W1.id)}, ${sel(main)}).then((r) => ({ ok: r.ok, profileId: r.state?.profileId ?? null }))`) : null;
+    clause(A, 'ctl/the-human-ipc-put-it-back-on-the-principal', !!main && att?.ok === true && att?.profileId === main, `principal ${main}; attach → ${JSON.stringify(att)}`);
     try {
       await waitFor(async () => (await cli(ctx, W1, ['get', 'url'])).code === 0, 15000, 'the rebuilt panel to answer');
       await cli(ctx, W1, ['open', `${FIX}/cli.html?profile=2`]);
@@ -1160,7 +1162,7 @@ const ARM_FNS11 = {
       const noVerb = await cli(ctx, W1, ['profile', 'attach', 'x']);
       clause(A, 'there-is-no-profile-verb-for-the-agent', noVerb.code !== 0 && /unknown command|not available/i.test(noVerb.stderr), `orchestra browser profile attach x → ${show(noVerb)}`);
     } finally {
-      if (made) { await ui.eval(`window.orchestra.browserProfileAttach(${sel(W1.id)}, null)`); await ui.eval(`window.orchestra.browserProfileDelete(${sel(made)})`); }
+      if (main) await ui.eval(`window.orchestra.browserProfileAttach(${sel(W1.id)}, ${sel(main)})`);
     }
   },
 };

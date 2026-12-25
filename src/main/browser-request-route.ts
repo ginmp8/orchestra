@@ -3,17 +3,22 @@
 // only. Electron-free on purpose: browser-cdp-host.ts wires the real panel / store / session keys, the tests wire the same deps.
 import { ClientCallError, requestClient } from './hostd-reverse-call.ts';
 import type { AgentTabView } from '../shared/browser-agent-tabs.ts';
+import type { SignInOutcome } from '../shared/signin.ts';
 
 export type BrowserReply =
   | { ok: true; binary: string; wsUrl: string; env: Record<string, string> }
   | { ok: true; tabs: AgentTabView[] }
+  | { ok: true; signIn: SignInOutcome }
   | { ok: false; code: 'superseded' | 'unregistered' | 'unknown-workspace' | 'unavailable'; error: string };
 
-/** What crosses to the app: the VERIFIED workspace id and the CLI's two optional fields — never the session key, never a second workspace. */
+/** What crosses to the app: the VERIFIED workspace id and the CLI's optional fields — never the session key, never a second workspace. */
 export interface BrowserPanelCall {
   wsId: string;
-  op?: 'tabs';
+  op?: 'tabs' | 'sign-in';
   shotDir?: string;
+  /** `sign-in` (#1163): the item the agent named, and the workspace's name for the notice the human approves against (from the HOST's store). */
+  item?: string;
+  wsName?: string;
   /** Host clock (same machine) after which the host has stopped waiting: the app refuses a call it only reaches later (a frozen app must not resurrect an archived workspace's panel). */
   expiresAt?: number;
 }
@@ -24,10 +29,13 @@ export const BROWSER_CALL_METHOD = 'browser.call';
 /** CLI waits 45 s for a `/browser` call and 15 s for the `tabs` op: the host gives up before its caller does. */
 export const BROWSER_FORWARD_TIMEOUT_MS = 30_000;
 export const BROWSER_FORWARD_TABS_TIMEOUT_MS = 12_000;
+/** A sign-in waits for the human's approval, behind the requests queued before it (#1163; the CLI waits a little longer). */
+export const BROWSER_FORWARD_SIGNIN_TIMEOUT_MS = 285_000;
 
 export interface BrowserRouteDeps {
   verify(id: string, key: string): 'ok' | 'superseded' | 'unregistered';
   workspaceState(id: string): 'live' | 'archived' | 'unknown';
+  workspaceName?(id: string): string | undefined;
   /** True = this process owns the panel (app-host); false = the panel is in the attached app (daemon). */
   panelsHere(): boolean;
   servePanel(call: BrowserPanelCall): Promise<BrowserReply>;
@@ -48,10 +56,10 @@ function isReply(v: unknown): v is BrowserReply {
   const r = v as Record<string, unknown>;
   if (r.ok === false) return typeof r.error === 'string' && typeof r.code === 'string';
   if (r.ok !== true) return false;
-  return Array.isArray(r.tabs) || (typeof r.binary === 'string' && typeof r.wsUrl === 'string' && !!r.env && typeof r.env === 'object');
+  return Array.isArray(r.tabs) || (!!r.signIn && typeof r.signIn === 'object') || (typeof r.binary === 'string' && typeof r.wsUrl === 'string' && !!r.env && typeof r.env === 'object');
 }
 
-/** `{id, key, op?, shotDir?}` → the panel's answer for workspace `id` only: no key, a stale key or a key of another workspace is REFUSED. */
+/** `{id, key, op?, shotDir?, item?}` → the panel's answer for workspace `id` only: no key, a stale key or a key of another workspace is REFUSED. */
 export async function routeBrowserRequest(msg: Record<string, unknown>, deps: BrowserRouteDeps): Promise<BrowserReply> {
   const id = typeof msg.id === 'string' ? msg.id.trim() : '';
   const key = typeof msg.key === 'string' ? msg.key.trim() : '';
@@ -73,10 +81,12 @@ export async function routeBrowserRequest(msg: Record<string, unknown>, deps: Br
     wsId: id,
     ...(msg.op === 'tabs' ? { op: 'tabs' as const } : {}),
     ...(typeof msg.shotDir === 'string' ? { shotDir: msg.shotDir } : {}),
+    ...(msg.op === 'sign-in' ? signInFields(msg.item, deps.workspaceName?.(id), Date.now() + (envTimeout() ?? BROWSER_FORWARD_SIGNIN_TIMEOUT_MS)) : {}),
   };
   if (deps.panelsHere()) return deps.servePanel(call);
   try {
-    const timeoutMs = envTimeout() ?? deps.timeoutMs?.(call) ?? (call.op === 'tabs' ? BROWSER_FORWARD_TABS_TIMEOUT_MS : BROWSER_FORWARD_TIMEOUT_MS);
+    const ownMs = call.op === 'tabs' ? BROWSER_FORWARD_TABS_TIMEOUT_MS : call.op === 'sign-in' ? BROWSER_FORWARD_SIGNIN_TIMEOUT_MS : BROWSER_FORWARD_TIMEOUT_MS;
+    const timeoutMs = envTimeout() ?? deps.timeoutMs?.(call) ?? ownMs;
     const reply = await (deps.request ?? requestClient)(BROWSER_CALL_METHOD, { ...call, expiresAt: Date.now() + timeoutMs }, { timeoutMs });
     return isReply(reply) ? reply : unavailable('the Orchestra app answered the browser call with something that is not a browser reply — update the app');
   } catch (e) {
@@ -84,6 +94,13 @@ export async function routeBrowserRequest(msg: Record<string, unknown>, deps: Br
     return unavailable(e instanceof Error ? e.message : String(e));
   }
 }
+
+const signInFields = (item: unknown, wsName: unknown, expiresAt: number): Partial<BrowserPanelCall> => ({
+  op: 'sign-in',
+  expiresAt,
+  ...(typeof item === 'string' && item ? { item } : {}),
+  ...(typeof wsName === 'string' ? { wsName } : {}),
+});
 
 /** The app's handler of {@link BROWSER_CALL_METHOD}: serves exactly the workspace the host vouched for. */
 export function serveForwardedBrowserCall(payload: unknown, servePanel: (call: BrowserPanelCall) => Promise<BrowserReply>): Promise<BrowserReply> {
@@ -95,6 +112,7 @@ export function serveForwardedBrowserCall(payload: unknown, servePanel: (call: B
   return servePanel({
     wsId,
     ...(p.op === 'tabs' ? { op: 'tabs' as const } : {}),
+    ...(p.op === 'sign-in' ? signInFields(p.item, p.wsName, expiresAt ?? Date.now() + BROWSER_FORWARD_SIGNIN_TIMEOUT_MS) : {}),
     ...(typeof p.shotDir === 'string' ? { shotDir: p.shotDir } : {}),
     ...(expiresAt !== undefined ? { expiresAt } : {}),
   });

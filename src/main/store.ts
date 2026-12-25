@@ -18,7 +18,8 @@ import { normalizeEffortDefaults, type EffortDefaults } from '../shared/effort-d
 import { normalizeMemoryGuardSettings, type MemoryGuardSettings } from '../shared/memory-guard';
 import { normalizeAccesMobileSettings, type AccesMobileSettings } from '../shared/acces-mobile';
 import { normalizeSlackBotSettings, type SlackBotSettings } from '../shared/slack-bot';
-import { normalizeBrowserProfiles } from '../shared/browser-profile';
+import { adoptMainProfile, normalizeBrowserProfiles } from '../shared/browser-profile';
+import { randomBytes } from 'node:crypto';
 import { isHumanWait, type HumanWait } from '../shared/human-waits';
 import { scoped } from './logger';
 
@@ -81,6 +82,8 @@ interface StoreShape {
   /** « T'attend » (#1135): the open waits, apart from the workspace status; and whether turn ends are judged (absent ⇒ OFF). */
   humanWaits?: unknown[];
   waitJudgeEnabled?: boolean;
+  /** #1137: the judging model; absent = the default. */
+  waitJudgeModel?: unknown;
 }
 
 const DEFAULT: StoreShape = { repos: [], workspaces: [], accounts: [] };
@@ -131,6 +134,7 @@ class Store {
     const dir = path.dirname(this.file);
     if (!existsSync(dir)) await mkdir(dir, { recursive: true });
     if (!existsSync(this.file)) {
+      this.adoptMainBrowserProfile();
       await this.save();
       return;
     }
@@ -172,7 +176,7 @@ class Store {
     // live process is waiting for.
     // Previously-running agents are NOT relaunched at startup: the SDK session
     // starts (resuming `sdkSessionId`) when the user first opens the workspace.
-    let mutated = false;
+    let mutated = this.adoptMainBrowserProfile();
     // #434/#440: a workspace OWNS a run when it already has a child (or a dangling parent link) — recorded as `ownsRun`, the field
     // `coordinates()` reads. A record written by an older build carries the retired `canOrchestrate` flag: it becomes `ownsRun` and the key is dropped.
     const parentsOfSomeone = new Set(this.data.workspaces.map((w) => w.parentId).filter((p): p is string => !!p));
@@ -496,6 +500,16 @@ class Store {
     await this.save();
   }
 
+  /** #1137: the judging model, raw; callers read it through shared/wait-judge-model.ts. */
+  getWaitJudgeModel(): unknown {
+    return this.data.waitJudgeModel;
+  }
+
+  async setWaitJudgeModel(next: string): Promise<void> {
+    this.data.waitJudgeModel = next;
+    await this.save();
+  }
+
   /** The memory guard settings, normalized (always valid). */
   getMemoryGuardSettings(): MemoryGuardSettings {
     return normalizeMemoryGuardSettings(this.data.memoryGuard);
@@ -563,6 +577,13 @@ class Store {
   async setSlackBotSettings(next: SlackBotSettings): Promise<void> {
     this.data.slackBot = next;
     await this.save();
+  }
+
+  /** #1160: the host's start makes sure the profil principal is on record. True when it changed something. */
+  private adoptMainBrowserProfile(): boolean {
+    const a = adoptMainProfile(this.getBrowserProfiles(), { mintId: () => `bp-${randomBytes(6).toString('hex')}`, now: () => Date.now() });
+    if (a.changed) this.data = { ...this.data, browserProfiles: a.profiles };
+    return a.changed;
   }
 
   /** The profils navigateur on record, normalized (a malformed entry never reaches a partition name). */
