@@ -213,8 +213,9 @@ export const clipboard = chainable;
 export const session = chainable;
 export const shell = chainable;
 export const dialog = chainable;
+export const Notification = chainable;
 export const nativeTheme = { on: noop };
-export default { app, ipcMain, BrowserWindow, WebContentsView, Menu, clipboard, session, shell, dialog, nativeTheme };
+export default { app, ipcMain, BrowserWindow, WebContentsView, Menu, clipboard, session, shell, dialog, nativeTheme, Notification };
 `;
 
 // One entry, one bundle, ONE module instance: the gate must install the
