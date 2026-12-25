@@ -491,8 +491,8 @@ export function startSlackBotHost(): void {
   registerSlackReply();
   registerSlackEdit();
   registerSlackEcoute();
-  unwatchWaits ??= onHumanWaitsChange(sweepSlackWaits);
   quitting = false;
+  unwatchWaits ??= onHumanWaitsChange(sweepSlackWaits);
   void reconcile();
 }
 
