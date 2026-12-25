@@ -139,6 +139,8 @@ export interface Workspace {
    * record predating this field. A dangling `parentId` (parent deleted) is
    * treated as no parent — the child falls back to its own repo section. */
   parentId?: string;
+  /** « T'attend » (#1135): true = this workspace's turns are never judged and its messages reach no model. */
+  judgingExcluded?: boolean;
   /** Where the agent runs — local machine (default when absent) or a sandbox
    * reached over the wire (sandbox agents are paused, ADR 0007 / #220). See
    * {@link WorkspaceHost}. Local is the default for every existing workspace. */

@@ -27,9 +27,15 @@ export interface HumanWaitSources {
   formalTurns: ReadonlyMap<string, number>;
 }
 
-export const askWaitId = (a: Pick<OpenAsk, 'workspaceId' | 'requestId'>): string => `ask:${a.workspaceId}:${a.requestId}`;
-export const gateWaitId = (g: Pick<OpenGate, 'gateId'>): string => `gate:${g.gateId}`;
-export const stopWaitId = (workspaceId: string): string => `stop:${workspaceId}`;
+/** 8 hex characters, as every wait id: `orchestra wait list` prints that many and `wait settle` takes them back. */
+function shortId(key: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 0x01000193);
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+export const askWaitId = (a: Pick<OpenAsk, 'workspaceId' | 'requestId'>): string => shortId(`ask:${a.workspaceId}:${a.requestId}`);
+export const gateWaitId = (g: Pick<OpenGate, 'gateId'>): string => shortId(`gate:${g.gateId}`);
+export const stopWaitId = (workspaceId: string): string => shortId(`stop:${workspaceId}`);
 
 /** One list, oldest first. No words row for the turn that asked a formal question (its own row already says it). */
 export function projectHumanWaits(s: HumanWaitSources): HumanWait[] {

@@ -18,6 +18,20 @@ process.env.HOME = root;
 process.env.XDG_RUNTIME_DIR = root; // the hooks socket stays in the scratch dir
 process.env.DOCKER_HOST = 'unix:///nonexistent-docker.sock';
 fs.mkdirSync(process.env.ORCHESTRA_HOME, { recursive: true });
+// The judge's model (#1135): a `claude` that counts its calls and always answers « attend ».
+const bin = path.join(root, 'bin');
+const CALLS = path.join(root, 'judge-calls');
+fs.mkdirSync(bin);
+fs.writeFileSync(path.join(bin, 'claude'), `#!${process.execPath}
+if (process.argv.includes('--version')) { console.log('2.1.355 (Claude Code)'); process.exit(0); }
+process.stdin.resume();
+process.stdin.on('end', () => {
+  require('fs').appendFileSync(${JSON.stringify(CALLS)}, '.');
+  console.log(JSON.stringify({ is_error: false, result: '', structured_output: { verdict: 'attend', sure: true, line: 'Dire quoi faire' } }));
+});
+`, { mode: 0o755 });
+process.env.PATH = `${bin}:${process.env.PATH}`;
+const judgeCalls = (): number => (fs.existsSync(CALLS) ? fs.readFileSync(CALLS, 'utf8').length : 0);
 
 const { initPlatform } = await import('../src/main/platform/index.ts');
 let focused = false;
@@ -36,6 +50,7 @@ const gates = await import('../src/main/human-gates.ts');
 const waits = await import('../src/main/human-waits.ts');
 const sources = await import('../src/main/human-wait-sources.ts');
 const wiring = await import('../src/main/human-wait-host.ts');
+const judgeHost = await import('../src/main/wait-judge-host.ts');
 const { mobileRpcHandlers } = await import('../src/main/acces-mobile-routes.ts');
 const { markWorkspaceSeen } = await import('../src/main/mark-seen.ts');
 const { registerSessionKey } = await import('../src/main/session-identity-host.ts');
@@ -157,6 +172,8 @@ const cli = (ws: Ws, argv: string[]): Promise<{ code: number; out: string; err: 
 before(async () => {
   bus.initBus();
   wiring.startProductionHumanWaitSources();
+  await store.setWaitJudgeEnabled(true); // on, so « no model call » is a real reading
+  judgeHost.startWaitJudgeHost();
   gates.startHumanGatesWatcher();
   gates.reconcileHumanGates();
   await hooks.startHooksServer();
@@ -164,6 +181,7 @@ before(async () => {
 
 after(async () => {
   gates.stopHumanGatesWatcher();
+  judgeHost.stopWaitJudgeHost();
   sources.stopHumanWaitSources();
   hooks.stopHooksServer();
   bus.closeBus();
@@ -178,6 +196,7 @@ test('1. a formal question and a permission request open a row, for a spawned ag
   ask(child, 'Bash', { command: 'make publish' });
   await until(() => rows(child).length === 2, 'both rows');
   assert.deepEqual(rows(child).map((w) => [w.kind, w.line, w.sure]), [['formal-question', 'Which branch?', true], ['permission', 'Autoriser Bash : make publish', true]]);
+  assert.equal(judgeCalls(), 0, 'no model call');
 });
 
 test('2. a gate addressed to the human has a row on the asking workspace, where it is answered as today', async () => {
@@ -223,6 +242,7 @@ test('3. a turn stopped on an error or its turn limit opens a row with no model 
 
   await turn(failed); // the agent goes on: its stop is over
   await until(() => rows(failed).length === 0, 'the stop row gone');
+  assert.equal(judgeCalls(), 0, 'no model call');
 });
 
 test('4. rows of every kind are in one list, oldest first; a question answered anywhere removes its row', async () => {
@@ -292,23 +312,19 @@ test('6. a workspace with a wait shows the En attente glyph in its usual row', a
 test('8. a workspace asking a formal question never has a second row for the words of the same turn', async () => {
   const ws = await workspace();
   await turn(ws);
-  assert.equal(sources.askedFormalQuestionThisTurn(ws.id), false);
   const q = ask(ws);
   await until(() => rows(ws).length === 1, 'the question row');
   assert.deepEqual(kinds(ws), ['formal-question']);
   assert.equal(sdk.sdkAnswerAskUserQuestion(ws.id, q.requestId, { 'Which branch?': ['main'] }).ok, true);
-  assert.equal(sources.askedFormalQuestionThisTurn(ws.id), true, 'what the judge of words reads at the end of this turn');
-  // Even if the words of this turn are opened all the same, no second row stays.
-  const words = (): void => { waits.openHumanWait({ workspaceId: ws.id, kind: 'words', line: 'Which branch?', sure: true }); };
-  words();
-  await sleep(50);
-  assert.deepEqual(kinds(ws), []);
+  const before = judgeCalls();
   await end(ws, 'ok');
+  await sleep(600);
+  assert.deepEqual([kinds(ws), judgeCalls() - before], [[], 0], 'its words are not judged');
   await turn(ws);
-  assert.equal(sources.askedFormalQuestionThisTurn(ws.id), false);
-  words();
-  await sleep(50);
-  assert.deepEqual(kinds(ws), ['words'], 'a later turn that asked nothing formally keeps its words');
+  await end(ws, 'ok'); // control: a turn that asked nothing formally is judged
+  await until(() => rows(ws).length === 1, 'the words row');
+  assert.deepEqual([kinds(ws), judgeCalls() - before], [['words'], 1]);
+  assert.match(rows(ws)[0].id, /^[0-9a-f]{8}$/);
 });
 
 test('9. must fail: reading a workspace removes its row; a row left after its question was answered', async () => {
@@ -330,7 +346,8 @@ test('10. « rien à faire » on a question still open does not bring its row ba
   await turn(ws);
   ask(ws);
   await until(() => rows(ws).length === 1, 'the row');
-  waits.settleHumanWait(rows(ws)[0].id, 'dismissed');
+  assert.match(rows(ws)[0].id, /^[0-9a-f]{8}$/, '`orchestra wait list` prints 8 characters, `wait settle` takes them back');
+  await waits.settleHumanWait(rows(ws)[0].id, 'dismissed');
   sources.syncHumanWaits();
   assert.deepEqual(rows(ws), []);
   ask(ws, 'Bash', { command: 'ls' });

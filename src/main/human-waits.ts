@@ -1,65 +1,103 @@
-// PLACEHOLDER (ticket #1136): #1135 owns the wait store — take ITS file at the CONNECT merge and point human-wait-sources.ts at it.
-// Only the four frozen names #1136 calls: openHumanWait, settleHumanWait, listHumanWaits, onHumanWaitsChange.
-import fs from 'node:fs';
-import path from 'node:path';
-import { randomUUID } from 'node:crypto';
-import { orchestraHome } from './platform/index.ts';
-import type { HumanWait, HumanWaitEnd } from '../shared/human-waits.ts';
+// « T'attend » (#1135) — the ONE store of the waits (in store.json, apart from the workspace status). Every opening, update and settling goes through here:
+// it persists, tells the in-daemon subscribers and pushes the whole open set to the clients.
 
-export type HumanWaitChange = { type: 'opened' | 'updated'; wait: HumanWait } | { type: 'settled'; wait: HumanWait; how: HumanWaitEnd };
+import { randomBytes } from 'node:crypto';
+import { log } from './logger';
+import { platform } from './platform';
+import { store } from './store';
+import {
+  HUMAN_WAIT_ENDS,
+  byWaitAge,
+  cleanWaitLine,
+  type HumanWait,
+  type HumanWaitChange,
+  type HumanWaitEnd,
+  type HumanWaitKind,
+  type OpenHumanWait,
+} from '../shared/human-waits.ts';
 
-const file = (): string => path.join(orchestraHome(), 'human-waits.json');
-let cache: { home: string; waits: HumanWait[] } | null = null;
-const listeners = new Set<(change: HumanWaitChange) => void>();
+type Listener = (change: HumanWaitChange) => void;
+const listeners = new Set<Listener>();
 
-function load(): HumanWait[] {
-  if (cache?.home === orchestraHome()) return cache.waits;
-  let waits: HumanWait[] = [];
-  try {
-    waits = JSON.parse(fs.readFileSync(file(), 'utf8')) as HumanWait[];
-  } catch {
-    /* none yet */
-  }
-  cache = { home: orchestraHome(), waits };
-  return waits;
+export function onHumanWaitsChange(listener: Listener): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
 }
 
-function save(change: HumanWaitChange): void {
-  fs.mkdirSync(path.dirname(file()), { recursive: true });
-  fs.writeFileSync(`${file()}.tmp`, JSON.stringify(load()));
-  fs.renameSync(`${file()}.tmp`, file());
-  for (const listener of listeners) listener(change);
+/** The open waits, oldest first. */
+export function listHumanWaits(): HumanWait[] {
+  return [...store.getHumanWaits()].sort(byWaitAge);
 }
 
-/** Opens a wait; `id` of an open one updates its line and keeps its age. */
-export function openHumanWait(input: Omit<HumanWait, 'id' | 'openedAt'> & { id?: string; openedAt?: number }): HumanWait {
-  const waits = load();
-  const known = waits.find((w) => w.id === input.id);
-  if (known) {
-    Object.assign(known, { line: input.line, sure: input.sure });
-    save({ type: 'updated', wait: known });
-    return known;
+/** The open wait in words of a workspace (at most one). */
+export function wordsWaitOf(workspaceId: string): HumanWait | undefined {
+  return store.getHumanWaits().find((w) => w.workspaceId === workspaceId && w.kind === 'words');
+}
+
+export function broadcastHumanWaits(): void {
+  platform.broadcast('human-waits:update', { waits: listHumanWaits() });
+}
+
+function publish(change: HumanWaitChange): void {
+  for (const listener of [...listeners]) {
+    try {
+      listener(change);
+    } catch (e) {
+      log.warn('human-waits: a subscriber failed', e);
+    }
   }
-  const wait: HumanWait = { ...input, id: input.id ?? randomUUID(), openedAt: input.openedAt ?? Date.now() };
-  waits.push(wait);
-  save({ type: 'opened', wait });
+  broadcastHumanWaits();
+}
+
+/** Open a workspace's wait, or update the one already open (which keeps its age). */
+export async function openHumanWait(input: OpenHumanWait, now: number = Date.now()): Promise<HumanWait> {
+  const all = store.getHumanWaits();
+  const line = cleanWaitLine(input.line);
+  const sure = input.sure !== false;
+  const existing = all.find((w) =>
+    input.id !== undefined ? w.id === input.id : w.workspaceId === input.workspaceId && w.kind === input.kind,
+  );
+  if (existing) {
+    if (existing.line === line && existing.sure === sure) return existing;
+    const updated: HumanWait = { ...existing, line, sure };
+    const saved = store.setHumanWaits(all.map((w) => (w.id === existing.id ? updated : w)));
+    publish({ type: 'updated', wait: updated }); // before the disk write: a settle arriving meanwhile must be told AFTER
+    await saved;
+    return updated;
+  }
+  // 8 hex: `orchestra wait list` prints an id's first 8 characters, and `wait settle` takes it back.
+  const wait: HumanWait = { id: input.id ?? randomBytes(4).toString('hex'), workspaceId: input.workspaceId, kind: input.kind, line, sure, openedAt: now };
+  const saved = store.setHumanWaits([...all, wait]);
+  publish({ type: 'opened', wait });
+  await saved;
   return wait;
 }
 
-export function settleHumanWait(id: string, how: HumanWaitEnd): boolean {
-  const waits = load();
-  const i = waits.findIndex((w) => w.id === id);
-  if (i < 0) return false;
-  const [wait] = waits.splice(i, 1);
-  save({ type: 'settled', wait, how });
-  return true;
+/** End one wait. `{ ok: false }` when it is not open (already settled by another surface). */
+export async function settleHumanWait(id: string, how: HumanWaitEnd = 'dismissed'): Promise<{ ok: boolean }> {
+  if (!HUMAN_WAIT_ENDS.includes(how)) throw new Error(`unknown end of wait: ${String(how)} (${HUMAN_WAIT_ENDS.join(', ')})`);
+  const all = store.getHumanWaits();
+  const wait = all.find((w) => w.id === id);
+  if (!wait) return { ok: false };
+  const saved = store.setHumanWaits(all.filter((w) => w.id !== id));
+  publish({ type: 'settled', wait, how });
+  await saved;
+  return { ok: true };
 }
 
-export function listHumanWaits(): HumanWait[] {
-  return [...load()].sort((a, b) => a.openedAt - b.openedAt);
+/** End the waits of a workspace (of one `kind` when given): its human wrote, or it is archived / deleted. */
+export async function settleWorkspaceWaits(workspaceId: string, how: HumanWaitEnd, kind?: HumanWaitKind): Promise<void> {
+  for (const w of store.getHumanWaits().filter((x) => x.workspaceId === workspaceId && (!kind || x.kind === kind))) {
+    await settleHumanWait(w.id, how);
+  }
 }
 
-export function onHumanWaitsChange(listener: (change: HumanWaitChange) => void): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
+/** At host start: end the waits of workspaces that are gone, then push the set to whoever is already attached. */
+export async function reconcileHumanWaits(): Promise<void> {
+  for (const w of store.getHumanWaits()) {
+    const ws = store.getWorkspace(w.workspaceId);
+    if (!ws) await settleHumanWait(w.id, 'deleted');
+    else if (ws.archived) await settleHumanWait(w.id, 'archived');
+  }
+  broadcastHumanWaits();
 }

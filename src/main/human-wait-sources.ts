@@ -16,7 +16,7 @@ export interface HumanWaitPorts {
   /** Formal questions and permissions parked in the live sessions. */
   openAsks(): OpenAsk[];
   /** A request parked before a restart, not re-raised yet: its CLI still waits. */
-  stillParked(waitId: string): boolean;
+  stillParked(wait: HumanWait): boolean;
   /** The app is stopping this workspace's session (restart, account move, hibernation). */
   stopping(wsId: string): boolean;
   /** Open gates to the human; null = the bus cannot be read (nothing is settled on that). */
@@ -28,7 +28,7 @@ let ports: HumanWaitPorts | null = null;
 const formalTurns = new Map<string, number>();
 const turnStarts = new Map<string, number>();
 /** Rows the human cleared with « rien à faire » while their source is still open: not reopened. */
-const dismissed = new Set<string>();
+const dismissed = new Map<string, HumanWait['kind']>();
 let unsubscribe: (() => void) | null = null;
 
 const DERIVED: ReadonlySet<HumanWait['kind']> = new Set(['formal-question', 'permission', 'gate']);
@@ -41,10 +41,7 @@ export function startHumanWaitSources(p: HumanWaitPorts): void {
   stopHumanWaitSources();
   ports = p;
   unsubscribe = onHumanWaitsChange((change) => {
-    if (change.type === 'settled' && change.how === 'dismissed') dismissed.add(change.wait.id);
-    const { wait } = change;
-    // Words opened for a turn that asked a formal question do not stay. Deferred: every listener sees the open before the settle.
-    if (change.type !== 'settled' && wait.kind === 'words' && formalTurns.has(wait.workspaceId)) queueMicrotask(() => settleHumanWait(wait.id, 'closed'));
+    if (change.type === 'settled' && change.how === 'dismissed') dismissed.set(change.wait.id, change.wait.kind);
     void syncWorkspaceWaitCounts();
   });
   syncHumanWaits();
@@ -60,6 +57,10 @@ export function stopHumanWaitSources(): void {
   dismissed.clear();
 }
 
+// The store applies a change at once; what is awaited is the disk write.
+const open = ({ openedAt, ...w }: HumanWait): void => void openHumanWait(w, openedAt).catch((e) => log.warn('human-waits: open not persisted', e));
+const settle = (id: string, how: HumanWaitEnd): void => void settleHumanWait(id, how).catch((e) => log.warn('human-waits: end not persisted', e));
+
 /** Bring the recorded waits in line with what is open now. Called on every park, answer, gate change and workspace removal. */
 export function syncHumanWaits(): void {
   if (!ports) return;
@@ -72,11 +73,11 @@ export function syncHumanWaits(): void {
     const wantedIds = new Set(wanted.map((w) => w.id));
     const known = new Set(recorded.map((w) => w.id));
     for (const w of recorded) {
-      if (!listed(w.workspaceId)) settleHumanWait(w.id, 'closed');
-      else if (DERIVED.has(w.kind) && !wantedIds.has(w.id) && !(w.kind === 'gate' ? gates === null : ports.stillParked(w.id))) settleHumanWait(w.id, 'answered');
+      if (!listed(w.workspaceId)) settle(w.id, store.getWorkspace(w.workspaceId) ? 'archived' : 'deleted');
+      else if (DERIVED.has(w.kind) && !wantedIds.has(w.id) && !(w.kind === 'gate' ? gates === null : ports.stillParked(w))) settle(w.id, 'answered');
     }
-    for (const id of dismissed) if (!wantedIds.has(id) && !(gates === null && id.startsWith('gate:'))) dismissed.delete(id);
-    for (const w of wanted) if (!known.has(w.id) && !dismissed.has(w.id)) openHumanWait(w);
+    for (const [id, kind] of dismissed) if (!wantedIds.has(id) && !(gates === null && kind === 'gate')) dismissed.delete(id);
+    for (const w of wanted) if (!known.has(w.id) && !dismissed.has(w.id)) open(w);
   } catch (e) {
     log.warn('human-waits: sync failed', e);
   }
@@ -91,7 +92,7 @@ export function noteTurnStarted(wsId: string): void {
 
 /** The agent went on (a turn ended cleanly, or the conversation was cleared): the stop is over. */
 export function noteTurnResumed(wsId: string): void {
-  if (ports) settleHumanWait(stopWaitId(wsId), 'closed');
+  if (ports) settle(stopWaitId(wsId), 'termine');
 }
 
 /** True when this turn asked a formal question: its final words are not judged into a second row. */
@@ -106,7 +107,7 @@ export function noteTurnStopped(wsId: string, stop: TurnStop = 'error'): void {
   if (!ws || ws.archived || ws.lastStopReason === 'usage_limit') return;
   if (hasLiveParent(ws, (id) => store.getWorkspace(id))) return; // its parent handles the rest
   const why: TurnStop = ws.lastStopReason === 'max_turns' ? 'max_turns' : stop;
-  openHumanWait({ id: stopWaitId(wsId), workspaceId: wsId, kind: 'stopped', line: stopLine(why), sure: true });
+  open({ id: stopWaitId(wsId), workspaceId: wsId, kind: 'stopped', line: stopLine(why), sure: true, openedAt: Date.now() });
 }
 
 /** Keeps `Workspace.openHumanWaitCount` equal to the open set (absent, never 0): the row's « En attente » glyph. */

@@ -113,7 +113,7 @@ if (ARM === 'store_stale_upsert') {
   for (const id of ['A', 'B', 'C']) await store.upsertWorkspace(mk(id));
   const { openHumanWait } = await import(`${REPO}/src/main/human-waits.ts`);
   const { syncWorkspaceWaitCounts } = await import(`${REPO}/src/main/human-wait-sources.ts`);
-  for (const id of ['A', 'B', 'C']) openHumanWait({ workspaceId: id, kind: 'gate', line: 'q', sure: true });
+  for (const id of ['A', 'B', 'C']) await openHumanWait({ workspaceId: id, kind: 'gate', line: 'q', sure: true });
   const p = syncWorkspaceWaitCounts();                     // loop suspends inside A's awaited upsert
   const r = store.removeWorkspace('B');                    // B deleted; the loop still holds the old array
   await Promise.all([p, r]);

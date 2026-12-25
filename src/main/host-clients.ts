@@ -171,9 +171,9 @@ export function noteSettled(wsId: string, requestId: string): void {
   writeRecord(m);
 }
 
-/** `requestId` of `wsId` is written down as parked and not settled. */
-export function isParked(wsId: string, requestId: string): boolean {
-  return readRecord().get(wsId)?.has(requestId) === true;
+/** The requests of `wsId` written down as parked and not settled. */
+export function parkedRequestIds(wsId: string): string[] {
+  return [...(readRecord().get(wsId)?.keys() ?? [])];
 }
 
 /** Workspaces whose request was parked before this process started and is not live in a session here yet. */

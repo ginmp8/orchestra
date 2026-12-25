@@ -183,7 +183,8 @@ export function renderResult(result: unknown): string {
     if (result.length === 0) return '(none)';
     if (result.every((r) => r && typeof r === 'object' && !Array.isArray(r))) {
       const rows = result as Record<string, unknown>[];
-      const cols = ['id', 'name', 'branch', 'status', 'text', 'kind'].filter((c) => rows.some((r) => r[c] !== undefined));
+      // A wait (« T'attend ») reads by where it is and what the human must do.
+      const cols = rows.every((r) => r.openedAt !== undefined && r.line !== undefined) ? ['id', 'workspaceId', 'kind', 'line'] : ['id', 'name', 'branch', 'status', 'text', 'kind'].filter((c) => rows.some((r) => r[c] !== undefined));
       const use = cols.length ? cols : Object.keys(rows[0]).slice(0, 4);
       const cell = (r: Record<string, unknown>, c: string) => (c === 'id' ? short(r[c]).slice(0, 8) : short(r[c]).replace(/\s+/g, ' ').slice(0, 60));
       const w = use.map((c) => Math.max(c.length, ...rows.map((r) => cell(r, c).length)));

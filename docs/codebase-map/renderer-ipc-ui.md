@@ -564,7 +564,7 @@ Workspace list with orchestrator nesting, drag-reorder, archive, delete.
   channel (issue #42, heap-only upstream).
 - **Human-directed decision gates (issue #161).** A bus `decision_gates` row with
   `recipient='human'` is a fleet question routed to the user. It is listed in
-  « T'attend » (a `gate` row, `hostd.md` § What waits for the human) and answered
+  « T'attend » (a `gate` row, `human-waits.md` § The other kinds) and answered
   in the asking workspace: `AskRow.tsx` (`src/renderer/components/agent/`), an
   amber inline row above the composer, reading `store.humanGates` (replaced
   wholesale on the `human-gates:update` push). The « Asks » sidebar section is
