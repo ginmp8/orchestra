@@ -4,6 +4,7 @@ import { log } from './logger';
 import { platform } from './platform';
 import { store } from './store';
 import { setTurnWatcher } from './agent-sdk';
+import { askedFormalQuestionThisTurn } from './human-wait-sources.ts';
 import { judgeTurnEnd, judgeable, supersedeJudgements } from './wait-judge';
 import { onHumanWaitsChange, openHumanWait, reconcileHumanWaits, settleWorkspaceWaits, wordsWaitOf } from './human-waits';
 import { AGENT_TAIL, HUMAN_TAIL } from '../shared/wait-judge.ts';
@@ -21,6 +22,7 @@ const unread = new Map<string, string>();
 /** A successful turn end: ask the judge, then open, keep or close the wait in words. Never awaited by the session. */
 export async function onTurnEnded(workspaceId: string, turn: { agentMessage: string; superseded: boolean; answerQueued: boolean }): Promise<void> {
   if (turn.answerQueued || !judgeable(workspaceId)) return; // the human's own message is already queued behind this turn
+  if (askedFormalQuestionThisTurn(workspaceId)) return; // #1136: its question has its own row
   const earlier = unread.get(workspaceId);
   const pending = [earlier, turn.agentMessage].filter(Boolean).join('\n\n').slice(-AGENT_TAIL);
   unread.set(workspaceId, pending);
@@ -40,6 +42,10 @@ export async function onTurnEnded(workspaceId: string, turn: { agentMessage: str
 
 let unsubscribe: (() => void) | null = null;
 
+/** The judgement under way per workspace, its wait applied: « il m'attendait » answers after it. */
+const judging = new Map<string, Promise<void>>();
+export const judgementOf = (workspaceId: string): Promise<void> | undefined => judging.get(workspaceId);
+
 export function startWaitJudgeHost(): void {
   // « rien à faire » also drops a verdict still being computed, and what was dismissed is never judged again: neither may reopen the row.
   unsubscribe = onHumanWaitsChange((c) => {
@@ -56,7 +62,12 @@ export function startWaitJudgeHost(): void {
     },
     turnStarted: supersedeJudgements,
     turnEnded(workspaceId, turn) {
-      void onTurnEnded(workspaceId, turn).catch(failed('judging a turn end'));
+      const run: Promise<void> = onTurnEnded(workspaceId, turn)
+        .catch(failed('judging a turn end'))
+        .finally(() => {
+          if (judging.get(workspaceId) === run) judging.delete(workspaceId);
+        });
+      judging.set(workspaceId, run);
     },
   });
   void reconcileHumanWaits().catch(failed('reconciling the waits'));

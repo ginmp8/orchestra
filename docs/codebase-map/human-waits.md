@@ -37,3 +37,41 @@ messages framed as data, output parsing).
 
 `src/main/human-waits-criteria.test.ts` (runs `human-waits.real-host.rig.ts`: real session queue, CLI, hooks socket; only the SDK `query`
 and the judge's `claude` are fake). `pnpm run test:human-waits` — the built app with the real `claude` on a local fake API.
+
+## The other kinds (#1136)
+
+Formal questions, permission requests, gates to the human and stopped turns are records of the same store, each with its own lifecycle.
+
+| Piece | Where |
+|---|---|
+| Pure projection: ids (8 hex of the source's key, so `wait settle` takes what `wait list` prints), the line of each kind, no words row for a turn that asked a formal question | `shared/human-waits-projection.ts` |
+| Level-triggered sync (`syncHumanWaits`): opens what is missing, settles what is no longer asked, keeps a parked request across a restart; turn hooks (`noteTurnStarted` / `Resumed` / `Stopped`); the `openHumanWaitCount` mirror (the row's En attente glyph, `withWaitGlyph`) | `main/human-wait-sources.ts` |
+| Production wiring (SDK asks, parked requests, bus gates, the turn-error `stopped` port), started before the hooks socket | `main/human-wait-host.ts` |
+| The judge skips the turn that asked a formal question (`askedFormalQuestionThisTurn`) | `main/wait-judge-host.ts` |
+| Real-flow rig (only the SDK `query` and the judge's `claude` are fake), run by `main/human-wait-kinds-criteria.test.ts`; built app: `scripts/e2e-human-wait-kinds.mjs` | `scripts/human-wait-kinds.rig.ts` |
+
+- A formal-question turn's mark is cleared at its end (`noteTurnOver`), not at the next start. Elicitations and user dialogs are written to
+  `parked-requests.json` as `elicitation:<id>` / `user-dialog:<id>`, so their row survives a restart.
+- A usage limit that resumes by itself opens no `stopped` row, nor does the app's own stop (`appStop` on `noteTurnError`), except the one `failFirstTurn` makes after a refused opening task; a member with a live parent opens none for its stops
+  (its formal questions and permissions do).
+- « rien à faire » on a request still open is remembered in memory only: a daemon restart lists it again.
+- A bus that cannot be read keeps the gate rows (unknown is not answered).
+- Reading a workspace (desktop, phone) clears the unread bell and ends no wait (`main/mark-seen.ts`).
+
+## The judging model and the judge's errors (#1137)
+
+| Piece | Where |
+|---|---|
+| Accepted models (the switcher's ids + `haiku` / `sonnet` / `opus` / `fable`), the default, the refusal text | `src/shared/wait-judge-model.ts` |
+| Host setting `waitJudgeModel` / `setWaitJudgeModel` (refuses an unknown model); key `wait-judge.model` | `src/main/wait-judge-model-setting.ts`; select `WaitJudgeModelSelect.tsx`, inside the « T'attend » dialog |
+| Read at EACH call, so the next turn end uses it | `judgeTurnEnd` (`src/main/wait-judge.ts`) |
+| « Il m'attendait »: `markMissedWait`, `orchestra wait missed <ws>`, the hourglass of a row with no wait | `src/main/wait-miss.ts`, `MissedWaitButton` in `Sidebar.tsx` |
+| The figures (judged, opened, unsure, missed, missed not on the model, « rien à faire », failed; per day and model) | `src/shared/wait-figures.ts`; `recordWaitFigure` (`src/main/feature-store.ts`, table `judge_figures`); printed under « T'attend » by `orchestra feature report`, totals then one line per model |
+| Where each is counted | judged / unsure / failed: `recordJudgeCall` in `judgeTurnEnd`; opened / « rien à faire »: `onHumanWaitsChange` (`src/main/wait-figures.ts`) |
+
+- « Il m'attendait » counts one miss per turn (`lastTurnEndAt`, stamped by `stampTurnEnd` on every `result` but a built-in command’s; `missCountedTurn`). It is the model's `missed` only for a turn it read and called finished (`missableTurn`); judging off, excluded, live parent, a stopped turn, a failed call or a turn it had listed: `missed-not-model`, in the totals only.
+- `markMissedWait` waits for a judgement under way (`judgementOf`, `wait-judge-host.ts`): it has missed nothing yet and would close the wait.
+- Waits and misses are counted under the model that judged them (`judgedModel`).
+- `opened` and `nothing-to-do` count only waits in words the JUDGE opened: one opened by « il m'attendait » (`missedWaitId`) is neither, even after a later « attend » updates it.
+- A figure row is `day, figure, model, n` — never a line, a message or a workspace.
+- Tests: `src/main/wait-judge-figures-criteria.test.ts` (runs `wait-judge-figures.real-host.rig.ts`), `wait-figures-store.test.ts`; built app `pnpm run test:wait-judge`.

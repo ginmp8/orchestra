@@ -362,24 +362,6 @@ export function App() {
     });
   }, []);
 
-  // Auto-clear the yellow "unread" dot whenever the active workspace is in
-  // `waiting` and the orchestra window is currently focused. This is the
-  // single source of truth for "user has seen this" — it doesn't depend on a
-  // specific event firing or on main's focus snapshot at event time.
-  useEffect(() => {
-    if (!activeId) return;
-    const active = workspaces.find((w) => w.id === activeId);
-    if (!active || active.status !== 'waiting') return;
-    const clearIfFocused = () => {
-      if (document.hasFocus()) {
-        void window.orchestra.markSeen(activeId).catch(() => {});
-      }
-    };
-    clearIfFocused();
-    window.addEventListener('focus', clearIfFocused);
-    return () => window.removeEventListener('focus', clearIfFocused);
-  }, [activeId, workspaces]);
-
   const liveWorkspaces = workspaces.filter((w) => !w.archived);
   const active = liveWorkspaces.find((w) => w.id === activeId);
 

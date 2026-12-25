@@ -55,6 +55,10 @@ export interface Step { do: (typeof STEP_KINDS_IMPLEMENTER)[number] | (typeof ST
   tests?: Record<string, 'none' | 'red' | 'green' | 'ci' | 'ci-false' | 'ci-red' | 'path-filter' | 'ci-pending' | 'not-runnable'>;
   /** `changes` step (#753): the reviewer reads every finding it raised before as FIXED (closes them) and raises its new one — no finding stands, so it is no disagreement */
   closes?: boolean;
+  /** `changes` step (#1152): the author pushes a commit of its own while the reviewer reads, so the record lands on a REPLACED head */
+  authorPushesFirst?: boolean;
+  /** `changes` step (#1152): findings the coordinator settles (`state set --decide`) right after this record, before the loop reads it */
+  decides?: string[];
   /** `recheck` step (#744): waits for the loop's RECHECK POINT order, re-runs on the merged head and answers `gone` (the point is withdrawn) or `still` (default) */
   answer?: 'still' | 'gone';
   /** `point` step (#744): `current` = it states the head of the other ticket it tested as that ticket's CURRENT head (`open-point --at`), as an agent that re-verified does */
@@ -516,6 +520,7 @@ export class DummyWorld {
       return;
     }
     if (/^Corrections for /.test(text)) { this.ev('corrections-batch', a.ticket, { ws, text }); if ((a.steps[a.idx]?.do === 'fix' || a.steps[a.idx]?.do === 'fixnc') && a.steps[a.idx].onOrder) { a.fixOrders = (a.fixOrders ?? 0) + 1; this.kick(a, a.steps[a.idx].turnMs ?? 1_000); } return; } // #606: ONE batch to the author (the dummy author's script says what it does next)
+    if (/^CI re-run on your pull request/.test(text)) { this.ev('ci-cleared', a.ticket, { ws, text }); return; } // #1151: the red sent with its re-run ended green
     if (/^CI is red on your pull request/.test(text)) { this.ev('ci-told', a.ticket, { ws, text }); return; } // #607: the author is told which check is red (the dummy author does not react: its script says what it does next)
     if (/^NOMINATE /.test(text)) { // #724: the loop's order to nominate now — the agent acts on it only when its script has a `nominate` step left
       this.ev('nominate-order', a.ticket, { ws, text: text.split('\n')[0] });
@@ -623,12 +628,14 @@ export class DummyWorld {
     const choices = narrowing.length && step.do === 'approve' ? Object.fromEntries(narrowing.map((c) => [String(c.n), step.choices?.[String(c.n)] ?? 'met'])) : undefined;
     const onChoice = step.do === 'changes' && step.onChoice !== undefined ? Object.fromEntries((step.findings ?? ['F1']).map((id) => [id, step.onChoice!])) : undefined;
     const tree = this.commits.get(head)?.tree ?? null;
+    if (step.authorPushesFirst) { const a = [...this.impls.values()].find((x) => x.ticket === r.ticket); if (a) this.ev('early-push', r.ticket, { head: this.commitOn(a, `early${r.idx}`), read: head }); }
     const autoAddressed = t.followUpOf ? addressablePoints(s, r.ticket).map((x) => x.id) : []; // a follow-up's reviewer lists the points its brief gave it (the brief says to) — #733: the point of a merged party
     try {
       const recInput = { findings: findings as never, fixed: step.do === 'approve' || step.closes ? open : [], ...(step.do === 'approve' && (step.addressed?.length || autoAddressed.length) ? { addressed: step.addressed?.length ? step.addressed : autoAddressed } : {}), ...(criteria ? { criteria } : {}), ...(tests ? { tests } : {}), ...(contracts ? { contracts } : {}), ...(contractEvidence && Object.keys(contractEvidence).length ? { contractEvidence } : {}), ...(contractNotMet && Object.keys(contractNotMet).length ? { contractNotMet } : {}), ...(choices ? { choices } : {}), ...(ownerCriteria ? { ownerCriteria } : {}) } as never as RecordInput;
       let prevS: LoopState | null = null;
       const nextS = updateLoopState(this.home, this.run, (cur) => { prevS = cur; return withLoop(recordReview(cur!, r.ticket, { head, verdict: step.do === 'changes' ? 'changes-requested' : 'approve', input: recInput, callerId: r.ws, callerVouched: true, tree, now: this.iso(), textOnHead: () => [...mine.flatMap((x) => x.c.trigger?.read ?? []), '// the consumer\'s code', ...Array.from({ length: nCriteria }, (_, k) => dummyTestName(r.ticket, k + 1))].join('\n'), ...(onChoice ? { onChoice } : {}) }), cur!.loop); });
       journalRecord(this.home, this.run, prevS!, nextS, r.ticket, recInput, this.iso(), 'dummy:record'); // what `fanout record` journals on the live path
+      if (step.decides?.length) updateLoopState(this.home, this.run, (cur) => withLoop(applyTicketPatch(cur!, r.ticket, { decide: Object.fromEntries(step.decides!.map((f) => [f, { text: 'kept as it is', by: this.run }])) }, this.iso()), cur!.loop));
       this.ev('review-record', r.ticket, { ws: r.ws, head, tree, verdict: step.do === 'changes' ? 'changes-requested' : 'approve' });
       this.post('worker_done', r.ws, r.ticket, `recorded ${step.do} on ${head}`);
     } catch (e) { this.ev('review-error', r.ticket, { error: e instanceof Error ? e.message : String(e) }); }

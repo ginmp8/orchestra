@@ -3,9 +3,10 @@
 // between two passes (decision 12): what a pass must remember lives in `TicketState.ci` (`CiRecord`).
 //
 // stepCi, per open pull request, once its checks have settled:
-//   red ─ first time on this head ─ ONE re-run of the red jobs (recorded BEFORE the call: at most once) ─ green → listed flaky
-//   red again ─ the author gets the check name + the log extract (once per head) ─ the same failure after its fix → ticket parked (cause `ci`)
-//   the same check red on ≥2 pull requests of the run → the run pauses (`pauseRun`), NO message to an author, no re-run.
+//   red ─ first time on this head ─ ONE re-run of the red jobs (recorded BEFORE the call: at most once) + the author gets the check name and log in the same pass (#1151)
+//         ─ green → listed flaky, the author told to ignore it ─ the same red again → nothing more
+//   red again after a fix ─ told once per head ─ the same failure after its fix → ticket parked (cause `ci`)
+//   the same check red on ≥2 pull requests of the run, once re-run → the run pauses (`pauseRun`); the pause itself sends nothing.
 import crypto from 'node:crypto';
 import { parkTicket, StartCheckIdentityError, pausedOf, pauseRun, resumeRun, situationFingerprint, type CiRecord, type FanoutState, type TicketState } from './fanout-state.ts';
 import type { FleetPort, ForgeCheck, ForgePort, GitPort } from './fanout-loop-ports.ts';
@@ -74,7 +75,7 @@ export function ciStatus(checks: CheckInfo[]): 'green' | 'pending' | 'red' {
   return 'green';
 }
 
-const freshRecord = (t: CiTicket, head: string): CiRecord => ({ head, rerun: null, told: null, reruns: t.ci?.reruns ?? 0, seen: t.ci?.seen ?? [], tells: t.ci?.tells ?? {}, flaky: t.ci?.flaky ?? [], env: [] });
+const freshRecord = (t: CiTicket, head: string): CiRecord => ({ head, rerun: null, told: null, notice: null, reruns: t.ci?.reruns ?? 0, seen: t.ci?.seen ?? [], tells: t.ci?.tells ?? {}, flaky: t.ci?.flaky ?? [], env: [] });
 /** What makes two reds "the same failure": the check name + its log tail with the numbers / hashes (timings, ports, line numbers, shas) erased. */
 export function failureSignature(c: CheckInfo): string {
   const tail = (c.logExtract ?? '').slice(-600).replace(/[0-9a-f]{7,}/gi, 'H').replace(/\d+/g, 'N').replace(/\s+/g, ' ').trim();
@@ -107,9 +108,17 @@ export function flakyAtMerge(state: CiState, id: string, now: string): CiState {
 }
 
 /** The author's message: rendered by code, check name + log extract, nothing else to read. */
-export function renderCiMessage(pr: number, head: string, reds: CheckInfo[], noRerun: boolean | 'running' = false): string {
+export function renderCiMessage(pr: number, head: string, reds: CheckInfo[], noRerun: boolean | 'running' | 'rerunning' = false, flaky: string[] = []): string {
   const blocks = reds.map((c) => `Check: ${c.name}${c.logExtract ? `\n\`\`\`\n${c.logExtract.slice(-CI_LOG_MAX)}\n\`\`\`` : '\n(no log extract available — read the check on the pull request)'}`);
-  return [`CI is red on your pull request #${pr} (head ${head.slice(0, 8)})${noRerun === 'running' ? ' (told as soon as this check finished: other checks of the run are still going, and the forge re-runs a run only once it is over — no automatic re-run)' : noRerun ? ' (no automatic re-run: the forge gave no job id to tell a new run from the old one)' : ' after one automatic re-run'}.`, ...blocks, 'Fix it on your branch and push; do not wait for anyone. If the same check is still red after your fix, your ticket is set aside.'].join('\n');
+  return [`CI is red on your pull request #${pr} (head ${head.slice(0, 8)})${noRerun === 'running' ? ' (told as soon as this check finished: other checks of the run are still going, and the forge re-runs a run only once it is over — no automatic re-run)' : noRerun === 'rerunning' ? '. One automatic re-run of the red jobs is going on the same head: you are told now so you can start; if it ends green you will be told to ignore this' : noRerun ? ' (no automatic re-run: the forge gave no job id to tell a new run from the old one)' : ' after one automatic re-run'}.`, ...(flaky.length ? [`The earlier red on ${flaky.join(', ')} ended green on that re-run: flaky, ignore it.`] : []), ...blocks, 'Fix it on your branch and push; do not wait for anyone. If the same check is still red after your fix, your ticket is set aside.'].join('\n');
+}
+
+/** #1151 — the answer to a red that was sent with its re-run, when the re-run turned it green. */
+export function renderCiCleared(pr: number, head: string, flaky: string[], env: string[], stillRed: string[] = []): string {
+  return [`CI re-run on your pull request #${pr} (head ${head.slice(0, 8)}):`,
+    ...(flaky.length ? [`${flaky.join(', ')} ended green — that red was flaky, ignore it: nothing to fix.`] : []),
+    ...(env.length ? [`${env.join(', ')} is green — that red was the environment, not your change: ignore it.`] : []),
+    ...(stillRed.length ? [`${stillRed.join(', ')} is still red with the failure you already have.`] : [])].join('\n');
 }
 
 export async function stepCi(ctx: CiCtx): Promise<CiResult> {
@@ -131,7 +140,7 @@ export async function stepCi(ctx: CiCtx): Promise<CiResult> {
   }
   const rec = (id: string, head: string): CiRecord => recordOf(state.tickets[id], head);
 
-  // 2. the environment: the same check red on ≥2 pull requests → pause, before ANY re-run or message (an author must not chase a fault that is not theirs).
+  // 2. the environment: the same check red on ≥2 pull requests → pause, before any further re-run or message (the message sent with each re-run is already out).
   const checksOf = new Map(rows.map((r) => [r.id, r.checks]));
   /** While a transitive upstream is neither merged nor settled green, a dependent's red is not its own (a connected stack carries the upstream's fault; a not-yet-connected one lacks its code): no pause count, no re-run spent, no author message. */
   const carried = (id: string): boolean => {
@@ -155,7 +164,7 @@ export async function stepCi(ctx: CiCtx): Promise<CiResult> {
   if (shared.length > 0) {
     const [name, hit] = shared[0];
     const prs = hit.map((h) => h.pr).sort((a, b) => a - b);
-    const reason = `check "${name}" is red on ${prs.map((n) => `#${n}`).join(', ')}${shared.length > 1 ? ` (also: ${shared.slice(1).map(([n]) => `"${n}"`).join(', ')})` : ''} — red again after its re-run: the environment, not a ticket; no author was told, the run waits and re-runs`;
+    const reason = `check "${name}" is red on ${prs.map((n) => `#${n}`).join(', ')}${shared.length > 1 ? ` (also: ${shared.slice(1).map(([n]) => `"${n}"`).join(', ')})` : ''} — red again after its re-run: the environment, not a ticket; the run waits and re-runs`;
     state = ctx.update((s) => {
       let n = pauseRun(s, { reason, check: name, prs, auto: { tries: 0, nextAt: new Date(Date.parse(deps.now()) + pauseBackoffMs(0)).toISOString() } }, deps.now());
       // the mark goes to EVERY ticket red on a blamed check — a dependent whose red is only carried too (it never counted toward the pause): whatever turns green later is the environment, not a flaky test
@@ -184,6 +193,7 @@ export async function stepCi(ctx: CiCtx): Promise<CiResult> {
     const pending = r.checks.length === 0 || r.checks.some((c) => c.status === 'pending' || stale(c));
     if (pending) { // #823: a COMPLETED red on the current head reaches its author now, not when the whole run is over (813's red typecheck sat untold for 30+ min behind 11 queued jobs) — except where a rule says wait
       const early = r.checks.filter((c) => c.status === 'red' && !stale(c) && !rc.env.some((e) => e.name === c.name) && !rc.flaky.includes(c.name) && (redOn.get(c.name) ?? 0) < 2);
+      if (rc.notice && rc.rerun) continue; // #1151: the author already has this head's red, its re-run decides
       if (early.length === 0 || rc.told || carried(id)) continue;
       const names = early.map((c) => c.name).sort();
       const fp = situationFingerprint({ openFindings: early.map(failureSignature), tree: 'ci' });
@@ -205,6 +215,17 @@ export async function stepCi(ctx: CiCtx): Promise<CiResult> {
       // a green closes the episode: what the author was told no longer counts against a later red on another head
       if (flaky.length > 0 || rc.rerun !== null || rc.seen.length > 0 || Object.keys(rc.tells).length > 0) state = ctx.update((s) => withCi(s, id, (x) => ({ ...x, flaky: uniq([...x.flaky, ...flaky]), rerun: null, seen: [], tells: {} }), deps.now())); // the re-run is judged once
       if (flaky.length > 0) { res.flaky.push(...flaky.map((n) => `${id}:${n}`)); deps.log(`ci: ${id} #${r.pr}: ${flaky.join(', ')} green on the re-run — flaky`, { kind: 'flaky', ticket: id, reason: 'green-on-rerun', pr: r.pr, checks: flaky }); }
+      const notice = rc.notice;
+      if (notice) { // #1151: ONE message to ignore the red it was told about; an unreachable author is retried next pass
+        const gone = Object.keys(notice.sigs).filter((n) => rc.flaky.includes(n) || flaky.includes(n)); // not listed flaky = the environment's, also on a retry (its mark is dropped by then)
+        const env = Object.keys(notice.sigs).filter((n) => !gone.includes(n));
+        if (t.implementer === notice.ws && deps.fleet.live(notice.ws)) {
+          try { await deps.fleet.wake(notice.ws, renderCiCleared(r.pr, r.head, gone, env)); }
+          catch (e) { deps.log(`ci: ${id} #${r.pr}: author not reachable (${(e as Error).message}) — next pass`, { kind: 'error', ticket: id, reason: 'ci-author-not-reachable', pr: r.pr, actor: notice.ws, error: (e as Error).message }); continue; }
+          deps.log(`ci: ${id} #${r.pr}: author told to ignore the red on ${[...gone, ...env].join(', ')}`, { kind: 'order', order: 'ci-flaky', ticket: id, reason: 'ci-red-cleared', pr: r.pr, actor: notice.ws, head: r.head.slice(0, 12), checks: [...gone, ...env] });
+        }
+        state = ctx.update((s) => withCi(s, id, (x) => ({ ...x, notice: null }), deps.now()));
+      }
       continue;
     }
     if (rc.told) continue; // the author has the red of THIS head; waiting for a fix
@@ -233,12 +254,38 @@ export async function stepCi(ctx: CiCtx): Promise<CiResult> {
       for (const c of own) if (c.jobId) jobs[c.name] = c.jobId;
       state = ctx.update((s) => withCi(s, id, (x) => ({ ...x, reruns: x.reruns + 1, rerun: { at: deps.now(), names, jobs } }), deps.now()));
       try { await deps.forge.rerun(r.pr, names); res.reran.push(id); deps.log(`ci: ${id} #${r.pr}: re-run ${names.join(', ')}`, { kind: 'ci-rerun', ticket: id, reason: 'red-first-time', pr: r.pr, checks: names }); }
-      catch (e) { deps.log(`ci: ${id} #${r.pr}: re-run failed (${(e as Error).message}) — retried next pass`, { kind: 'error', ticket: id, reason: 'ci-rerun-failed', pr: r.pr, error: (e as Error).message }); state = ctx.update((s) => withCi(s, id, (x) => ({ ...x, reruns: x.reruns - 1, rerun: null }), deps.now())); }
+      catch (e) { deps.log(`ci: ${id} #${r.pr}: re-run failed (${(e as Error).message}) — retried next pass`, { kind: 'error', ticket: id, reason: 'ci-rerun-failed', pr: r.pr, error: (e as Error).message }); state = ctx.update((s) => withCi(s, id, (x) => ({ ...x, reruns: x.reruns - 1, rerun: null }), deps.now())); continue; }
+      // #1151: the author hears of the red in the same pass, shared or not (the pause, if any, comes after the re-run). Not a failure it was already told: that one parks once confirmed.
+      if (!t.implementer || rc.seen.includes(situationFingerprint({ openFindings: own.map(failureSignature), tree: 'ci' })) || (rc.tells[names.join(',')] ?? 0) >= CI_TELLS_MAX) continue;
+      try { await deps.fleet.wake(t.implementer, renderCiMessage(r.pr, r.head, own, 'rerunning')); }
+      catch (e) { deps.log(`ci: ${id} #${r.pr}: author not reachable (${(e as Error).message}) — told once the re-run has ended`, { kind: 'error', ticket: id, reason: 'ci-author-not-reachable', pr: r.pr, actor: t.implementer, error: (e as Error).message }); continue; }
+      const ws = t.implementer;
+      state = ctx.update((s) => withCi(s, id, (x) => ({ ...x, notice: { at: deps.now(), ws, sigs: Object.fromEntries(own.map((c) => [c.name, failureSignature(c)])) } }), deps.now()));
+      res.told.push(id);
+      deps.log(`ci: ${id} #${r.pr}: author told with the re-run — ${names.join(', ')}`, { kind: 'order', order: 'ci', ticket: id, reason: 'ci-red-rerunning', pr: r.pr, actor: ws, head: r.head.slice(0, 12), checks: names });
       continue;
     }
     if (rc.reruns === 0) deps.log(`ci: ${id} #${r.pr}: no job id from the forge — no automatic re-run, the author is told`, { kind: 'skip', ticket: id, reason: 'ci-no-job-id-no-rerun', pr: r.pr });
     // the environment (a check the run blamed at its pause) is waited out, not told
     const tellReds = own;
+    // #1151: the re-run of a red the author already has has ended. The same failure = nothing to send, and it now counts as told (a later head repeating it parks).
+    const notice = rc.notice && rc.notice.ws === t.implementer ? rc.notice : null;
+    const cleared = notice ? Object.keys(notice.sigs).filter((n) => !own.some((c) => c.name === n) && !rc.env.some((e) => e.name === n) && !rc.flaky.includes(n)) : [];
+    const listCleared = (s0: CiState): CiState => withCi(s0, id, (x) => ({ ...x, notice: null, flaky: uniq([...x.flaky, ...cleared]) }), deps.now());
+    const logCleared = (): void => { if (!cleared.length) return; res.flaky.push(...cleared.map((n) => `${id}:${n}`)); deps.log(`ci: ${id} #${r.pr}: ${cleared.join(', ')} green on the re-run — flaky`, { kind: 'flaky', ticket: id, reason: 'green-on-rerun', pr: r.pr, checks: cleared }); };
+    if (notice && own.every((c) => notice.sigs[c.name] === failureSignature(c))) {
+      const still = own.map((c) => c.name).sort();
+      if (cleared.length && deps.fleet.live(notice.ws)) {
+        try { await deps.fleet.wake(notice.ws, renderCiCleared(r.pr, r.head, cleared, [], still)); }
+        catch (e) { deps.log(`ci: ${id} #${r.pr}: author not reachable (${(e as Error).message}) — next pass`, { kind: 'error', ticket: id, reason: 'ci-author-not-reachable', pr: r.pr, actor: notice.ws, error: (e as Error).message }); continue; }
+        deps.log(`ci: ${id} #${r.pr}: author told to ignore the red on ${cleared.join(', ')}`, { kind: 'order', order: 'ci-flaky', ticket: id, reason: 'ci-red-cleared', pr: r.pr, actor: notice.ws, head: r.head.slice(0, 12), checks: cleared });
+      }
+      const seenFp = situationFingerprint({ openFindings: own.map(failureSignature), tree: 'ci' });
+      state = ctx.update((s) => withCi(listCleared(s), id, (x) => ({ ...x, told: { at: notice.at, names: still }, seen: uniq([...x.seen, seenFp]), tells: { ...x.tells, [still.join(',')]: (x.tells[still.join(',')] ?? 0) + 1 } }), deps.now()));
+      logCleared();
+      deps.log(`ci: ${id} #${r.pr}: ${still.join(', ')} red again with the failure the author already has — nothing sent`, { kind: 'skip', ticket: id, reason: 'ci-red-already-told', pr: r.pr, head: r.head.slice(0, 12), checks: still });
+      continue;
+    }
 
     // red again (after the re-run, or after an earlier fix): same failure as the one the author was told → park; else tell.
     const tellNames = tellReds.map((c) => c.name).sort();
@@ -252,9 +299,10 @@ export async function stepCi(ctx: CiCtx): Promise<CiResult> {
       continue;
     }
     if (!t.implementer) { deps.log(`ci: ${id} #${r.pr}: red on ${tellNames.join(', ')} and no recorded author to tell`, { kind: 'skip', ticket: id, reason: 'ci-red-no-author', pr: r.pr, checks: tellNames }); continue; }
-    try { await deps.fleet.wake(t.implementer, renderCiMessage(r.pr, r.head, tellReds, rc.reruns === 0)); }
+    try { await deps.fleet.wake(t.implementer, renderCiMessage(r.pr, r.head, tellReds, rc.reruns === 0, cleared)); }
     catch (e) { deps.log(`ci: ${id} #${r.pr}: author not reachable (${(e as Error).message}) — next pass`, { kind: 'error', ticket: id, reason: 'ci-author-not-reachable', pr: r.pr, actor: t.implementer, error: (e as Error).message }); continue; }
-    state = ctx.update((s) => withCi(s, id, (x) => ({ ...x, told: { at: deps.now(), names: tellNames }, seen: uniq([...x.seen, fp]), tells: { ...x.tells, [key]: (x.tells[key] ?? 0) + 1 } }), deps.now()));
+    state = ctx.update((s) => withCi(listCleared(s), id, (x) => ({ ...x, told: { at: deps.now(), names: tellNames }, seen: uniq([...x.seen, fp]), tells: { ...x.tells, [key]: (x.tells[key] ?? 0) + 1 } }), deps.now()));
+    logCleared();
     res.told.push(id);
     deps.log(`ci: ${id} #${r.pr}: author told — ${tellNames.join(', ')}`, { kind: 'order', order: 'ci', ticket: id, reason: 'ci-red', pr: r.pr, actor: t.implementer, head: r.head.slice(0, 12), checks: tellNames });
   }

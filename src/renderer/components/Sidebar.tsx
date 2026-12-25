@@ -7,7 +7,7 @@ import { EmptyReposFold } from './EmptyReposFold';
 import { GearIcon, GitHubIcon } from './icons';
 import { SidebarAppearanceSettings } from './SidebarAppearanceSettings';
 import { densityVars, useSidebarDensity } from '../sidebar-density';
-import { buildParentOf, hiddenDotKind, isFolded as isRowFolded, repoColor, rollupStatus, rollupTitle, splitEmptyRepos } from '../sidebar-tree';
+import { buildParentOf, hiddenDotKind, isFolded as isRowFolded, repoColor, rollupStatus, rollupTitle, splitEmptyRepos, withWaitGlyph } from '../sidebar-tree';
 import { launcherOf } from '../../shared/conge';
 import { useStore } from '../store';
 import type {
@@ -28,7 +28,6 @@ import {
 } from '../../shared/dnd-drop-target';
 import { groupByHost, hostLabel } from '../host-grouping';
 import { queuedTickets as selectQueuedTickets } from '../../shared/linear-tickets-queue';
-import { AsksSection } from './AsksSection';
 import { WaitingSection } from './WaitingSection';
 import { WaitJudgeSettings } from './WaitJudgeSettings';
 import { WorkspaceStatusGlyph, statusGlyphTitle } from './WorkspaceStatusGlyph';
@@ -358,6 +357,27 @@ function JudgingToggle({ w, onDone }: { w: Workspace; onDone: () => void }) {
         <circle cx="12" cy="12" r="3" />
         {excluded && <path d="M3 3l18 18" />}
       </svg>
+    </button>
+  );
+}
+
+/** #1137 « Il m'attendait »: the judge missed a wait on this workspace — list it and count the miss. Offered when nothing is listed for it. */
+function MissedWaitButton({ w, onDone }: { w: Workspace; onDone: () => void }) {
+  const listed = useStore((s) => s.humanWaits.some((x) => x.workspaceId === w.id));
+  if (w.noAgent || listed) return null;
+  return (
+    <button
+      className="ws-icon-btn"
+      title="Il m’attendait — list it under « T’attend » and count one miss for the judge"
+      aria-label={`Il m’attendait : ${spaceLabel(w)}`}
+      data-missed-wait={w.id}
+      onClick={(e) => {
+        e.stopPropagation();
+        onDone();
+        void window.orchestra.markMissedWait(w.id);
+      }}
+    >
+      <HourglassIcon />
     </button>
   );
 }
@@ -744,13 +764,12 @@ function groupRootsByRepo(roots: Workspace[], forest: SpawnForest): Map<string, 
 
 export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Props) {
   const {
-    workspaces,
+    workspaces: stored,
     repos,
     activeId,
     tickets,
     removeTicket,
     spawnFromTicket,
-    humanGates,
     tools,
     repoSync,
     setActive,
@@ -768,6 +787,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
     page,
     setPage,
   } = useStore();
+  const workspaces = useMemo(() => stored.map(withWaitGlyph), [stored]);
   const [version, setVersion] = useState('');
   const [archivedOpen, setArchivedOpen] = useState(false);
   // Per-repo collapse state, persisted across sessions so a repo the user
@@ -1562,6 +1582,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                   <>
                     <UnreadToggle w={w} onToggle={onToggleUnread} />
                     <JudgingToggle w={w} onDone={rowActions.hideNow} />
+                    <MissedWaitButton w={w} onDone={rowActions.hideNow} />
                     <NoAgentRestart w={w} onDone={rowActions.hideNow} />
                     <PauseRowActions wsId={w.id} rect={{ top: r.top, bottom: r.bottom, right: r.right }} />
                     {childIsGit ? (
@@ -1986,12 +2007,6 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
             {renderSpawnTreeRows(orchestratorTrees, 'orchestrator')}{/* run-position: non-run — section variant */}
           </div>
         )}
-        {/* Asks — fleet decision gates addressed to the HUMAN (#161, surface B),
-            aggregated across every workspace. Above Tickets: an agent is BLOCKED
-            waiting on the human's ruling, which outranks not-yet-started work. A
-            row deep-links to the asking workspace, where surface A's inline row
-            answers it. Section vanishes when empty. */}
-        <AsksSection gates={humanGates} onOpen={(wsId) => wsId && setActive(wsId)} />
         {/* Tickets — Linear issues pinned into the sidebar, i.e. work that has
             NOT started yet, sitting above the running sections as a queue. A
             ticket that has a workspace has "graduated": it drops out of here
@@ -2289,6 +2304,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                         <>
                           <UnreadToggle w={w} onToggle={onToggleUnread} />
                           <JudgingToggle w={w} onDone={rowActions.hideNow} />
+                          <MissedWaitButton w={w} onDone={rowActions.hideNow} />
                           <NoAgentRestart w={w} onDone={rowActions.hideNow} />
                     <PauseRowActions wsId={w.id} rect={{ top: r.top, bottom: r.bottom, right: r.right }} />
                           {!w.host ? (
