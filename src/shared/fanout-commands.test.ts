@@ -42,12 +42,30 @@ test('a background command: recorded at launch with no duration, then at its end
   }
 });
 
-test('commands asked together are not timed twice', () => {
+test('commands of one batch run one after the other; two sub-agents\' commands overlap and keep their whole duration', () => {
+  for (const [second, ms] of [['m1', 400], ['m2', 1399]] as const) {
+    const t = createCommandTracker();
+    t.onEvent({ ...use('a', 'pnpm test'), batch: 'm1' }, 0);
+    t.onEvent({ ...use('b', 'npx tsc --noEmit'), batch: second }, 1);
+    t.onEvent(result('a'), 1000);
+    assert.deepEqual(t.onEvent(result('b'), 1400).map(brief), [['b', 'typecheck', 'ok', ms]]);
+  }
+});
+
+test('the CLI\'s own wordings: a timed-out command that had printed is in the background, a call stopped while running is interrupted', () => {
   const t = createCommandTracker();
   t.onEvent(use('a', 'pnpm test'), 0);
-  t.onEvent(use('b', 'npx tsc --noEmit'), 1);
-  t.onEvent(result('a'), 1000);
-  assert.deepEqual(t.onEvent(result('b'), 1400).map(brief), [['b', 'typecheck', 'ok', 400]]);
+  const content = '# pass 41\n# fail 5\nCommand did not complete within its 600s timeout and was moved to the background (ID: k1). Output is being written to: x';
+  assert.deepEqual(t.onEvent(result('a', { content }), 600_000).map(brief), [['a', 'tests', 'background', null]]);
+  assert.deepEqual(t.onEvent({ type: 'task', kind: 'notification', taskId: 'k1', toolUseId: 'a', status: 'failed' }, 900_000).map(brief), [['a', 'tests', 'failed', 900_000]]);
+  t.onEvent(use('b', 'pnpm test'), 0);
+  const stopped = 'The user doesn\'t want to proceed with this tool use. The tool use was rejected: this call was stopped while running, not refused before it ran.';
+  assert.deepEqual(t.onEvent(result('b', { isError: true, content: stopped, nonExecutionKind: 'user-rejected' }), 500).map(brief), [['b', 'tests', 'interrupted', 500]]);
+});
+
+test('a ticket whose only command has no duration is not measured, never 0', () => {
+  const t = ticketCommands([rec('a', 'implementer', 0, null, 'tests')], [{ stage: 'writing', from: 0, to: 60_000 }]);
+  assert.deepEqual([t.measured, t.checksMs, t.waitMs, t.stages, t.untimed], [false, null, null, [{ stage: 'writing', checksMs: null, waitMs: null }], { background: 1 }]);
 });
 
 test('a member is the ticket\'s implementer or its recorded reviewer, nobody else', () => {

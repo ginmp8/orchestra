@@ -40,7 +40,7 @@ export function ticketCommands(records: CommandRecord[], spans: CommandStageSpan
   const busy = [...checks, ...timed.filter((r) => r.cls === 'wait').map(interval)];
   const cost = (from: number, to: number): { checksMs: number; waitMs: number } => { const c = covered(checks, from, to); return { checksMs: c, waitMs: covered(busy, from, to) - c }; };
   const all = cost(-Infinity, Infinity);
-  const measured = records.length > 0;
+  const measured = timed.length > 0; // a command with no duration measures nothing: never 0 from it alone
   let stages: StageCost[] | null = null;
   if (spans) {
     const byStage = new Map<string, StageCost>();
@@ -48,7 +48,7 @@ export function ticketCommands(records: CommandRecord[], spans: CommandStageSpan
       const from = time(s.from), to = time(s.to);
       const row = byStage.get(s.stage) ?? { stage: s.stage, checksMs: null, waitMs: null };
       byStage.set(s.stage, row);
-      if (!records.some((r) => (!OWNER[s.stage] || r.role === OWNER[s.stage]) && Date.parse(r.at) <= to)) continue;
+      if (!timed.some((r) => (!OWNER[s.stage] || r.role === OWNER[s.stage]) && Date.parse(r.at) <= to)) continue;
       const c = cost(from, to);
       row.checksMs = (row.checksMs ?? 0) + c.checksMs;
       row.waitMs = (row.waitMs ?? 0) + c.waitMs;
@@ -85,9 +85,8 @@ const pair = (c: { checksMs: number | null; waitMs: number | null }): string => 
 
 /** The lines of one ticket, under its timeline. */
 export function renderTicketCommands(t: TicketCommands): string[] {
-  if (!t.measured) return [`commands: ${NOT_MEASURED}`];
-  const L = [`commands: ${pair(t)}`];
-  for (const s of t.stages ?? []) L.push(`  ${s.stage.padEnd(15)} ${pair(s)}`);
+  const L = [`commands: ${t.measured ? pair(t) : NOT_MEASURED}`];
+  for (const s of t.measured ? (t.stages ?? []) : []) L.push(`  ${s.stage.padEnd(15)} ${pair(s)}`);
   const longest = Object.entries(t.longest).map(([cls, xs]) => `${cls} ${xs!.map((x) => `${min(x.ms)} (${x.role}${x.exit === 'ok' ? '' : `, ${x.exit}`})`).join(' · ')}`);
   if (longest.length) L.push(`  longest         ${longest.join(' | ')}`);
   if (Object.keys(t.untimed).length) L.push(`  not timed       ${Object.entries(t.untimed).map(([k, v]) => `${v} ${k}`).join(', ')}`);

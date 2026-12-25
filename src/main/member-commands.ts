@@ -23,8 +23,14 @@ function persist(w: Watched, runs: CommandRun[]): void {
   }).catch((e) => log.warn(`member commands: not recorded for ${w.wsId}`, e));
 }
 
+/** The batch of the `tool_use` blocks of an assistant message: the sub-agent and the API message id they share. */
+export function commandBatchOf(msg: { type?: string; parent_tool_use_id?: string | null; message?: unknown }): string | undefined {
+  const id = msg.type === 'assistant' ? (msg.message as { id?: unknown } | null | undefined)?.id : undefined;
+  return typeof id === 'string' ? `${msg.parent_tool_use_id ?? ''} ${id}` : undefined;
+}
+
 /** One event of `session` (the workspace `wsId`). Only a member of a run the loop leads is watched. Never throws. */
-export function noteMemberCommand(session: object, wsId: string, ev: CommandEvent & { at: number }): void {
+export function noteMemberCommand(session: object, wsId: string, ev: CommandEvent & { at: number }, batch?: string): void {
   try {
     let w = watched.get(session);
     if (!w) {
@@ -34,7 +40,7 @@ export function noteMemberCommand(session: object, wsId: string, ev: CommandEven
       if (!run || !isLoopRun(run, (id) => store.getWorkspace(id))) return;
       watched.set(session, (w = { wsId, run, tracker: createCommandTracker() }));
     }
-    persist(w, w.tracker.onEvent(ev, ev.at));
+    persist(w, w.tracker.onEvent(batch ? { ...ev, batch } : ev, ev.at));
   } catch (e) {
     log.warn(`member commands: event dropped for ${wsId}`, e);
   }

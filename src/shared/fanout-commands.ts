@@ -15,14 +15,16 @@ export interface CommandRecord extends CommandRun { ticket: string; role: Member
 /** The fields of a session event the tracker reads (a subset of `AgentEvent`). */
 export interface CommandEvent {
   type: string; toolUseId?: string | null; name?: string; input?: Record<string, unknown>; content?: unknown; isError?: boolean; nonExecutionKind?: string | null;
-  stopReason?: string | null; kind?: string; taskId?: string; status?: string | null;
+  stopReason?: string | null; /** the assistant message (and sub-agent) a `tool-use` came in: its calls run one after the other */ batch?: string; kind?: string; taskId?: string; status?: string | null;
 }
-interface Open { cls: CommandClass; startedAt: number; bg: boolean; done?: CommandExit }
+interface Open { cls: CommandClass; startedAt: number; bg: boolean; batch?: string; done?: CommandExit }
 
 /** The call never ran: nothing to time. */
 const NEVER_RAN = new Set(['user-rejected', 'permission-rule', 'automode-blocked', 'automode-unavailable', 'automode-parsing-error']);
-/** The CLI's own first words when a result only says the command went to the background. */
-const BACKGROUNDED = /^Command (running in background with ID|was manually backgrounded|[^\n]{0,80}moved to the background)/i;
+/** The CLI's own line when a command went to the background. A timed-out one keeps what it had printed, so the line may come after it. */
+const BACKGROUNDED = /^Command (running in background with ID: |was manually backgrounded |[^\n]{0,80}moved to the background \(ID: )/m;
+/** A call the human stopped mid-run: the CLI words it, and tags it, like a refusal. */
+const STOPPED_RUNNING = /^The user doesn't want to proceed[\s\S]*stopped while running/;
 const INTERRUPTED = /^\[Request interrupted by user/;
 const resultText = (content: unknown): string =>
   typeof content === 'string' ? content : Array.isArray(content) ? content.map((b) => (b && typeof (b as { text?: unknown }).text === 'string' ? (b as { text: string }).text : '')).join('\n') : '';
@@ -42,7 +44,7 @@ export function createCommandTracker(): { onEvent(ev: CommandEvent, now: number)
     onEvent(ev, now) {
       if (ev.type === 'tool-use') {
         if (ev.name !== 'Bash' || !ev.toolUseId || typeof ev.input?.command !== 'string') return [];
-        open.set(ev.toolUseId, { cls: classifyCommand(ev.input.command), startedAt: now, bg: ev.input.run_in_background === true });
+        open.set(ev.toolUseId, { cls: classifyCommand(ev.input.command), startedAt: now, bg: ev.input.run_in_background === true, ...(ev.batch ? { batch: ev.batch } : {}) });
         while (open.size > CAP) open.delete(open.keys().next().value!);
         return [];
       }
@@ -50,9 +52,10 @@ export function createCommandTracker(): { onEvent(ev: CommandEvent, now: number)
         const id = ev.toolUseId ?? '', o = open.get(id);
         if (!o) return [];
         open.delete(id);
-        // Commands of one batch run one after the other: the ones asked while this one ran start now.
-        for (const other of open.values()) if (!other.bg && other.startedAt >= o.startedAt) other.startedAt = now;
+        // Commands of one batch run one after the other: the ones asked with this one start now. Two sub-agents' commands really overlap.
+        if (o.batch) for (const other of open.values()) if (other.batch === o.batch && !other.bg && other.startedAt >= o.startedAt) other.startedAt = now;
         const text = resultText(ev.content);
+        if (ev.isError && STOPPED_RUNNING.test(text)) return [run(id, o, 'interrupted', now - o.startedAt)];
         if (ev.nonExecutionKind && NEVER_RAN.has(ev.nonExecutionKind)) return [];
         if (ev.nonExecutionKind === 'interrupted' || ev.nonExecutionKind === 'cancelled' || (ev.isError && INTERRUPTED.test(text))) return [run(id, o, 'interrupted', now - o.startedAt)];
         if (ev.isError) return [run(id, o, 'failed', now - o.startedAt)];
