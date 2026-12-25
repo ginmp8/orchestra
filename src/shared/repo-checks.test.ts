@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HOOK_ROLE_GUARD_CMD, ROLE_GUARD_SCRIPT, ROLE_SENTINEL_FILE } from './role-guard.ts';
 import { FANOUT_ROLE_FILES } from './fanout-role-files.ts';
-import { declaredRepoChecks, CHECKS_FILE } from './fanout-checks.ts';
+import { declaredRepoChecks, outputTail, CHECKS_FILE } from './fanout-checks.ts';
 // @ts-expect-error — plain .mjs script lib
 import { inventory, listProblems, readList } from '../../scripts/lib/repo-scan.mjs';
 
@@ -34,7 +34,7 @@ test('#1154 (1) `pnpm run check:repo` runs every listed check, prints each red w
   put(dir, {
     'package.json': JSON.stringify({ name: 'fixture', type: 'module', scripts: { 'build:cli': 'node -e 0', 'check:repo': pkg.scripts['check:repo'] } }),
     'scripts/check-good.mjs': 'process.exit(0);\n',
-    'scripts/check-bad.mjs': "console.error('DIRTY src/offender.ts:3: a second reader');\nprocess.exit(1);\n",
+    'scripts/check-bad.mjs': "console.error('DIRTY src/offender.ts:3: a second reader');\nfor (let i = 0; i < 22; i++) console.error(`  at line ${i}`);\nprocess.exit(1);\n",
     'src/good.test.mjs': green,
     'src/bad.test.mjs': "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\ntest('the pin', () => assert.fail('the source pin moved'));\n",
     'src/skips.test.mjs': "import { test } from 'node:test';\ntest('needs a build', { skip: 'not built' }, () => {});\n",
@@ -53,6 +53,8 @@ test('#1154 (1) `pnpm run check:repo` runs every listed check, prints each red w
   assert.match(out, /RED src\/gone\.test\.mjs — listed in scripts\/repo-checks\.json but the file does not exist/);
   assert.doesNotMatch(out, /RED (src\/good|scripts\/check-good)/);
   assert.match(out, /check:repo: 4 red — 2 check script\(s\), 3 test file\(s\), 1 test\(s\) passed, [\d.]+ s/);
+  const kept = outputTail(r.stdout); // what `fanout check` records and a refusal shows: the last lines only
+  for (const f of ['scripts/check-bad.mjs', 'src/bad.test.mjs', 'src/skips.test.mjs', 'src/gone.test.mjs']) assert.ok(kept.includes(f), `${f} is cut from the tail:\n${kept}`);
 });
 
 test('#1154 (1) `pnpm run check:repo` is refused by no agent-session guard (mutant guard hook, fleet role guard, no pre-script)', (t) => {

@@ -18,7 +18,8 @@ const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..
 const needsBuild = { skip: existsSync(CLI) ? false : 'dist-electron/cli.js not built — run `pnpm run build:cli`' };
 const LOOP = '11111111-0000-4000-8000-000000000001', IMPL = '22222222-0000-4000-8000-00000000000a';
 
-interface World { home: string; repo: string; orchestra: (...a: string[]) => { code: number; stdout: string; stderr: string }; commit: (files: Record<string, string>, push?: boolean) => string; record: () => unknown }
+type Ran = { code: number; stdout: string; stderr: string };
+interface World { home: string; repo: string; orchestra: (...a: string[]) => Ran; orchestraIn: (cwd: string, ...a: string[]) => Ran; commit: (files: Record<string, string>, push?: boolean) => string; record: () => unknown }
 type After = { after: (fn: () => void) => void };
 
 /** A loop run with one started ticket on branch impl-t2, and the implementer's clone of a repo whose committed checks file is `checksFile` (null = none). */
@@ -46,7 +47,7 @@ function world(t: After, checksFile: object | null): World {
   commit({ 'a.txt': 'two\n' });
   mkdirSync(path.join(home, 'userData', 'orchestra'), { recursive: true });
   writeFileSync(path.join(home, 'userData', 'orchestra', 'store.json'), JSON.stringify({ workspaces: [
-    { id: LOOP, name: 'loop', ownsRun: true, noAgent: true }, { id: IMPL, name: 'impl-t2', parentId: LOOP },
+    { id: LOOP, name: 'loop', ownsRun: true, noAgent: true }, { id: IMPL, name: 'impl-t2', parentId: LOOP, worktreePath: repo },
   ] }));
   const prev = process.env.ORCHESTRA_HOME;
   process.env.ORCHESTRA_HOME = home;
@@ -55,13 +56,14 @@ function world(t: After, checksFile: object | null): World {
     try { startRun(db, { id: LOOP, kind: 'mission', coordinator: LOOP }, DEFAULT_BUS_SWITCHES); } finally { db.close(); }
   } finally { if (prev === undefined) delete process.env.ORCHESTRA_HOME; else process.env.ORCHESTRA_HOME = prev; }
   updateState(stateFile(home, LOOP), () => applyTicketPatch(newState(LOOP, { target: 'main', repo: null, now: '2026-01-01T00:00:00Z' }), 'T2', { status: 'started', dependsOn: [], branch: 'impl-t2', implementer: IMPL }, '2026-01-01T00:00:00Z'));
-  const orchestra = (...a: string[]) => {
+  const orchestraIn = (cwd: string, ...a: string[]) => {
     const env: Record<string, string> = { ...(process.env as Record<string, string>), ORCHESTRA_HOME: home, HOME: home, ORCHESTRA_WS_ID: IMPL, ORCHESTRA_RUN_ID: LOOP, ORCHESTRA_SOCK: path.join(home, 'no-app.sock') };
     for (const k of ['ORCHESTRA_SESSION_KEY', 'ORCHESTRA_WS_ID_IDENTITY', 'ORCHESTRA_COORDINATOR_GENERATION']) delete env[k];
-    const r = spawnSync(process.execPath, [CLI, ...a, '--run', LOOP], { encoding: 'utf8', env, cwd: repo, timeout: 60_000 });
+    const r = spawnSync(process.execPath, [CLI, ...a, '--run', LOOP], { encoding: 'utf8', env, cwd, timeout: 60_000 });
     return { code: r.status ?? -1, stdout: r.stdout, stderr: r.stderr };
   };
-  return { home, repo, orchestra, commit, record: () => readLoopState(home, LOOP)?.loop.nominated?.T2 };
+  const orchestra = (...a: string[]) => orchestraIn(repo, ...a);
+  return { home, repo, orchestra, orchestraIn, commit, record: () => readLoopState(home, LOOP)?.loop.nominated?.T2 };
 }
 const DECLARING = { checks: [], repoChecks: { run: 'sh check.sh' } };
 /** The command the refusal names, run as printed. */
@@ -131,6 +133,18 @@ test('#1154 (8) must-FAIL built CLI: a « fixed » on a head whose checks are re
   for (const code of ['progress', 'blocked']) assert.equal(w.orchestra('fanout', 'status', 'T2', code, 'the checks are red').code, 0, `${code} is never refused`);
 });
 
+test('#1154 (5) must-FAIL built CLI: a « fixed » typed outside the worktree judges the worktree\'s head, not the directory it is typed in', needsBuild, (t) => {
+  const { w } = redHead(t);
+  const elsewhere = mkdtempSync(path.join(os.tmpdir(), 'repo-checks-elsewhere-'));
+  t.after(() => rmSync(elsewhere, { recursive: true, force: true }));
+  for (const [label, prepare] of [['no repository', () => {}], ['another repository', () => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'init.defaultBranch=main', 'init', '-q'], { cwd: elsewhere })]] as const) {
+    prepare();
+    const r = w.orchestraIn(elsewhere, 'fanout', 'status', 'T2', 'fixed');
+    assert.equal(r.code, 2, `${label}: ${r.stdout}${r.stderr}`);
+    assert.match(r.stderr, /\[status-checks\].*RED src\/x\.ts/s, label);
+  }
+});
+
 for (const [label, checksFile] of [['no checks file', null], ['a checks file with no repoChecks', { checks: [{ run: 'sh check.sh' }] }]] as const) {
   test(`#1154 (6) built CLI: a repo that declares no repo-wide command behaves as before (${label}): red or not, nominate and fixed pass, nothing is recorded`, needsBuild, (t) => {
     const w = world(t, checksFile);
@@ -141,6 +155,7 @@ for (const [label, checksFile] of [['no checks file', null], ['a checks file wit
     const nominate = w.orchestra('fanout', 'nominate', 'T2');
     assert.equal(nominate.code, 0, nominate.stderr);
     assert.equal(w.orchestra('fanout', 'status', 'T2', 'fixed').code, 0);
+    assert.equal(w.orchestraIn(os.tmpdir(), 'fanout', 'status', 'T2', 'fixed').code, 0, 'from outside the worktree too');
     assert.equal(readState(stateFile(w.home, LOOP))!.tickets.T2.checks, undefined);
   });
 }

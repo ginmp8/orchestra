@@ -60,4 +60,6 @@ const seconds = ((Date.now() - started) / 1000).toFixed(1);
 if (reds.length) console.log(reds.sort().join('\n'));
 console.log(`check:repo: ${reds.length ? `${reds.length} red` : 'green'} — ${checks.length} check script(s), ${tests.length} test file(s), ${passed} test(s) passed, ${seconds} s`);
 if (reds.length) console.log('Rerun ONE red test alone: ALL_TESTS=1 node scripts/hermetic-test.mjs --test-name-pattern="<name>" <file>');
+// LAST: `fanout check` keeps only the tail of the output, so every red file is named again on one line.
+if (reds.length) console.log(`red files: ${[...new Set(reds.map((r) => r.split(' ')[1]))].join(' ')}`);
 process.exit(reds.length ? 1 : 0);

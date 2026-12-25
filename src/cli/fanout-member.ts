@@ -107,14 +107,16 @@ async function runStatusVerb(args: string[], deps: FanoutDeps, ping: MemberPing)
 const HEAD_CODES: ReadonlySet<string> = new Set(['pushed', 'fixed', 'connected', 'synced']);
 /** #1154 — such a code speaks about the head on the branch: in a repo that declares repo-wide checks it is pushed and its tree passed them. An unreachable remote does not block: the worktree's HEAD is judged. */
 function requireAnnouncedHead(deps: FanoutDeps, state: FanoutState, run: string, ticket: string, code: string): void {
-  const head = memberGitOut(deps, ['rev-parse', 'HEAD']) ?? '';
-  const wide = memberRepoChecks(deps, 'status', head);
+  const implementer = state.tickets[ticket]?.implementer;
+  const at = { ...deps, cwd: (implementer && deps.worktreeOf?.(implementer)) || deps.cwd }; // the implementer's worktree, not the cwd: typed outside it, HEAD would read empty
+  const head = memberGitOut(at, ['rev-parse', 'HEAD']) ?? '';
+  const wide = memberRepoChecks(at, 'status', head);
   if (!wide) return;
-  const branch = state.tickets[ticket]?.branch ?? memberGitOut(deps, ['rev-parse', '--abbrev-ref', 'HEAD']);
-  const ls = branch ? deps.runner('git', ['ls-remote', '--heads', 'origin', `refs/heads/${branch}`], deps.cwd) : null;
+  const branch = state.tickets[ticket]?.branch ?? memberGitOut(at, ['rev-parse', '--abbrev-ref', 'HEAD']);
+  const ls = branch ? at.runner('git', ['ls-remote', '--heads', 'origin', `refs/heads/${branch}`], at.cwd) : null;
   const remote = ls && ls.code === 0 ? ls.stdout.trim().split(/\s+/)[0] : null;
   if (remote !== null && remote !== head) throw new SeatRefusal('status-not-pushed', `${ticket}: your head ${head.slice(0, 12)} is not what origin has for ${branch} (${remote ? remote.slice(0, 12) : 'not pushed'}) — push it, then send ${code}`);
-  requireRepoChecks(deps, 'status', state, run, ticket, head, wide);
+  requireRepoChecks(at, 'status', state, run, ticket, head, wide);
 }
 
 export const SUBAGENT_MODEL_REFUSED_USAGE = `usage: orchestra fanout subagent-model-refused --asked <model> [--allowed <model>] [--run <id>]
