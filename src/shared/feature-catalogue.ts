@@ -173,7 +173,7 @@ export const FEATURE_CATALOGUE: readonly Feature[] = [
     { host: 'slackEcoutes', cli: 'slack add, slack list, slack close, slack ecoutes, watch slack-ecoutes', slack: '/slack/ecoute /slack/awaited /slack/dm' }),
   // #1135: « il m'attend » and « rien à faire » are its uses; listing and the judging settings' reads are refreshes. #1137 counts the judge's errors here.
   feature(57, 'waiting-list', 'T\'attend',
-    { host: 'settleHumanWait setWaitJudgeEnabled setJudgingExcluded markMissedWait setWaitJudgeModel', cli: 'wait settle, wait missed, settings set-wait-judge, settings set-wait-judge-model, workspace exclude-judging' },
+    { host: 'settleHumanWait setWaitJudgeEnabled setJudgingExcluded markMissedWait setWaitJudgeModel', cli: 'wait settle, wait missed, settings set-wait-judge, settings set-wait-judge-model, workspace exclude-judging', phone: '/mobile/wait-done' },
     { host: 'listHumanWaits waitJudgeEnabled waitJudgeModel', cli: 'wait list, settings wait-judge, settings wait-judge-model, watch human-waits-update' }),
   // ── Mécanismes: firings and effects, never an emploi — every part here is background
   feature(45, 'veille', 'Veille'),

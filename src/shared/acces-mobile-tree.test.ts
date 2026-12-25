@@ -4,12 +4,12 @@ import assert from 'node:assert/strict';
 import { buildPhoneTree, type PhoneTreeNode, type TreeRow } from './acces-mobile-tree.ts';
 
 const r = (id: string, over: Partial<TreeRow> = {}): TreeRow => ({ id, status: 'idle', unread: false, group: 'orchestra', ...over });
-/** `id(kids…)` — the shape of a node, standing in for the rows below it. A stand-in is written `[id](…)`. */
-const shape = (n: PhoneTreeNode): string => `${n.standIn ? `[${n.row.id}]` : n.row.id}${n.kids.length ? `(${n.kids.map(shape).join(' ')})` : ''}`;
+/** `id(kids…)` — the shape of a node. */
+const shape = (n: PhoneTreeNode): string => `${n.row.id}${n.kids.length ? `(${n.kids.map(shape).join(' ')})` : ''}`;
 const ids = (nodes: readonly PhoneTreeNode[]): string => nodes.map(shape).join(' ');
-const flat = (n: PhoneTreeNode, out: string[] = []): string[] => { if (!n.standIn) out.push(n.row.id); n.kids.forEach((k) => flat(k, out)); return out; };
-/** every row id the page can reach: En attente rows + the non-stand-in nodes of every group */
-const reachable = (t: ReturnType<typeof buildPhoneTree>): string[] => [...t.waiting.map((w) => w.id), ...t.groups.flatMap((g) => g.roots.flatMap((n) => flat(n)))].sort();
+const flat = (n: PhoneTreeNode, out: string[] = []): string[] => { out.push(n.row.id); n.kids.forEach((k) => flat(k, out)); return out; };
+/** every row id the page can reach: the nodes of every group */
+const reachable = (t: ReturnType<typeof buildPhoneTree>): string[] => t.groups.flatMap((g) => g.roots.flatMap((n) => flat(n))).sort();
 
 test('three levels: a sub-coordinator has its own fold, depth grows one step per level, every row is there', () => {
   const t = buildPhoneTree([
@@ -45,46 +45,18 @@ test('counts: a fold counts its WHOLE subtree — agents, en cours, non lus — 
   assert.equal(t.groups[0].count, 6, 'the section counts every row it shows');
 });
 
-test('en attente at depth 2: lifted into En attente, never inside a fold; its descendants stay reachable under a stand-in at its place', () => {
+test('#1141: an en attente row stays at its place, at any depth, counted like any other (« T\'attend » lists it on top)', () => {
   const t = buildPhoneTree([
     r('root', { group: 'O' }),
     r('sub', { parentId: 'root' }),
     r('ask', { parentId: 'sub', status: 'waiting' }),
-    r('g1', { parentId: 'ask' }),
-    r('g2', { parentId: 'ask', status: 'running' }),
-    r('sib', { parentId: 'sub' }),
-  ]);
-  assert.deepEqual(t.waiting.map((w) => w.id), ['ask']);
-  assert.equal(ids(t.groups[0].roots), 'root(sub([ask](g1 g2) sib))', 'the stand-in sits where ask was, with its own fold');
-  const sub = t.groups[0].roots[0].kids[0];
-  const standIn = sub.kids[0];
-  assert.equal(standIn.standIn, true);
-  assert.equal(standIn.depth, 2);
-  assert.deepEqual([standIn.agents, standIn.running], [2, 1], 'the stand-in folds its descendants');
-  assert.deepEqual([sub.agents, sub.running], [3, 1], 'sub: g1 g2 sib — ask itself is counted in En attente, not in a fold');
-  assert.deepEqual(reachable(t), ['ask', 'g1', 'g2', 'root', 'sib', 'sub']);
-});
-
-test('a waiting row with nothing below it needs no stand-in: it is only in En attente; a waiting chain with no live row below it vanishes from the tree', () => {
-  const t = buildPhoneTree([
-    r('root', { group: 'O' }),
+    r('g1', { parentId: 'ask', status: 'running' }),
     r('w-leaf', { parentId: 'root', status: 'waiting' }),
-    r('w-top', { parentId: 'root', status: 'waiting' }),
-    r('w-mid', { parentId: 'w-top', status: 'waiting' }),
-  ]);
-  assert.deepEqual(t.waiting.map((w) => w.id), ['w-leaf', 'w-top', 'w-mid']);
-  assert.equal(ids(t.groups[0].roots), 'root', 'no empty fold, no stand-in without anyone to hang under it');
-  assert.equal(t.groups[0].roots[0].agents, 0);
-});
-
-test('a waiting ROOT with live descendants keeps a stand-in in its own repo section (the section exists for them)', () => {
-  const t = buildPhoneTree([
     r('ask-root', { group: 'Orchestrators', status: 'waiting' }),
-    r('kid', { group: 'orchestra', parentId: 'ask-root' }),
-    r('plain', { group: 'orchestra' }),
   ]);
-  assert.deepEqual(t.waiting.map((w) => w.id), ['ask-root']);
-  assert.deepEqual(t.groups.map((g) => [g.group, ids(g.roots), g.count]), [['Orchestrators', '[ask-root](kid)', 1], ['orchestra', 'plain', 1]]);
+  assert.deepEqual(t.groups.map((g) => [g.group, ids(g.roots), g.count]), [['O', 'root(sub(ask(g1)) w-leaf)', 5], ['Orchestrators', 'ask-root', 1]]);
+  const [root] = t.groups[0].roots;
+  assert.deepEqual([root.agents, root.running], [4, 1]);
 });
 
 test('a parent that is not in the rows is no parent: the row is a root (and so is one that names itself)', () => {
@@ -109,11 +81,10 @@ test('cycle-safe: whatever the parent chain, every row appears exactly once', ()
   }
 });
 
-test('cycle with en attente rows in it: still exactly once, the waiting ones in En attente', () => {
+test('cycle with en attente rows in it: still exactly once', () => {
   const rows = [r('a', { parentId: 'b', status: 'waiting' }), r('b', { parentId: 'a' }), r('c', { parentId: 'b' })];
   const t = buildPhoneTree(rows);
   assert.deepEqual(reachable(t), ['a', 'b', 'c']);
-  assert.deepEqual(t.waiting.map((w) => w.id), ['a']);
 });
 
 test('sections: repo groups in order of first appearance; a worker lives under its coordinator, in the coordinator\'s section', () => {
@@ -155,12 +126,12 @@ test('property: random forests with dangling parents, cycles, duplicates and wai
         group: ['a', 'b', 'O'][rnd(3)],
       }));
     const t = buildPhoneTree(rows);
-    const all = [...t.waiting.map((w) => w), ...t.groups.flatMap((g) => g.roots.flatMap(function nodes(x): TreeRow[] { return [...(x.standIn ? [] : [x.row]), ...x.kids.flatMap(nodes)]; }))];
+    const all = t.groups.flatMap((g) => g.roots.flatMap(function nodes(x): TreeRow[] { return [x.row, ...x.kids.flatMap(nodes)]; }));
     assert.equal(all.length, rows.length, `round ${round}: every row exactly once (${rows.map((x) => `${x.id}<${x.parentId}${x.status === 'waiting' ? '!' : ''}`).join(' ')})`);
     assert.equal(new Set(all).size, rows.length, `round ${round}: no row twice`);
     const check = (x: PhoneTreeNode): { agents: number; running: number; unread: number } => {
       const sum = { agents: 0, running: 0, unread: 0 };
-      for (const k of x.kids) { const c = check(k); sum.agents += (k.standIn ? 0 : 1) + c.agents; sum.running += (!k.standIn && k.row.status === 'running' ? 1 : 0) + c.running; sum.unread += (!k.standIn && k.row.unread ? 1 : 0) + c.unread; assert.equal(k.depth, x.depth + 1); if (k.standIn) assert.ok(k.kids.length > 0 && k.row.status === 'waiting', 'a stand-in is a waiting row with something below it'); }
+      for (const k of x.kids) { const c = check(k); sum.agents += 1 + c.agents; sum.running += (k.row.status === 'running' ? 1 : 0) + c.running; sum.unread += (k.row.unread ? 1 : 0) + c.unread; assert.equal(k.depth, x.depth + 1); }
       assert.deepEqual([x.agents, x.running, x.unread], [sum.agents, sum.running, sum.unread], `round ${round}: counts of ${x.row.id}`);
       return sum;
     };
