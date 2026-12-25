@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { BrowserProfile, BrowserProfileResult } from '../../shared/types';
-import { BROWSER_PROFILE_NAME_MAX, PROFILE_AT_REST_WARNING } from '../../shared/browser-profile';
+import { BROWSER_PROFILE_NAME_MAX, EPHEMERAL_CHOICE, mainProfile, PROFILE_AT_REST_WARNING } from '../../shared/browser-profile';
 import { useStore } from '../store';
 import { dialog } from './Dialog';
 
@@ -9,20 +9,18 @@ interface Props {
   onClose: () => void;
 }
 
-/** Settings > Browser (#400, ADR 0010): create, rename and delete profils navigateur — named, persistent sign-ins a
- *  workspace's browser panel can carry (attached from the panel's URL bar). Navigation éphémère stays the default:
- *  nothing here changes a workspace. Every change goes through the human-only IPC and is applied at once. */
+/** Settings > Browser (#400, #1160, ADR 0019): the profil principal every workspace carries, and how many are in navigation
+ *  éphémère (chosen from the panel's URL bar; nothing here changes a workspace). Older profiles can be renamed or deleted.
+ *  Every change goes through the human-only IPC and is applied at once. */
 export function BrowserSettings({ onClose }: Props) {
   const [profiles, setProfiles] = useState<BrowserProfile[]>([]);
   const [loaded, setLoaded] = useState(false);
-  const [newName, setNewName] = useState('');
   const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // ALWAYS shown (review F1): cookies are not encrypted at rest on this build whatever the keyring says — no state to wait for (story 25: choose knowingly).
   const warning = PROFILE_AT_REST_WARNING;
   const workspaces = useStore((s) => s.workspaces);
-  const nameRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -53,20 +51,9 @@ export function BrowserSettings({ onClose }: Props) {
     return r.ok;
   };
 
-  const attachedTo = (id: string): number => workspaces.filter((w) => w.browserProfileId === id).length;
-
-  const create = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    try {
-      if (apply(await window.orchestra.browserProfileCreate(newName))) setNewName('');
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setBusy(false);
-      nameRef.current?.focus();
-    }
-  };
+  const principal = mainProfile(profiles);
+  const ephemeral = workspaces.filter((w) => w.browserProfileId === EPHEMERAL_CHOICE).length;
+  const count = (n: number): string => `${n} workspace${n === 1 ? '' : 's'}`;
 
   const commitRename = async () => {
     if (!editing) return;
@@ -82,14 +69,10 @@ export function BrowserSettings({ onClose }: Props) {
   };
 
   const remove = async (p: BrowserProfile) => {
-    const n = attachedTo(p.id);
     const ok = await dialog.confirm({
       title: `Delete “${p.name}”?`,
       message: 'Its stored cookies and sign-ins are erased and cannot be recovered.',
-      detail:
-        n === 0
-          ? 'No workspace uses it.'
-          : `${n} workspace${n === 1 ? '' : 's'} use${n === 1 ? 's' : ''} it: ${n === 1 ? 'it returns' : 'they return'} to ephemeral browsing and the open tabs reload signed out.`,
+      detail: 'No workspace uses it.',
       tone: 'danger',
       confirmLabel: 'Delete profile',
     });
@@ -115,25 +98,21 @@ export function BrowserSettings({ onClose }: Props) {
       <div className="modal sound-settings browser-settings" data-bp-settings role="dialog" aria-label="Browser profiles">
         <h2>Browser profiles</h2>
         <div className="sound-hint">
-          A profile is a named sign-in the browser panel keeps across restarts. Attach one to a workspace from the
-          panel’s URL bar; every tab of that workspace then uses it, and several workspaces can share one. Without a
-          profile a workspace browses ephemerally: nothing is kept. A profile also keeps session-only cookies (no expiry): each
-          is kept for 30 days after its last change. Only you can attach a profile — agents cannot.
+          Every workspace’s browser panel carries the “{principal?.name ?? 'Principal'}” profile: sign-ins kept across restarts
+          and shared by all of them. From the panel’s URL bar you can put one workspace in ephemeral browsing: signed out,
+          nothing kept. The profile also keeps session-only cookies (no expiry): each is kept for 30 days after its last
+          change. Only you can change this — agents cannot.
         </div>
         <div className="bp-body">
           {!loaded ? (
             <div className="bp-empty">Loading…</div>
-          ) : profiles.length === 0 ? (
-            <div className="bp-empty" data-bp-empty>
-              No profile yet — every workspace browses ephemerally.
-            </div>
           ) : (
             <ul className="bp-list" aria-label="Browser profiles">
               {profiles.map((p) => {
-                const n = attachedTo(p.id);
+                const isMain = p.id === principal?.id;
                 const isEditing = editing?.id === p.id;
                 return (
-                  <li key={p.id} className="bp-row" data-profile-id={p.id} data-profile-name={p.name}>
+                  <li key={p.id} className="bp-row" data-profile-id={p.id} data-profile-name={p.name} data-profile-main={isMain || undefined}>
                     {isEditing ? (
                       <input
                         className="accounts-input bp-name-input"
@@ -155,13 +134,13 @@ export function BrowserSettings({ onClose }: Props) {
                       <span className="bp-name">{p.name}</span>
                     )}
                     <span className="bp-meta">
-                      {n === 0 ? 'unused' : `${n} workspace${n === 1 ? '' : 's'}`}
+                      {isMain ? count(workspaces.length - ephemeral) : 'unused'}
                       <span className="bp-unencrypted" title={warning} data-profile-unencrypted>
                         {' '}
                         ⚠ not encrypted on disk
                       </span>
                     </span>
-                    {isEditing ? (
+                    {isMain ? null : isEditing ? (
                       <>
                         <button className="btn" disabled={busy} onClick={() => void commitRename()}>
                           Save
@@ -207,31 +186,15 @@ export function BrowserSettings({ onClose }: Props) {
             </ul>
           )}
 
-          <form className="bp-create" onSubmit={create}>
-            <div className="bp-warning" role="status" data-profile-warning="create">
-              <span className="bp-warning-icon" aria-hidden="true">
-                ⚠
-              </span>
-              <span>{warning}</span>
-            </div>
-            <div className="bp-create-row">
-              <input
-                ref={nameRef}
-                className="accounts-input"
-                value={newName}
-                placeholder="New profile name (e.g. Staging admin)"
-                maxLength={BROWSER_PROFILE_NAME_MAX * 2}
-                aria-label="New profile name"
-                onChange={(e) => {
-                  setNewName(e.target.value);
-                  setError(null);
-                }}
-              />
-              <button className="primary" type="submit" disabled={busy || !newName.trim()} data-bp-create>
-                Create profile
-              </button>
-            </div>
-          </form>
+          <div className="bp-empty" data-bp-ephemeral>
+            Ephemeral browsing: {count(ephemeral)}
+          </div>
+          <div className="bp-warning" role="status" data-profile-warning="at-rest">
+            <span className="bp-warning-icon" aria-hidden="true">
+              ⚠
+            </span>
+            <span>{warning}</span>
+          </div>
         </div>
         {error && (
           <div className="modal-error" role="alert" data-bp-error>

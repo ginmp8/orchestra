@@ -177,10 +177,9 @@ export interface Workspace {
   /** Fast mode asked for on this workspace's session (deck bar toggle); absent = off. The CLI ignores it on a model
    *  that has none, and bills it at a higher price — so only the human's toggle or the CLI verb sets it. */
   sdkFastMode?: boolean;
-  /** The profil navigateur attached to this workspace's browser panel (#400, ADR 0010): all its tabs use that profile's
-   *  persistent partition. Absent = navigation éphémère (the default). Set by the human-facing IPC
-   *  (`browserProfileAttach`), and at CREATION only by an agent spawn handing on the profile its spawner holds (#401); nothing attaches
-   *  one to an existing workspace but the human. A dangling id (profile deleted) reads as ephemeral. */
+  /** The human's recorded choice for this workspace's browser panel (#1160, ADR 0019): `EPHEMERAL_CHOICE` = navigation
+   *  éphémère; absent = the profil principal. Set only by the human-facing IPC (`browserProfileAttach`). Read it through
+   *  `effectiveProfileId`: any other id (attached before #1160) is the profil principal too. */
   browserProfileId?: BrowserProfileId;
   /** Last Claude Agent SDK session id for this workspace's structured session.
    *  Captured from the SDK stream and persisted so re-opening the structured view
@@ -2261,8 +2260,8 @@ export interface BrowserPanelState {
  *  embedded in its `persist:` partition name. `Workspace.browserProfileId` and a spawn's profile argument (#401) carry it. */
 export type BrowserProfileId = string;
 
-/** A profil navigateur: a named, persistent browser identity (cookies, storage, sign-ins) the human creates in
- *  Settings > Browser and attaches to a workspace on purpose. Stored in the app store, outliving any workspace. */
+/** A profil navigateur: a named, persistent browser identity (cookies, storage, sign-ins). The profil principal (the
+ *  oldest, #1160) is carried by every workspace not in navigation éphémère. Stored in the app store. */
 export interface BrowserProfile {
   id: BrowserProfileId;
   name: string;
@@ -2278,6 +2277,7 @@ export type BrowserProfileRefusal =
   | 'duplicate'
   | 'unknown-profile'
   | 'unknown-workspace'
+  | 'main-profile'
   | 'not-human'
   | 'storage'
   | 'failed';

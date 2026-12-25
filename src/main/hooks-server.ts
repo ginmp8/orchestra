@@ -302,9 +302,7 @@ export async function startHooksServer(): Promise<void> {
                   name: typeof msg.name === 'string' ? msg.name : undefined,
                   ...(typeof msg.spaceName === 'string' ? { spaceName: msg.spaceName } : {}),
                   ...(typeof msg.ticket === 'string' ? { ticket: msg.ticket } : {}),
-                  // #401: the profile REQUEST + the caller's session key; what the caller holds is read host-side (never sent).
-                  profile: typeof msg.profile === 'string' ? msg.profile : undefined,
-                  key: typeof msg.key === 'string' ? msg.key : undefined,
+                  profile: typeof msg.profile === 'string' ? msg.profile : undefined, // #401/#1160: answered, never applied
                   // #480: explicit account (absent → the caller's, resolved host-side by resolveChildAccount).
                   account: typeof msg.account === 'string' ? msg.account : undefined,
                 }),
