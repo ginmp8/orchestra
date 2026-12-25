@@ -8,9 +8,11 @@ export interface SlackBotSettings {
   slackUserId: string;
   /** Path of the registered repo a fresh demande starts in. */
   defaultRepo: string;
+  /** #1138: post a wait of « T'attend » in the owner's direct messages. Absent = off; a repo can be switched off (`RepoEntry.slackWaitMessages`). */
+  waitMessages?: boolean;
 }
 
-export const DEFAULT_SLACK_BOT_SETTINGS: SlackBotSettings = { enabled: false, slackUserId: '', defaultRepo: '' };
+export const DEFAULT_SLACK_BOT_SETTINGS: SlackBotSettings = { enabled: false, slackUserId: '', defaultRepo: '', waitMessages: false };
 
 export type SlackBotHealth = { state: 'off' } | { state: 'connected' } | { state: 'disconnected'; reason?: string };
 
@@ -29,6 +31,7 @@ export function normalizeSlackBotSettings(raw: Partial<SlackBotSettings> | undef
     enabled: r.enabled === true && SLACK_USER_ID_RE.test(slackUserId),
     slackUserId,
     defaultRepo: typeof r.defaultRepo === 'string' ? r.defaultRepo.trim() : '',
+    waitMessages: r.waitMessages === true,
   };
 }
 
