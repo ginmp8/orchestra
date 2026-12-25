@@ -29,7 +29,7 @@ import { busWakePending, noteDeliveryWait, orderUnread, wrapFleet } from './fano
 import { idleEvent, idleNote, idleNow, lastAnswerOf, outcomeEvent, owedAgent, renderReorder, startedAfter, wakeOutcome, withPreface } from './fanout-loop-idle.ts';
 import type { ContractPlanRequest } from './fanout-contract-point.ts';
 import { renderNominateOrder } from './fanout-nominate.ts';
-import { hostPauseGate } from './fanout-loop-pause.ts';
+import { hostPauseGate, resetAfterPause } from './fanout-loop-pause.ts';
 import { ownerCriteriaOf } from './fanout-contracts.ts';
 import { emptyClaimPoints, openPointBlocked, openPointHolds, openPointsOpen, pointReleases } from './fanout-open-point.ts';
 import { fileStatePort, stepEnd as runEnd, stepReconcile as runReconcile, type StatePort } from './fanout-relaunch.ts';
@@ -372,6 +372,8 @@ export async function stepStart(ctx: LoopCtx): Promise<void> {
   if (!need.length) return;
   if (deps.options.startCheck && !Object.values(s.tickets).some((t) => t.start)) await stepStartCheck(ctx);
   const r = await deps.fleet.start();
+  const refused = Object.fromEntries(r.failed.map((x) => [x.ticket, x.error])); // #1179
+  if (r.failed.length || s.loop.startRefused) ctx.update((y) => ({ ...y, loop: { ...y.loop, startRefused: r.failed.length ? refused : undefined } }));
   for (const x of r.started) ctx.did(`started ${x.ticket} (${x.ws})`, { kind: 'start', ticket: x.ticket, actor: x.ws, reason: 'first-start' });
   for (const x of r.respawned) {
     if (s.loop.orders[x.ticket]?.replacing) { ctx.update((y) => ({ ...y, loop: { ...y.loop, orders: { ...y.loop.orders, [x.ticket]: { ...y.loop.orders[x.ticket], replacing: undefined, n: 0 } } } })); ctx.did(`replaced the implementer of ${x.ticket} (${x.ws}) on its branch`, { kind: 'start', ticket: x.ticket, actor: x.ws, reason: 'respawn-after-release' }); continue; }
@@ -1113,11 +1115,29 @@ export function passSummaryOf(s: LoopState, live: (ws: string) => boolean): { li
     const t = s.tickets[id];
     const c = turnClassify(s, id, live);
     const open = t.dependsOn.filter((u) => !ticketMerged(s, u));
-    const who = ['upstream', 'connect-wait', 'connect', 'nomination'].includes(c.state) && open.length ? open.join(',') : (/(?:implementer|reviewer) (\S+)/.exec(c.turn)?.[1] ?? '').slice(0, 8);
-    return `${id} ${t.status}@${t.head ? t.head.slice(0, 8) : 'none'} waits ${c.state}${who ? ` ${who}` : ''}`;
+    const who = c.state === 'start' ? '' : ['upstream', 'connect-wait', 'connect', 'nomination'].includes(c.state) && open.length ? open.join(',') : (/(?:implementer|reviewer) (\S+)/.exec(c.turn)?.[1] ?? '').slice(0, 8);
+    const why = c.state === 'start' ? s.loop.startRefused?.[id] : undefined; // #1179
+    return `${id} ${t.status}@${t.head ? t.head.slice(0, 8) : 'none'} waits ${c.state}${who ? ` ${who}` : ''}${why ? ` — start refused: ${loopClip(why, 160)}` : ''}`;
   });
   const done = Object.keys(s.tickets).length - tickets.length;
   return { line: `${tickets.length ? tickets.join(' · ') : '(no active ticket)'}${done > 0 ? ` · ${done} merged or parked` : ''}`, tickets };
+}
+
+/** #1179 — a member taken back is idle and its turn is gone: give it one, and restart its clocks (the time the run was dead is not its silence — the ladder would replace it, on a fresh worktree). */
+async function resumeTaken(deps: LoopDeps, taken: string[]): Promise<void> {
+  try { if (await deps.fleet.runPause?.()) return; } catch { return; } // a paused run wakes nobody
+  const cur = updateLoopState(deps.home, deps.run, (c) => {
+    const s = resetAfterPause(c!, deps.now());
+    const mine = (id: string): boolean => taken.includes(s.tickets[id]?.implementer ?? '') || taken.includes(s.tickets[id]?.review?.reviewer?.id ?? '');
+    return withLoop(s, { ...s.loop, ladder: Object.fromEntries(Object.entries(s.loop.ladder ?? {}).filter(([id]) => !mine(id))) });
+  });
+  for (const ws of taken) {
+    const ticket = activeTickets(cur).find((id) => cur.tickets[id].implementer === ws || cur.tickets[id].review?.reviewer?.id === ws);
+    let failed = '';
+    try { await deps.fleet.wake(ws, 'RESUME — this run had stopped and is running again. Your worktree is as you left it, uncommitted changes included. Go on with your task; if nothing is left to do, end your turn.'); }
+    catch (e) { failed = e instanceof Error ? e.message : String(e); }
+    try { appendEvent(eventsFile(deps.home, deps.run), { kind: 'wake', ...(ticket ? { ticket } : {}), actor: ws, reason: failed ? `resume-failed: ${failed}` : 'taken-back', ts: deps.now(), pass: 0, step: 'start' }, true); } catch { /* the journal is evidence, not a gate */ }
+  }
 }
 
 export async function runLoop(deps0: LoopDeps): Promise<LoopResult> {
@@ -1160,9 +1180,17 @@ export async function runLoop(deps0: LoopDeps): Promise<LoopResult> {
     return { exit: exit === 0 ? reportExit(report) === 1 ? 1 : 0 : exit, report, passes, ...(reason ? { reason } : {}) };
   };
   clearEndNotice(deps.home, deps.run); // #1014: a run that starts again has a new end to tell
-  if (readLoopState(deps.home, deps.run)?.loop.ended) { // #788: a run led again (after a pause / a park): its members are new, the run is open again
-    try { await deps.fleet.beginRun?.(); } catch (e) { deps.log(`could not reopen the run on the host: ${e instanceof Error ? e.message : String(e)}`); }
-    updateLoopState(deps.home, deps.run, (cur) => { const { ended: _e, ...rest } = cur!.loop; return withLoop(cur!, rest); });
+  { // #788 / #1179: a run led again. A crash leaves no `ended` mark (and may leave no state): the host is always asked to reopen (a no-op on an open run) and to take back the members of the unfinished tickets that are not live
+    const prior = readLoopState(deps.home, deps.run);
+    const back = !prior ? [] : activeTickets(prior).flatMap((id) => {
+      const t = prior.tickets[id];
+      return [prior.loop.orders[id]?.replacing ? null : t.implementer, t.review?.reviewer?.id].filter((ws): ws is string => !!ws && !deps.fleet.live(ws));
+    });
+    try { await deps.fleet.beginRun?.(back); } catch (e) { deps.log(`could not reopen the run on the host: ${e instanceof Error ? e.message : String(e)}`); }
+    const taken = back.filter((ws) => deps.fleet.live(ws));
+    if (back.length) deps.log(`run led again: ${taken.length}/${back.length} released member(s) taken back${taken.length ? `: ${taken.join(', ')}` : ''}`);
+    if (taken.length) await resumeTaken(deps, taken);
+    if (prior?.loop.ended) updateLoopState(deps.home, deps.run, (cur) => { const { ended: _e, ...rest } = cur!.loop; return withLoop(cur!, rest); });
   }
   const beat = (): void => { try { writeBeat(deps.home, deps.run, deps.now()); } catch { /* the beat is the host's evidence, not a gate */ } };
   /** #823 — why the NEXT pass starts: the first one, the poll deadline, or what the signal saw (`mail #N`, `2 records of a member`), with when it landed (the audit's mail → pass delay) */

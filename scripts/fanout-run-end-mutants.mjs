@@ -20,7 +20,7 @@ export const MUTANTS = [
   // R1 — whatever the exit, every member is stopped and the run is marked ended
   ['M01-exit-releases-nobody', LP, [["await endMembers(exit, reason ?? (exit === 0 ? 'all-settled' : 'exit'));", "void endMembers;"]]],
   ['M02-a-crash-releases-nobody', LP, [["if (!(e instanceof LoopKilled)) await endMembers(1, `crashed:", "if (false as boolean) await endMembers(1, `crashed:"]]],
-  ['M03-a-rerun-never-reopens-the-run', LP, [["try { await deps.fleet.beginRun?.(); }", "try { void 0; }"]]],
+  ['M03-a-rerun-never-reopens-the-run', LP, [["try { await deps.fleet.beginRun?.(back); }", "try { void back; }"]]],
   ['M04-ended-mark-never-kept', LP, [["withLoop(cur!, { ...cur!.loop, ended: { at, exit, members:", "withLoop(cur!, { ...cur!.loop, endedX: { at, exit, members:"]]],
   ['M05-ended-mark-kept-on-the-next-run', LP, [["updateLoopState(deps.home, deps.run, (cur) => { const { ended: _e, ...rest } = cur!.loop; return withLoop(cur!, rest); });", "void 0;"]]],
   ['M06-journal-says-nothing-left', LP, [["released: members.filter((m) => m.archived).map((m) => m.ws), left, ts: at", "released: members.map((m) => m.ws), left: [], ts: at"]]],
