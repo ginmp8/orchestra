@@ -18,6 +18,7 @@ const POLL_MS = 2000;
  */
 export function SlackBotSettings({ onClose }: Props) {
   const repos = useStore((s) => s.repos);
+  const refreshRepos = useStore((s) => s.refreshRepos);
   const [view, setView] = useState<SlackBotSettingsView | null>(null);
   const [userId, setUserId] = useState<string | null>(null);
   const [botToken, setBotToken] = useState('');
@@ -50,6 +51,15 @@ export function SlackBotSettings({ onClose }: Props) {
       setView(res.view);
       setError(res.ok ? null : res.error);
       if (res.ok) setUserId(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+  const applyRepo = async (repoPath: string, on: boolean): Promise<void> => {
+    try {
+      await window.orchestra.setRepoSlackWaitMessages(repoPath, on);
+      setError(null);
+      await refreshRepos();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -176,6 +186,25 @@ export function SlackBotSettings({ onClose }: Props) {
             </span>
           </span>
         </label>
+
+        <label className="mg-toggle">
+          <input type="checkbox" data-sb-wait-messages checked={s?.waitMessages ?? false} disabled={!s} onChange={(e) => void apply({ waitMessages: e.target.checked })} />
+          <span>
+            <span className="field-label">Message me when an agent waits for me</span>
+            <span className="field-hint">A wait of « T'attend » arrives in your direct messages with the bot; reply in its thread. Off by default.</span>
+          </span>
+        </label>
+        {s?.waitMessages && repos.length > 0 && (
+          <div className="sb-wait-repos" data-sb-wait-repos>
+            <span className="field-hint">For these repos — untick one to keep its work out of Slack.</span>
+            {repos.map((r) => (
+              <label className="mg-toggle" key={r.path}>
+                <input type="checkbox" data-sb-wait-repo={r.name} checked={r.slackWaitMessages !== false} onChange={(e) => void applyRepo(r.path, e.target.checked)} />
+                <span className="sb-wait-repo-name">{r.name}</span>
+              </label>
+            ))}
+          </div>
+        )}
 
         {error && (
           <div className="mg-error" role="alert" data-sb-error>

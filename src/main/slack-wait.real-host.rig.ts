@@ -1,0 +1,492 @@
+// #1138 — a wait of « T'attend » told in Slack and answered there. The whole flow, wired as the product wires it: the REAL wait store → the REAL
+// host (`startSlackBotHost`) → the REAL Slack process against a FAKE Slack → the REAL session queue, where only the SDK's `query` is replaced; the
+// switches through the REAL CLI → hooks socket → host handlers. The daemon restart is a SECOND process on the same home (RIG_ROLE=daemon).
+// Run by slack-wait-criteria.test.ts under scripts/.r2-register.mjs. All names, ids and messages are invented (public repo).
+
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const HERE = fileURLToPath(import.meta.url);
+const ROOT = path.resolve(path.dirname(HERE), '..', '..');
+/** The restarted daemon: same home, same fake Slack, no tests; it prints what its agents receive. */
+const DAEMON = process.env.RIG_ROLE === 'daemon';
+const root = DAEMON ? process.env.HOME! : fs.mkdtempSync(path.join(os.tmpdir(), 'slack-wait-'));
+if (!DAEMON) {
+  for (const k of Object.keys(process.env)) if (k.startsWith('ORCHESTRA_')) delete process.env[k];
+  process.env.ORCHESTRA_HOME = path.join(root, '.orchestra');
+  process.env.HOME = root;
+  process.env.XDG_RUNTIME_DIR = root; // the hooks socket stays in the scratch dir
+  process.env.DOCKER_HOST = 'unix:///nonexistent-docker.sock';
+  fs.mkdirSync(process.env.ORCHESTRA_HOME, { recursive: true });
+}
+
+const TOKENS = { bot: 'xoxb-1111-fake-bot-token-AAAA', app: 'xapp-1-fake-app-token-BBBB' };
+const { startFakeSlack } = await import('../slack-bot/fake-slack.ts');
+const fake = DAEMON ? null! : await startFakeSlack(TOKENS);
+if (!DAEMON) process.env.ORCHESTRA_SLACK_API_BASE = fake.apiBase;
+
+const { initPlatform } = await import('./platform/index.ts');
+initPlatform({
+  kind: 'headless-slack-wait-test', broadcast: () => {}, broadcastPtyData: () => true, canBroadcast: () => false, isFocused: () => false, notify: () => {},
+  openExternal: () => {}, showItemInFolder: () => {}, openPath: () => {}, openAccountLoginUrl: () => {}, closeAccountLogin: () => {},
+  getUserDataDir: () => root, getLogsDir: () => `${root}/logs`, getAppVersion: () => '0.0.0-test', getAppMetrics: () => [],
+  isEncryptionAvailable: () => true, encryptString: (s: string) => Buffer.from(s, 'utf8'), decryptString: (b: Buffer) => b.toString('utf8'),
+} as never);
+const { store } = await import('./store.ts');
+await (store as unknown as { load?: () => Promise<void> }).load?.();
+const sdk = await import('./agent-sdk.ts');
+const host = await import('./slack-host.ts');
+const hooks = await import('./hooks-server.ts');
+const waits = await import('./human-waits.ts');
+const { setSlackToken } = await import('./secrets.ts');
+const { registerSessionKey } = await import('./session-identity-host.ts');
+const { recordFilLie, filLieKey } = await import('./slack-fil-lie.ts');
+
+const OWNER = 'U0OWNER01';
+const ALICE = 'U0ALICE01';
+const DM = 'D0OWNER01';
+const CHAN = 'C0CHANNEL1';
+const TEAM = 'T0TEAM';
+const PHONE = { tailnetHost: 'box.tail0000.ts.net', servePort: 8443 };
+
+// ---------- the fake SDK: the CLI side of a session ----------
+
+interface Turn { ws: string; text: string }
+const turns: Turn[] = [];
+const holding = new Set<string>();
+const running = new Map<string, () => void>();
+/** What the agent's next finished turn says. */
+const says = new Map<string, string>();
+const cwdToWs = new Map<string, string>();
+for (const w of store.workspaces) cwdToWs.set(w.worktreePath, w.id);
+
+sdk.__setQueryFactoryForTests((({ prompt, options }: { prompt: AsyncIterable<{ message?: { content?: unknown } }>; options?: { cwd?: string } }) => {
+  const ws = cwdToWs.get(options?.cwd ?? '') ?? '?';
+  const out: unknown[] = [];
+  let notify: (() => void) | null = null;
+  const push = (m: unknown): void => { out.push(m); notify?.(); notify = null; };
+  let closed = false;
+  const result = (): void => push({ type: 'result', subtype: 'success', session_id: `s-${ws}`, is_error: false, num_turns: 1, duration_ms: 1, total_cost_usd: 0, result: says.get(ws) ?? `done for ${ws}` });
+  push({ type: 'system', subtype: 'init', session_id: `s-${ws}`, tools: [], slash_commands: [] });
+  void (async () => {
+    for await (const m of prompt) {
+      const content = m.message?.content;
+      const turn = { ws, text: typeof content === 'string' ? content : JSON.stringify(content) };
+      turns.push(turn);
+      if (DAEMON) process.stdout.write(`RIG ${JSON.stringify({ turn })}\n`);
+      if (holding.has(ws)) running.set(ws, result);
+      else setTimeout(result, 20);
+    }
+  })().catch(() => {});
+  return {
+    async *[Symbol.asyncIterator]() {
+      while (!closed) {
+        while (out.length) yield out.shift();
+        await new Promise<void>((r) => { notify = r; });
+      }
+    },
+    close: () => { closed = true; notify?.(); },
+    interrupt: async () => {},
+    request: async () => ({ subtype: 'success' }),
+    setModel: async () => {}, setPermissionMode: async () => {}, applyFlagSettings: async () => {},
+    mcpServerStatus: async () => [], supportedCommands: async () => [], supportedModels: async () => [],
+    getContextUsage: async () => { await new Promise(() => {}); },
+  };
+}) as never);
+
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+const until = async (pred: () => boolean, what: string, ms = 20_000): Promise<void> => {
+  const end = Date.now() + ms;
+  while (!pred()) {
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await sleep(25);
+  }
+};
+const connectedNow = (): boolean => host.slackBotView().health.state === 'connected';
+
+async function startHost(): Promise<void> {
+  await hooks.startHooksServer();
+  host.setSlackBotScriptForTest(path.join(ROOT, 'src/slack-bot/index.ts'), ['--experimental-strip-types', '--disable-warning=ExperimentalWarning']);
+  host.startSlackBotHost();
+}
+
+if (DAEMON) {
+  await startHost();
+  await until(connectedNow, 'the restarted daemon to connect', 30_000);
+  process.stdout.write(`RIG ${JSON.stringify({ ready: true })}\n`);
+  process.stdin.resume();
+  process.stdin.on('end', () => {
+    host.stopSlackBotHost();
+    hooks.stopHooksServer();
+    process.exit(0);
+  });
+} else {
+  // ---------- the world ----------
+
+  interface Ws { id: string; key: string; name: string }
+  let n = 0;
+  const repoDir = (name: string): string => path.join(root, 'repos', name);
+  const addRepo = async (name: string): Promise<string> => {
+    fs.mkdirSync(repoDir(name), { recursive: true });
+    await store.addRepo({ path: repoDir(name), name, defaultBranch: 'main' });
+    return repoDir(name);
+  };
+  /** A live top-level workspace with a session key; its first turn is running (held) until `finish`. */
+  async function workspace(name: string, extra: { repoPath?: string; slackFilLie?: boolean } = {}): Promise<Ws> {
+    const id = `ws-w-${++n}`;
+    const dir = path.join(root, 'trees', id);
+    fs.mkdirSync(dir, { recursive: true });
+    cwdToWs.set(dir, id);
+    await store.upsertWorkspace({ id, name: id, branch: id, spaceName: name, kind: 'scratch', repoPath: extra.repoPath ?? '', worktreePath: dir, status: 'idle', createdAt: Date.now(), hasInput: false, ...(extra.slackFilLie ? { slackFilLie: true } : {}) } as never);
+    const key = `key-${id}`;
+    registerSessionKey(id, key);
+    holding.add(id);
+    await sdk.sdkSend(id, 'start working', undefined, undefined, undefined, false, false, 'human');
+    await until(() => running.has(id), `the turn of ${id}`);
+    return { id, key, name };
+  }
+  const finish = (id: string): void => { const r = running.get(id); running.delete(id); r?.(); };
+  const turnsOf = (ws: Ws): Turn[] => turns.filter((t) => t.ws === ws.id);
+
+  const MESSAGE = 'I drafted the monthly summary.\nShall I publish it? Reply SEND OK.';
+  /** The turn ends on `message`, then the wait it leaves is opened — what the judge does (#1135). */
+  async function endsWaiting(ws: Ws, line: string, o: { message?: string; sure?: boolean } = {}) {
+    says.set(ws.id, o.message ?? MESSAGE);
+    holding.delete(ws.id);
+    if (running.has(ws.id)) finish(ws.id);
+    else await sdk.sdkSend(ws.id, 'go on', undefined, undefined, undefined, false, false, 'auto' as never);
+    await until(() => !sdk.sdkRunningTurn(ws.id), 'the turn to end');
+    await sleep(100);
+    return waits.openHumanWait({ workspaceId: ws.id, kind: 'words', line, sure: o.sure !== false });
+  }
+  const isOpen = (ws: Ws): boolean => waits.listHumanWaits().some((w) => w.workspaceId === ws.id);
+
+  const waitPosts = (ws: Ws): ReturnType<typeof fake.posts> => fake.posts().filter((p) => p.text.startsWith(`*${ws.name}* — `));
+  async function waitPost(ws: Ws, nth = 1): Promise<{ channel: string; thread_ts?: string; text: string; ts: string }> {
+    await until(() => waitPosts(ws).filter((p) => p.ts).length >= nth, `the message of ${ws.name}`);
+    await sleep(200); // main records the thread when the process answers
+    return waitPosts(ws).filter((p) => p.ts)[nth - 1];
+  }
+  let msgN = 0;
+  const nextTs = (): string => `1900000${String(++msgN).padStart(3, '0')}.000100`;
+  const replies = (rootPost: { ts: string }, text: string, user = OWNER): Promise<void> => fake.deliver(fake.dm({ user, channel: DM, text, ts: nextTs(), threadTs: rootPost.ts }));
+  const notesIn = (rootPost: { ts: string }): string[] => fake.posts().filter((p) => p.thread_ts === rootPost.ts).map((p) => p.text);
+  const marks = (rootPost: { ts: string }): string[] => fake.calls.filter((c) => c.method === 'chat.update' && c.body.ts === rootPost.ts).map((c) => String(c.body.text));
+  const postedAll = (): number => fake.calls.filter((c) => c.method === 'chat.postMessage').length;
+
+  const cli = (argv: string[]): Promise<{ code: number; out: string; err: string }> =>
+    new Promise((resolve) => {
+      const child = spawn(process.execPath, ['--experimental-strip-types', '--no-warnings', '--import', './scripts/.r2-register.mjs', '--input-type=module', '-e', "const { runCli } = await import('./src/cli/index.ts'); await runCli(process.argv.slice(1));", '--', ...argv], {
+        cwd: ROOT,
+        env: { PATH: process.env.PATH, HOME: root, ORCHESTRA_HOME: process.env.ORCHESTRA_HOME, XDG_RUNTIME_DIR: root, ORCHESTRA_SOCK: hooks.getHookSocketPath()!, ORCHESTRA_NO_AUTOSTART: '1' },
+      });
+      let out = '';
+      let err = '';
+      child.stdout.on('data', (d) => { out += d; });
+      child.stderr.on('data', (d) => { err += d; });
+      child.on('close', (code) => resolve({ code: code ?? -1, out, err }));
+    });
+  const cliOk = async (...argv: string[]): Promise<string> => {
+    const r = await cli(argv);
+    assert.equal(r.code, 0, `orchestra ${argv.join(' ')}: ${r.err || r.out}`);
+    return r.out;
+  };
+
+  before(async () => {
+    await store.setSlackBotSettings({ enabled: true, slackUserId: OWNER, defaultRepo: '' });
+    await store.setAccesMobileSettings({ ...store.getAccesMobileSettings(), ...PHONE });
+    await setSlackToken('bot', TOKENS.bot);
+    await setSlackToken('app', TOKENS.app);
+    fake.setUsers([{ id: OWNER, name: 'olive' }, { id: ALICE, name: 'alice.martin', profile: { display_name: 'Alice' } }]);
+    fake.setIms([{ id: DM, user: OWNER }]);
+    await startHost();
+    await until(() => fake.connections() === 1 && connectedNow(), 'the Slack process to connect', 30_000);
+  });
+
+  after(async () => {
+    host.stopSlackBotHost();
+    hooks.stopHooksServer();
+    await fake.close().catch(() => {});
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  test('1. off by default: a sure wait posts nothing until the switch is turned on through the CLI', async () => {
+    assert.match(await cliOk('settings', 'get', 'slack.wait-messages'), /false/);
+    const ws = await workspace('Export comptable');
+    await endsWaiting(ws, 'Valider l’envoi du récapitulatif');
+    await sleep(800);
+    assert.equal(postedAll(), 0, 'nothing is posted while the messages are off');
+    await cliOk('settings', 'set', 'slack.wait-messages', 'true');
+    const p = await waitPost(ws);
+    assert.equal(p.channel, OWNER, 'the owner’s direct message with the bot');
+    assert.equal(p.thread_ts, undefined, 'its own thread');
+    await waits.settleHumanWait(waits.listHumanWaits().find((w) => w.workspaceId === ws.id)!.id, 'dismissed');
+  });
+
+  test('2. a sure wait posts ONE message with the five parts; an unsure one posts nothing', async () => {
+    const ws = await workspace('Relance mensuelle');
+    const unsure = await workspace('Peut-être');
+    await endsWaiting(unsure, 'Confirmer le format', { sure: false });
+    const wait = await endsWaiting(ws, 'Valider la relance des clients', { message: 'I drafted the reminder.\n**Shall I send it?** Reply SEND OK.' });
+    const p = await waitPost(ws);
+    await waits.openHumanWait({ workspaceId: ws.id, kind: 'words', line: wait.line, sure: true }); // judged again: still the same wait
+    await sleep(800);
+    assert.equal(waitPosts(ws).length, 1, 'one message');
+    assert.match(p.text, /^\*Relance mensuelle\* — /, 'the workspace');
+    assert.match(p.text, /Valider la relance des clients/, 'what is expected');
+    assert.match(p.text, /\*Shall I send it\?\* Reply SEND OK\./, 'the end of the agent’s message');
+    assert.ok(p.text.includes(`<https://${PHONE.tailnetHost}:${PHONE.servePort}/#w=${ws.id}|Ouvrir dans Orchestra>`), `the link: ${p.text}`);
+    assert.match(p.text, /Réponds dans ce fil/);
+    assert.equal(waitPosts(unsure).length, 0, 'the unsure one posts nothing');
+    assert.ok(isOpen(unsure), 'and stays listed');
+    // Judged again, sure this time: it is posted then.
+    await waits.openHumanWait({ workspaceId: unsure.id, kind: 'words', line: 'Confirmer le format', sure: true });
+    await waitPost(unsure);
+  });
+
+  test('3. the owner’s reply in the thread reaches that agent, ends the wait and starts no workspace; another agent gets nothing', async () => {
+    const a = await workspace('Agent alpha');
+    const b = await workspace('Agent beta');
+    await endsWaiting(a, 'Choisir la variante A ou B');
+    await endsWaiting(b, 'Donner accès au dossier');
+    const pa = await waitPost(a);
+    const pb = await waitPost(b);
+    assert.notEqual(pa.ts, pb.ts);
+    const count = store.workspaces.length;
+    const [beforeA, beforeB] = [turnsOf(a).length, turnsOf(b).length];
+    await replies(pb, 'the access is given');
+    await until(() => turnsOf(b).some((t) => t.text.includes('the access is given')), 'the reply at beta');
+    await until(() => !isOpen(b), 'beta’s wait ended');
+    await sleep(400);
+    assert.equal(turnsOf(a).length, beforeA, 'the reply reached no other agent');
+    assert.equal(turnsOf(b).length, beforeB + 1, 'one turn');
+    assert.ok(isOpen(a), 'alpha still waits');
+    assert.equal(store.workspaces.length, count, 'no workspace started');
+    assert.equal(marks(pb).length, 0, 'answered in Slack: no « Répondu dans Orchestra »');
+    await until(() => fake.posts().some((p) => p.channel === DM && p.thread_ts === pb.ts && p.text.includes('Shall I publish it?')), 'the agent’s answer in that thread');
+  });
+
+  test('4. a wait answered or settled in Orchestra marks its message', async () => {
+    const answered = await workspace('Answered at the desk');
+    const dismissed = await workspace('Nothing to do');
+    await endsWaiting(answered, 'Confirmer la date');
+    await endsWaiting(dismissed, 'Relire la note');
+    const pa = await waitPost(answered);
+    const pd = await waitPost(dismissed);
+    for (const [ws, how] of [[answered, 'answered'], [dismissed, 'dismissed']] as const) await waits.settleHumanWait(waits.listHumanWaits().find((w) => w.workspaceId === ws.id)!.id, how);
+    await until(() => marks(pa).length > 0 && marks(pd).length > 0, 'both messages marked');
+    await sleep(300);
+    for (const p of [pa, pd]) {
+      assert.equal(marks(p).length, 1, 'marked once');
+      assert.ok(marks(p)[0].startsWith(p.text), 'the wait stays readable');
+      assert.match(marks(p)[0], /Répondu dans Orchestra/);
+    }
+  });
+
+  test('5. in a settled thread a bare approval is not passed on and gets a note; any other text reaches the agent', async () => {
+    const ws = await workspace('Settled thread');
+    await endsWaiting(ws, 'Valider le brouillon');
+    const old = await waitPost(ws);
+    await waits.settleHumanWait(waits.listHumanWaits().find((w) => w.workspaceId === ws.id)!.id, 'answered');
+    // The agent now waits for something else: a late « ok » on the old thread must not approve it.
+    await endsWaiting(ws, 'Supprimer les anciennes données');
+    const second = await waitPost(ws, 2);
+    const before = turnsOf(ws).length;
+    let notes = 0;
+    for (const word of ['ok', 'oui', 'go', 'send ok', 'Vas-y !', '👍']) {
+      await replies(old, word);
+      notes += 1;
+      await until(() => notesIn(old).filter((t) => /déjà réglée/.test(t)).length === notes, `the note for « ${word} »`);
+    }
+    await sleep(400);
+    assert.equal(turnsOf(ws).length, before, 'nothing reached the agent');
+    assert.ok(isOpen(ws), 'the new wait is untouched');
+    assert.equal(marks(second).length, 0);
+    await replies(old, 'ok, but rename the file first');
+    await until(() => turnsOf(ws).some((t) => t.text.includes('ok, but rename the file first')), 'any other text reaches the agent');
+
+    // A thread settled by the Slack answer itself: the second « ok » is not passed on either.
+    const twice = await workspace('Twice ok');
+    await endsWaiting(twice, 'Publier la page');
+    const p = await waitPost(twice);
+    const start = turnsOf(twice).length;
+    await replies(p, 'ok');
+    await until(() => turnsOf(twice).length === start + 1, 'the first « ok » is the answer');
+    await replies(p, 'ok');
+    await until(() => notesIn(p).some((t) => /déjà réglée/.test(t)), 'the note');
+    await sleep(400);
+    assert.equal(turnsOf(twice).length, start + 1, 'approved once');
+  });
+
+  test('6. an agent started from Slack gets no second message', async () => {
+    const born = await workspace('Born from Slack', { slackFilLie: true });
+    const linked = await workspace('Linked thread');
+    recordFilLie(filLieKey({ team: TEAM, channel: CHAN, threadTs: '1700000500.000100' }), linked.id);
+    const from = postedAll();
+    await endsWaiting(born, 'Choisir un titre');
+    await endsWaiting(linked, 'Choisir une image');
+    await sleep(900);
+    assert.equal(waitPosts(born).length + waitPosts(linked).length, 0);
+    assert.deepEqual(fake.calls.filter((c) => c.method === 'chat.postMessage').slice(from).filter((c) => c.body.channel === OWNER), [], 'nothing in the direct messages');
+    assert.ok(isOpen(born) && isOpen(linked), 'both stay listed');
+  });
+
+  test('7. a post Slack refuses is tried again; the wait stays listed', async () => {
+    const ws = await workspace('Refused once');
+    fake.failNext('chat.postMessage', 'internal_error');
+    await endsWaiting(ws, 'Signer le document');
+    await until(() => waitPosts(ws).length >= 1, 'the first try');
+    assert.ok(isOpen(ws), 'listed while Slack refuses');
+    await until(() => waitPosts(ws).some((p) => p.ts), 'posted again');
+    assert.equal(waitPosts(ws).length, 2, 'one refused, one taken');
+    assert.ok(isOpen(ws));
+  });
+
+  test('8. a repo switched off never posts; the switches are set through the CLI and the app’s handlers', async () => {
+    const quiet = await addRepo('private-notes');
+    const work = await addRepo('work-tool');
+    await cliOk('repo', 'slack-wait-messages', quiet, 'false');
+    const kept = await workspace('Personal thing', { repoPath: quiet });
+    const sent = await workspace('Work thing', { repoPath: work });
+    await endsWaiting(kept, 'Choisir une date');
+    await endsWaiting(sent, 'Choisir une salle');
+    await waitPost(sent);
+    await sleep(800);
+    assert.equal(waitPosts(kept).length, 0, 'the repo switched off never posts');
+    assert.ok(isOpen(kept), 'its wait stays listed');
+    // The app's switches are the same host handlers (`window.orchestra.setRepoSlackWaitMessages` / `setSlackBot`).
+    const { apiHandlers } = await import('./api-handlers.ts');
+    await apiHandlers.setSlackBot({ waitMessages: false });
+    await apiHandlers.setRepoSlackWaitMessages(quiet, true);
+    await sleep(600);
+    assert.equal(waitPosts(kept).length, 0, 'off for everything wins');
+    await apiHandlers.setSlackBot({ waitMessages: true });
+    await waitPost(kept);
+  });
+
+  test('9. after a Slack-process restart a thread still belongs to its agent and nothing is posted twice', async () => {
+    const ws = await workspace('Survives the process');
+    const down = await workspace('Settled while down');
+    await endsWaiting(ws, 'Valider le plan');
+    await endsWaiting(down, 'Valider le devis');
+    const p = await waitPost(ws);
+    const d = await waitPost(down);
+    host.stopSlackBotHost();
+    await until(() => fake.connections() === 0, 'the process gone');
+    await waits.settleHumanWait(waits.listHumanWaits().find((w) => w.workspaceId === down.id)!.id, 'answered');
+    host.startSlackBotHost();
+    await until(() => fake.connections() === 1 && connectedNow(), 'connected again', 30_000);
+    await until(() => marks(d).length > 0, 'the wait ended meanwhile is marked');
+    await sleep(900);
+    assert.equal(waitPosts(ws).length, 1, 'not posted twice');
+    assert.equal(marks(p).length, 0);
+    await replies(p, 'the plan is fine, start');
+    await until(() => turnsOf(ws).some((t) => t.text.includes('the plan is fine, start')), 'the reply at its agent');
+  });
+
+  test('12. a request that changed is said in the same thread; a bare approval written before it approves nothing', async () => {
+    const ws = await workspace('Changed request');
+    await endsWaiting(ws, 'Valider l’envoi du rapport');
+    const p = await waitPost(ws);
+    const before = turnsOf(ws).length;
+    const inThread = (): string[] => notesIn(p).filter((t) => /La demande a changé : /.test(t));
+    const refused = (): number => notesIn(p).filter((t) => /a changé depuis ce message/.test(t)).length;
+    // Judged again with another request, the same wait: Slack refuses the first try of the update, the « ok » finds the old message.
+    fake.failNext('chat.postMessage', 'internal_error');
+    await endsWaiting(ws, 'Supprimer les anciennes données', { message: 'Shall I also delete the old data?' });
+    await until(() => inThread().length >= 1, 'the refused update');
+    await replies(p, 'ok');
+    await until(() => refused() === 1, 'the early « ok » is refused');
+    await until(() => fake.posts().some((x) => x.thread_ts === p.ts && x.ts && /La demande a changé/.test(x.text)), 'the update posted again');
+    await sleep(300);
+    const update = fake.posts().filter((x) => x.thread_ts === p.ts && x.ts && /La demande a changé/.test(x.text));
+    assert.equal(update.length, 1, 'said once, in the same thread');
+    assert.match(update[0].text, /Supprimer les anciennes données/);
+    assert.match(update[0].text, /Shall I also delete the old data\?/);
+    assert.equal(waitPosts(ws).length, 1, 'no second thread');
+    // Written before the update, delivered after it: still approves nothing.
+    await fake.deliver(fake.dm({ user: OWNER, channel: DM, text: 'go', ts: `${p.ts.split('.')[0]}.000101`, threadTs: p.ts }));
+    await until(() => refused() === 2, 'the older « go » is refused');
+    await sleep(300);
+    assert.equal(turnsOf(ws).length, before + 1, 'only the turn that asked again ran');
+    assert.ok(isOpen(ws));
+    // Judged again, unsure: nothing is posted, and « ok » still does not approve what the thread never said.
+    await waits.openHumanWait({ workspaceId: ws.id, kind: 'words', line: 'Archiver le dossier', sure: false });
+    await replies(p, 'ok');
+    await until(() => refused() === 3, 'the « ok » for an unsaid request is refused');
+    await waits.openHumanWait({ workspaceId: ws.id, kind: 'words', line: 'Supprimer les anciennes données', sure: true });
+    await replies(p, 'ok');
+    await until(() => turnsOf(ws).length === before + 2 && !isOpen(ws), 'the « ok » written after the update is the answer');
+    assert.equal(marks(p).length, 0);
+  });
+
+  test('10. after a daemon restart a thread still belongs to its agent and nothing is posted twice', async () => {
+    const ws = await workspace('Survives the daemon');
+    const other = await workspace('The other one');
+    await endsWaiting(ws, 'Choisir le fournisseur');
+    await endsWaiting(other, 'Choisir la couleur');
+    const p = await waitPost(ws);
+    await waitPost(other);
+    host.stopSlackBotHost();
+    hooks.stopHooksServer();
+    await until(() => fake.connections() === 0, 'the old daemon’s process gone');
+    const posts = postedAll();
+
+    const got: Turn[] = [];
+    let ready = false;
+    const daemon: ChildProcess = spawn(process.execPath, ['--experimental-strip-types', '--no-warnings', '--import', './scripts/.r2-register.mjs', HERE], {
+      cwd: ROOT,
+      env: { ...process.env, RIG_ROLE: 'daemon', NODE_TEST_CONTEXT: undefined },
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    let buffer = '';
+    let err = '';
+    daemon.stderr!.on('data', (c) => { err += c; });
+    daemon.stdout!.on('data', (c) => {
+      buffer += c;
+      const lines = buffer.split('\n');
+      buffer = lines.pop()!;
+      for (const line of lines) {
+        const at = line.indexOf('RIG ');
+        if (at < 0) continue;
+        const msg = JSON.parse(line.slice(at + 4)) as { ready?: true; turn?: Turn };
+        if (msg.ready) ready = true;
+        if (msg.turn) got.push(msg.turn);
+      }
+    });
+    try {
+      await until(() => ready && fake.connections() === 1, `the restarted daemon\n${err.slice(-2000)}`, 40_000);
+      await sleep(1200);
+      assert.equal(postedAll(), posts, 'no wait is posted twice');
+      await replies(p, 'take the second supplier');
+      await until(() => got.some((t) => t.ws === ws.id && t.text.includes('take the second supplier')), 'the reply at its agent');
+      assert.ok(!got.some((t) => t.ws === other.id), 'and at no other');
+    } finally {
+      daemon.stdin!.end();
+      await new Promise((r) => daemon.once('exit', r));
+    }
+  });
+
+  test('11. a colleague is never taken as the owner; a deleted workspace is never replaced', async () => {
+    await startHost();
+    await until(() => fake.connections() === 1 && connectedNow(), 'connected', 30_000);
+    const ws = await workspace('Owner only');
+    await endsWaiting(ws, 'Valider la commande');
+    const p = await waitPost(ws);
+    const before = turnsOf(ws).length;
+    await replies(p, 'yes, order it', ALICE);
+    await sleep(900);
+    assert.equal(turnsOf(ws).length, before, 'a colleague’s message is not the answer');
+    assert.ok(isOpen(ws));
+    const count = store.workspaces.length;
+    await store.removeWorkspace(ws.id);
+    await replies(p, 'order it please');
+    await until(() => notesIn(p).some((t) => /n’existe plus/.test(t)), 'told');
+    assert.equal(store.workspaces.length, count - 1, 'no workspace started in its place');
+  });
+}

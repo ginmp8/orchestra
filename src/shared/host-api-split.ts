@@ -46,6 +46,7 @@ export const HOST_API_METHODS: readonly string[] = [
   'saveAccountBaseUrl',
   'clearAccountApiKey',
   'setRepoAccount',
+  'setRepoSlackWaitMessages',
   'migrateWorkspaceAccount',
   'getAccountUsage',
   'getAllAccountUsage',

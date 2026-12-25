@@ -32,6 +32,7 @@ export const REPO_ENTRIES: readonly CliRegistryEntry[] = [
   row('repo', 'sync-states', 'listRepoSyncStates', "Every repository's base-branch sync state, as the sidebar pill shows it"),
   row('repo', 'branches', 'listRepoBranches', 'Local branches of a registered repository', { args: [REPO] }),
   row('repo', 'default-branch', 'setRepoDefaultBranch', 'Set the branch new workspaces of the repository are cut from', { args: [REPO, arg('branch', 'string')], writes: true }),
+  row('repo', 'slack-wait-messages', 'setRepoSlackWaitMessages', 'Post (true) or never post (false) a Slack message for the waits of this repository; the global switch is settings slack.wait-messages', { args: [REPO, arg('on', 'boolean')], writes: true }),
   row('repo', 'scripts', 'getRepoScripts', "The repository's setup / run / archive scripts", { args: [REPO] }),
   row('repo', 'set-scripts', 'setRepoScripts', "Replace the repository's scripts with --setup / --run / --archive (one left out is cleared)", { args: [REPO, flag('setup'), flag('run'), flag('archive')], writes: true }),
   row('repo', 'setup-retry', 'retrySetup', "Re-run the repository's setup script in the workspace's worktree", { writes: true, target: true }),

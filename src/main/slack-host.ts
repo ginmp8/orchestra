@@ -31,12 +31,16 @@ import { sessionKeys } from './session-identity-host';
 import { readLastDemandeIn, recordLastDemandeIn } from './slack-last-demande';
 import { createSlackEcouteViews, type SlackEcouteViews } from './slack-ecoute-views';
 import { createSlackQuestionBridge, type SlackQuestionBridge } from './slack-question';
+import { createSlackWaits, type SlackWaits } from './slack-wait';
+import { listHumanWaits, onHumanWaitsChange, settleHumanWait } from './human-waits';
+import { emptySession, foldEvents } from '../shared/agent-events';
+import { SLACK_WAIT_TAIL } from '../shared/slack-wait';
 import { getSlackTokens, setSlackToken, slackTokensSet, type SlackTokenKind } from './secrets';
 import { slackTokenVerdict } from '../shared/host-sidecars';
 import { dispatchSpawnRequest, unarchiveWorkspace } from './workspaces';
 import type { AgentEvent } from '../shared/types';
 import { noteClientsChanged } from './host-clients';
-import { sdkAnswerAskUserQuestion, sdkAnswerPermission, sdkLiveAnswerables, sdkParkedByWorkspace, sdkSend, sdkCliTurn, sdkQueuedTexts, sdkLastTurnInput, sdkRunningTurn, sdkWakeUntilStarted } from './agent-sdk';
+import { sdkAnswerAskUserQuestion, sdkAnswerPermission, sdkLiveAnswerables, sdkParkedByWorkspace, sdkSend, sdkHistory, sdkCliTurn, sdkQueuedTexts, sdkLastTurnInput, sdkRunningTurn, sdkWakeUntilStarted } from './agent-sdk';
 import {
   patchSlackBotSettings,
   redactSlackTokens,
@@ -148,6 +152,45 @@ function getQuestions(): SlackQuestionBridge {
 
 function settings(): SlackBotSettings {
   return store.getSlackBotSettings();
+}
+
+/** #1138: the end of each workspace's last turn message, as its `turn-end` said it (a wait opens right after). */
+const lastMessages = new Map<string, string>();
+/** Behind a restart: the transcript's last assistant text. */
+async function lastMessageOf(wsId: string): Promise<string | undefined> {
+  const seen = lastMessages.get(wsId);
+  if (seen) return seen;
+  const rows = foldEvents(emptySession(wsId), await sdkHistory(wsId)).messages;
+  return [...rows].reverse().find((m) => m.role === 'assistant' && !!m.text?.trim())?.text;
+}
+
+/** #1138: a sure wait in words is posted in the owner's direct messages; the reply in its thread reaches the agent. */
+let waits: SlackWaits | null = null;
+let unwatchWaits: (() => void) | null = null;
+function getWaits(): SlackWaits {
+  waits ??= createSlackWaits({
+    waits: listHumanWaits,
+    answered: (id) => void settleHumanWait(id, 'answered'),
+    settings,
+    workspace: (id) => {
+      const ws = store.getWorkspace(id);
+      return ws ? { name: spaceLabel(ws), repo: store.repos.find((r) => r.path === ws.repoPath), startedFromSlack: ws.slackFilLie === true } : undefined;
+    },
+    lastMessage: lastMessageOf,
+    mobileBase,
+    postRoot: (text) => getRoutes().postOwnerRoot(text),
+    postInThread: (threadTs, text) => getRoutes().postOwnerRoot(text, threadTs),
+    markAnswered: (thread) => getRoutes().markAnswered(thread),
+    note: (key, text) => void getRoutes().postNote(key, text),
+    connected: () => slackBotView().health.state === 'connected',
+    log: (l) => log.info(l),
+  });
+  return waits;
+}
+
+/** #1138: after anything that decides which waits are posted or marked. */
+export function sweepSlackWaits(): void {
+  if (slackBotView().health.state === 'connected') getWaits().sweep();
 }
 
 function mobileBase(): string {
@@ -272,8 +315,10 @@ function getRoutes(): SlackRoutes {
       if (h.state === 'connected') replayLiveToSlack(); // #458: a request raised before Slack was up is posted now
       noteClientsChanged(); // #458: Slack connected = a client that can answer a parked request
       healthChanged();
+      sweepSlackWaits(); // #1138: a wait opened, or ended, while Slack was down
     },
     onDemande: (at) => demandeListener?.(at),
+    waitReply: (key, text, ts) => getWaits().reply(key, text, ts),
     answerFromSlack: (i) => (answerPort ? answerPort(i) : getQuestions().answerFromSlack(i)),
     turnInput: sdkLastTurnInput, // #1075: read while the `turn-end` is broadcast, before the next queued turn starts
     setDmCoverage: (c) => {
@@ -408,6 +453,8 @@ async function reconcile(resetBackoff = true): Promise<void> {
       if (channel !== 'agent:event') return;
       getRoutes().onAgentEvent(String(args[0]), args[1] as { type: string });
       getQuestions().onAgentEvent(String(args[0]), args[1] as AgentEvent);
+      const ev = args[1] as AgentEvent;
+      if (ev.type === 'turn-end' && ev.resultText?.trim()) lastMessages.set(String(args[0]), ev.resultText.slice(-4 * SLACK_WAIT_TAIL));
     });
     // #844: « stored » is not « usable » — under a locked keyring (a daemon started before any login) the ciphertext exists but does not decrypt.
     userTokenStored = (await slackTokensSet()).user; // #1082: said even when the process cannot start
@@ -444,6 +491,7 @@ export function startSlackBotHost(): void {
   registerSlackReply();
   registerSlackEdit();
   registerSlackEcoute();
+  unwatchWaits ??= onHumanWaitsChange(sweepSlackWaits);
   quitting = false;
   void reconcile();
 }
@@ -453,6 +501,8 @@ export function stopSlackBotHost(): void {
   stopChild();
   untap?.();
   untap = null;
+  unwatchWaits?.();
+  unwatchWaits = null;
 }
 
 export function slackBotView(): SlackBotView {
@@ -477,6 +527,7 @@ export async function setSlackBotSettings(patch: Partial<SlackBotSettings>): Pro
   log.info(`settings changed — ${before.enabled ? 'ON' : 'OFF'}→${res.settings.enabled ? 'ON' : 'OFF'}`);
   if (before.slackUserId !== res.settings.slackUserId) stopChild(); // the process reads the owner per event, but a fresh start is the clean cut
   await reconcile();
+  sweepSlackWaits(); // #1138: the messages may just have been switched on
   return { ok: true, view: await slackBotSettingsView() };
 }
 

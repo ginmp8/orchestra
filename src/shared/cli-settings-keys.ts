@@ -65,6 +65,7 @@ export const SETTINGS_KEYS: readonly SettingsKey[] = [
   slack('enabled', 'enabled', 'bool', 'run the Slack bot'),
   slack('user-id', 'slackUserId', 'string', 'the owner\'s Slack user id (U…)'),
   slack('default-repo', 'defaultRepo', 'string', 'path of the repo a fresh demande starts in'),
+  slack('wait-messages', 'waitMessages', 'bool', 'post a wait of « T\'attend » in your direct messages (per repo: `repo slack-wait-messages`)'),
   row({ key: 'slack.bot-token', type: 'string', getMethod: 'slackBot', setMethod: 'setSlackBotToken', secret: true, read: ['tokens', 'bot'], form: 'kind', fixed: 'bot', help: 'Slack bot token xoxb-… (stdin only)' }),
   row({ key: 'slack.app-token', type: 'string', getMethod: 'slackBot', setMethod: 'setSlackBotToken', secret: true, read: ['tokens', 'app'], form: 'kind', fixed: 'app', help: 'Slack app-level token xapp-… (stdin only)' }),
   row({ key: 'slack.user-token', type: 'string', getMethod: 'slackBot', setMethod: 'setSlackBotToken', secret: true, read: ['tokens', 'user'], form: 'kind', fixed: 'user', help: 'your Slack user token xoxp-…, reads your direct messages only (stdin only)' }),

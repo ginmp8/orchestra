@@ -719,6 +719,8 @@ export interface RepoEntry {
    * is set to (ssh, https, scp-style git@…). Undefined if no `origin` is
    * configured or the URL cannot be parsed. */
   remoteUrl?: string;
+  /** #1138: `false` = no Slack message for the waits of this repo's workspaces. Absent = the global switch `slack.wait-messages` decides. */
+  slackWaitMessages?: boolean;
 }
 
 /** CI (GitHub Actions) verdict for a branch, reduced from the repo-wide runs
