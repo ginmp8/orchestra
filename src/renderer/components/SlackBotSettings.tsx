@@ -52,9 +52,10 @@ export function SlackBotSettings({ onClose }: Props) {
       setView(res.view);
       setError(res.ok ? null : res.error);
       if (res.ok) {
-        setUserId(null);
-        setDelay(null);
-        setQuiet({});
+        // Only the drafts this save carried: another field may be half typed.
+        if ('slackUserId' in patch) setUserId(null);
+        if ('waitDelayMin' in patch) setDelay(null);
+        setQuiet((q) => ({ quietStart: 'quietStart' in patch ? undefined : q.quietStart, quietEnd: 'quietEnd' in patch ? undefined : q.quietEnd }));
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
