@@ -232,6 +232,7 @@
     "test:vague": "node scripts/session-budget/vague-endormie.mjs --proof",
     "test:vague-human": "pnpm run build:bundles && pnpm run build:bus-abi && bash scripts/e2e-vague-human.sh \"$PWD\"",
     "test:inbox-redrive": "bash scripts/e2e-inbox-redrive.sh",
+    "test:electron-upgrade": "node --experimental-strip-types scripts/electron-upgrade/upgrade.rig.test.mjs",
     "test:hostd": "node --no-warnings --experimental-strip-types scripts/hostd-rig/run.mjs",
     "test:sidecars-hostd": "node --no-warnings --experimental-strip-types scripts/sidecars-hostd-rig/run.mjs",
     "test:keeper-stop-semantics": "bash scripts/e2e-keeper-stop-semantics.sh",
@@ -351,6 +352,7 @@
       "dist-electron/**/*",
       "!**/node_modules/@anthropic-ai/claude-agent-sdk-*/**",
       "!**/node_modules/better-sqlite3/deps/**",
+      "!**/node_modules/better-sqlite3/bin/**",
       "!**/node_modules/better-sqlite3/src/**",
       "!**/node_modules/better-sqlite3/build/Release/obj/**",
       "!**/node_modules/better-sqlite3/build/Release/test_extension.node"
