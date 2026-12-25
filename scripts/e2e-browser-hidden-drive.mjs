@@ -38,8 +38,6 @@ const MUTANTS = {
     edits: [[new RegExp(`${ID}&&(${ID})\\.setBackgroundThrottling\\(!1\\),(${ID}\\(\\)),`), '$2,']] },
   'no-flip-back': { file: 'main', arms: ['act', 'orphan'], why: 'the lease end / sweep never turns backgroundThrottling back ON (P3 + P7 must-FAIL)',
     edits: [[new RegExp(`(forcing the flip-back\`\\);const ${ID}=${ID}\\(${ID}\\);if\\(${ID}\\)\\{)try\\{${ID}\\.setBackgroundThrottling\\(!0\\)\\}catch\\{\\}`), '$1']] },
-  'no-unpin': { file: 'main', arms: ['act'], why: 'the lease end flips back but takes no unpin capture: the page a capture pinned unthrottled stays unthrottled (P3)',
-    edits: [[new RegExp(`(${ID}\\.delete\\(${ID}\\))&&\\(${ID}==null\\?void 0:${ID}\\.surface\\)==="hidden"&&${ID}\\(\\)\\.then\\(async ${ID}=>\\{if\\(!${ID}\\)\\{${ID}\\.set\\(${ID},${ID}\\),${ID}\\(\\);return\\}await ${ID}\\(${ID}\\),${ID}\\.isHeld\\(${ID}\\)&&${ID}\\.add\\(${ID}\\)\\}\\)\\}else`), '$1}else']] },
   'no-lease-end-no-watchdog': { file: 'main', arms: ['orphan'], why: 'a lease is never released by its end() and the watchdog never force-releases an orphan: a killed action leaves the view unthrottled (P7 must-FAIL)',
     edits: [[new RegExp(`end:\\(\\)=>\\{${ID}\\|\\|\\(${ID}=!0,${ID}\\.release\\(${ID},Date\\.now\\(\\)\\),${ID}\\(\\)\\)\\}`), 'end:()=>{}'],
       [new RegExp(`(${ID})\\.holders>0&&(${ID})-\\1\\.touchedAt>=${ID}\\?`), '!1?']] },
@@ -54,8 +52,6 @@ const MUTANTS = {
     edits: [[new RegExp(`for\\(;!${ID}\\.aborted&&Date\\.now\\(\\)-${ID}<${ID}&&${ID}\\(e\\)&&\\(\\(${ID}=${ID}\\.isLoading\\)!=null&&${ID}\\.call\\(${ID}\\)\\|\\|Date\\.now\\(\\)-e\\.stoppedAt<${ID}\\);\\)await`), 'for(;!1;)await']] },
   'no-still-loading-refusal': { file: 'main', arms: ['navigate'], why: 'a page that never finishes loading is not refused with the true cause: the capture falls through to a misleading "no frame" (F3 must-FAIL)',
     edits: [[new RegExp(`(new Error\\(${ID}\\);)if\\(${ID}\\)throw ${ID}\\(e\\),new Error\\(${ID}\\);(e\\.surface==="visible")`), '$1$2']] },
-  'no-offscreen-gate': { file: 'main', arms: ['offscreen'], why: 'the window-paints gate is gone: a click / wheel / screenshot on an undisplayed desktop runs, hangs, and leaves the page unthrottled (F1 must-FAIL = the old behaviour)',
-    edits: [[new RegExp(`if\\(${ID}!=="other"&&!await ${ID}\\(\\)\\)throw new Error\\(${ID}\\);`), '']] },
   'no-cover-abort': { file: 'main', arms: ['cover'], why: 'a pulse is not aborted when its cover leaves the screen: the pulsing page shows in the vacated pane (F2 must-FAIL)',
     edits: [[new RegExp(`if\\(!\\((${ID})\\.cover!==e\\|\\|\\1\\.aborted\\)\\)\\{`), 'if(!1){']] },
   'no-forget-on-removal': { file: 'main', arms: ['navigate'], why: 'removing a hidden view flips throttling back but KEEPS its lease entry: an action ≤ 600 ms after a navigation sees an "already unthrottled" lease, does not re-flip, and runs throttled (S2-F3 must-FAIL)',
@@ -872,7 +868,8 @@ const ARM_FNS = {
   },
 
   /** The Orchestra window on a sway workspace that is NOT displayed (the human is on another desktop — the usual state while agents work): ≥ RUNS_OFF runs of a displayed control, then the same actions with the desktop away.
-   *  Refused fast with the reason (click / type / wheel / screenshot), evaluate still works, and the driven view is back to ≤ 2 timers/s at linger + 5 s (measured THERE), plus one run held for 36 s. Needs the act arm's population. */
+   *  Electron 33 painted nothing there (the app refused them); 45.8.2 delivers frames and input (#1159): every action answers AND takes effect, evaluate works, and the driven view is back to ≤ 2 timers/s at linger + 5 s
+   *  (measured THERE, with no « unpin » capture), plus one run held for 36 s and switches landing inside an action. Needs the act arm's population. */
   async offscreen(ctx) {
     const A = 'offscreen';
     if (!ctx.ids) throw new Error('the offscreen arm needs the act arm\'s population');
@@ -886,14 +883,14 @@ const ARM_FNS = {
       const tid = await waitFor(async () => (await raw.call('Target.getTargets')).result?.targetInfos?.find((x) => idOf(x.url) === id)?.targetId ?? null, 8000, `proxy target for id ${id}`);
       const sid = (await raw.call('Target.attachToTarget', { targetId: tid, flatten: true })).result.sessionId;
       const timed = async (method, params) => { const t0 = Date.now(); const r = await Promise.race([raw.callOn(sid, method, params), sleep(6000).then(() => ({ error: { message: 'NO ANSWER in 6 s' } }))]); return { ms: Date.now() - t0, err: r.error?.message ?? null }; };
-      return { raw, timed };
+      return { raw, timed, sid };
     };
     const rateOf = async (id) => { const o = await Cdp.connect((await targetOf(ctx, id)).webSocketDebuggerUrl); const a = await o.eval('__hd.ticks()'), ta = Date.now(); await sleep(1000); const r = +(((await o.eval('__hd.ticks()')) - a) / ((Date.now() - ta) / 1000)).toFixed(1); o.close(); return r; };
     { // DIAGNOSTIC (an [info] line): what sway says about the window while the desktop is away
       away(); await sleep(300);
       const tree = JSON.parse(sh('swaymsg', ['-t', 'get_tree']));
       const walk = (n, ws) => { const w = n.type === 'workspace' ? n.name : ws; if (n.pid === ctx.app.pid && !(n.nodes || []).length) return { ws: w, visible: n.visible }; for (const c of [...(n.nodes || []), ...(n.floating_nodes || [])]) { const r = walk(c, w); if (r) return r; } return null; };
-      console.log(`  [info] ${A}: desktop ${JSON.stringify(focusedWs())} displayed — sway says the app window is ${JSON.stringify(walk(tree, null))} (the gate asks sway for exactly this)`);
+      console.log(`  [info] ${A}: desktop ${JSON.stringify(focusedWs())} displayed — sway says the app window is ${JSON.stringify(walk(tree, null))} (sway knows the window is not displayed)`);
       await back();
     }
     const rows = [];
@@ -902,21 +899,34 @@ const ARM_FNS = {
       const W = kind === 'tab' ? ctx.W1 : ctx.world.workspaces[1];
       const pool = kind === 'tab' ? ctx.ids[ctx.W1.id].slice(0, 7) : ctx.ids[W.id];
       const id = pool[Math.floor(i / 2) % pool.length];
-      const { raw, timed } = await openRaw(W, id);
+      const { raw, timed, sid } = await openRaw(W, id);
       const ctl = [await timed('Input.dispatchMouseEvent', wheel), await timed('Page.captureScreenshot', { format: 'png' })]; // the window IS displayed: both work
-      await sleep(1500); // the control's lease has lingered out and its unpin capture has finished: the desktop switch below follows no action by less than ~0.9 s (that race is measured separately, below)
+      await sleep(1500);
       away(); await sleep(300);
-      const off = [await timed('Input.dispatchMouseEvent', wheel), await timed('Input.dispatchMouseEvent', { type: 'mousePressed', x: 320, y: 218, button: 'left', clickCount: 1 }), await timed('Input.insertText', { text: 'a' }), await timed('Page.captureScreenshot', { format: 'png' })];
+      // does an action TAKE EFFECT with the desktop away? A colour painted now must be in the capture, a click and a wheel must reach the page
+      const want = PALETTE[(i + 5) % PALETTE.length], hex = want.map((v) => v.toString(16).padStart(2, '0')).join('');
+      const run = async (expression) => (await raw.callOn(sid, 'Runtime.evaluate', { expression, returnByValue: true })).result?.result?.value;
+      await run(`scrollTo(0, 0); __hd.set('#${hex}')`); await sleep(150);
+      const clicks = await run('__hd.mouse()');
+      const t0 = Date.now();
+      const shot = await Promise.race([raw.callOn(sid, 'Page.captureScreenshot', { format: 'png' }), sleep(6000).then(() => ({ error: { message: 'NO ANSWER in 6 s' } }))]);
+      const shotMs = Date.now() - t0;
+      let seen = shot.error?.message ?? 'no image';
+      if (shot.result?.data) { const I = decodePng(Buffer.from(shot.result.data, 'base64')); const c = blockColor(I, I.w >> 1, I.h >> 1, 8); seen = near(c, want, 14) ? 'fresh' : `stale ${JSON.stringify(c)}`; }
+      const off = [await timed('Input.dispatchMouseEvent', { type: 'mousePressed', x: 320, y: 300, button: 'left', clickCount: 1 }), await timed('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 320, y: 300, button: 'left', clickCount: 1 }), await timed('Input.dispatchMouseEvent', wheel)];
+      await sleep(400);
+      const effect = { seen, click: off[0].err ?? ((await run('__hd.mouse()')) > clicks ? 'landed' : 'lost'), wheel: off[2].err ?? ((await run('scrollY')) > 0 ? 'landed' : 'lost') };
       const ev = await timed('Runtime.evaluate', { expression: '1 + 1', returnByValue: true });
       raw.close(); const tClose = Date.now();
       await sleep(Math.max(0, tClose + 5600 - Date.now())); // linger 0.6 s + 5 s, measured with the desktop STILL away
       const rate = await rateOf(id);
       await back();
-      rows.push({ kind, id, ctl, off, ev, rate });
+      rows.push({ kind, id, ctl, off: [{ ms: shotMs, err: shot.error?.message ?? null }, ...off], effect, ev, rate });
     }
     const n = rows.length, show = (f) => rows.map(f).join(', ');
     clause(A, 'ctl/displayed-window-wheel-and-screenshot-work', n >= 20 && rows.every((r) => r.ctl.every((x) => !x.err && x.ms < 3000)), `${n} runs (tab/workspace alternating): wheel median ${median(rows.map((r) => r.ctl[0].ms))} ms · screenshot median ${median(rows.map((r) => r.ctl[1].ms))} ms; failures ${rows.filter((r) => r.ctl.some((x) => x.err)).length}`);
-    clause(A, 'undisplayed-window-wheel-click-type-screenshot-refused-fast-with-the-reason', n >= 20 && rows.every((r) => r.off.every((x) => x.err && /not displayed/.test(x.err) && x.ms <= 800)), `${n} runs × 4 actions: slowest ${Math.max(...rows.flatMap((r) => r.off.map((x) => x.ms)))} ms, median ${median(rows.flatMap((r) => r.off.map((x) => x.ms)))} ms; not refused-with-reason: ${rows.flatMap((r) => r.off).filter((x) => !(x.err && /not displayed/.test(x.err))).length}${(() => { const w = rows.find((r) => r.off.some((x) => !(x.err && /not displayed/.test(x.err)))); return w ? ` · e.g. run on ${w.kind}: ${['mouseWheel', 'mousePressed', 'insertText', 'captureScreenshot'].map((m, k) => `${m} ${w.off[k].ms} ms ${JSON.stringify((w.off[k].err ?? 'no error').slice(0, 40))}`).join(' | ')}` : ''; })()}`);
+    const bad = rows.filter((r) => !(r.effect.seen === 'fresh' && r.effect.click === 'landed' && r.effect.wheel === 'landed'));
+    clause(A, 'undisplayed-window-actions-answer-and-take-effect', n >= 20 && !bad.length && rows.every((r) => r.off.every((x) => !x.err && x.ms <= 2500)), `${n - bad.length}/${n} runs: screenshot shows a colour painted with the desktop away, click and wheel reach the page; slowest ${Math.max(...rows.flatMap((r) => r.off.map((x) => x.ms)))} ms${bad.slice(0, 3).map((r) => ` · ${r.kind} id${r.id} ${JSON.stringify(r.effect)}`).join('')}`);
     clause(A, 'undisplayed-window-evaluate-still-works', n >= 20 && rows.every((r) => !r.ev.err), `${rows.filter((r) => !r.ev.err).length}/${n} Runtime.evaluate answered (median ${median(rows.map((r) => r.ev.ms))} ms)`);
     clause(A, 'undisplayed-window-no-driven-view-left-unthrottled-at-linger-plus-5s', n >= 20 && rows.every((r) => r.rate <= 2), `timers/s of the driven hidden page 5.6 s after the client closed, desktop still away: ${show((r) => r.rate)} (limit 2)`);
     { // the long hold seat 2 measured (~36 s): one run, the desktop away the whole time
@@ -925,40 +935,21 @@ const ARM_FNS = {
       const r1 = [await timed('Input.dispatchMouseEvent', wheel), await timed('Page.captureScreenshot', { format: 'png' })];
       raw.close(); await sleep(36000);
       const rate = await rateOf(id); await back();
-      clause(A, 'undisplayed-window-driven-view-still-throttled-36s-after', r1.every((x) => x.err && /not displayed/.test(x.err)) && rate <= 2, `actions refused (${r1.map((x) => x.ms + ' ms').join(', ')}); timers/s 36 s later with the desktop away: ${rate} (limit 2)`);
+      clause(A, 'undisplayed-window-driven-view-still-throttled-36s-after', r1.every((x) => !x.err) && rate <= 2, `actions answered (${r1.map((x) => x.ms + ' ms').join(', ')}); timers/s 36 s later with the desktop away: ${rate} (limit 2)`);
     }
-    { // RESIDUAL, measured and reported (not a pass criterion): the human switches desktop within ~0.9 s of an action (its linger + the unpin capture it owes). The pin cannot be released while nothing paints, so the page stays shown (unthrottled) until the window is displayed again.
-      const offsets = [0, 150, 300, 450, 600, 700, 800, 900, 1100, 1300], race = [];
+    { // a desktop switch landing around an action: the flip alone re-throttles the page (Electron 33 left it pinned until displayed again)
+      const offsets = [0, 150, 300, 450, 600, 900], race = [];
       for (const [k, off] of offsets.entries()) {
         const W = ctx.W1, id = ctx.ids[W.id][k % 7]; const { raw, timed } = await openRaw(W, id);
-        await timed('Input.dispatchMouseEvent', wheel); const shot = timed('Page.captureScreenshot', { format: 'png' }); await shot; raw.close();
-        await sleep(off); away(); await sleep(5600);
-        const stuck = await rateOf(id); await back(); await sleep(3500);
-        const healed = await rateOf(id);
-        race.push({ off, stuck, healed });
-      }
-      console.log(`  [info] ${A}: RESIDUAL — a desktop switch ${offsets.join('/')} ms after a displayed action: still unthrottled at +5.6 s in ${race.filter((r) => r.stuck > 2).length}/${race.length} (${race.map((r) => `${r.off}:${r.stuck}`).join(' ')} timers/s)`);
-      clause(A, 'residual-a-view-pinned-by-an-action-just-before-the-switch-heals-when-the-window-is-displayed-again', race.every((r) => r.healed <= 2), `3.5 s after the desktop was displayed again: ${race.map((r) => `${r.off}:${r.healed}`).join(' ')} timers/s (limit 2)`);
-    }
-    { // RESIDUAL, seat 2's sweep (S2-F1'): the desktop switch lands 0/100/…/450 ms INTO a screenshot — report the CONDITIONAL rate and assert the heal
-      const offs = [0, 100, 200, 300, 400, 450], runs = [];
-      for (let k = 0; k < 20; k++) {
-        const off = offs[k % offs.length], W = ctx.W1, id = ctx.ids[W.id][k % 7]; const { raw, timed } = await openRaw(W, id);
         await sleep(1500);
         const shot = timed('Page.captureScreenshot', { format: 'png' });
         await sleep(off); away();
-        const res = await shot; raw.close();
-        await sleep(5600);
-        const stuck = await rateOf(id); await back(); await sleep(2500);
-        const healed = await rateOf(id);
-        runs.push({ off, stuck, healed, res });
+        const res = await shot; raw.close(); await sleep(5600);
+        race.push({ off, err: res.err, rate: await rateOf(id) });
+        await back();
       }
-      console.log(`  [info] ${A}: RESIDUAL INTO a screenshot — desktop switch at ${offs.join('/')} ms into it (20 runs): page still unthrottled at +5.6 s with the desktop away in ${runs.filter((r) => r.stuck > 2).length}/20 (by offset: ${offs.map((o) => `${o}:${runs.filter((r) => r.off === o && r.stuck > 2).length}/${runs.filter((r) => r.off === o).length}`).join(' ')}); the screenshot itself: ${runs.filter((r) => r.res.err).length} refused/failed`);
-      clause(A, 'residual-a-switch-into-a-screenshot-heals-2.5s-after-the-window-is-displayed-again', runs.length === 20 && runs.every((r) => r.healed <= 2), `2.5 s after the desktop was displayed again: ${runs.map((r) => `${r.off}:${r.healed}`).join(' ')} timers/s (limit 2); unthrottled while away: ${runs.filter((r) => r.stuck > 2).length}/20`);
+      clause(A, 'a-desktop-switch-around-a-capture-leaves-no-page-unthrottled', race.every((r) => !r.err && r.rate <= 2), `switch 0..900 ms into a screenshot: ${race.map((r) => `${r.off}:${r.err ?? r.rate}`).join(' ')} timers/s 5.6 s later, desktop still away (limit 2)`);
     }
-    const W = ctx.W1, id = ctx.ids[W.id][3]; const { raw, timed } = await openRaw(W, id);
-    const again = await timed('Page.captureScreenshot', { format: 'png' }); raw.close();
-    clause(A, 'ctl/displayed-again-screenshot-works', !again.err, `screenshot after returning to workspace ${JSON.stringify(home)}: ${again.err ?? 'an image'} in ${again.ms} ms`);
   },
 
   /** D1: a DISPLAYED workspace (per sway) whose output is off (DPMS) or locked (swaylock). Electron 33 painted nothing then; 45.8.2 delivers frames and input (#1159), so every action must answer AND take effect,
