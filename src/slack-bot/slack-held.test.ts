@@ -9,7 +9,8 @@ import { spawn } from 'node:child_process';
 import { serveRpc } from '../shared/acces-mobile-rpc.ts';
 import { createSlackRoutes } from '../main/slack-routes.ts';
 import { configureFilLie, recordFilLie } from '../main/slack-fil-lie.ts';
-import { configureSlackHeld } from '../main/slack-held.ts';
+import { configureSlackHeld, continuedWaitThread, noteWaitAnsweredInSlack } from '../main/slack-held.ts';
+import { createSlackWaits, type SlackWaitPorts } from '../main/slack-wait.ts';
 import { configureSlackEcoutes } from '../main/slack-ecoute.ts';
 import { startFakeSlack } from './fake-slack.ts';
 import { parseSlackHeldChoice, type SentWait } from '../shared/slack-held.ts';
@@ -96,6 +97,27 @@ async function harness() {
   };
 }
 const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 500));
+
+test('a sent wait counts whatever its kind, and any kind answered in Orchestra forgets the continued thread (#1139)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slack-held-kind-'));
+  configureFilLie(path.join(dir, 'fil-lie.json'));
+  configureSlackHeld(path.join(dir, 'held.json'));
+  try {
+    const gate = { id: 'g1', workspaceId: 'ws-alpha', kind: 'gate' as const, line: 'Trancher', sure: true, openedAt: 5 };
+    recordFilLie(WAITS[0].key, 'ws-alpha', { wait: { id: 'g1', openedAt: 5, text: 't', line: 'Trancher' } });
+    const waits = createSlackWaits({ waits: () => [gate], workspace: () => ({ name: 'Export comptable', repo: undefined, startedFromSlack: false }), answeredInSlack: () => false } as unknown as SlackWaitPorts);
+    assert.deepEqual(waits.sent().map((w) => [w.waitId, w.key]), [['g1', WAITS[0].key]]);
+    for (const kind of ['gate', 'permission', 'formal-question'] as const) {
+      noteWaitAnsweredInSlack('ws-alpha', WAITS[0].key);
+      waits.ended({ ...gate, id: 'other', openedAt: 9, kind }, 'answered');
+      assert.equal(continuedWaitThread('ws-alpha'), undefined, kind);
+    }
+  } finally {
+    configureFilLie(null);
+    configureSlackHeld(null);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 test('the choice is read as a number or « nouvelle demande », never an « ok »', () => {
   assert.deepEqual(parseSlackHeldChoice('2', 2), { kind: 'wait', index: 1 });

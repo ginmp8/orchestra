@@ -123,6 +123,7 @@ export function createSlackWaits(ports: SlackWaitPorts): SlackWaits {
         if (!now || !eligible(now)) return;
         const text = formatSlackOwnerThread(ports.workspace(now.workspaceId)?.name ?? now.workspaceId, said);
         const kept = { id: now.id, openedAt: now.openedAt, text, line: now.line };
+        // The ONE way out, a new thread or the continued one: whatever holds a post back (#1139) belongs above.
         const key = continuedThread(now.workspaceId);
         if (key) {
           // `changedTs`: an « ok » written before this message approved the earlier request.
@@ -227,7 +228,8 @@ export function createSlackWaits(ports: SlackWaitPorts): SlackWaits {
     sent() {
       return waitThreads()
         .flatMap((t) => {
-          const open = t.wait.settled ? undefined : openWait(t.workspaceId, t.wait.openedAt);
+          // By id, whatever the kind: every wait that has a thread was sent.
+          const open = t.wait.settled ? undefined : ports.waits().find((w) => w.id === t.wait.id && w.workspaceId === t.workspaceId);
           if (!open) return [];
           return [{ key: t.key, workspaceId: t.workspaceId, waitId: open.id, name: ports.workspace(t.workspaceId)?.name ?? t.workspaceId, line: t.wait.line, openedAt: open.openedAt }];
         })
