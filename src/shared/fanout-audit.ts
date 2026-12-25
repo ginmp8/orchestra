@@ -10,7 +10,7 @@ export interface PauseSpan { by: string; from: string; to: string | null; ms: nu
 export interface AuditSummary {
   events: number; repeats: number; badLines: number; passes: number; from: string | null; to: string | null; exit: number | null; endReason: string | null;
   tickets: { total: number; merged: number; parked: number; other: number };
-  orders: { total: number; byType: Record<string, number>; /** #856 — the SYNC orders the loop sent on ITS OWN reading of a CONFLICTING PR (reason `conflicting`); absent = none (a delivery's `merge-conflict` order is in `byType.sync` only) */ conflicting?: number };
+  orders: { total: number; byType: Record<string, number>; /** #1152 — corrections batches of a review on a head the author had already replaced (reason `replaced-head`); absent = none */ replacedHead?: number; /** #856 — the SYNC orders the loop sent on ITS OWN reading of a CONFLICTING PR (reason `conflicting`); absent = none (a delivery's `merge-conflict` order is in `byType.sync` only) */ conflicting?: number };
   wakes: { total: number; byRole: Record<string, number> };
   idle: { total: number; byAction: Record<string, number> };
   /** #731 — what each wake / order PRODUCED (no-turn | running | ended-without-action), and the decisions taken on it: the one explicit re-order, the escalation (its last rung) */
@@ -78,6 +78,8 @@ export interface AuditSummary {
   closedPrs?: { events: number; closed: number; failed: number; reaped: number };
   /** #1014 — the Avis de fin de boucle (`end-notice`): how many were journaled, by outcome (`sent` to the launcher / `no-recipient` / `failed`), and who got it. Present ONLY when the journal holds one. */
   endNotice?: { total: number; sent: number; noRecipient: number; failed: number; to: string | null };
+  /** #1152 — review rounds recorded with nothing sent to the author, by why (`skip` / `round-not-sent`). Present ONLY when the journal holds one. */
+  unsentRounds?: { total: number; byWhy: Record<string, number> };
   /** #788 rule 4 — tokens and turns of each member AFTER the release (must be 0); present ONLY when the run was released and the verb could read it */
   afterEnd?: AfterEnd;
 }
@@ -113,7 +115,7 @@ export function summarize(i: AuditInput): AuditSummary {
   for (const e of evs) {
     if (typeof e.pass === 'number') s.passes = Math.max(s.passes, e.pass);
     switch (e.kind) {
-      case 'order': s.orders.total++; inc(s.orders.byType, str(e.order) || '?'); if (e.order === 'sync' && e.reason === 'conflicting') s.orders.conflicting = (s.orders.conflicting ?? 0) + 1; break;
+      case 'order': s.orders.total++; inc(s.orders.byType, str(e.order) || '?'); if (e.order === 'corrections' && e.reason === 'replaced-head') s.orders.replacedHead = (s.orders.replacedHead ?? 0) + 1; if (e.order === 'sync' && e.reason === 'conflicting') s.orders.conflicting = (s.orders.conflicting ?? 0) + 1; break;
       case 'wake': s.wakes.total++; inc(s.wakes.byRole, str(e.role) || '?'); break;
       case 'wake-outcome': s.wakeOutcomes.total++; inc(s.wakeOutcomes.byOutcome, str(e.outcome) || '?'); break;
       case 'reorder': s.reorders.total++; inc(s.reorders.byRole, str(e.role) || '?'); if (e.order) inc(s.reorders.byOrder, str(e.order)); break;
@@ -189,7 +191,7 @@ export function summarize(i: AuditInput): AuditSummary {
       case 'flaky': s.flaky++; break;
       case 'stall-wait-start': s.waits.started++; break;
       case 'stall-wait-end': s.waits.ended++; break;
-      case 'skip': if (e.reason === 'wait-expired') s.waits.expired++; break;
+      case 'skip': if (e.reason === 'wait-expired') s.waits.expired++; else if (e.reason === 'round-not-sent') { const u = (s.unsentRounds ??= { total: 0, byWhy: {} }); u.total++; inc(u.byWhy, str(e.why) || '?'); } break;
       case 'error': if (e.reason === 'journal-write-failed') s.journalWriteFailed.saidInJournal += typeof e.lost === 'number' ? e.lost : 0; break;
       case 'end': if (e.phase === 'exit') { s.exit = typeof e.exit === 'number' ? e.exit : null; s.endReason = str(e.reason) || null; } else if (e.phase === 'release') { const r = (s.release ??= { events: 0, members: 0, archived: 0, left: 0, failed: 0, reaped: 0, kept: 0 }); r.events++; if (str(e.reason).startsWith('loop-dead')) r.reaped++; r.members += typeof e.members === 'number' ? e.members : 0; r.archived += list(e.released).length; r.left += list(e.left).length; if (str(e.reason).startsWith('release-failed')) r.failed++; } else if (e.phase === 'close-prs') { const c = (s.closedPrs ??= { events: 0, closed: 0, failed: 0, reaped: 0 }); c.events++; c.closed += list(e.closed).length; c.failed += list(e.failed).length; if (str(e.step) === 'reaper') c.reaped++; } else if (e.phase === 'kept') { const r = (s.release ??= { events: 0, members: 0, archived: 0, left: 0, failed: 0, reaped: 0, kept: 0 }); r.kept++; } break;
       default: break;
@@ -203,6 +205,7 @@ export function summarize(i: AuditInput): AuditSummary {
   s.replacements.byRole = sortedObj(s.replacements.byRole); s.replacements.byReason = sortedObj(s.replacements.byReason); s.replacements.byRoleReason = sortedObj(s.replacements.byRoleReason); s.refusals.byReason = sortedObj(s.refusals.byReason); s.subagentModels.byModel = sortedObj(s.subagentModels.byModel);
   s.containers.byWait = sortedObj(s.containers.byWait); s.records.findings = sortedObj(s.records.findings); s.records.actions = sortedObj(s.records.actions); s.pauses.ms = sortedObj(s.pauses.ms);
   if (s.hostPauses) s.hostPauses.byMotive = sortedObj(s.hostPauses.byMotive);
+  if (s.unsentRounds) s.unsentRounds.byWhy = sortedObj(s.unsentRounds.byWhy);
   if (s.resumeTurns) s.resumeTurns.byOutcome = sortedObj(s.resumeTurns.byOutcome);
   if (i.afterEnd) s.afterEnd = i.afterEnd;
   if (s.idleReads) s.idleReads.byReason = sortedObj(s.idleReads.byReason);
@@ -282,7 +285,7 @@ export function describe(e: LoopEvent): string {
     case 'start-check': return `${str(e.reason)}`;
     case 'stall-wait-start': return `${str(e.wait)} (bound ${str(e.boundMin)} min)`;
     case 'stall-wait-end': return `${str(e.wait)} after ${str(e.waitedMin)} min`;
-    case 'skip': return `${str(e.reason)}${e.turn ? ` · turn: ${str(e.turn)}` : ''}${e.upstream ? ` (upstream ${str(e.upstream)})` : ''}`;
+    case 'skip': return `${str(e.reason)}${e.why ? ` — ${str(e.why)} (review ${str(e.review)}) ${head} [${list(e.findings).join(', ')}]` : ''}${e.turn ? ` · turn: ${str(e.turn)}` : ''}${e.upstream ? ` (upstream ${str(e.upstream)})` : ''}`;
     case 'error': return `ERROR ${str(e.reason)}${e.error ? `: ${str(e.error)}` : ''}`;
     case 'diverge': return `${str(e.reason)}`;
     case 'state': return `${str(e.status)} ${head} — ${str(e.why)} · turn: ${str(e.turn)}`;
@@ -297,7 +300,7 @@ const QUIET = new Set(['skip', 'state', 'mail', 'pass', 'stall-wait-start', 'sta
 
 const COLS = (e: LoopEvent): string => `${typeof e.pass === 'number' ? String(e.pass).padStart(4) : '   -'}  ${clock(e.ts)}  ${e.kind.padEnd(15)} `;
 export function renderTimeline(events: LoopEvent[], ticket: string, all: boolean): string[] {
-  const mine = events.filter((e) => e.ticket === ticket && (all || !QUIET.has(e.kind) || (e.kind === 'skip' && e.reason === 'wait-expired')));
+  const mine = events.filter((e) => e.ticket === ticket && (all || !QUIET.has(e.kind) || (e.kind === 'skip' && (e.reason === 'wait-expired' || e.reason === 'round-not-sent'))));
   return mine.map((e) => `${COLS(e)}${describe(e)}${e.repeat ? ` (said again ×${str(e.repeat)})` : ''}`);
 }
 
@@ -318,6 +321,8 @@ export function renderSummary(s: AuditSummary, title: string, ticketScope = fals
   L.push(`  merges        ${s.merges}   reopened PRs ${s.reopens}   adopted ${s.adopts}`);
   L.push(`  starts        first ${s.starts.first}, respawn after a release ${s.starts.respawn}`);
   L.push(`  orders        ${s.orders.total}: ${fmtCounts(s.orders.byType)}`);
+  if (s.orders.replacedHead) L.push(`  replaced head ${s.orders.replacedHead} corrections batch(es) of a review on a head the author had already replaced`);
+  if (s.unsentRounds) L.push(`  unsent rounds ${s.unsentRounds.total} review round(s) recorded with nothing sent: ${fmtCounts(s.unsentRounds.byWhy)}`);
   if (s.orders.conflicting) L.push(`  conflicting   ${s.orders.conflicting} SYNC order(s) sent for a PR the forge read CONFLICTING (two readings)`);
   L.push(`  wakes         ${s.wakes.total}: ${fmtCounts(s.wakes.byRole)}   (idle readings ${s.idle.total}: ${fmtCounts(s.idle.byAction)})`);
   L.push(`  wake outcomes ${s.wakeOutcomes.total}: ${fmtCounts(s.wakeOutcomes.byOutcome)}   re-orders ${s.reorders.total}: ${fmtCounts(s.reorders.byRole)}   escalations ${s.escalations.total}: ${fmtCounts(s.escalations.byRole)}`);

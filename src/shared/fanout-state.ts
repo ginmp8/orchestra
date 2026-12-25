@@ -220,7 +220,9 @@ export const PARK_CAUSES = ['question', 'situation', 'ci', 'upstream'] as const;
 export type ParkCause = (typeof PARK_CAUSES)[number];
 /** `blockedBy` is set exactly when `cause` is `upstream` (the parked ticket it waits for); a transitive dependent's reason is `blocked by <ticket>`. */
 export interface ParkRecord { cause: ParkCause; reason: string; at: string; blockedBy?: string }
-export interface RoundRecord { n: number; fingerprint: string; at: string }
+export interface RoundRecord { n: number; fingerprint: string; at: string;
+  /** #1152 — the batch that went out with this round: to whom, which findings; absent = nothing was sent (or a state written before). */
+  sent?: { to: string; findings: string[] } }
 export const CHOICE_RULES = ['reversible-default', 'no-safe-option'] as const;
 export type ChoiceRule = (typeof CHOICE_RULES)[number];
 export interface ChoiceRecord { n: number; ticket: string; question: string; rule: ChoiceRule; answer: string; at: string;
@@ -1792,12 +1794,14 @@ function roundsOf(v: unknown, where: string): RoundRecord[] {
   let last = 0;
   return v.map((r, i) => {
     if (!isObj(r)) throw new FanoutStateError(`${where}: rounds[${i}] must be an object`);
-    refuseUnknown(r, new Set(['n', 'fingerprint', 'at']), `${where} rounds[${i}]`);
+    refuseUnknown(r, new Set(['n', 'fingerprint', 'at', 'sent']), `${where} rounds[${i}]`);
     // `n` is the round's own number (the review's, v1.1): any positive integer, strictly increasing — rounds with no review of their own (an approve, a connect) leave gaps
     if (!Number.isInteger(r.n) || (r.n as number) <= last) throw new FanoutStateError(`${where}: rounds[${i}].n must be an integer greater than ${last} (rounds are numbered by review, strictly increasing)`);
     last = r.n as number;
     if (typeof r.fingerprint !== 'string' || !HEX_FP.test(r.fingerprint)) throw new FanoutStateError(`${where}: rounds[${i}].fingerprint must be lowercase hex (a situationFingerprint)`);
-    return { n: r.n as number, fingerprint: r.fingerprint, at: isoOf(r.at, `${where}: rounds[${i}].at`) };
+    const sent = r.sent;
+    if (sent !== undefined && !(isObj(sent) && typeof sent.to === 'string' && Array.isArray(sent.findings) && sent.findings.every((f) => typeof f === 'string'))) throw new FanoutStateError(`${where}: rounds[${i}].sent must be {to, findings[]}`);
+    return { n: r.n as number, fingerprint: r.fingerprint, at: isoOf(r.at, `${where}: rounds[${i}].at`), ...(sent !== undefined ? { sent: { to: (sent as { to: string }).to, findings: [...(sent as { findings: string[] }).findings] } } : {}) };
   });
 }
 function choiceFieldOf(v: unknown, where: string): string {
@@ -1941,7 +1945,7 @@ export function situationFingerprint(input: { openFindings: string[]; tree: stri
 }
 /** Record one round of `id`'s findings. `repeat` = this fingerprint was ALREADY recorded for the ticket (the second sighting parks it). One call per round: recording the same round twice is a repeat.
  *  `n` = the round's number when the caller has one (the review's); absent = the last number + 1 (= length + 1 while the rounds are contiguous). It must exceed the last recorded `n`. */
-export function recordRound(state: FanoutState, id: string, fingerprint: string, now: string, n?: number): { state: FanoutState; repeat: boolean } {
+export function recordRound(state: FanoutState, id: string, fingerprint: string, now: string, n?: number, sent?: RoundRecord['sent']): { state: FanoutState; repeat: boolean } {
   if (typeof fingerprint !== 'string' || !HEX_FP.test(fingerprint)) throw new FanoutStateError(`${id}: a round fingerprint is lowercase hex (situationFingerprint) — got ${JSON.stringify(fingerprint)}`);
   const t = state.tickets[id];
   if (!t) throw new FanoutStateError(`${id}: no such ticket in run ${state.run} — no round to record`);
@@ -1949,7 +1953,7 @@ export function recordRound(state: FanoutState, id: string, fingerprint: string,
   const repeat = rounds.some((r) => r.fingerprint === fingerprint);
   const last = rounds.length ? rounds[rounds.length - 1].n : 0;
   if (n !== undefined && (!Number.isInteger(n) || n <= last)) throw new FanoutStateError(`${id}: round number ${n} must be an integer greater than the last recorded round (${last})`);
-  return { state: { ...state, tickets: { ...state.tickets, [id]: { ...t, rounds: [...rounds, { n: n ?? last + 1, fingerprint, at: now }], updatedAt: now } }, updatedAt: now }, repeat };
+  return { state: { ...state, tickets: { ...state.tickets, [id]: { ...t, rounds: [...rounds, { n: n ?? last + 1, fingerprint, at: now, ...(sent ? { sent } : {}) }], updatedAt: now } }, updatedAt: now }, repeat };
 }
 
 export const OPEN_POINT_TEXT_MAX = 2000;
