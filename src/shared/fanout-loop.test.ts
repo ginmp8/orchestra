@@ -243,7 +243,7 @@ test('decision 8 (#607, composed): a flaky red goes green on the re-run → merg
   assert.deepEqual(r.violations, []);
 });
 
-test('decision 8 (#607 + #655, composed): the same check red on two pull requests AFTER their re-run → the run PAUSES and stays alive: no author told, no merge while paused, it re-runs with backoff, lifts itself on the first green and finishes (never exit 4)', async () => {
+test('decision 8 (#607 + #655, composed): the same check red on two pull requests AFTER their re-run → the run PAUSES and stays alive: each author told once with its re-run, no merge while paused, it re-runs with backoff, lifts itself on the first green and finishes (never exit 4)', async () => {
   const r = await go('ci-env');
   assert.equal(r.result.exit, 0, 'a pause no longer ends the run');
   assert.equal(r.result.report.paused, null, 'lifted by itself');
@@ -252,7 +252,8 @@ test('decision 8 (#607 + #655, composed): the same check red on two pull request
   assert.equal(w[0].check, 'build');
   assert.equal(w[0].prs.length, 2);
   assert.ok(w[0].reruns >= 1 && w[0].ms >= 2 * 60_000, `waited ${w[0].ms} ms, ${w[0].reruns} re-run(s)`);
-  assert.equal(r.world.events.filter((e) => e.ev === 'ci-told').length, 0);
+  assert.deepEqual(r.world.events.filter((e) => e.ev === 'ci-told').map((e) => e.ticket), ['T1', 'T2']);
+  assert.equal(r.world.events.filter((e) => e.ev === 'ci-cleared').length, 2, 'the pause ends green: the environment, ignore it');
   const firstMerge = Math.min(...r.world.events.filter((e) => e.ev === 'merge').map((e) => Number(e.t)));
   assert.ok(firstMerge >= Date.parse(w[0].until), 'a paused run merges nothing');
   assert.match(renderReport(r.result.report), /waited \d+ min on the environment/);
