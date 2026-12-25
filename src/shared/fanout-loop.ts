@@ -609,7 +609,8 @@ export async function stepOpen(ctx: LoopCtx): Promise<void> {
 export function renderReviewReminder(t: { reviews?: Array<{ head: string }> }, briefText: string, head: string, late: string[] = []): string {
   const prev = (t.reviews ?? []).at(-1);
   const moved = !!prev && !loopSameSha(prev.head, head);
-  return [`REMINDER — the loop is still waiting for your RECORDED verdict on ${head}.${moved ? ` The head moved: your last record is on ${prev!.head.slice(0, 12)}; read the new head and record again.` : ' A verdict you wrote but did not record with `orchestra fanout record` does not count: record it now.'}`, 'Your brief for this head, unchanged:', '', briefText, ...(late.length ? ['', 'Since that brief the loop read the CI of this head: its « still running » wait is over.', ...late] : [])].join('\n');
+  const same = [`REMINDER — the loop is still waiting for your RECORDED verdict on ${head}.${moved ? ` The head moved: your last record is on ${prev!.head.slice(0, 12)}; read the new head and record again.` : ' A verdict you wrote but did not record with `orchestra fanout record` does not count: record it now.'}`, 'Your brief for this head, unchanged:', '', briefText].join('\n');
+  return late.length ? [same, '', 'Since that brief the loop read the CI of this head: its « still running » wait is over.', ...late].join('\n') : same;
 }
 /** The ticket's reviewer reads its current head: spawned once, woken on a new head, never twice on the same one. */
 export async function stepReview(ctx: LoopCtx): Promise<void> {
