@@ -21,6 +21,15 @@ A workspace with an open écoute and NO fil lié posts each question (`AskUserQu
 - **Across a restart:** the entry keeps the request id (`question: <requestId>`), so the request raised again reuses its thread (tests `slack-owner-thread.test.ts`). **Not covered:** a Slack process that dies after the post and before answering leaves a thread linked to nothing (a reply there starts a new workspace, #1080). Replies are read only when `conversations.list` names the owner's bot conversation (§ Direct messages): else they are ignored and Orchestra is the place to answer.
 - Tests: `slack-owner-question-criteria.test.ts` (rig `slack-owner-question.real-host.rig.ts`: real CLI, host, Slack process, fake Slack, `canUseTool`; only `query` faked), mutants M62–M65 of `slack-bot-mutants`.
 
+## A message outside a thread while a wait was sent (#1140, spec #1134)
+
+The bot offers every owner direct message that would START a demande to main first (`bot.ts` `hold`, route `/slack/hold`, owner-gated; main unreachable ⇒ ❌ and nothing starts).
+
+- **Held:** outside a thread while `deps.sentWaits()` is not empty. The message is stored (`src/main/slack-held.ts`, `$ORCHESTRA_HOME/slack/held.json`, survives a restart) and the bot asks in its thread: one numbered line per wait, « Nouvelle demande » last (`src/shared/slack-held.ts`). A channel mention and a threaded message are never held: the choices name agents and belong to the direct messages.
+- **Choice:** a number or « nouvelle demande »; anything else gets a hint. The record is marked done BEFORE anything runs, so a message is delivered or started, never both. « Nouvelle demande » ⇒ the bot runs the ordinary start of the held message. A wait ⇒ main calls its own `/slack/answer` with the wait's thread key (same door as a reply written there; forwarded text is appended); the turn's reply lands in that thread and swaps the 👀 on the held message. A failed delivery keeps the message pickable; a gone agent cannot be picked.
+- **Which thread the next wait takes:** `noteWaitAnsweredInSlack` (set by `/slack/answer` when `deps.isWaitThread(key)`), `continuedWaitThread(ws)`, `noteWaitSettledElsewhere(ws)`.
+- Tests: `src/slack-bot/slack-held.test.ts` (real Slack process + fake Slack + real routes).
+
 ## Talking where an écoute listens (#1078)
 
 - **Where an agent may write** — `src/shared/slack-place.ts` (`resolveSlackPlace` / `slackPlaceAllowed` / `parseSlackLink`): its fil lié(s) and the places its OPEN écoutes cover, nothing else, checked in `routes.postFromAgent` / `editFromAgent` BEFORE the Slack process is asked. A `D…` channel is writable only as a fil lié (never a colleague's DM). `orchestra slack reply [--to <place>]` / `edit <ts> "<text>" [--to <place>]`: `<place>` = a Slack message link, an écoute id (listened thread), or `<écoute id>:<thread ts>` (listened channel — the post always goes in a thread). No `--to` = THE fil lié (exactly one). Edit finds the place from the recorded post (`agentPostedKeys`), and refuses once the écoute is closed.
