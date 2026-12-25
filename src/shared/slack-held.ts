@@ -48,6 +48,18 @@ export function parseSlackHeldChoice(text: string, waits: number): SlackHeldChoi
   return n === waits + 1 ? { kind: 'new' } : { kind: 'unclear' };
 }
 
+/** #1140: the same question under a CHANNEL mention, where colleagues read: numbers only, no agent name nor wait line. */
+export function formatSlackHeldChoicesShared(waits: number): string {
+  return [
+    ':raised_hand: *Ce message répond à une attente, ou c’est une nouvelle demande ?* Rien ne part tant que tu n’as pas choisi.',
+    '',
+    ...Array.from({ length: waits }, (_, i) => `${i + 1}. Attente ${i + 1}`),
+    `${waits + 1}. ${SLACK_NEW_DEMANDE_LABEL}`,
+    '',
+    '_Réponds par un numéro dans ce fil. La liste nommée est dans nos messages privés._',
+  ].join('\n');
+}
+
 export function formatSlackHeldHint(waits: number): string {
   return `:thinking_face: Je n’ai pas compris ton choix : réponds par un numéro de 1 à ${waits + 1} (${waits + 1} = ${SLACK_NEW_DEMANDE_LABEL.toLowerCase()}). Ton message est gardé.`;
 }

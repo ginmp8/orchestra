@@ -69,6 +69,7 @@ await (store as unknown as { load?: () => Promise<void> }).load?.();
 const sdk = await import('./agent-sdk.ts');
 const host = await import('./slack-host.ts');
 const judgeHost = await import('./wait-judge-host.ts');
+const { startProductionHumanWaitSources } = await import('./human-wait-host.ts');
 const { apiHandlers } = await import('./api-handlers.ts');
 const hooks = await import('./hooks-server.ts');
 const waits = await import('./human-waits.ts');
@@ -88,14 +89,18 @@ const PHONE = { tailnetHost: 'box.tail0000.ts.net', servePort: 8443 };
 interface Turn { ws: string; text: string }
 const turns: Turn[] = [];
 const holding = new Set<string>();
+type CanUseTool = (tool: string, input: Record<string, unknown>, o: Record<string, unknown>) => Promise<unknown>;
+/** Each session's permission bridge: what the CLI calls to ask a formal question. */
+const canUseTools = new Map<string, CanUseTool>();
 const running = new Map<string, () => void>();
 /** What the agent's next finished turn says. */
 const says = new Map<string, string>();
 const cwdToWs = new Map<string, string>();
 for (const w of store.workspaces) cwdToWs.set(w.worktreePath, w.id);
 
-sdk.__setQueryFactoryForTests((({ prompt, options }: { prompt: AsyncIterable<{ message?: { content?: unknown } }>; options?: { cwd?: string } }) => {
+sdk.__setQueryFactoryForTests((({ prompt, options }: { prompt: AsyncIterable<{ message?: { content?: unknown } }>; options?: { cwd?: string; canUseTool?: CanUseTool } }) => {
   const ws = cwdToWs.get(options?.cwd ?? '') ?? '?';
+  if (options?.canUseTool) canUseTools.set(ws, options.canUseTool);
   const out: unknown[] = [];
   let notify: (() => void) | null = null;
   const push = (m: unknown): void => { out.push(m); notify?.(); notify = null; };
@@ -597,6 +602,17 @@ if (DAEMON) {
     holding.delete(ws.id);
     return { opened: () => until(() => !fs.existsSync(verdict) && waits.wordsWaitOf(ws.id)?.line === line, `the next wait « ${line} »`) };
   }
+  let asked = 0;
+  /** The CLI asks a formal question during the running turn: it stays parked until someone answers. */
+  function asks(ws: Ws, question: string): { requestId: string; answered: () => Record<string, string> | undefined } {
+    const requestId = `req-${++asked}`;
+    let answers: Record<string, string> | undefined;
+    const input = { questions: [{ question, header: 'Format', options: [{ label: 'PDF' }, { label: 'CSV' }] }] };
+    void canUseTools.get(ws.id)!('AskUserQuestion', input, { toolUseID: `tu-${asked}`, requestId, signal: new AbortController().signal }).then((r) => {
+      answers = (r as { updatedInput?: { answers?: Record<string, string> } }).updatedInput?.answers;
+    });
+    return { requestId, answered: () => answers };
+  }
   /** The owner's direct message OUTSIDE a thread. */
   const writes = async (text: string): Promise<{ ts: string }> => {
     const ts = nextTs();
@@ -704,6 +720,23 @@ if (DAEMON) {
     await endsWaiting(other, 'Valider l’envoi');
     await until(() => roots(other).filter((x) => x.ts).length === 2, 'a new thread');
     assert.equal(waitPosts(other).filter((x) => x.thread_ts === q.ts).length, 0);
+
+    // And when what was answered in Orchestra is a formal question, asked after a wait answered in its thread.
+    startProductionHumanWaitSources();
+    const formal = await workspace('Asks a question');
+    await endsWaiting(formal, 'Choisir le modèle');
+    const f = await waitPost(formal);
+    holding.add(formal.id);
+    await replies(f, 'the short one');
+    await until(() => running.has(formal.id) && !isOpen(formal), 'the reply’s turn');
+    const question = asks(formal, 'Which format?');
+    await until(() => waits.listHumanWaits().some((w) => w.workspaceId === formal.id && w.kind === 'formal-question'), 'its row');
+    assert.equal(sdk.sdkAnswerAskUserQuestion(formal.id, question.requestId, { 'Which format?': ['PDF'] }).ok, true);
+    await until(() => !isOpen(formal), 'answered in Orchestra');
+    finish(formal.id);
+    await endsWaiting(formal, 'Valider la version finale');
+    await until(() => roots(formal).filter((x) => x.ts).length === 2, 'a new thread after the question was answered in Orchestra');
+    assert.equal(waitPosts(formal).filter((x) => x.thread_ts === f.ts).length, 0);
   });
 
   test('23. a message outside a thread while a sent wait is open starts no workspace: the bot asks with numbered choices', async () => {
@@ -810,5 +843,67 @@ if (DAEMON) {
     const delivered = turnsOf(ws).filter((t) => t.text.endsWith('keep only this year')).length;
     const started = store.workspaces.length - count;
     assert.equal(delivered + started, 1, `delivered ${delivered}, started ${started}`);
+  });
+
+  test('28. a mention at the top of a channel is held too: numbers there, the names in the direct messages', async () => {
+    await clearWaits();
+    await startableRepo();
+    const a = await workspace('Secret audit');
+    const b = await workspace('Private offer');
+    await endsWaiting(a, 'Valider l’audit');
+    await waitPost(a);
+    await endsWaiting(b, 'Choisir le prix');
+    await waitPost(b);
+    const count = store.workspaces.length;
+    const inChannel = (ts: string): string[] => fake.posts().filter((p) => p.channel === CHAN && p.thread_ts === ts).map((p) => p.text);
+    const namedLists = (): ReturnType<typeof fake.posts> => fake.posts().filter((p) => p.channel === OWNER && !p.thread_ts && p.ts && /Nouvelle demande/.test(p.text));
+    const mentions = async (text: string): Promise<{ ts: string; list: { ts: string; text: string } }> => {
+      const ts = nextTs();
+      const lists = namedLists().length;
+      await fake.deliver(fake.mention({ user: OWNER, channel: CHAN, text: `<@U0BOT> ${text}`, ts }));
+      await until(() => inChannel(ts).length === 1 && namedLists().length === lists + 1, 'the choices and the named list');
+      await sleep(200); // main records the list's thread when the process answers
+      return { ts, list: namedLists()[lists] as { ts: string; text: string } };
+    };
+    const first = await mentions('the price is 12');
+    assert.match(inChannel(first.ts)[0], /^1\. Attente 1\n2\. Attente 2\n3\. Nouvelle demande$/m);
+    assert.doesNotMatch(inChannel(first.ts)[0], /Secret audit|Private offer|Valider|Choisir/, 'nothing named where colleagues read');
+    assert.match(first.list.text, /^1\. \*Secret audit\* — Valider l’audit$/m);
+    await sleep(500);
+    assert.equal(store.workspaces.length, count, 'nothing started');
+    const before = [turnsOf(a).length, turnsOf(b).length];
+    // A plain reply under the mention, no mention of the bot.
+    await fake.deliver(fake.channelMessage({ user: OWNER, channel: CHAN, text: '2', ts: nextTs(), threadTs: first.ts }));
+    await until(() => turnsOf(b).some((t) => t.text.endsWith('the price is 12')), 'the held mention at the picked agent');
+    await until(() => !isOpen(b), 'its wait ended');
+    assert.deepEqual([turnsOf(a).length, turnsOf(b).length], [before[0], before[1] + 1]);
+    // The choice may be written under the named list instead.
+    const second = await mentions('look at the logs');
+    await replies(second.list, 'nouvelle demande');
+    await until(() => startedWith('look at the logs').length === 1, 'the start', 40_000);
+    assert.equal(store.workspaces.length, count + 1);
+    assert.equal(turnsOf(a).length, before[0], 'delivered to no wait');
+    assert.ok(isOpen(a));
+  });
+
+  test('29. a question a listening agent asked in the direct messages is a wait sent: « oui » outside its thread is held', async () => {
+    await clearWaits();
+    await startableRepo();
+    const ws = await workspace('Listening agent');
+    const env = { ORCHESTRA_WS_ID: ws.id, ORCHESTRA_SESSION_KEY: ws.key };
+    const opened = await cli(['slack', 'open', `https://team.slack.com/archives/${CHAN}/p1700900000000100`, '--await', ALICE], env);
+    assert.equal(opened.code, 0, opened.err || opened.out);
+    await until(() => running.has(ws.id), 'its turn');
+    const question = asks(ws, 'Ship the draft?');
+    await waitPost(ws);
+    const count = store.workspaces.length;
+    const held = await writes('oui');
+    const list = await choicesUnder(held);
+    assert.match(list, /^1\. \*Listening agent\* — Ship the draft\?$/m);
+    await sleep(600);
+    assert.equal(store.workspaces.length, count, 'no workspace started');
+    assert.equal(question.answered(), undefined, 'and nothing answered');
+    await replies(held, '1');
+    await until(() => question.answered() !== undefined, 'the picked question takes the held message');
   });
 }

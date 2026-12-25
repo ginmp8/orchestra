@@ -198,7 +198,7 @@ test('a « nouvelle demande » the repo step refuses keeps the message pickable'
   }
 });
 
-test('with no sent wait open a message starts as today; a channel mention and a thread are never held', async () => {
+test('with no sent wait open a message starts as today; a thread is never held', async () => {
   const h = await harness();
   try {
     await h.say('résume les tickets');
@@ -206,8 +206,8 @@ test('with no sent wait open a message starts as today; a channel mention and a 
     h.world.waits = WAITS;
     await h.say('dans un vieux fil', { threadTs: '1500000000.000100' });
     await h.fake.waitFor(() => h.world.spawns.length === 2, 8000, 'a threaded message starts');
-    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: '<@U0BOT> regarde ça', ts: '1800000999.000100' }));
-    await h.fake.waitFor(() => h.world.spawns.length === 3, 8000, 'a mention starts');
+    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: '<@U0BOT> dans un fil', ts: '1800000999.000100', threadTs: '1500000000.000200' }));
+    await h.fake.waitFor(() => h.world.spawns.length === 3, 8000, 'a mention in a thread starts');
     assert.equal(h.fake.posts().filter((p) => /nouvelle demande \?/.test(p.text)).length, 0);
   } finally {
     await h.stop();

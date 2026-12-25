@@ -18,6 +18,8 @@ export interface SlackWaitPorts {
   waits(): HumanWait[];
   /** `settleHumanWait(id, 'answered')`: the owner answered in the thread. */
   answered(waitId: string): unknown;
+  /** #1140: this row is a question the owner answered in its Slack thread. */
+  answeredInSlack(waitId: string): boolean;
   settings(): SlackBotSettings;
   /** Undefined = deleted. */
   workspace(id: string): { name: string; repo: RepoEntry | undefined; startedFromSlack: boolean } | undefined;
@@ -233,8 +235,10 @@ export function createSlackWaits(ports: SlackWaitPorts): SlackWaits {
         .map(({ openedAt: _, ...w }) => w);
     },
     ended(wait, how) {
-      if (wait.kind !== 'words' || (how !== 'answered' && how !== 'dismissed')) return;
-      // A Slack answer marks its thread BEFORE sending: that end was not made in Orchestra.
+      // Every kind: a formal question, a permission or a gate answered in Orchestra is an answer there too. A stop ends on its own.
+      if (how !== 'answered' && how !== 'dismissed') return;
+      // Answered from Slack: a wait thread is marked BEFORE the send, a question remembers it.
+      if (ports.answeredInSlack(wait.id)) return;
       if (waitThreads().some((t) => same(wait, t.workspaceId, t.wait.openedAt) && t.wait.settled === 'slack')) return;
       noteWaitSettledElsewhere(wait.workspaceId);
     },

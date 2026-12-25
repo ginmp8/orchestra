@@ -1,7 +1,7 @@
 // The Slack process's behaviour (#813): an event → the owner check → 👀 → main's `/slack/start` | `/slack/send`; main's reply items
 // → one thread post + the reaction swap. Every decision is `shared/slack-core.ts`; main re-checks everything on its side.
 
-import { decideSlackEvent, eventKey, isGroupDmPayload, parseFilLieKey, slackEventFrom, type SlackCoreSettings, type SlackDecision } from '../shared/slack-core.ts';
+import { decideSlackEvent, eventKey, isGroupDmPayload, parseFilLieKey, slackEventFrom, stripMentions, type SlackCoreSettings, type SlackDecision } from '../shared/slack-core.ts';
 import { escapeSlackText } from '../shared/slack-core.ts';
 import { slackTextOf } from '../shared/slack-blocks-text.ts';
 import { isSlackTs, sharedTextOf } from '../shared/slack-thread-prompt.ts';
@@ -34,6 +34,14 @@ const USER_PAGES_MAX = 50;
 /** The people are listed again for an unknown id at most this often. */
 const PEOPLE_RETRY_MS = 10 * 60_000;
 const MENTION = /<@([UW][A-Z0-9]+)>/g;
+
+/** #1140: a held message the owner picked « nouvelle demande » for. */
+interface HeldStart {
+  key: string;
+  channel: string;
+  ts: string;
+  prompt: string;
+}
 
 export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload: unknown): Promise<void>; onReply(msg: unknown): Promise<void>; onMain(msg: unknown): Promise<void> } {
   const seen = new Set<string>();
@@ -237,12 +245,19 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
     // Is this thread already linked? Only the owner's events are looked up — the DECISION (and its owner check) is the core's, before anything is sent
     // anywhere, 👀 included.
     let linked = false;
+    let held = false;
     if (ev.dm && ev.user === settings.slackUserId) settings.botDmChannel = await botDmChannel(ev.user);
     // #1080: nothing of another direct conversation (its ids included) leaves this process.
     if (ev.user === settings.slackUserId && (!ev.dm || ev.channel === settings.botDmChannel)) {
-      const looked = (await d.rpc.call('/slack/lookup', { key: eventKey(ev) })) as { linked?: boolean; listener?: boolean };
+      const looked = (await d.rpc.call('/slack/lookup', { key: eventKey(ev) })) as { linked?: boolean; listener?: boolean; held?: boolean };
+      held = looked?.held === true;
       // #1078: a MENTION in a thread one workspace listens to is a later demande of it (main links the thread); a plain message is not.
       linked = looked?.linked === true || (looked?.listener === true && !ev.plain && !ev.dm);
+    }
+    // #1140: a plain reply under a held mention is the choice (the core would drop it: the thread is linked to nothing).
+    if (held && ev.plain && ev.user === settings.slackUserId) {
+      const r = await hold(ev.user, { key: eventKey(ev), channel: ev.channel, ts: ev.ts, prompt: stripMentions(ev.text) }, true, '');
+      return typeof r === 'object' ? startHeld(ev.user, settings, r) : undefined;
     }
     const decision = decideSlackEvent({ ...ev, linked }, settings);
     if (decision.kind === 'ignore') {
@@ -267,17 +282,22 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
       } else if (ans.handled) await react('reactions.add', 'white_check_mark', decision.channel, decision.ts);
       return;
     }
-    // #1140: a direct message that would start a demande is first offered to main — held while a sent wait is open, or read as the choice.
-    if (decision.kind === 'start' && ev.dm) {
-      const held = await hold(ev.user, decision, ev.threadTs !== undefined, sharedTextOf((payload as { event?: unknown }).event));
-      if (held !== 'start') return held === undefined ? undefined : startDemande(ev.user, { ...decision, ...held });
+    // #1140: a message that would start a demande is first offered to main — held while a sent wait is open, or read as the choice.
+    if (decision.kind === 'start') {
+      const r = await hold(ev.user, decision, ev.threadTs !== undefined, sharedTextOf((payload as { event?: unknown }).event));
+      if (r !== 'start') return r === undefined ? undefined : startHeld(ev.user, settings, r);
     }
     return startDemande(ev.user, decision);
   }
 
+  /** #1140: « nouvelle demande »: the held message starts, in ITS thread — the choice may have been written in the list's. */
+  function startHeld(user: string, settings: SlackCoreSettings, h: HeldStart): Promise<void> {
+    return startDemande(user, { kind: 'start', key: h.key, channel: h.channel, threadTs: h.ts, ts: h.ts, prompt: h.prompt, repoPath: settings.defaultRepo });
+  }
+
   /** `'start'` = nothing holds it, go on as today; an object = the held message the owner picked « nouvelle demande » for; undefined = done. */
-  async function hold(user: string, m: { key: string; channel: string; ts: string; prompt: string }, threaded: boolean, shared: string): Promise<'start' | { ts: string; prompt: string } | undefined> {
-    let r: { ok?: boolean; taken?: boolean; picked?: string; start?: { ts?: unknown; text?: unknown }; error?: string };
+  async function hold(user: string, m: { key: string; channel: string; ts: string; prompt: string }, threaded: boolean, shared: string): Promise<'start' | HeldStart | undefined> {
+    let r: { ok?: boolean; taken?: boolean; picked?: string; start?: { key?: unknown; channel?: unknown; ts?: unknown; text?: unknown }; error?: string };
     try {
       r = (await d.rpc.call('/slack/hold', { user, key: m.key, ts: m.ts, prompt: m.prompt, threaded, ...(shared ? { shared } : {}) }, SPAWN_TIMEOUT_MS)) as typeof r;
     } catch (e) {
@@ -291,7 +311,8 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
     }
     if (!r.taken) return 'start';
     if (r.picked) await react('reactions.add', 'white_check_mark', m.channel, m.ts); // on the choice itself
-    return r.picked === 'new' && typeof r.start?.ts === 'string' && typeof r.start.text === 'string' ? { ts: r.start.ts, prompt: r.start.text } : undefined;
+    const s = r.picked === 'new' ? r.start : undefined;
+    return typeof s?.key === 'string' && typeof s.channel === 'string' && typeof s.ts === 'string' && typeof s.text === 'string' ? { key: s.key, channel: s.channel, ts: s.ts, prompt: s.text } : undefined;
   }
 
   /** The demande itself: the repo step and the start, or the send into a linked thread. */
