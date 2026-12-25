@@ -17,6 +17,11 @@ import { configureSlackEcoutes, openSlackEcoute } from '../main/slack-ecoute.ts'
 import type { WorkspaceState } from '../main/slack-continue.ts';
 import type { SlackBotHealth, SlackBotSettings } from '../shared/slack-bot.ts';
 
+// The routes close the écoutes of unknown workspaces: never in the owner's real Orchestra home, even without hermetic-test.mjs.
+const testHome = fs.mkdtempSync(path.join(os.tmpdir(), 'slack-test-home-'));
+process.env.ORCHESTRA_HOME = testHome;
+process.on('exit', () => fs.rmSync(testHome, { recursive: true, force: true }));
+
 const OWNER = 'U0OWNER01';
 const COLLEAGUE = 'U0OTHER002';
 const TOKENS = { bot: 'xoxb-1111-secret-bot-token-AAAA', app: 'xapp-1-secret-app-token-BBBB' };
