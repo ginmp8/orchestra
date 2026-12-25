@@ -13,7 +13,9 @@ export const isMissOpening = (workspaceId: string): boolean => opening.has(works
 export async function markMissedWait(workspaceId: string): Promise<MarkMissedWaitResult> {
   const ws = store.getWorkspace(workspaceId);
   if (!ws || ws.archived) return { ok: false, error: 'no such live workspace' };
-  const open = await listHumanWaits();
+  // A second click while the first is still opening it: the same turn, already counted.
+  if (opening.has(workspaceId)) return { ok: true, counted: false };
+  const open = listHumanWaits();
   if (open.some((w) => w.workspaceId === workspaceId)) return { ok: false, error: `${ws.name} is already in « T'attend »` };
   const before = store.getWorkspace(workspaceId) ?? ws;
   const turn = before.lastTurnEndAt ?? 0;

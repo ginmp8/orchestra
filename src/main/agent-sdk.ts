@@ -1409,6 +1409,9 @@ async function consume(session: Session): Promise<void> {
         void persistSessionId(session.wsId, sid);
       }
       if (msg.type === 'result') {
+        // #1137: every turn end, errored or interrupted included: « il m'attendait » counts one miss per turn.
+        const turned = store.getWorkspace(session.wsId);
+        if (turned) void store.upsertWorkspace({ ...turned, lastTurnEndAt: Date.now() });
         // #1135: a turn that ended on its own (no error, no turn limit, no Stop) — read BEFORE the gate opens for the next one.
         const end = msg as { subtype?: string; is_error?: boolean; result?: unknown };
         if (end.subtype === 'success' && end.is_error !== true && !session.interruptRequested && typeof end.result === 'string' && end.result.trim()) {

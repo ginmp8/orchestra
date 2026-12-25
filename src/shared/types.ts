@@ -356,7 +356,7 @@ export interface Workspace {
    * workspace's stall age jump backwards to `createdAt`, which for an old
    * workspace reads as a stall of days. */
   lastTurnStartAt?: number;
-  /** #1137: epoch ms the last turn ended (running → idle) — the turn a « il m'attendait » is counted against. */
+  /** #1137: epoch ms the session's last turn ended — the turn a « il m'attendait » is counted against. */
   lastTurnEndAt?: number;
   /** #1137: the `lastTurnEndAt` a miss was already counted for. */
   missCountedTurn?: number;

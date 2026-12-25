@@ -352,8 +352,6 @@ function fireFinished(id: string, stopReason?: AgentStopReason): void {
     // reviewed. (`seen` is still computed BEFORE the await, at the moment
     // the turn ended.)
     if (!changed) return;
-    const ended = store.getWorkspace(id);
-    if (ended) void store.upsertWorkspace({ ...ended, lastTurnEndAt: Date.now() }); // #1137
     // Root-only turn-end notifications (notify-scope.ts): a spawned child gets no bell and no toast; the
     // renderer skips its chime on the same rule.
     const child = hasLiveParent(ws, (pid) => store.getWorkspace(pid));
