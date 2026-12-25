@@ -1,5 +1,6 @@
 // #1045 (spec #1044) — store rows → the report `orchestra feature report` prints. Pure: the store is src/main/feature-store.ts, the text src/cli/feature-cmd.ts.
 import type { Feature, FeatureSurface, PartKind } from './feature-catalogue.ts';
+import { WAIT_FIGURE_FEATURE, waitFiguresOf, type WaitFigureRow, type WaitFigures } from './wait-figures.ts';
 
 export type EmploiSource = 'human' | 'agent' | 'host';
 export type EmploiOutcome = 'ok' | 'refused' | 'failed';
@@ -23,6 +24,8 @@ export interface FeatureStoreRows {
   abandons: { day: string; feature: string; part: string; source: EmploiSource; n: number }[];
   durations: { day: string; feature: string; part: string; bucket: number; n: number }[];
   countedSince: Record<string, string>;
+  /** #1137: the judge's figures, per day and model. */
+  judge?: WaitFigureRow[];
   /** #1048: the mécanismes' firings; `pending` already excludes those nothing can observe any more. */
   firings: FiringRow[];
   gaps: string[];
@@ -100,6 +103,8 @@ export interface FeatureReportRow {
   parts: PartReport[];
   /** #1048: mécanismes only — firings and effects per window. */
   figures?: Record<ReportWindow, MechanismFigures>;
+  /** #1137: « T'attend » only — what the judge did and got wrong per window. */
+  judge?: Record<ReportWindow, WaitFigures>;
 }
 
 export interface FeatureReport {
@@ -162,6 +167,9 @@ function slice(rows: FeatureStoreRows, keep: (r: { feature: string; part: string
   return { daily: rows.daily.filter(keep), abandons: rows.abandons.filter(keep), durations: rows.durations.filter(keep) };
 }
 
+const judgeWindows = (rows: readonly WaitFigureRow[], now: number): Record<ReportWindow, WaitFigures> =>
+  Object.fromEntries(REPORT_WINDOWS.map((w) => [w, waitFiguresOf(rows, daysBefore(now, w - 1), dayOf(now))])) as Record<ReportWindow, WaitFigures>;
+
 const mechanismWindows = (firings: readonly FiringRow[], now: number): Record<ReportWindow, MechanismFigures> =>
   Object.fromEntries(REPORT_WINDOWS.map((w) => [w, mechanismFiguresOf(firings, daysBefore(now, w - 1), dayOf(now))])) as Record<ReportWindow, MechanismFigures>;
 
@@ -187,6 +195,7 @@ export function buildFeatureReport(rows: FeatureStoreRows, catalogue: readonly F
       ...figures(own, now),
       parts,
       ...(f.mechanism ? { figures: mechanismWindows(rows.firings.filter((r) => r.feature === f.id), now) } : {}),
+      ...(f.id === WAIT_FIGURE_FEATURE ? { judge: judgeWindows(rows.judge ?? [], now) } : {}),
     };
   });
   return { features, gaps: [...new Set(rows.gaps)].sort(), ...(rows.unreadable ? { unreadable: true } : {}) };
