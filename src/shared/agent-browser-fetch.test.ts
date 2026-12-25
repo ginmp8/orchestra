@@ -63,7 +63,7 @@ test('fetch: a hash mismatch is fatal, installs nothing and leaves no cache entr
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('the beforePack chain needs nothing newer than Node 18: no TypeScript flag, no child Node, no .ts import (packaging must not depend on the packager's Node; reviewer B1)', () => {
+test('the beforePack chain needs nothing newer than Node 18: no TypeScript flag, no child Node, no .ts import (packaging must not depend on the Node the packager runs; reviewer B1)', () => {
   for (const f of ['scripts/before-pack.cjs', 'scripts/agent-browser-fetch.cjs']) {
     const src = read(f).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, ''); // code only: the header comments name the very flag they forbid
     assert.doesNotMatch(src, /experimental-strip-types|execFileSync|execFile\(|spawn\(|process\.execPath|require\([^)]*\.ts['"]\)|\bimport\s+[\w{*]/, f);
