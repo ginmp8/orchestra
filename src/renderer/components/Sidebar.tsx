@@ -8,6 +8,7 @@ import { GearIcon, GitHubIcon } from './icons';
 import { SidebarAppearanceSettings } from './SidebarAppearanceSettings';
 import { densityVars, useSidebarDensity } from '../sidebar-density';
 import { buildParentOf, hiddenDotKind, isFolded as isRowFolded, repoColor, rollupStatus, rollupTitle, splitEmptyRepos } from '../sidebar-tree';
+import { launcherOf } from '../../shared/conge';
 import { useStore } from '../store';
 import type {
   EnvStatusItem,
@@ -334,7 +335,9 @@ function UnreadToggle({
 
 /** #1135: keep a workspace's messages from the « T'attend » judge. An agent with a parent is never judged, so it has no button. */
 function JudgingToggle({ w, onDone }: { w: Workspace; onDone: () => void }) {
-  if (w.noAgent || w.host || w.parentId) return null;
+  // Hidden only for who is never judged: a child whose parent is gone IS judged, so it keeps its exclusion.
+  const hasLiveParent = useStore((s) => !!launcherOf(w, (id) => s.workspaces.find((x) => x.id === id)));
+  if (w.noAgent || w.host || hasLiveParent) return null;
   const excluded = !!w.judgingExcluded;
   const label = excluded ? `Let « T’attend » judge ${spaceLabel(w)}` : `Exclude ${spaceLabel(w)} from « T’attend »`;
   return (

@@ -5,7 +5,7 @@ import { platform } from './platform';
 import { store } from './store';
 import { setTurnWatcher } from './agent-sdk';
 import { judgeTurnEnd, judgeable, supersedeJudgements } from './wait-judge';
-import { openHumanWait, reconcileHumanWaits, settleWorkspaceWaits, wordsWaitOf } from './human-waits';
+import { onHumanWaitsChange, openHumanWait, reconcileHumanWaits, settleWorkspaceWaits, wordsWaitOf } from './human-waits';
 import { HUMAN_TAIL } from '../shared/wait-judge.ts';
 
 /** The human's last message per workspace — memory only; after a restart a turn is judged without it. */
@@ -29,7 +29,13 @@ export async function onTurnEnded(workspaceId: string, turn: { agentMessage: str
   else await settleWorkspaceWaits(workspaceId, 'termine', 'words');
 }
 
+let unsubscribe: (() => void) | null = null;
+
 export function startWaitJudgeHost(): void {
+  // « rien à faire » also drops a verdict still being computed: it must not reopen the row.
+  unsubscribe = onHumanWaitsChange((c) => {
+    if (c.type === 'settled' && c.how === 'dismissed') supersedeJudgements(c.wait.workspaceId);
+  });
   setTurnWatcher({
     humanWrote(workspaceId, text) {
       supersedeJudgements(workspaceId);
@@ -45,6 +51,8 @@ export function startWaitJudgeHost(): void {
 }
 
 export function stopWaitJudgeHost(): void {
+  unsubscribe?.();
+  unsubscribe = null;
   setTurnWatcher(null);
 }
 

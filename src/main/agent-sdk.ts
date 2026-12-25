@@ -28,6 +28,7 @@ import { platform } from './platform';
 import { openOnClient, noteParked, noteSettled } from './host-clients';
 import { isPackaged } from './native-pin.ts';
 import { store } from './store';
+import { callingAgent } from './call-author.ts';
 import { getAccountApiCredentials } from './secrets';
 import { log, scoped } from './logger';
 import { decideGateRelease, isProofOfLifeMessage, namedTurnUuids, resultEndsAnotherTurn, shouldRedriveInbox } from '../shared/session-wedge.ts';
@@ -1375,8 +1376,9 @@ async function consume(session: Session): Promise<void> {
       if (session.turnGate === null && !session.unexplainedTurnSeen && !session.stopping && (msg.type === 'assistant' || msg.type === 'stream_event')) {
         session.unexplainedTurnSeen = true;
         notifyTurnStart(session.wsId);
-        turnWatcher?.turnStarted(session.wsId); // #1135
       }
+      // #1135: main-thread output with no turn of ours in flight = a newer turn (a background sub-agent's messages are not one).
+      if (session.turnGate === null && !session.stopping && (msg.type === 'assistant' || msg.type === 'stream_event') && !msg.parent_tool_use_id) turnWatcher?.turnStarted(session.wsId);
       // #1078: read BEFORE emitting — the turn-end's subscribers ask `sdkCliTurn` synchronously.
       const named = namedTurnUuids(msg as Parameters<typeof namedTurnUuids>[0]);
       if (named.length) session.cliNamesTurns = true;
@@ -3102,7 +3104,7 @@ export async function sdkSend(
   if (origin === 'human') {
     session.humanTurns.add(rewindId);
     notePauseHumanTurn(wsId); // D1b: the trap's turn-start observer lets a turn with a fresh HUMAN mark through
-    turnWatcher?.humanWrote(wsId, text); // #1135: the human answered
+    if (!callingAgent.getStore()) turnWatcher?.humanWrote(wsId, text); // #1135: the human answered (an agent's `agent send` is not the human)
   }
   // A turn already in flight means this prompt is PARKED, not started —
   // `turnGate` is non-null exactly while a turn runs (same idiom as consume()'s
