@@ -1,12 +1,12 @@
 // #205 (A3) — a DELETED workspace must never be re-inserted by a stale read-modify-write.
-// Drives the REAL store + REAL callers (clearBusRunStale, syncWorkspaceGateCounts, sweepHibernation,
+// Drives the REAL store + REAL callers (clearBusRunStale, syncWorkspaceWaitCounts, sweepHibernation,
 // persistWorkspacePatch via sdkSetModel) — one arm per process (module state is global).
 //
 // Arms (ok:true = the shipped behaviour; on unfixed master the ★ arms print ok:false):
 //   store_stale_upsert ★ remove A, then upsert a pre-remove copy → A must stay absent (memory AND disk)
 //   bulk_remove        ★ same through removeWorkspaces (bulk delete path)
 //   stale_marker       ★ real clearBusRunStale: get → await rm → upsert(stale); delete lands mid-await
-//   gate_counts        ★ real syncWorkspaceGateCounts loop: delete lands between two awaited upserts
+//   gate_counts        ★ real syncWorkspaceWaitCounts loop: delete lands between two awaited upserts
 //   sweep_serial       ★ real sweepHibernation must not stop/stamp a workspace whose delete has begun
 //   sweep_delete_begins_midstop ★ delete's teardown begins DURING the sweep's stop → no hibernatedAt stamp
 //   real_delete_vs_sweep ★ REAL deleteWorkspace + a concurrent REAL sweepHibernation → no stop (pins teardown's forgetHibernationActivity)
@@ -111,14 +111,15 @@ if (ARM === 'store_stale_upsert') {
   ok = !has('A') && !onDisk('A');
 } else if (ARM === 'gate_counts') {
   for (const id of ['A', 'B', 'C']) await store.upsertWorkspace(mk(id));
-  const { syncWorkspaceGateCounts } = await import(`${REPO}/src/main/human-gates.ts`);
-  const gates = ['A', 'B', 'C'].map((id) => ({ askedByWorkspaceId: id }));
-  const p = syncWorkspaceGateCounts(gates);                // loop suspends inside A's awaited upsert
+  const { openHumanWait } = await import(`${REPO}/src/main/human-waits.ts`);
+  const { syncWorkspaceWaitCounts } = await import(`${REPO}/src/main/human-wait-sources.ts`);
+  for (const id of ['A', 'B', 'C']) openHumanWait({ workspaceId: id, kind: 'gate', line: 'q', sure: true });
+  const p = syncWorkspaceWaitCounts();                     // loop suspends inside A's awaited upsert
   const r = store.removeWorkspace('B');                    // B deleted; the loop still holds the old array
   await Promise.all([p, r]);
   Object.assign(out, {
     presentA: has('A'), presentB: has('B'), presentC: has('C'), onDiskB: onDisk('B'),
-    countA: store.getWorkspace('A')?.openHumanGateCount, countC: store.getWorkspace('C')?.openHumanGateCount,
+    countA: store.getWorkspace('A')?.openHumanWaitCount, countC: store.getWorkspace('C')?.openHumanWaitCount,
   });
   // A and C must still be updated (the fix must not stop the loop); B must stay gone.
   ok = !has('B') && !onDisk('B') && out.countA === 1 && out.countC === 1;

@@ -78,6 +78,7 @@ import { blocHtmlInstructionScript } from '../shared/bloc-html-instruction.ts';
 import { slackFilLieInstructionScript } from '../shared/slack-fil-lie-instruction.ts';
 import { slackEcouteRulesScript } from '../shared/slack-ecoute-rules.ts';
 import { closeSlackEcoutesOf } from './slack-ecoute.ts';
+import { syncHumanWaits } from './human-wait-sources.ts';
 import { DEFAULT_BUS_SWITCHES, busSwitchNotice, busSwitchNoticeDecision, mechanismFromWire, serializeSwitches } from '../shared/bus-switches.ts';
 import { anyChildLive } from '../shared/refreeze-liveness.ts';
 import {
@@ -801,6 +802,7 @@ export async function archiveWorkspace(id: string, opts: { byConge?: { busSeq: (
     await store.upsertWorkspace(updated);
     closeRunsOf([ws.id]); // #437: the run this agent coordinates closes with it (every archived descendant's too — the loop covers the subtree)
     platform.broadcast('workspace:update', updated);
+    syncHumanWaits(); // #1136: an archived workspace waits for nothing
   }
 }
 
@@ -1020,6 +1022,7 @@ export async function deleteWorkspace(id: string, opts: DeleteOptions = {}): Pro
   closeSlackEcoutesOf(id); // #1075
   expireBusAsksForDeleted(id);
   forgetSessionKey(id); // #379: a deleted workspace has no session to vouch for
+  syncHumanWaits(); // #1136
   platform.broadcast('workspace:removed', id);
 }
 
@@ -1058,6 +1061,7 @@ export async function deleteWorkspaces(
     expireBusAsksForDeleted(id);
     forgetSessionKey(id); // #379
   }
+  syncHumanWaits(); // #1136
   platform.broadcast('workspaces:removed', removed);
 }
 
@@ -1148,6 +1152,7 @@ export async function pruneOrphanedWorkspaces(): Promise<void> {
       closeSlackEcoutesOf(ws.id); // #1075
       expireBusAsksForDeleted(ws.id);
       forgetSessionKey(ws.id); // #379
+      syncHumanWaits(); // #1136
       platform.broadcast('workspace:removed', ws.id);
     }
   }

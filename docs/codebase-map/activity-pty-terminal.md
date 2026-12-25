@@ -369,9 +369,9 @@ cleared on interact — the "show until interact" model).
   without closing the activity → hibernation → pty → activity cycle. ONE
   variable, not a copy per consumer — two copies of "what is the user looking
   at" would drift invisibly.
-- Cleared by `markSeen` (`api-handlers.ts`), which now also fires for an
-  `autoUnread` row that is merely `idle` — the renderer's `setActive` gates on
-  `status === 'waiting' || autoUnread`, else the bell would never clear.
+- Cleared by `markWorkspaceSeen` (`main/mark-seen.ts`, desktop + phone), which
+  clears the bell and nothing else: reading a workspace ends no wait and leaves
+  `status` alone (#1136). The renderer's `setActive` calls it when `autoUnread`.
   Written as an explicit `undefined`, never a dropped key: `workspace:update`
   is a MERGE, so an absent key means "no opinion" and leaves a stale bell.
 - **Hibernation protection**: `shouldHibernate` (`shared/hibernation.ts`)

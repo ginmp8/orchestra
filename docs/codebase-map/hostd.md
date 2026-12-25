@@ -379,3 +379,22 @@ Samplers (Resources page, 60 s monitor, `bus-status`) read one synchronous `Brow
 
 ## The app's terminals are reported to the daemon (#960)
 Run / nvim / login PTYs live in the attached app (#462), so the daemon's own `isRunning('<ws>:run')` was always false and its Veille (`hibernation.ts`) stopped a session whose Run script was running (caught by rig arm `sdk_hibernate` `hibernation/live-run-terminal-still-spares`). `src/main/hostd-app-terminals.ts`: the app calls the attach-server method `hostd.terminals.report` with the FULL list of its live terminal ids at every (re)attach and on every `pty.ts` `onPtyChange` (replace, never merge); the daemon keeps it in `appTerminalLive(id)` (hibernation reads `isRunning(`<ws>:run`) || appTerminalLive(`<ws>:run`)`) and `clearAppTerminals()` on detach. Test `hostd-app-terminals.test.ts`. The rig's `ptys()` merges the app's own PTYs (see `resources.md`).
+
+## What waits for the human: the derived kinds (#1136, spec #1134)
+
+Formal questions, permission requests, gates to the human and stopped turns are
+`HumanWait` records in the one store (`main/human-waits.ts`, #1135). This ticket
+only opens and settles them.
+
+| Piece | Where |
+|---|---|
+| Pure projection: ids (`ask:<ws>:<req>`, `gate:<id>`, `stop:<ws>`), the line of each kind, no words row for a turn that asked a formal question | `shared/human-waits-projection.ts` |
+| Level-triggered sync (`syncHumanWaits`): opens what is missing, settles what is no longer asked, keeps a parked request across a restart; turn hooks (`noteTurnStarted` / `Resumed` / `Stopped`); the `openHumanWaitCount` mirror | `main/human-wait-sources.ts` |
+| Production wiring (SDK asks, parked requests, bus gates, the turn-error `stopped` port), started before the hooks socket | `main/human-wait-host.ts` |
+| Real-flow rig (only the SDK `query` is faked), run by `main/human-waits-criteria.test.ts` | `scripts/human-waits-real-host.rig.ts` |
+
+- A usage limit that resumes by itself opens no `stopped` row; a member with a live
+  parent opens none for its stops (its formal questions and permissions do).
+- « rien à faire » on a request still open is remembered in memory only: a daemon
+  restart lists it again.
+- A bus that cannot be read keeps the gate rows (unknown is not answered).

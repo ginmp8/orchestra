@@ -94,6 +94,8 @@ import {
 import { makeKeeperSpawn, killKeeper, killKeeperIf, probeKeeper, readTrackedKeeperPid, keeperPidState } from './keeper-client';
 import { mintSessionKey } from './session-identity.ts';
 import { configureTurnErrorRetry, noteExternalSend, noteTurnError, noteTurnOk } from './turn-error-retry.ts';
+import { noteTurnResumed, noteTurnStarted, noteTurnStopped, syncHumanWaits } from './human-wait-sources.ts';
+import { permissionLine, oneLine, questionLine, type OpenAsk } from '../shared/human-waits-projection.ts';
 import { registerSessionKey } from './session-identity-host.ts';
 import { SESSION_KEY_ENV } from '../shared/session-identity.ts';
 import { BLOC_HTML_ENV } from '../shared/bloc-html-setting.ts';
@@ -746,6 +748,7 @@ function emitFrom(session: Session, msg: SdkMessage): AgentEvent[] {
     // succeed). Nothing is being recovered here; the human is being TOLD.
     if (ev.type === 'turn-end' && ev.stopReason === 'max_turns') {
       void markStoppedOnMaxTurns(session.wsId);
+      noteTurnStopped(session.wsId, 'max_turns');
     }
     // ── #74: latch a usage-limit REJECTION seen during this turn ──
     // Structural only: `ev.rejected` is the SDK's own
@@ -1054,12 +1057,14 @@ function makeCanUseTool(session: Session) {
         session.pendingAsks.delete(requestId);
         session.liveAnswerables.delete(`permission:${requestId}`);
         noteSettled(session.wsId, requestId);
+        syncHumanWaits(); // #1136: answered anywhere → its row goes
         resumeRunning(session.wsId);
         resolve(result);
       };
       session.pending.set(requestId, settle);
       noteParked(session.wsId, requestId); // #458: written down, so a request parked across a host restart is re-raised when a client attaches
       if (toolName === ASK_USER_QUESTION) session.pendingAsks.set(requestId, input);
+      syncHumanWaits();
       // If the turn is aborted (interrupt) the parked promise must not dangle:
       // deny on abort so the SDK unwinds.
       const onAbort = () => {
@@ -1131,10 +1136,12 @@ function makeOnUserDialog(session: Session) {
     return new Promise<UserDialogResult | null>((resolve) => {
       const settle = (result: UserDialogResult) => {
         session.liveAnswerables.delete(`user-dialog:${requestId}`);
+        syncHumanWaits();
         resumeRunning(session.wsId);
         resolve(result);
       };
       session.pendingDialogs.set(requestId, settle);
+      syncHumanWaits();
       // An interrupt kills the turn the dialog belongs to. `cancelled` is the
       // right answer HERE (unlike the undeclared-kind path): the dialog really
       // is being dismissed without a user choice, and the CLI applying the
@@ -1168,10 +1175,12 @@ function makeOnElicitation(session: Session) {
     return new Promise<ElicitationResult | null>((resolve) => {
       const settle = (result: ElicitationResult) => {
         session.liveAnswerables.delete(`elicitation:${requestId}`);
+        syncHumanWaits();
         resumeRunning(session.wsId);
         resolve(result);
       };
       session.pendingElicitations.set(requestId, settle);
+      syncHumanWaits();
       // On abort, `cancel` is the MCP-level "dismissed without answering" —
       // the shape the server expects when the user never got to decide.
       const onAbort = () => {
@@ -1286,6 +1295,7 @@ async function* promptStream(session: Session): AsyncGenerator<SDKUserMessage> {
     settleDelivery(msg.uuid, true);
     if (humanTurn) markPauseHumanTurn(session.wsId); // the pause trap's turn-start observer lets exactly this start through
     session.lastTurnInput = queueEntryText(msg); // #789
+    noteTurnStarted(session.wsId); // #1136: the agent goes on — its stop wait is over
     session.turnStartedAt = Date.now(); // #747: the turn really starts here — read by the Boucle's turn reading (`sdkTurnClock`), whatever the spool says
     yield msg;
   }
@@ -1453,6 +1463,7 @@ async function consume(session: Session): Promise<void> {
             }
           } else if ((msg as { is_error?: boolean }).is_error !== true) {
             noteTurnOk(session.wsId);
+            noteTurnResumed(session.wsId);
           }
         }
         // #1078: the gated turn has not ended — releasing it would hand the next one over early and bind a reply to the wrong turn.
@@ -1704,6 +1715,8 @@ async function consume(session: Session): Promise<void> {
       // human just interrupted.
       if (!endedByInterrupt && session.rateLimitHit) {
         void markStoppedOnUsageLimit(session.wsId, session.rateLimitHit.resetsAtMs);
+      } else if (!intentional) {
+        noteTurnStopped(session.wsId); // #1136: the CLI died mid-turn, nothing retries it
       }
       session.rateLimitHit = undefined;
     }
@@ -1726,6 +1739,7 @@ async function consume(session: Session): Promise<void> {
       // `running`. Inside the identity guard: a live successor's dot must not be floored by the
       // predecessor's teardown.
       reconcileExited(session.wsId);
+      if (diedMessage !== undefined) dropParkedAsks(session); // its CLI is gone: nothing can answer
     }
   }
 }
@@ -4110,6 +4124,30 @@ export function sdkSlashCommands(wsId: string): string[] | undefined {
   return sessions.get(wsId)?.slashCommands;
 }
 
+/** #1136: the app is stopping this session: the turn it cuts is not a stop on an error. */
+export const sdkIsStopping = (wsId: string): boolean => sessions.get(wsId)?.stopping === true;
+
+/** #1136: the formal questions and permission requests parked in every live session, as « T'attend » rows. */
+export function sdkOpenAsks(): OpenAsk[] {
+  const fallback = "Répondre à la question de l'agent";
+  return [...sessions.values()].flatMap((s) =>
+    [...s.liveAnswerables.values()].map((e): OpenAsk => {
+      const base = { workspaceId: s.wsId, requestId: e.requestId, openedAt: e.at };
+      if (e.type === 'elicitation-request') return { ...base, kind: 'formal-question', line: oneLine(e.message) || fallback };
+      if (e.type === 'user-dialog-request') return { ...base, kind: 'formal-question', line: fallback };
+      if (e.name === ASK_USER_QUESTION) return { ...base, kind: 'formal-question', line: questionLine(e.input) };
+      return { ...base, kind: 'permission', line: permissionLine(e.name, e.input, e.title) };
+    }),
+  );
+}
+
+/** A session that ends takes its parked requests with it (its CLI is stopped): forget them. Never called on a detach (the CLI waits on). */
+function dropParkedAsks(session: Session): void {
+  for (const requestId of session.pending.keys()) noteSettled(session.wsId, requestId);
+  session.liveAnswerables.clear();
+  syncHumanWaits();
+}
+
 export function sdkLiveAnswerables(wsId: string): AgentAnswerableEvent[] | null {
   const session = sessions.get(wsId);
   return session ? [...session.liveAnswerables.values()] : null;
@@ -5749,6 +5787,7 @@ export async function sdkStop(wsId: string, opts?: { hibernate?: boolean }): Pro
   // the verbatim D2 symptom (B live but sdkHasSession false, deliveries →
   // 'none'). killKeeper below is still driven by THIS session's state.
   if (sessions.get(wsId) === session) sessions.delete(wsId);
+  dropParkedAsks(session);
   if (interruptHung || !sawResult) {
     // Kill outright — the graceful close cannot terminate this CLI:
     //  • interruptHung: it ignores stdin, so stdinEnd never escalates in time.
@@ -5794,6 +5833,7 @@ export async function sdkClear(wsId: string): Promise<void> {
   const paused = sandboxPausedMessage(store.getWorkspace(wsId));
   if (paused) throw new Error(paused);
   const session = sessions.get(wsId);
+  noteTurnResumed(wsId); // #1136: the conversation is dropped, its stop with it
   // #327: a member WITH a kernel scope also loses what the old conversation left in it (the old keeper, its detached jobs, the unit).
   const scoped = memberHasScope(wsId);
   const keeperBefore = readTrackedKeeperPid(wsId);
