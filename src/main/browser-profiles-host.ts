@@ -10,7 +10,6 @@ import { createBrowserProfilesService } from './browser-profiles.ts';
 import { registerBrowserProfilesIpc, type ProfileIpcEvent } from './browser-profiles-ipc.ts';
 import { log } from './logger';
 import type { ProfilesMirror } from './hostd-profiles';
-import { setDeletingProfilesProbe } from './spawn-profile-gate.ts';
 
 /** The app holds no store.json (#462): the profile records are the daemon's, read through this mirror, bound once the link is up. */
 let mirror: ProfilesMirror | null = null;
@@ -23,7 +22,7 @@ const need = (): ProfilesMirror => {
 };
 
 export function initBrowserProfiles(getMainWebContentsId: () => number | null): void {
-  // A panel's identity comes from the workspace RECORD: a profile deleted since (dangling id) reads as ephemeral.
+  // A panel's identity comes from the workspace RECORD: the profil principal unless it says navigation éphémère.
   setBrowserProfileResolver((wsId) => effectiveProfileId(mirror?.profileOf(wsId), mirror?.getProfiles() ?? []));
 
   const service = createBrowserProfilesService({
@@ -52,9 +51,6 @@ export function initBrowserProfiles(getMainWebContentsId: () => number | null): 
     mintId: () => `bp-${randomBytes(6).toString('hex')}`,
     now: () => Date.now(),
   });
-
-  // #401: an agent spawn hands its profile on only when that profile is not being deleted (the service knows; workspaces.ts asks through this probe).
-  setDeletingProfilesProbe(() => service.deleting());
 
   registerBrowserProfilesIpc({
     ipc: { handle: (channel, fn) => ipcMain.handle(channel, (e, ...args) => fn(e as unknown as ProfileIpcEvent, ...args)) },

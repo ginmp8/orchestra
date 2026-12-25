@@ -1,1 +1,1 @@
-{"checks":[{"run":"npx tsc --noEmit","cwd":".","timeoutSec":900}]}
+{"checks":[{"run":"npx tsc --noEmit","cwd":".","timeoutSec":900}],"repoChecks":{"run":"pnpm run check:repo","cwd":".","timeoutSec":300}}

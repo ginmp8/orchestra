@@ -125,7 +125,7 @@ function onTap(channel: string, args: unknown[]): void {
       if (e.suspect) scheduleHeal(wsId, e);
     }
     announce(wsId, e);
-  } else if (channel === 'workspace:update' || channel === 'workspace:removed' || channel === 'workspaces:removed' || channel === 'workspace:added') {
+  } else if (channel === 'workspace:update' || channel === 'workspace:removed' || channel === 'workspaces:removed' || channel === 'workspace:added' || channel === 'human-waits:update') {
     if (listeners.size) emit({ t: 'workspaces' });
   }
 }

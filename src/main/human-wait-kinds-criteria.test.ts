@@ -1,4 +1,4 @@
-// #1136 criteria tests. 1–6, 8 and 9 drive the real flow in scripts/human-wait-kinds.rig.ts (session queue + canUseTool bridge, CLI, gate watcher,
+// #1136 criteria tests. 1–6, 8–12 drive the real flow in scripts/human-wait-kinds.rig.ts (session queue + canUseTool bridge, CLI, gate watcher,
 // phone route; only the SDK's query is fake), run here in a child under scripts/.r2-register.mjs. 7 reads the sources.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -28,6 +28,7 @@ for (const [n, what] of [
   [9, 'must fail: reading a workspace removes its row; a row left after its question was answered'],
   [10, '« rien à faire » on an open question does not bring its row back; an archived workspace waits for nothing'],
   [11, 'an MCP question survives a daemon restart and leaves no stale record'],
+  [12, 'an answer sent from the phone ends the wait in words and tells its subscribers (#1141)'],
 ] as const) {
   test(`${n}. ${what}`, () => passed(n));
 }

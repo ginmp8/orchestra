@@ -195,10 +195,15 @@ export class CdpProxyCore {
   private readonly trace: CdpTrace | undefined;
 
   private readonly leaseMaxMs: number;
-  constructor(port: CdpPanelPort, opts: { nonce?: string; trace?: CdpTrace; leaseMaxMs?: number } = {}) {
+  private readonly scrub: (<T>(m: T) => T) | undefined;
+  /** `scrub` rewrites everything that leaves the proxy — client replies and events, and the trace (#1163: filled secrets). */
+  constructor(port: CdpPanelPort, opts: { nonce?: string; trace?: CdpTrace; leaseMaxMs?: number; scrub?: <T>(m: T) => T } = {}) {
     this.leaseMaxMs = opts.leaseMaxMs ?? LEASE_MAX_MS;
     this.port = port;
-    this.trace = opts.trace;
+    this.scrub = opts.scrub;
+    const tap = opts.trace;
+    const scrub = opts.scrub;
+    this.trace = tap && scrub ? (dir, m) => tap(dir, scrub(m)) : tap;
     this.nonce = opts.nonce ?? randomBytes(8).toString('hex');
     this.browserTargetId = this.derive('browser');
     this.browserContextId = this.derive('context');
@@ -282,7 +287,9 @@ export class CdpProxyCore {
   // ── clients ─────────────────────────────────────────────────────────────────
   connect(link: CdpClientLink): CdpClient {
     const tap = this.trace;
-    const traced: CdpClientLink = tap ? { send: (m) => { tap('proxy->client', m); link.send(m); } } : link;
+    const scrub = this.scrub;
+    const out: CdpClientLink = scrub ? { send: (m) => link.send(scrub(m)) } : link;
+    const traced: CdpClientLink = tap ? { send: (m) => { tap('proxy->client', m); out.send(m); } } : out;
     const client: ClientState = { link: traced, sessions: new Map(), discover: false, closed: false };
     this.clients.add(client);
     return {

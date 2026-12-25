@@ -460,17 +460,17 @@ try {
   await waitFor(() => phone.eval(`(() => { const rs = [...document.querySelectorAll('li[data-id]')]; return rs.length > 0 && rs.every((l) => !l.__before) && !document.getElementById('home').hidden; })()`), 15000, 'the list re-rendered (every row is a NEW element) and shown');
   const TR3 = await treeSnap();
   clause('phone/tree-open-state-survives-refresh', JSON.stringify(TR3.ids) === JSON.stringify(TR1.ids) && JSON.stringify(TR3.folds) === JSON.stringify(TR1.folds), `${TR1.ids.length} rows before, ${TR3.ids.length} after leaving the list and coming back (${Object.keys(TR3.folds).length} folds)`);
-  // #373-fu (review R373-1): the layout CONTRACT in the REAL stylesheet on real Chromium — synthetic nested row / fold / stand-in at depth 1, 2 and 12
+  // #373-fu (review R373-1): the layout CONTRACT in the REAL stylesheet on real Chromium — synthetic nested row / fold at depth 1, 2 and 12
   // appended to the list, computed styles read, then removed. One 16 px step per level, the fold text under its coordinator's title (+34), a rail
   // one period per level, and nothing moves past the 8-level clamp (depth 12 = depth 8).
   const GEO = await phone.eval(`(() => {
     const ul = document.querySelector('#list ul.repo-g'); if (!ul) return null;
     const mk = (cls, depth) => { const li = document.createElement('li'); li.className = cls; li.dataset.depth = String(depth); li.style.setProperty('--depth', String(depth)); ul.appendChild(li); return li; };
     const rail = (li) => getComputedStyle(li).backgroundImage.startsWith('repeating-linear-gradient');
-    const probe = (d) => { const r = mk('row small child', d), f = mk('fold', d), s = mk('fold-owner stand', d); const c = (e) => getComputedStyle(e); const o = { row: c(r).paddingLeft, fold: c(f).paddingLeft, stand: c(s).paddingLeft, railW: c(r).backgroundSize.split(' ')[0], railX: c(r).backgroundPositionX, rails: [rail(r), rail(f), rail(s)] }; [r, f, s].forEach((e) => e.remove()); return o; };
+    const probe = (d) => { const r = mk('row small child', d), f = mk('fold', d); const c = (e) => getComputedStyle(e); const o = { row: c(r).paddingLeft, fold: c(f).paddingLeft, railW: c(r).backgroundSize.split(' ')[0], railX: c(r).backgroundPositionX, rails: [rail(r), rail(f)] }; [r, f].forEach((e) => e.remove()); return o; };
     return { d1: probe(1), d2: probe(2), d12: probe(12) };
   })()`);
-  const geoWant = (d) => ({ row: `${20 + 16 * d}px`, fold: `${54 + 16 * d}px`, stand: `${20 + 16 * d}px`, railW: `${16 * d}px`, railX: '16px', rails: [true, true, true] });
+  const geoWant = (d) => ({ row: `${20 + 16 * d}px`, fold: `${54 + 16 * d}px`, railW: `${16 * d}px`, railX: '16px', rails: [true, true] });
   const geoOk = GEO && JSON.stringify(GEO.d1) === JSON.stringify(geoWant(1)) && JSON.stringify(GEO.d2) === JSON.stringify(geoWant(2)) && JSON.stringify(GEO.d12) === JSON.stringify(geoWant(8));
   clause('phone/tree-css-geometry', geoOk, `computed styles d1 ${JSON.stringify(GEO?.d1)} · d2 ${JSON.stringify(GEO?.d2)} · d12 ${JSON.stringify(GEO?.d12)} (want 16 px/level, fold +34, rail 16 px/level, clamp at 8 ⇒ d12 = ${JSON.stringify(geoWant(8))})`);
   for (const f of ['ws-am-deep', 'ws-am-sub', 'ws-am-idle', 'ws-am-coord']) await tapMaybe(`li.fold[data-fold="${f}"]`); // close them again: the arms below start from the closed list
@@ -771,19 +771,33 @@ try {
   await waitFor(() => phone.eval(`document.querySelectorAll('#conv .ask[data-kind="askUser"] .ask-opt').length === 2`), 90000, 'the question on the phone');
   const deskPending1 = await cdp.eval(`(window.__readAgentSession('ws-am-idle')?.pendingAnswerables ?? []).map((a) => a.requestId)`);
   const reqId1 = deskPending1[0];
-  // a folded worker that waits on the human is NOT hidden by its fold: it surfaces in « En attente » (the list behind the open conv)
-  const W = await waitFor(() => phone.eval(`(() => { const r = document.querySelector('#list li.waiting[data-id="ws-am-idle"]'); const h = r && r.closest('ul') && r.closest('ul').previousElementSibling; return r && h && h.dataset.group === 'En attente' ? { pv: (r.querySelector('.pv') || {}).textContent, me: document.getElementById('cntMe').textContent, title: (r.querySelector('.r1 b') || {}).textContent, repo: (r.querySelector('.r2 .repo') || {}).textContent } : false; })()`), 20000, 'am-idle in En attente').catch(() => null);
-  clause('phone/folded-worker-waiting-surfaces', W && /Quelle option pour le rig/.test(W.pv || '') && W.me === '1', `am-idle (folded under am-coord) ⇒ En attente ${JSON.stringify(W)}`);
-  // #373: am-idle is now en attente AND an ancestor (am-kid): lifted to En attente (once), a stand-in at its place keeps am-kid reachable.
+  // #1141: a folded worker's question is a wait — it tops the list in « T'attend » (behind the open conversation); its row stays in its fold.
+  const W = await waitFor(() => phone.eval(`(() => { const r = document.querySelector('#list li.wait[data-ws="ws-am-idle"]'); return r ? { line: r.querySelector('.wait-line').textContent, ws: r.querySelector('.wait-ws').textContent, first: document.querySelector('#list h2').dataset.group, me: document.getElementById('cntMe').textContent } : false; })()`), 20000, 'am-idle in T’attend').catch(() => null);
+  clause('phone/waiting-worker-tops-the-list', W && /Quelle option pour le rig/.test(W.line) && W.ws === 'am-idle' && W.first === 'T’attend' && W.me === '1', `am-idle (folded under am-coord) ⇒ T’attend ${JSON.stringify(W)}`);
   // Its conversation is open (the list underneath is hidden): drive the list's folds with JS clicks and read the DOM, not pixels.
   const jsTap = (sel) => phone.eval(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return false; e.click(); return true; })()`);
   await jsTap('li.fold[data-fold="ws-am-coord"]');
-  const ST = await phone.eval(`(() => { const st = document.querySelector('li.fold-owner.stand'); return { stand: st ? st.textContent : null, idleRows: document.querySelectorAll('li[data-id="ws-am-idle"]').length, kidFold: !!document.querySelector('li.fold[data-fold="ws-am-idle"]'), coordFold: (document.querySelector('li.fold[data-fold="ws-am-coord"] .fold-n') || {}).textContent }; })()`);
+  const ST = await phone.eval(`({ idleRows: document.querySelectorAll('li[data-id="ws-am-idle"]').length, kidFold: !!document.querySelector('li.fold[data-fold="ws-am-idle"]'), coordFold: (document.querySelector('li.fold[data-fold="ws-am-coord"] .fold-n') || {}).textContent })`);
   await jsTap('li.fold[data-fold="ws-am-idle"]');
   const ST2 = await phone.eval(`(() => { const k = document.querySelector('li[data-id="ws-am-kid"]'); return k ? { depth: k.dataset.depth } : null; })()`);
-  clause('phone/tree-waiting-ancestor-stand-in', ST.stand === 'am-idle (en attente, plus haut)' && ST.idleRows === 1 && ST.kidFold && ST.coordFold === '5 agents' && ST2?.depth === '2', `stand-in « ${ST.stand} », am-idle rows ${ST.idleRows} (En attente only), its fold ${ST.kidFold}, am-coord fold « ${ST.coordFold} » (am-idle not counted), am-kid ${JSON.stringify(ST2)}`);
+  clause('phone/tree-waiting-row-stays-in-place', ST.idleRows === 1 && ST.kidFold && ST.coordFold === '6 agents' && ST2?.depth === '2', `am-idle rows ${ST.idleRows} (in its fold), its own fold ${ST.kidFold}, am-coord fold « ${ST.coordFold} », am-kid ${JSON.stringify(ST2)}`);
   await jsTap('li.fold[data-fold="ws-am-idle"]'); await jsTap('li.fold[data-fold="ws-am-coord"]');
-  clause('phone/waiting-row-keeps-repo-chip', W && W.title === 'am-idle' && W.repo === 'orchestra-rig', `En attente row: title « ${W?.title} » (no prefix), repo chip « ${W?.repo} » (the registered repo name, kept)`);
+  // #1141 — back on the list after reading: the row is still there; « Rien à faire » on the phone takes it off the computer too.
+  const convHash = await phone.eval(`location.hash`);
+  await phone.eval(`location.hash = ''; true`);
+  const deskRow = () => cdp.eval(`(() => { const r = document.querySelector('.waiting-row[data-wait-ws="ws-am-idle"]'); return r ? r.querySelector('.waiting-line').textContent : null; })()`);
+  const phoneRow = () => phone.eval(`(() => { const r = document.querySelector('li.wait[data-ws="ws-am-idle"]'); return r && !document.getElementById('home').hidden ? r.querySelector('.wait-line').textContent : null; })()`);
+  const listed = { phone: await waitFor(phoneRow, 10000, 'the wait row on the list'), desk: await waitFor(deskRow, 10000, 'the wait row on the computer') };
+  clause('phone/wait-same-line-as-computer', listed.phone === listed.desk, `after reading it: phone « ${listed.phone} », computer « ${listed.desk} »`);
+  saveShot('phone-waits.png', await phone.shot());
+  saveShot('desktop-waits.png', await cdp.shot());
+  await tapIn('li.wait[data-ws="ws-am-idle"] .wait-x');
+  const settled = await waitFor(async () => !(await phoneRow()) && !(await deskRow()) && (await cdp.eval(`window.orchestra.listHumanWaits().then((l) => l.length === 0)`)), 15000, 'the wait gone everywhere').then(() => true, () => false);
+  clause('phone/wait-done-clears-the-computer', settled && (await phone.eval(`!document.querySelector('#list .waits')`)), `« Rien à faire » on the phone ⇒ computer row ${JSON.stringify(await deskRow())}, store ${await cdp.eval(`window.orchestra.listHumanWaits().then((l) => l.length)`)} wait(s), no empty section`);
+  saveShot('phone-waits-done.png', await phone.shot());
+  saveShot('desktop-waits-done.png', await cdp.shot());
+  await phone.eval(`location.hash = ${JSON.stringify(convHash)}; true`);
+  await waitFor(() => phone.eval(`!!document.querySelector('#conv .ask-opt')`), 15000, 'the question card again');
   const optB = await phone.eval(`(() => { const b = [...document.querySelectorAll('#conv .ask-opt')].find((x) => x.dataset.label === 'Réponse-rig-B'); const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
   for (const [type, extra] of [['mousePressed', { button: 'left', clickCount: 1 }], ['mouseReleased', { button: 'left', clickCount: 1 }]]) await phone.send('Input.dispatchMouseEvent', { type, x: optB.x, y: optB.y, ...extra });
   await waitFor(() => phone.eval(`!!document.querySelector('#conv .ask-opt.picked') && !document.querySelector('#conv .ask-submit').disabled`), 5000, 'option picked, submit enabled');

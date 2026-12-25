@@ -7,6 +7,8 @@ TICKET T1 — spec/T1.md [merged]
      5  00:04:00  review-brief    first-brief → ws-review-T1 @26a6043edf4e
      -  00:09:00  record          RECORD approve by ws-review-T1 @26a6043edf4e #1 — no finding — open 0B/0M/0m
     11  00:10:00  merge           MERGE pr #1 @26a6043edf4e
+  stages    10.0 min start → merge: writing 4.0 · in review 5.0 · waiting for CI 1.0 · in corrections 0.0 · waiting on another ticket 0.0 · merging 0.0
+  losses    CI re-runs ended red 0 · findings recorded, not sent 0 · blocked by another ticket 0.0 min
 
 TICKET T2 — spec/T2.md [merged]
      1  00:00:00  start           first-start → ws-impl-T2
@@ -38,6 +40,8 @@ TICKET T2 — spec/T2.md [merged]
     69  01:08:00  review-brief    new-head → ws-review-T2 @8e8e77d76d2f
      -  01:13:00  record          RECORD approve by ws-review-T2 @8e8e77d76d2f #2 — no finding — open 0B/0M/0m
     75  01:14:00  merge           MERGE pr #2 @8e8e77d76d2f
+  stages    74.0 min start → merge: writing 16.0 · in review 10.0 · waiting for CI 2.0 · in corrections 46.0 · waiting on another ticket 0.0 · merging 0.0
+  losses    CI re-runs ended red 0 · findings recorded, not sent 0 · blocked by another ticket 0.0 min
 
 RUN EVENTS
      1  00:00:00  plan            state-initialised
@@ -55,6 +59,10 @@ RUN SUMMARY — pause-order
   journal-write-failed  0
   end           exit 0 — all-settled
   release       4 of 4 member(s) stopped at the exit
+  stages        ticket-minutes over 2 ticket(s): writing 20.0 · in review 15.0 · waiting for CI 3.0 · in corrections 46.0 · waiting on another ticket 0.0 · merging 0.0
+  losses        CI re-runs ended red 0 · findings recorded, not sent 0 · blocked by another ticket 0.0 min
+  blocker       no ticket waited on another
+  overlap rule  writing = before the first candidate; then, when stages overlap, one counts: in corrections > waiting on another ticket > waiting for CI > merging > in review
   tickets       2: merged 2, parked 0, other 0
   merges        2   reopened PRs 0   adopted 0
   starts        first 2, respawn after a release 1
