@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { syncBackgroundTasks, useStore } from '../store';
 import type { AgentSession } from '../../shared/types';
-import { lastOutputLine, runningScripts, runningShells, scriptTitle, shortDuration, stripScripts } from '../../shared/background-scripts';
+import { lastOutputLine, runningScripts, runningShells, scriptLabel, scriptTitle, shortDuration, stripScripts } from '../../shared/background-scripts';
 import { pruneStopRequests, stopButtonState } from '../../shared/background-task-actions';
 
 /** The output is a file on the host: while the strip is on screen it is read again at this pace. */
@@ -50,7 +50,7 @@ export function BackgroundScriptsStrip({ session, workspaceId, isActive }: { ses
   return (
     <div className="bg-scripts" role="region" aria-label="Scripts en cours">
       {scripts.map((t) => {
-        const title = scriptTitle(t);
+        const { title, command } = scriptLabel(t);
         const line = lastOutputLine(t.outputTail);
         const stopping = stopButtonState(t, requested) === 'stopping';
         return (
@@ -59,7 +59,7 @@ export function BackgroundScriptsStrip({ session, workspaceId, isActive }: { ses
               <button type="button" className="bg-script-main" aria-expanded={open === t.id} title={title} onClick={() => setOpen(open === t.id ? null : t.id)}>
                 <span className="bg-script-prompt" aria-hidden="true">›_</span>
                 <span className="bg-script-title">{title}</span>
-                {line && <code className="bg-script-last">{line}</code>}
+                {(line || command) && <code className="bg-script-last">{line || command}</code>}
                 {line && t.lastOutputAt !== undefined && <span className="bg-script-num">il y a {shortDuration(now - t.lastOutputAt)}</span>}
               </button>
               <span className="bg-script-num">tourne depuis {shortDuration(now - t.startedAt)}</span>
@@ -70,7 +70,7 @@ export function BackgroundScriptsStrip({ session, workspaceId, isActive }: { ses
             {open === t.id && (
               <pre className="bg-script-output">
                 <div>
-                  {t.command && <span className="bg-script-command">$ {t.command}{'\n'}</span>}
+                  {(t.command || command) && <span className="bg-script-command">$ {t.command || t.description}{'\n'}</span>}
                   {t.outputTail || (t.foreground ? 'Commande au premier plan : sa sortie arrive à la fin.' : 'Aucune sortie pour l’instant (le script écrit peut-être dans son propre fichier).')}
                 </div>
               </pre>

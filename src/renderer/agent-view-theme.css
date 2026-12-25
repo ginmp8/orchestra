@@ -3860,6 +3860,25 @@ button.av-reasoning-head:focus-visible { outline: 2px solid var(--av-focus-borde
 .av-noagent-rep-grp > .av-noagent-rep-row:last-child { padding-bottom: 10px; }
 .av-noagent-rep-n { color: var(--av-text-dim); font-size: var(--av-fs-small); font-variant-numeric: tabular-nums; padding-top: 2px; }
 .av-noagent-rep-raw { margin: 0; padding: 10px 14px; max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--av-mono); font-size: var(--av-fs-code); color: var(--av-text-dim); background: var(--av-surface-sunken); user-select: text; }
+/* what holds the run up, then what changed: sentences, not the log */
+.av-noagent-sec { padding: 16px; border-top: 1px solid var(--av-hairline); line-height: 1.45; }
+.av-noagent-sec h2 { margin: 0 0 10px; font-size: var(--av-fs-h); font-weight: 650; }
+.av-noagent-sec b { font-weight: 600; }
+.av-noagent-id { margin-left: 6px; font-family: var(--av-mono); font-size: var(--av-fs-code); color: var(--av-text-dim); }
+.av-noagent-dim { font-size: var(--av-fs-small); color: var(--av-text-dim); overflow-wrap: anywhere; }
+.av-noagent-when { color: var(--av-text-dim); font-variant-numeric: tabular-nums; }
+.av-noagent-node { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 14px; padding: 9px 14px; border: 1px solid var(--av-hairline); border-radius: 8px; }
+.av-noagent-node + .av-noagent-node { margin-top: 6px; }
+.av-noagent-node > .av-noagent-dim { grid-column: 1 / -1; }
+.av-noagent-node-root { background: var(--av-surface-raised); border-color: var(--av-hairline-strong); }
+.av-noagent-item { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 12px; padding: 7px 0; border-top: 1px solid var(--av-hairline); }
+.av-noagent-item-run { background: var(--av-surface-sunken); }
+.av-noagent-quiet { padding: 5px 0 5px 60px; border-top: 1px solid var(--av-hairline); font-size: var(--av-fs-small); color: var(--av-text-dim); }
+.av-noagent-say-ok { color: var(--av-add); }
+.av-noagent-say-warn { color: var(--av-warn); }
+.av-noagent-say-bad { color: var(--av-error); }
+.av-noagent-more { margin-top: 10px; padding: 4px 12px; border: 1px solid var(--av-hairline-strong); border-radius: 5px; box-shadow: none; background: transparent; color: var(--av-text); font: inherit; font-size: var(--av-fs-small); cursor: pointer; }
+.av-noagent-more:hover { background: var(--av-surface-raised); }
 .av-noagent-details { border-top: 1px solid var(--av-hairline); }
 .av-noagent-details > summary { padding: 10px 16px; cursor: pointer; font-size: var(--av-fs-small); color: var(--av-text-dim); }
 .av-noagent-log {

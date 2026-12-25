@@ -485,9 +485,20 @@ function planRefusalOf(v: unknown): NonNullable<FanoutState['planRefusal']> {
   if (typeof v.detail !== 'string' || !v.detail.trim()) throw new FanoutStateError('planRefusal.detail must be non-blank');
   return { at: isoOf(v.at, 'planRefusal.at'), code: v.code, detail: v.detail };
 }
+/** #1179 — the plan's schemas are strict objects: a stored value refused ONLY for keys a newer version added is parsed without them. */
+function storedShape<T>(schema: { safeParse(v: unknown): { success: true; data: T } | { success: false; error: import('zod').ZodError } }, v: unknown) {
+  const r = schema.safeParse(v);
+  if (r.success || !readingFile || r.error.issues.some((i) => i.code !== 'unrecognized_keys')) return r;
+  const copy = JSON.parse(JSON.stringify(v)) as unknown;
+  for (const i of r.error.issues) {
+    const at = i.path.reduce<unknown>((o, k) => (o as Record<PropertyKey, unknown>)[k], copy) as Record<string, unknown>;
+    for (const k of (i as { keys?: string[] }).keys ?? []) delete at[k];
+  }
+  return schema.safeParse(copy);
+}
 /** #723 — the entries of one interface version, as stored: the SAME schema the plan check uses (strict objects; an unknown key is refused). */
 function entriesOfStored(v: unknown, where: string): InterfaceEntry[] {
-  const r = InterfaceEntriesSchema.safeParse(v);
+  const r = storedShape(InterfaceEntriesSchema, v);
   if (!r.success) throw new FanoutStateError(`${where}: ${shapeIssues(r.error, v).slice(0, 3).map((i) => `${i.path} ${i.rule} (received ${i.received})`).join('; ')}`);
   return r.data;
 }
@@ -598,7 +609,7 @@ function switchValueOf(name: string, v: unknown): Switches[SwitchName] {
 function switchesParse(v: unknown): Partial<Switches> {
   if (!isObj(v)) throw new FanoutStateError(`switches must be an object {${SWITCH_NAMES.join(', ')}}`);
   const out: Record<string, unknown> = {};
-  for (const [k, val] of Object.entries(v)) out[k] = switchValueOf(k, val);
+  for (const [k, val] of Object.entries(v)) if (!readingFile || (SWITCH_NAMES as string[]).includes(k)) out[k] = switchValueOf(k, val);
   return out as Partial<Switches>;
 }
 function switchDefaultsOf(v: unknown): DefaultsProfile {
@@ -682,7 +693,10 @@ export function switchesLine(state: FanoutState): string {
 function isObj(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
+/** #1179 — set while the state FILE is read: a field this build does not know is a newer Orchestra's (an update under a running Boucle), passed over here and kept by `writeStateAtomic`. Everything else validated (a patch, our own write) stays strict. */
+let readingFile = false;
 function refuseUnknown(obj: Record<string, unknown>, allowed: Set<string>, where: string): void {
+  if (readingFile) return;
   for (const k of Object.keys(obj)) if (!allowed.has(k)) throw new FanoutStateError(`unknown field "${k}" in ${where}`);
 }
 const strOrNull = (v: unknown, name: string): string | null => {
@@ -899,7 +913,7 @@ function contractsParse(v: unknown): ContractRecord[] {
     if ((e.consumers as string[]).includes(e.owner)) throw new FanoutStateError(`${where}: the owner ${e.owner} cannot consume its own contract`);
     let trigger: ContractTrigger | undefined;
     if (e.trigger !== undefined) { // #723: the schema of the plan, with a migrated event allowed to hold no emitter
-      const r = triggerSchema(0).safeParse(e.trigger);
+      const r = storedShape(triggerSchema(0), e.trigger);
       if (!r.success) throw new FanoutStateError(`${where}.trigger: ${shapeIssues(r.error, e.trigger).slice(0, 3).map((i) => `${i.path} ${i.rule} (received ${i.received})`).join('; ')}`);
       trigger = r.data;
     }
@@ -2090,7 +2104,24 @@ function readStateFile(file: string): { state: FanoutState | null; migrated: str
     throw new FanoutStateError(`${file} is not valid JSON`);
   }
   const old = isObj(raw) && raw.version === 1 ? migrateStateV1(raw).notes : null;
-  return { state: parseState(raw), migrated: old };
+  return { state: parseStored(raw), migrated: old };
+}
+/** `parseState` of a FILE: tolerant of added fields (#1179) — never for a version-1 file, which no newer build writes. */
+function parseStored(raw: unknown): FanoutState {
+  readingFile = isObj(raw) && raw.version === STATE_VERSION;
+  try { return parseState(raw); } finally { readingFile = false; }
+}
+const storedDoc = (s: FanoutState) => ({ ...s, tickets: Object.fromEntries(Object.entries(s.tickets).map(([id, t]) => [id, storedTicket(t)])) });
+/** #1179 — copy into `next` what `raw` (the file) holds and `kept` (what this build parsed of it) does not. A field this build removes is in `kept`: it stays removed. */
+function carryUnknown(raw: unknown, kept: unknown, next: unknown): void {
+  if (Array.isArray(raw) && Array.isArray(kept) && Array.isArray(next)) raw.forEach((v, i) => carryUnknown(v, kept[i], next[i]));
+  else if (isObj(raw) && isObj(kept) && isObj(next)) {
+    for (const [k, v] of Object.entries(raw)) {
+      if (typeof kept[k] === 'string' && next[k] === kept[k] && isObj(v) && v.severity === kept[k]) next[k] = v; // a finding this build stores as its bare severity
+      else if (Object.hasOwn(kept, k)) carryUnknown(v, kept[k], next[k]);
+      else if (!Object.hasOwn(next, k)) next[k] = v;
+    }
+  }
 }
 export function readState(file: string): FanoutState | null {
   const r = readStateFile(file);
@@ -2101,11 +2132,16 @@ export function readState(file: string): FanoutState | null {
 /** Validate, then tmp+rename in the same directory: a reader sees the old file or the new one, never a torn one. */
 export function writeStateAtomic(file: string, state: FanoutState): void {
   const valid = parseState(JSON.parse(JSON.stringify(state)));
+  const doc = JSON.parse(JSON.stringify(storedDoc(valid))) as unknown;
+  try { // #1179: a field a newer version wrote survives this build's write
+    const raw = JSON.parse(fs.readFileSync(file, 'utf8')) as unknown;
+    if (isObj(raw) && raw.version === STATE_VERSION) carryUnknown(raw, JSON.parse(JSON.stringify(storedDoc(parseStored(raw)))), doc);
+  } catch { /* no file yet, or an unreadable one this write replaces */ }
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
   try {
     const fd = fs.openSync(tmp, 'w', 0o600);
-    try { fs.writeSync(fd, `${JSON.stringify({ ...valid, tickets: Object.fromEntries(Object.entries(valid.tickets).map(([id, t]) => [id, storedTicket(t)])) }, null, 2)}\n`); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+    try { fs.writeSync(fd, `${JSON.stringify(doc, null, 2)}\n`); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
     fs.renameSync(tmp, file);
   } catch (e) {
     try { fs.rmSync(tmp, { force: true }); } catch { /* best effort */ }

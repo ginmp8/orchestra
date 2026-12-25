@@ -14,7 +14,7 @@ import { followUpFromState } from './fanout-followup.ts';
 import { gatePr } from './fanout-gate.ts';
 import { deliver, type DeliverDeps, type DeliverOpts } from './fanout-deliver.ts';
 import type { IdentityResolution } from '../shared/session-identity.ts';
-import { applyTicketPatch, followUpRefusal, newState, readState, setPlan, stateFile, writeStateAtomic, type FanoutState } from '../shared/fanout-state.ts';
+import { applyTicketPatch, followUpRefusal, newState, readState, setPlan, stateFile, writeStateAtomic, type FanoutState, parseState } from '../shared/fanout-state.ts';
 import { openFollowUp, openPointRefusal, renderPointsForReviewer } from '../shared/fanout-open-point.ts';
 import { renderBriefOf } from '../shared/fanout-review.ts';
 import { renderImplementerBrief, LOOP_BRIEF } from '../shared/fanout-implementer-brief.ts';
@@ -208,10 +208,15 @@ test('state: openPoints round-trips through the strict parser; a hand-edited poi
   assert.equal(op(home, 'impl-b').code, 0);
   const file = stateFile(home, 'r1');
   const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
-  for (const bad of [{ ...raw.openPoints[0], from: 'A1' }, { ...raw.openPoints[0], id: 3 }, { ...raw.openPoints[0], status: 'settled' }, { ...raw.openPoints[0], extra: 1 }]) {
+  for (const bad of [{ ...raw.openPoints[0], from: 'A1' }, { ...raw.openPoints[0], id: 3 }, { ...raw.openPoints[0], status: 'settled' }]) {
     fs.writeFileSync(file, JSON.stringify({ ...raw, openPoints: [bad] }));
     assert.throws(() => readState(file), /openPoints\[0\]/);
   }
+  // #1179: an unknown key in the FILE is a newer version's field (passed over); the document validation stays strict
+  const added = { ...raw, openPoints: [{ ...raw.openPoints[0], extra: 1 }] };
+  fs.writeFileSync(file, JSON.stringify(added));
+  assert.ok(readState(file));
+  assert.throws(() => parseState(added), /openPoints\[0\]/);
 });
 
 // ── 6. cause 4: the head is fetched before the demonstration is read ──────────────────────────────────────────

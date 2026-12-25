@@ -197,6 +197,7 @@ test('B4 ENUMERATION of the effect sites — every order / wake / replace / star
 const EFFECT_SITES: Record<string, number> = {
   'fanout-loop-deliver.ts#wrapFleet:fleet.wake': 1,
   'fanout-loop.ts#stepStart:fleet.start': 1,
+  'fanout-loop.ts#resumeTaken:fleet.wake': 1,
   'fanout-loop.ts#stepMail:fleet.send': 1,
   'fanout-loop.ts#stepNominations:fleet.send': 1,
   'fanout-loop.ts#stepNominateOrders:fleet.wake': 2, // #724: the NOMINATE order (journaled as an `order` event by the same closure); #731: and the same order behind the one explicit re-order (`owedAgent` journals it)

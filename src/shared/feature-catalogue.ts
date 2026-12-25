@@ -162,7 +162,7 @@ export const FEATURE_CATALOGUE: readonly Feature[] = [
     { host: 'setAccesMobile regenerateAccesMobileToken', cli: 'settings acces-mobile, settings set-acces-mobile, settings regenerate-acces-mobile-token', phone: '/mobile/relaunch' },
     { host: 'accesMobile', phone: '/mobile/workspaces /mobile/stream /mobile/refused' }),
   feature(43, 'slack-bot', 'Bot Slack',
-    { host: 'setSlackBot setSlackBotToken', cli: 'slack read, slack reply, slack edit, settings slack-bot, settings set-slack-bot, settings set-slack-bot-token' },
+    { host: 'setSlackBot setSlackBotToken setRepoSlackWaitMessages', cli: 'slack read, slack reply, slack edit, settings slack-bot, settings set-slack-bot, settings set-slack-bot-token, repo slack-wait-messages' },
     { host: 'slackBot', slack: '/slack/hello /slack/settings /slack/health /slack/lookup /slack/response /slack/replied /slack/refused' }),
   feature(44, 'claude-code-update', 'Claude Code update',
     { host: 'runClaudeCodeUpdate ackClaudeCodeUpdate', cli: 'app claude-update, app claude-update-run, app claude-update-ack, watch claude-code-update' },

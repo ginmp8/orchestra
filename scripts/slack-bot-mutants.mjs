@@ -13,6 +13,9 @@ const TESTS = ['src/shared/slack-core.test.ts', 'src/main/slack-fil-lie.test.ts'
 /** #1081: its mutants run this real-host rig alone (15 s), not the whole list: a part must stay under the 10-min cap. */
 const OWNER_QUESTION_RIG = ['--import', './scripts/.r2-register.mjs', '--test-force-exit', 'src/main/slack-owner-question.real-host.rig.ts'];
 
+/** #1138: as above, the waits' real-host rig alone. */
+const WAIT_RIG = ['--import', './scripts/.r2-register.mjs', '--test-force-exit', 'src/main/slack-wait.real-host.rig.ts'];
+
 /** id, file, [from, to], what the red test must be, the test args if not TESTS. A guard held in several layers: id, [[file, from, to]…], what, args. */
 const MUTANTS = [
   ['M1-owner-check-core', 'src/shared/slack-core.ts', [["if (event.user !== ownerUserId) return {", "if (false) return {"]], "the owner check in decideSlackEvent removed ⇒ a colleague's mention starts a workspace"],
@@ -80,6 +83,15 @@ const MUTANTS = [
   ['M59-any-dm-is-a-demande', 'src/shared/slack-core.ts', [["if (event.dm && (!settings.botDmChannel || event.channel !== settings.botDmChannel))", "if (false)"]], "a direct message of another conversation starts a workspace (#1080)"],
   ['M60-former-dm-link-kept', 'src/main/slack-fil-lie.ts', [["if (at.channel.startsWith('D') && !at.threadTs) continue;", ""]], 'the former single link of the DM survives the upgrade (#1080)'],
   ['M61-owed-demande-lost', 'src/main/slack-routes.ts', [["if (!linkKey && !owed.length) return;", "if (!linkKey) return;"]], 'a demande owed when the DM link is dropped is never answered (#1080)'],
+  ['wait-unsure-posted', 'src/shared/slack-wait.ts', [["    i.wait.sure &&\n", '']], 'a wait the model was not sure about is posted (#1138)', WAIT_RIG],
+  ['wait-repo-off-posts', 'src/shared/slack-wait.ts', [["    i.repo?.slackWaitMessages !== false &&\n", '']], 'a repo switched off still posts (#1138)', WAIT_RIG],
+  ['wait-second-message', 'src/shared/slack-wait.ts', [["    !i.hasFilLie\n", '    true\n']], 'an agent started from Slack gets a second message (#1138)', WAIT_RIG],
+  ['wait-late-ok-approves', 'src/main/slack-wait.ts', [["if (!isBareApproval(text)) {", 'if (true) {']], 'a late « ok » in a settled thread reaches the agent (#1138)', WAIT_RIG],
+  ['wait-slack-answer-marked', 'src/main/slack-wait.ts', [["    for (const t of threads) setFilLieWaitSettled(t.key, 'slack');\n", '']], 'an answer given in Slack is marked « Répondu dans Orchestra », and a second « ok » passes (#1138)', WAIT_RIG],
+  ['wait-stale-ok-approves', 'src/main/slack-wait.ts', [["if (stale && isBareApproval(text)) {", 'if (false) {']], 'an « ok » written for an older request approves the new one (#1138)', WAIT_RIG],
+  ['wait-refused-ok-in-context', 'src/main/slack-host.ts', [["hidden: (key, m) => !!resolveFilLie(key)?.wait", 'hidden: (key, m) => false && !!resolveFilLie(key)?.wait']], 'a refused « ok » comes back to the agent as thread context (#1138)', WAIT_RIG],
+  ['wait-missed-posted', 'src/shared/slack-wait.ts', [["    i.wait.line !== MISSED_WAIT_LINE &&\n", '']], 'a wait the human opened by « il m’attendait » is sent (#1138)', WAIT_RIG],
+  ['wait-posted-twice', 'src/main/slack-wait.ts', [["if (posting.has(id) || posted(wait) || !eligible(wait)) return;", 'if (posting.has(id) || !eligible(wait)) return;']], 'a wait is posted again after a change or a restart (#1138)', WAIT_RIG],
   ['private-non-awaited-sent', 'src/slack-bot/bot.ts', [["if (!a.ids?.some((x) => x === heard.user || x === heard.botId)) return;", '']], 'a direct message by someone nobody awaits is sent to main (#1082)'],
   ['private-user-token-posts', 'src/slack-bot/api.ts', [["if (!Object.hasOwn(SLACK_USER_METHOD_SCOPES, method)) return { ok: false, error: 'user_token_is_read_only' };", '']], 'the user token is used to post (#1082)'],
 ];

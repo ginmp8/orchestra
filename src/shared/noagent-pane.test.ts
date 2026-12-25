@@ -22,12 +22,13 @@ test('filterLog: a cut window drops its partial first line; the tail keeps only 
 });
 
 test('splitStamp / lineTone', () => {
-  assert.deepEqual(splitStamp('2026-12-15T00:14:49.045Z pass 98 start'), { t: '00:14:49', rest: 'pass 98 start' });
+  assert.deepEqual(splitStamp('2026-12-15T00:14:49.045Z pass 98 start'), { t: new Date('2026-12-15T00:14:49.045Z').toLocaleTimeString('en-GB'), rest: 'pass 98 start' });
   assert.deepEqual(splitStamp('no stamp'), { t: '', rest: 'no stamp' });
   assert.equal(lineTone('904 merged PR 907'), 'ok');
   assert.equal(lineTone('gh run view failed'), 'err');
   assert.equal(lineTone('pass 98 took 3s'), 'dim');
   assert.equal(lineTone('stalled 896'), 'warn');
+  assert.equal(lineTone('pass 11 state — 1159 started@none waits implementing 43bb2318 · 2 merged or parked'), 'dim'); // it read as a success, green, on every pass
   assert.equal(lineTone('reviewer reads 901'), '');
 });
 
@@ -240,4 +241,16 @@ test('parseParkReason cuts the loop\'s deadline park into its parts; any other r
   assert.equal(parseParkReason('the suite stayed red after 2 re-deliveries'), null);
   assert.equal(parseParkReason('blocked by 940'), null);
   assert.deepEqual([ticketLabel('940'), ticketLabel('NMC-7559'), ticketLabel('T1')], ['#940', 'NMC-7559', 'T1']);
+});
+
+test('a ticket held for memory at its first start reads its real state from the pass line, before any `state` event', () => {
+  const b = emptyBoard();
+  const ts = (m: number) => `2026-12-25T18:0${m}:00.000Z`;
+  const pass = (m: number, turn: string) => foldEvent(b, { kind: 'pass', pass: m, ts: ts(m), tickets: [`B started@aaaaaaaa waits ${turn}`] });
+  foldEvent(b, { kind: 'plan', reason: 'accepted', tickets: ['A', 'B'], ts: ts(0) });
+  foldEvent(b, { kind: 'hold', ticket: 'B', reason: 'admission', ts: ts(1) });
+  pass(2, 'start');
+  assert.equal(b.rows.B.state, 'planned');
+  pass(3, 'connect-wait A');
+  assert.deepEqual([b.rows.B.state, b.rows.B.waitsFor, b.rows.A.state], ['waiting', ['A'], 'planned']);
 });
