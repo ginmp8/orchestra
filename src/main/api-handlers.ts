@@ -260,6 +260,11 @@ type ServableApi = Omit<
   | 'browserProfileRename'
   | 'browserProfileDelete'
   | 'browserProfileAttach'
+  // #1162 — the synchro Chrome's settings (`chromeSync:*`) are registered by registerChromeSyncSettingsIpc() (src/main/chrome-sync-settings-ipc.ts): sender-checked, never a "served" method.
+  | 'chromeSyncState'
+  | 'chromeSyncSetEnabled'
+  | 'chromeSyncExclude'
+  | 'chromeSyncInclude'
   // #416 — a Bloc HTML navigation's confirmation (`blocNav:*`) is registered by registerBlocNavigationIpc() (src/main/bloc-html-guard.ts): sender-checked to the app window's top frame, never a "served" method.
   | 'blocNavigationPending'
   | 'answerBlocNavigation'

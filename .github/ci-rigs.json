@@ -102,6 +102,7 @@
    "src/shared/cdp-session-pending.ts",
    "src/shared/cdp-tab-diff.ts",
    "src/shared/child-env.ts",
+   "src/shared/chrome-sync-settings.ts",
    "src/shared/ci-state.ts",
    "src/shared/claude-code-update.ts",
    "src/shared/claude-md-imports.ts",
@@ -704,6 +705,7 @@
    "src/shared/cdp-session-pending.ts",
    "src/shared/cdp-tab-diff.ts",
    "src/shared/child-env.ts",
+   "src/shared/chrome-sync-settings.ts",
    "src/shared/ci-state.ts",
    "src/shared/claude-code-update.ts",
    "src/shared/claude-md-imports.ts",
@@ -19253,6 +19255,32 @@
     "!src/main/verified-fanout-*.ts"
    ],
    "group": 9
+  },
+  {
+   "id": "test:chrome-sync-settings",
+   "command": "pnpm run test:chrome-sync-settings",
+   "class": "RUNS_IN_CI",
+   "wallSec": 40,
+   "paths": [
+    "@bundle:app",
+    "@bundle:cli",
+    "@bundle:keeper",
+    "@bundle:acces-mobile",
+    "@bundle:slack-bot",
+    "README.md",
+    "scripts/build-bus-abi.mjs",
+    "scripts/disk-guard.cjs",
+    "scripts/e2e-chrome-sync-settings.mjs",
+    "scripts/e2e-chrome-sync-settings.sh",
+    "scripts/e2e-contained-rig.sh",
+    "scripts/lib/bloc-rig.mjs",
+    "!src/shared/fanout-*.ts",
+    "!src/shared/verified-fanout-*.ts",
+    "!src/cli/fanout-*.ts",
+    "!src/main/fanout-*.ts",
+    "!src/main/verified-fanout-*.ts"
+   ],
+   "group": 26
   },
   {
    "id": "test:slack-bot-mutants",

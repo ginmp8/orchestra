@@ -191,6 +191,7 @@ import { createElectronPlatform } from './platform/electron';
 import { destroyPanel, flushBrowserTabs, flushProfileStorage, initBrowserPanels } from './browser-panel';
 import { bindProfilesMirror, initBrowserProfiles } from './browser-profiles-host';
 import { createProfilesMirror } from './hostd-profiles';
+import { initChromeSyncSettings } from './chrome-sync-settings-host';
 import { createBrowserTabsStore } from './browser-tabs-store';
 import { selectLinuxPasswordStore } from './linux-keyring';
 import { setKeyringSelectionReason } from './secrets';
@@ -585,6 +586,7 @@ function registerFrontend(): void {
   // Profils navigateur (#400, ADR 0010): the panel's identity resolver + the HUMAN-ONLY profile channels (create / rename /
   // delete / attach). Module scope, ONCE (a second ipcMain.handle THROWS on darwin); the main-window id is read lazily.
   initBrowserProfiles(() => mainWindow?.webContents.id ?? null);
+  initChromeSyncSettings(() => mainWindow?.webContents.id ?? null); // #1162 — synchro Chrome on/off + sites exclus, human-only
 
   // Voice dictation (composer mic). Registers its own ipcMain handlers; the
   // feature self-gates on the local STT models existing (voiceAvailable).

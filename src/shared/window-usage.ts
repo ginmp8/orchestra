@@ -58,6 +58,10 @@ export const FRONTEND_CHANNEL_MEMBERS: Readonly<Record<string, string>> = {
   'browserProfiles:rename': 'browserProfileRename',
   'browserProfiles:delete': 'browserProfileDelete',
   'browser:profileAttach': 'browserProfileAttach',
+  'chromeSync:state': 'chromeSyncState',
+  'chromeSync:setEnabled': 'chromeSyncSetEnabled',
+  'chromeSync:exclude': 'chromeSyncExclude',
+  'chromeSync:include': 'chromeSyncInclude',
 };
 
 /** channel → member over every table the app registers from. */

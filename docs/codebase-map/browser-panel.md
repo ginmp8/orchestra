@@ -457,6 +457,18 @@ URL bar, and each workspace's tabs come back after an app restart. The tabs regi
   clauses are the only oracle for that (DOM cannot see paint). `Browser.close` over the debug port is a graceful quit that reaches
   `before-quit` (the flush); a SIGKILL restart relies on the 400 ms debounce alone — both are driven.
 
+## Synchro Chrome — the settings (#1162, ADR 0019)
+
+Settings > Browser turns the synchro Chrome on/off, shows its last pass + failure, and keeps the **sites exclus** (each covers its subdomains).
+
+- **Rules** `shared/chrome-sync-settings.ts` (`normalizeSite` / `checkNewSite` / `isSiteExcluded`). **Store + operations** `main/chrome-sync-settings.ts`:
+  `<userData>/orchestra/chrome-sync.json` is the APP's file (the partitions live there); absent = on, unreadable or corrupt = OFF.
+- **Human-only**: `main/chrome-sync-settings-ipc.ts` (`chromeSync:*`, sender-checked like the profile channels), wired by `chrome-sync-settings-host.ts`;
+  no CLI verb, socket, phone or Slack route. UI: `renderer/components/ChromeSyncSettings.tsx`.
+- **The pass** is #1161's (`main/chrome-sync.ts`, `runChromeSyncPass` / `chromeSyncStatus`): turning on and removing a site ask for one.
+  It is a PLACEHOLDER until #1161 merges — on/off and the sites exclus do not filter any copy yet.
+- Rig on the built app: `pnpm run test:chrome-sync-settings`.
+
 ## Profils navigateur (#400, ADR 0010) — attach, persist, delete
 
 A **profil navigateur** is a named, persistent sign-in the HUMAN creates in Settings > Browser and attaches to a workspace from the

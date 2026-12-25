@@ -2293,6 +2293,21 @@ export type BrowserProfileResult =
   | { ok: true; profiles: BrowserProfile[]; profile?: BrowserProfile; state?: BrowserPanelState }
   | { ok: false; reason: BrowserProfileRefusal; message: string; profiles: BrowserProfile[] };
 
+/** What Settings > Browser shows of the synchro Chrome (#1162). `lastSuccessAt` / `lastFailure` are the pass's own
+ *  status; `problem` = the settings file could not be read. */
+export interface ChromeSyncView {
+  enabled: boolean;
+  excludedSites: string[];
+  lastSuccessAt: number | null;
+  lastFailure: string | null;
+  problem: string | null;
+}
+
+/** A change of those settings: done, or refused with a message safe to show as-is. */
+export type ChromeSyncResult =
+  | { ok: true; view: ChromeSyncView }
+  | { ok: false; reason: 'empty' | 'invalid' | 'duplicate' | 'unknown-site' | 'not-human' | 'failed'; message: string; view: ChromeSyncView };
+
 /** Why a tab operation was refused (#393). `cap`: the workspace already holds the maximum
  *  number of tabs. `not-owner`: an agent tried to close a tab the user opened. `unknown-tab`:
  *  the id names no tab of that workspace (closed meanwhile / stale). */
