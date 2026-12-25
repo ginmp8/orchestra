@@ -34,6 +34,7 @@ function life(file: string, updateFails = false, postFails = 0) {
     setHealth: () => {},
     featureHome: () => path.dirname(file),
     ecoutes: () => [ECOUTE],
+    mayAskOwner: () => true,
     workspaceName: () => 'Export comptable',
   });
   routes.handlers.stream!('/slack/events', (m) => {

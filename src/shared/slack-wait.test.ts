@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { formatSlackWait, isBareApproval, shouldPostWait, slackWaitTail, SLACK_WAIT_TAIL } from './slack-wait.ts';
 import { MISSED_WAIT_LINE } from './wait-figures.ts';
 
-test('shouldPostWait: the messages on globally and for the repo, a sure wait in words, no fil lié', () => {
+test('shouldPostWait: the messages on globally and for the repo, a sure wait of any kind, no fil lié', () => {
   const on = { enabled: true, slackUserId: 'U0OWNER01', waitMessages: true };
   const wait = { kind: 'words' as const, sure: true, line: 'Valider le plan' };
   const base = { wait, settings: on, repo: undefined, hasFilLie: false };
@@ -14,10 +14,10 @@ test('shouldPostWait: the messages on globally and for the repo, a sure wait in 
   assert.equal(shouldPostWait({ ...base, wait: { ...wait, sure: false } }), false);
   assert.equal(shouldPostWait({ ...base, wait: { ...wait, line: MISSED_WAIT_LINE } }), false, 'opened by « il m’attendait », not judged');
   assert.equal(shouldPostWait({ ...base, hasFilLie: true }), false);
-  assert.equal(shouldPostWait({ ...base, settings: { ...on, waitMessages: undefined } }), false, 'off by default');
+  assert.equal(shouldPostWait({ ...base, settings: { ...on, waitMessages: false } }), false, 'switched off');
   assert.equal(shouldPostWait({ ...base, settings: { ...on, enabled: false } }), false);
   assert.equal(shouldPostWait({ ...base, settings: { ...on, slackUserId: '' } }), false);
-  for (const kind of ['formal-question', 'permission', 'gate', 'stopped'] as const) assert.equal(shouldPostWait({ ...base, wait: { ...wait, kind } }), false, `${kind} keeps its own path`);
+  for (const kind of ['formal-question', 'permission', 'gate', 'stopped'] as const) assert.equal(shouldPostWait({ ...base, wait: { ...wait, kind } }), true, `${kind} passes the same gate`);
 });
 
 test('isBareApproval: only a reply whose every word approves', () => {

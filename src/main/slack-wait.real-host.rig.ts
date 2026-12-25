@@ -258,7 +258,8 @@ if (DAEMON) {
   };
 
   before(async () => {
-    await store.setSlackBotSettings({ enabled: true, slackUserId: OWNER, defaultRepo: '' });
+    // No quiet hours (#1139): these arms assert a message as soon as a wait opens. Messages off until test 1 turns them on.
+    await store.setSlackBotSettings({ enabled: true, slackUserId: OWNER, defaultRepo: '', waitMessages: false, waitDelayMin: 0, quietStart: '00:00', quietEnd: '00:00' });
     await store.setAccesMobileSettings({ ...store.getAccesMobileSettings(), ...PHONE });
     await setSlackToken('bot', TOKENS.bot);
     await setSlackToken('app', TOKENS.app);
@@ -277,7 +278,7 @@ if (DAEMON) {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  test('1. off by default: a sure wait posts nothing until the switch is turned on through the CLI', async () => {
+  test('1. switched off: a sure wait posts nothing until the switch is turned on through the CLI', async () => {
     assert.match(await cliOk('settings', 'get', 'slack.wait-messages'), /false/);
     const ws = await workspace('Export comptable');
     await endsWaiting(ws, 'Valider l’envoi du récapitulatif');

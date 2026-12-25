@@ -1,6 +1,7 @@
-// #1139 — WHEN a wait is sent to the owner. The whole flow, wired as the product wires it: the REAL CLI (`orchestra slack open`, `orchestra settings set`)
-// → the REAL hooks socket → the REAL host (api-handlers, the daemon's focus, `startSlackBotHost`) → the REAL Slack process against a FAKE Slack → the
-// REAL session queue and `canUseTool` bridge, where only the SDK's `query` is replaced and the clock of the send rule is moved.
+// #1139 — WHEN a wait is sent to the owner, for every kind of wait. The whole flow, wired as the product wires it: a turn end, a `canUseTool` request,
+// `orchestra gate open` or a turn stopped on an error → the REAL judge host (#1135; only the `claude` program is replaced), wait sources and store →
+// the REAL host (api-handlers, the daemon's focus, `startSlackBotHost`) → the REAL Slack process against a FAKE Slack → the REAL session queue, where
+// only the SDK's `query` is replaced. The daemon's one clock (`Date.now`) is moved.
 // Run by slack-wait-send-criteria.test.ts under scripts/.r2-register.mjs. All names, ids and messages are invented (public repo).
 
 import { test, before, after } from 'node:test';
@@ -19,6 +20,31 @@ process.env.HOME = root;
 process.env.XDG_RUNTIME_DIR = root; // the hooks socket stays in the scratch dir
 process.env.DOCKER_HOST = 'unix:///nonexistent-docker.sock';
 fs.mkdirSync(process.env.ORCHESTRA_HOME, { recursive: true });
+/** One file per verdict still to give: `{match, out}`; the fake model consumes the one whose `match` is the judged message. */
+const VERDICTS = path.join(root, 'verdicts');
+const bin = path.join(root, 'bin');
+fs.mkdirSync(bin);
+fs.mkdirSync(VERDICTS);
+fs.writeFileSync(path.join(bin, 'claude'), `#!${process.execPath}
+const fs = require('fs'), path = require('path');
+if (process.argv.includes('--version')) { console.log('2.1.355 (Claude Code)'); process.exit(0); }
+let input = '';
+process.stdin.on('data', (d) => { input += d; });
+process.stdin.on('end', () => {
+  const said = /<agent_final_message>\\n([\\s\\S]*?)\\n<\\/agent_final_message>/.exec(input)?.[1] ?? '';
+  let out = { verdict: 'termine', sure: true, line: '' };
+  for (const f of fs.readdirSync(${JSON.stringify(VERDICTS)})) {
+    const at = path.join(${JSON.stringify(VERDICTS)}, f);
+    const v = JSON.parse(fs.readFileSync(at, 'utf8'));
+    if (said !== v.match) continue;
+    out = v.out;
+    fs.rmSync(at);
+    break;
+  }
+  console.log(JSON.stringify({ is_error: false, result: '', structured_output: out }));
+});
+`, { mode: 0o755 });
+process.env.PATH = `${bin}:${process.env.PATH}`;
 
 const { startFakeSlack } = await import('../slack-bot/fake-slack.ts');
 const TOKENS = { bot: 'xoxb-1111-fake-bot-token-AAAA', app: 'xapp-1-fake-app-token-BBBB' };
@@ -43,6 +69,12 @@ const { setSlackToken } = await import('./secrets.ts');
 const { registerSessionKey } = await import('./session-identity-host.ts');
 const { recordFilLie, filLieKey } = await import('./slack-fil-lie.ts');
 const { normalizeSlackBotSettings } = await import('../shared/slack-bot.ts');
+const bus = await import('./bus.ts');
+const gates = await import('./human-gates.ts');
+const waits = await import('./human-waits.ts');
+const sources = await import('./human-wait-sources.ts');
+const wiring = await import('./human-wait-host.ts');
+const judgeHost = await import('./wait-judge-host.ts');
 
 const OWNER = 'U0OWNER01';
 const ALICE = 'U0ALICE01';
@@ -55,9 +87,12 @@ const TEAM = 'T0TEAM';
 
 interface Turn { ws: string; text: string }
 const turns: Turn[] = [];
+const realNow = Date.now.bind(Date);
 /** Workspaces whose turns stay running until `finish(ws)`. */
 const holding = new Set<string>();
-const running = new Map<string, () => void>();
+const running = new Map<string, (extra?: Record<string, unknown>) => void>();
+/** What the agent's next finished turn says. */
+const says = new Map<string, string>();
 const cwdToWs = new Map<string, string>();
 type CanUseTool = (name: string, input: Record<string, unknown>, o: { toolUseID: string; requestId: string; signal: AbortSignal }) => Promise<{ behavior: string; updatedInput?: Record<string, unknown> }>;
 const canUseTools = new Map<string, CanUseTool>();
@@ -69,14 +104,15 @@ sdk.__setQueryFactoryForTests((({ prompt, options }: { prompt: AsyncIterable<{ m
   let notify: (() => void) | null = null;
   const push = (m: unknown): void => { out.push(m); notify?.(); notify = null; };
   let closed = false;
-  const result = (): void => push({ type: 'result', subtype: 'success', session_id: `s-${ws}`, is_error: false, num_turns: 1, duration_ms: 1, total_cost_usd: 0, result: `done for ${ws}` });
+  const result = (extra: Record<string, unknown> = {}): void =>
+    push({ type: 'result', subtype: 'success', session_id: `s-${ws}`, is_error: false, num_turns: 1, duration_ms: 1, total_cost_usd: 0, result: says.get(ws) ?? `done for ${ws}`, ...extra });
   push({ type: 'system', subtype: 'init', session_id: `s-${ws}`, tools: [], slash_commands: [] });
   void (async () => {
     for await (const m of prompt) {
       const content = m.message?.content;
       turns.push({ ws, text: typeof content === 'string' ? content : JSON.stringify(content) });
       if (holding.has(ws)) running.set(ws, result);
-      else setTimeout(result, 20);
+      else setTimeout(() => result(), 20);
     }
   })().catch(() => {});
   return {
@@ -99,9 +135,9 @@ const finish = (ws: string): void => { const r = running.get(ws); running.delete
 const turnsOf = (ws: string): Turn[] => turns.filter((t) => t.ws === ws);
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const until = async (pred: () => boolean, what: string, ms = 15_000): Promise<void> => {
-  const end = Date.now() + ms;
+  const end = realNow() + ms;
   while (!pred()) {
-    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    if (realNow() > end) throw new Error(`timed out waiting for ${what}`);
     await sleep(25);
   }
 };
@@ -110,7 +146,7 @@ const until = async (pred: () => boolean, what: string, ms = 15_000): Promise<vo
 
 interface Ws { id: string; key: string; name: string }
 let n = 0;
-/** A live workspace with a session key and a running session, as a spawned agent working on a turn has one. */
+/** A live top-level workspace with a session key; its first turn is running (held). */
 async function workspace(name: string): Promise<Ws> {
   const id = `ws-q-${++n}`;
   const dir = path.join(root, 'trees', id);
@@ -149,6 +185,50 @@ async function listen(ws: Ws): Promise<{ ts: string; link: string }> {
   const r = await cli(ws, ['slack', 'open', t.link, '--await', ALICE]);
   assert.equal(r.code, 0, r.err || r.out);
   return t;
+}
+
+const MESSAGE = 'I drafted the monthly summary.\nShall I publish it? Reply SEND OK.';
+let verdictN = 0;
+/** The running turn (or a new machine one) ends on a message the judge (#1135) reads as a wait in words. */
+async function endsWaiting(ws: Ws, line: string, o: { sure?: boolean } = {}) {
+  // Numbered: a judgement still running for an earlier turn must not take this verdict.
+  const message = `${MESSAGE}\n(tour ${++verdictN})`;
+  const sure = o.sure !== false;
+  const verdict = path.join(VERDICTS, `${verdictN}.json`);
+  if (!running.has(ws.id)) {
+    await until(() => !sdk.sdkRunningTurn(ws.id), 'the earlier turn to end');
+    await sleep(100);
+  }
+  fs.writeFileSync(verdict, JSON.stringify({ match: message, out: { verdict: 'attend', sure, line } }));
+  says.set(ws.id, message);
+  holding.delete(ws.id);
+  const end = running.get(ws.id);
+  running.delete(ws.id);
+  if (end) end();
+  else await sdk.sdkSend(ws.id, 'go on');
+  await until(() => waits.wordsWaitOf(ws.id)?.line === line && waits.wordsWaitOf(ws.id)?.sure === sure, `the wait « ${line} »`);
+  return waits.wordsWaitOf(ws.id)!;
+}
+/** The running turn stops on an error nobody retries. */
+async function stops(ws: Ws): Promise<void> {
+  holding.delete(ws.id);
+  const end = running.get(ws.id);
+  running.delete(ws.id);
+  end!({ is_error: true, api_error_status: 400, result: 'API Error: 400 invalid request' });
+  await until(() => rows(ws).some((w) => w.kind === 'stopped'), `the stop of ${ws.name}`);
+}
+const rows = (ws: Ws) => waits.listHumanWaits().filter((w) => w.workspaceId === ws.id);
+/** The agent asks the human through the fleet's gate, with the real command. */
+async function gate(ws: Ws, question: string): Promise<number> {
+  const r = await cli(ws, ['gate', 'open', '--to', 'human', question]);
+  assert.equal(r.code, 0, r.err || r.out);
+  await until(() => rows(ws).some((w) => w.kind === 'gate'), `the gate of ${ws.name}`);
+  return gates.readHumanGates().find((g) => g.askedByWorkspaceId === ws.id)!.id;
+}
+const openGatesOf = (ws: Ws): number => gates.readHumanGates().filter((g) => g.askedByWorkspaceId === ws.id).length;
+/** Ends every wait still listed, so that no later move of the clock may post it. */
+async function settleAll(...list: Ws[]): Promise<void> {
+  for (const ws of list) for (const w of rows(ws)) await cli(HUMAN, ['wait', 'settle', w.id]);
 }
 
 let msgN = 0;
@@ -190,14 +270,16 @@ const connected = (): Promise<void> => until(() => fake.connections() === 1 && h
 
 // ---------- the clock of the send rule, and what the human has in front of him ----------
 
+// The one clock of the daemon is moved: the wait store, the send rule and the quiet hours read the same `Date.now`.
 let offset = 0;
-const now = (): number => Date.now() + offset;
+Date.now = () => realNow() + offset;
+const now = (): number => Date.now();
 /** Moves the clock FORWARD to the next local h:m. */
 const clockTo = (h: number, m = 0): void => {
   const d = new Date(now());
   d.setHours(h, m, 0, 0);
   if (d.getTime() <= now()) d.setDate(d.getDate() + 1);
-  offset = d.getTime() - Date.now();
+  offset = d.getTime() - realNow();
 };
 const advance = (minutes: number): void => void (offset += minutes * 60_000);
 /** The attached app, its window focused on `ws` (the two calls the app makes). */
@@ -226,8 +308,13 @@ async function listening(name: string): Promise<Ws> {
 
 before(async () => {
   clockTo(12);
-  host.setWaitSendClockForTest(now, { tickMs: 100, startupGraceMs: 0 });
-  // Delay and quiet hours are left at their defaults: 0 minute, 22:00 to 08:00.
+  host.setWaitSendTimingForTest({ tickMs: 100, startupGraceMs: 0 });
+  bus.initBus();
+  wiring.startProductionHumanWaitSources();
+  judgeHost.startWaitJudgeHost();
+  gates.startHumanGatesWatcher();
+  gates.reconcileHumanGates();
+  // Messages, delay and quiet hours are left at their defaults: on, 0 minute, 22:00 to 08:00.
   await store.setSlackBotSettings(normalizeSlackBotSettings({ enabled: true, slackUserId: OWNER, defaultRepo: '' }));
   await setSlackToken('bot', TOKENS.bot);
   await setSlackToken('app', TOKENS.app);
@@ -239,64 +326,67 @@ before(async () => {
   host.setSlackBotScriptForTest(path.join(ROOT, 'src/slack-bot/index.ts'), ['--experimental-strip-types', '--disable-warning=ExperimentalWarning']);
   host.startSlackBotHost();
   await connected();
+  await setByCli('wait-judge.enabled', 'true');
 });
 
 after(async () => {
   host.stopSlackBotHost();
+  gates.stopHumanGatesWatcher();
+  judgeHost.stopWaitJudgeHost();
+  sources.stopHumanWaitSources();
   hooks.stopHooksServer();
+  bus.closeBus();
   await fake.close().catch(() => {});
   fs.rmSync(root, { recursive: true, force: true });
 });
 
 test('1. a wait that opens while its workspace is seen posts nothing; leaving it unanswered posts it; answering first posts nothing', async () => {
   clockTo(12);
-  const left = await listening('Seen then left');
+  const left = await workspace('Seen then left');
   await look(left);
-  const q = ask(left);
+  await endsWaiting(left, 'Valider le récapitulatif');
   await quiet();
   assert.equal(mine(left).length, 0, 'nothing for a workspace in front of him');
   await leave();
   await sentOnce(left);
-  answerHere(left, q.requestId);
+  assert.match(mine(left)[0].text, /Valider le récapitulatif/);
 
-  const answered = await listening('Seen then answered');
+  const answered = await workspace('Seen then answered');
   await look(answered);
-  const a = ask(answered);
+  await endsWaiting(answered, 'Choisir la variante');
   await quiet();
-  answerHere(answered, a.requestId);
+  await (apiHandlers as unknown as { agentSdkSend(id: string, text: string): Promise<void> }).agentSdkSend(answered.id, 'the second one'); // the composer
+  await until(() => rows(answered).length === 0, 'the wait ended by the answer');
   await leave();
   await quiet();
   assert.equal(mine(answered).length, 0, 'answered before he left: nothing');
+  await settleAll(left);
 });
 
 test('2. with a delay, an answer within it means no message; the delay runs from the opening, or from leaving the workspace', async () => {
   clockTo(12);
   await setByCli('slack.wait-delay-min', '10');
-  const quick = await listening('Answered in time');
-  const q = ask(quick);
-  await sleep(300);
+  const quick = await workspace('Answered in time');
+  await endsWaiting(quick, 'Confirmer la date');
   advance(5);
   await quiet();
   assert.equal(mine(quick).length, 0);
-  answerHere(quick, q.requestId);
+  await settleAll(quick);
   advance(30);
   await quiet();
   assert.equal(mine(quick).length, 0, 'answered within the delay: nothing, ever');
 
-  const slow = await listening('From the opening');
-  const s = ask(slow);
-  await sleep(300);
+  const slow = await workspace('From the opening');
+  await endsWaiting(slow, 'Donner l’accès');
   advance(9);
   await quiet();
   assert.equal(mine(slow).length, 0, '9 of 10 minutes');
   advance(1);
   await sentOnce(slow);
-  answerHere(slow, s.requestId);
 
-  const watched = await listening('From leaving');
+  const watched = await workspace('From leaving');
   await look(watched);
-  const w = ask(watched);
-  await sleep(300);
+  await endsWaiting(watched, 'Relire le brouillon');
   advance(30);
   await quiet();
   await leave();
@@ -305,68 +395,96 @@ test('2. with a delay, an answer within it means no message; the delay runs from
   assert.equal(mine(watched).length, 0, '9 minutes after he left, 39 after the opening');
   advance(1);
   await sentOnce(watched);
-  answerHere(watched, w.requestId);
+  await settleAll(slow, watched);
   await setByCli('slack.wait-delay-min', '0');
 });
 
 test('3. during quiet hours nothing is posted; at their end each wait still open gets one message in its own thread, oldest first, no recap', async () => {
   clockTo(23);
-  const first = await listening('Night first');
-  const f = ask(first);
-  await sleep(300);
+  // Opened first: the bus dates a gate with its own clock, which the rig does not move.
+  const gated = await workspace('Night gate');
+  await gate(gated, 'Publish the draft today?');
+  const words = await workspace('Night words');
+  await endsWaiting(words, 'Valider l’envoi');
   advance(5);
-  const gone = await listening('Night answered');
-  const g = ask(gone);
-  await sleep(300);
+  const gone = await workspace('Night answered');
+  await endsWaiting(gone, 'Choisir le format');
   advance(5);
-  const second = await listening('Night second');
-  const s = ask(second);
+  const stopped = await workspace('Night stop');
+  await stops(stopped);
+  advance(5);
+  const question = await listening('Night question');
+  const q = ask(question);
   await quiet();
+  const all = [gated, words, stopped, question];
   const before = fake.posts().length;
-  answerHere(gone, g.requestId);
-  assert.equal(mine(first).length + mine(second).length, 0, 'nothing at night');
+  await settleAll(gone);
+  assert.equal(all.reduce((n, ws) => n + mine(ws).length, 0), 0, 'nothing at night');
   clockTo(8);
-  await until(() => mine(second).length >= 1, 'the messages of the morning');
+  await until(() => all.every((ws) => mine(ws).length >= 1), 'the messages of the morning');
   await quiet();
   const sent = fake.posts().slice(before);
-  assert.deepEqual(sent.map((p) => p.text.slice(0, p.text.indexOf(' — '))), [`*${first.name}*`, `*${second.name}*`], 'one each, oldest first, nothing else: no recap');
-  assert.deepEqual(sent.map((p) => p.thread_ts), [undefined, undefined], 'each is the root of its own thread');
-  answerHere(first, f.requestId);
-  answerHere(second, s.requestId);
+  assert.deepEqual(sent.map((p) => p.text.slice(0, p.text.indexOf(' — '))), all.map((ws) => `*${ws.name}*`), 'one each, oldest first, nothing else: no recap');
+  assert.deepEqual(sent.map((p) => p.thread_ts), [undefined, undefined, undefined, undefined], 'each is the root of its own thread');
+  answerHere(question, q.requestId);
+  await settleAll(...all);
 });
 
 test('4. quiet hours that cross midnight, and a computer that slept through their end', async () => {
   clockTo(23, 30);
-  const ws = await listening('Across midnight');
-  const q = ask(ws);
+  const ws = await workspace('Across midnight');
+  await endsWaiting(ws, 'Valider la note');
   await quiet();
   clockTo(1);
   await quiet();
   assert.equal(mine(ws).length, 0, 'still quiet after midnight');
   clockTo(9, 47); // the lid stayed closed past 08:00: no tick saw the end
   await sentOnce(ws);
-  answerHere(ws, q.requestId);
+  await settleAll(ws);
 });
 
-test('5. a permission request follows the same rule', async () => {
+test('5. formal questions, permissions, gates and error stops follow the same rule, and the answer in the thread does what it says', async () => {
   clockTo(23);
-  const ws = await listening('Permission at night');
-  await sdk.sdkSetPermissionMode(ws.id, 'default'); // in bypass a tool is allowed without asking
+  // Agents that listen to nothing: every one of these asks the owner now.
+  const question = await workspace('Formal question');
+  const permission = await workspace('Permission');
+  const gated = await workspace('Fleet gate');
+  const stopped = await workspace('Error stop');
+  await sdk.sdkSetPermissionMode(permission.id, 'default'); // in bypass a tool is allowed without asking
+  const q = ask(question);
   let decision = '';
-  void canUseTools.get(ws.id)!('Bash', { command: 'true' }, { toolUseID: 'tu-perm', requestId: 'req-perm', signal: new AbortController().signal }).then((r) => (decision = r.behavior));
+  void canUseTools.get(permission.id)!('Bash', { command: 'true' }, { toolUseID: 'tu-perm', requestId: 'req-perm', signal: new AbortController().signal }).then((r) => (decision = r.behavior));
+  const gateId = await gate(gated, 'Ship the release?');
+  await stops(stopped);
+  const all = [question, permission, gated, stopped];
   await quiet();
-  assert.equal(mine(ws).length, 0, 'nothing in quiet hours');
-  await look(ws);
+  assert.equal(all.reduce((n, ws) => n + mine(ws).length, 0), 0, 'nothing in quiet hours');
+  await look(permission);
   clockTo(8);
+  await until(() => [question, gated, stopped].every((ws) => mine(ws).length >= 1), 'the messages of the morning');
   await quiet();
-  assert.equal(mine(ws).length, 0, 'nothing while he looks at it');
+  assert.equal(mine(permission).length, 0, 'nothing while he looks at it');
   await leave();
-  await sentOnce(ws);
-  await ownerReplies(mine(ws)[0] as { ts: string }, 'oui');
+  await sentOnce(permission);
+  for (const ws of all) assert.equal(mine(ws).length, 1, `one message for ${ws.name}`);
+
+  await ownerReplies(mine(question)[0] as { ts: string }, '2');
+  await until(() => !!q.answered(), 'the answer at the agent');
+  assert.deepEqual(q.answered(), { [QUESTION]: 'dev' });
+  await ownerReplies(mine(permission)[0] as { ts: string }, 'oui');
   await until(() => decision === 'allow', 'the permission given from its thread');
+  assert.equal(openGatesOf(gated), 1);
+  await ownerReplies(mine(gated)[0] as { ts: string }, 'yes, after lunch');
+  await until(() => openGatesOf(gated) === 0, 'the gate resolved from its thread');
+  const asked = turnsOf(stopped.id).length;
+  await ownerReplies(mine(stopped)[0] as { ts: string }, 'try again');
+  await until(() => turnsOf(stopped.id).length > asked, 'the stopped agent got the answer');
+  assert.ok(turnsOf(stopped.id).at(-1)!.text.includes('try again'));
+  await until(() => rows(stopped).length === 0, 'the stop is over');
+  await settleAll(...all);
 });
 
-test('6. a question of a listening agent follows the rule, and its thread answer reaches it; an agent started from Slack asks in its thread at once', async () => {
+test('6. a question of a listening agent follows the rule; an agent started from Slack still asks in its thread at once', async () => {
   clockTo(23);
   const born = await workspace('Born from Slack');
   const rootTs = thread();
@@ -390,32 +508,45 @@ test('6. a question of a listening agent follows the rule, and its thread answer
   assert.deepEqual(q.answered(), { [QUESTION]: 'dev' });
 });
 
-test('7. the delay and the quiet hours are settings in the CLI and the app, with their defaults', async () => {
+test('7. the messages are on by default; the delay and the quiet hours are settings in the CLI and the app', async () => {
   clockTo(12);
   const view = (await apiHandlers.slackBot()).settings;
-  assert.deepEqual([view.waitDelayMin, view.quietStart, view.quietEnd], [0, '22:00', '08:00']);
+  assert.deepEqual([view.waitMessages, view.waitDelayMin, view.quietStart, view.quietEnd], [true, 0, '22:00', '08:00']);
+  assert.match((await cli(HUMAN, ['settings', 'get', 'slack.wait-messages'])).out, /true/);
   for (const [key, value] of [['slack.wait-delay-min', '1441'], ['slack.quiet-start', '25:00']]) {
     const refused = await cli(HUMAN, ['settings', 'set', key, value]);
     assert.notEqual(refused.code, 0, `${key} ${value} is refused: ${refused.out}`);
   }
   await setByCli('slack.quiet-start', '11:00');
   await setByCli('slack.quiet-end', '13:00');
-  const ws = await listening('Quiet at noon');
-  const q = ask(ws);
+  const ws = await workspace('Quiet at noon');
+  await endsWaiting(ws, 'Valider le devis');
   await quiet();
   assert.equal(mine(ws).length, 0, 'the new quiet hours hold at noon');
   // The app's Settings writes through the same host method: none any more, and what was held goes.
   assert.equal((await apiHandlers.setSlackBot({ quietStart: '00:00', quietEnd: '00:00' })).ok, true);
   await sentOnce(ws);
-  answerHere(ws, q.requestId);
+  await settleAll(ws);
   await apiHandlers.setSlackBot({ quietStart: '22:00', quietEnd: '08:00' });
+
+  // Switched off, nothing of any kind leaves.
+  await setByCli('slack.wait-messages', 'false');
+  const off = await listening('Switched off');
+  const q = ask(off);
+  const gated = await workspace('Switched off gate');
+  await gate(gated, 'Merge it?');
+  await quiet();
+  assert.equal(mine(off).length + mine(gated).length, 0);
+  answerHere(off, q.requestId);
+  await settleAll(gated);
+  await setByCli('slack.wait-messages', 'true');
 });
 
 test('8. must fail: a message for a workspace the human is looking at, two messages for one wait, a message at 03:00', async () => {
   clockTo(12);
-  const ws = await listening('Three refusals');
+  const ws = await workspace('Three refusals');
   await look(ws);
-  const q = ask(ws);
+  await endsWaiting(ws, 'Valider le plan');
   advance(60);
   await quiet();
   assert.equal(mine(ws).length, 0, 'looked at for an hour: nothing');
@@ -425,27 +556,35 @@ test('8. must fail: a message for a workspace the human is looking at, two messa
   assert.equal(mine(ws).length, 0, 'nothing at 03:00');
   clockTo(8);
   await sentOnce(ws);
-  answerHere(ws, q.requestId);
+  // Judged again as the same wait, and seen then left again: still one message.
+  await endsWaiting(ws, 'Valider le plan');
+  await look(ws);
+  await leave();
+  await quiet();
+  assert.equal(mine(ws).length, 1);
+  await settleAll(ws);
 
   // A post Slack refuses is tried again, but the new try follows the rule too: here he opens the workspace in between.
-  const refused = await listening('Refused then watched');
-  fake.failNext('chat.postMessage', 'internal_error');
-  const r = ask(refused);
-  await until(() => mine(refused).length === 1, 'the refused try');
-  await look(refused);
-  await quiet();
-  assert.equal(mine(refused).length, 1, 'no second try while he looks at it');
-  await leave();
-  await until(() => mine(refused).length === 2, 'the try that goes through');
-  await quiet();
-  assert.equal(mine(refused).length, 2);
-  answerHere(refused, r.requestId);
+  for (const [name, open] of [['Refused words', (w: Ws) => endsWaiting(w, 'Valider la version')], ['Refused question', async (w: Ws) => void ask(w)]] as const) {
+    const refused = await listening(name);
+    fake.failNext('chat.postMessage', 'internal_error');
+    await open(refused);
+    await until(() => mine(refused).length === 1, 'the refused try');
+    await look(refused);
+    await quiet();
+    assert.equal(mine(refused).length, 1, `${name}: no second try while he looks at it`);
+    await leave();
+    await until(() => mine(refused).length === 2, 'the try that goes through');
+    await quiet();
+    assert.equal(mine(refused).length, 2);
+    await settleAll(refused);
+  }
 
   // An app that attached and has not said yet what is in front of the human: nothing leaves until it has.
   focus.detachFocusClient();
   focus.attachFocusClient();
-  const reattached = await listening('App reattaching');
-  const s = ask(reattached);
+  const reattached = await workspace('App reattaching');
+  await endsWaiting(reattached, 'Valider le titre');
   await quiet();
   assert.equal(mine(reattached).length, 0);
   await look(reattached);
@@ -454,12 +593,11 @@ test('8. must fail: a message for a workspace the human is looking at, two messa
   assert.equal(mine(reattached).length, 0, 'it was in front of him');
   await leave();
   await sentOnce(reattached);
-  answerHere(reattached, s.requestId);
 
+  // The connection drops and comes back (what waits is offered again), and he opens and leaves the workspace again.
   const later = await listening('Offered again');
   const l = ask(later);
   await sentOnce(later);
-  // The connection drops and comes back (the parked question is offered again), and he opens and leaves the workspace again.
   await apiHandlers.setSlackBot({ enabled: false });
   await until(() => fake.connections() === 0, 'the Slack process to stop');
   await apiHandlers.setSlackBot({ enabled: true });
@@ -469,5 +607,7 @@ test('8. must fail: a message for a workspace the human is looking at, two messa
   advance(120);
   await quiet();
   assert.equal(mine(later).length, 1, 'still one message');
+  assert.equal(mine(reattached).length, 1, 'still one message');
   answerHere(later, l.requestId);
+  await settleAll(reattached);
 });

@@ -89,6 +89,9 @@ export interface SlackRoutesDeps {
   onDemande?: (at: number) => void;
   /** #818: offer an owner's thread message to a pending question. `handled: true` = it answered one (nothing else runs). Absent ⇒ never handled. */
   answerFromSlack?: (input: { key: string; workspaceId: string; user: string; text: string; ts: string }) => Promise<{ handled: boolean; outcome?: string }> | { handled: boolean; outcome?: string };
+  /** #1139: are the direct messages on for this workspace (globally, for its repo, not born from Slack)? Its questions and permissions
+   *  are then asked there. Absent ⇒ never. */
+  mayAskOwner?: (workspaceId: string) => boolean;
   /** #1138: what an owner message in a wait thread means (`createSlackWaits().reply`); undefined = an ordinary demande. */
   waitReply?: (key: string, text: string, ts: string) => SlackWaitReply | undefined;
   /** #1075: the text of the turn that just ended in this workspace — an écoute's turn answers no demande, so nothing is posted at its end. */
@@ -111,9 +114,9 @@ export interface SlackRoutes {
   askKey(workspaceId: string): string | undefined;
   /** #1081: the fil lié an agent's question is posted in (never a question thread); undefined = none that is safe. */
   questionKey(workspaceId: string): string | undefined;
-  /** #1081: a listening workspace with no fil lié asks in a new thread of the owner's direct messages (linked to it); undefined = it does not. */
+  /** #1081/#1139: a workspace with no fil lié asks in a new thread of the owner's direct messages (linked to it); undefined = it does not. */
   openOwnerThread(workspaceId: string, requestId: string, body: string): Promise<OwnerThread> | undefined;
-  /** #1139: would `openOwnerThread` ask the owner for this workspace (bot on, no fil lié, an open écoute)? */
+  /** #1139: would `openOwnerThread` ask the owner for this workspace (bot on, messages on, no fil lié)? */
   asksOwner(workspaceId: string): boolean;
   /** #1139: this request already has its owner thread (raised again after a restart). */
   hasOwnerThread(workspaceId: string, requestId: string): boolean;
@@ -258,10 +261,10 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
     return ids.size === 1 ? [...ids][0] : undefined;
   }
 
-  /** A fil lié asks there only; neither a fil lié nor an open écoute asks in Orchestra only. */
+  /** A fil lié asks there only; with the messages off for this workspace it asks in Orchestra only (#1139). */
   function asksOwner(workspaceId: string): boolean {
     const s = deps.settings();
-    return s.enabled && !!s.slackUserId && !filLieKeysOfWorkspace(workspaceId).length && !!ecoutesOf(workspaceId).length;
+    return s.enabled && !!s.slackUserId && !filLieKeysOfWorkspace(workspaceId).length && !!deps.mayAskOwner?.(workspaceId);
   }
   const ownerThreadKey = (workspaceId: string, requestId: string): string | undefined => questionKeysOfWorkspace(workspaceId).find((k) => resolveFilLie(k)?.question === requestId);
 

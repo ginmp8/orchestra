@@ -9,8 +9,11 @@ import type { RepoEntry } from './types.ts';
 /** How much of the end of the agent's message is shown. */
 export const SLACK_WAIT_TAIL = 700;
 
-/** May this wait be posted? The messages are on (bot, global switch, the workspace's repo), the wait is a sure one in words, and no fil lié
- *  asks already. A formal question, a permission and a gate keep their own answer path: a text reply would not answer them. */
+/** The kinds posted by `slack-wait.ts`. A formal question and a permission are posted by the question bridge (#1081), which reads their answer. */
+export const WAIT_THREAD_KINDS: ReadonlySet<HumanWait['kind']> = new Set(['words', 'stopped', 'gate']);
+
+/** May this wait be posted? The messages are on (bot, global switch, the workspace's repo), the wait is a sure one, and no fil lié
+ *  asks already. Every kind passes here (#1139); WHEN it goes is `decideWaitSend`'s. */
 export function shouldPostWait(i: {
   wait: Pick<HumanWait, 'kind' | 'sure' | 'line'>;
   settings: Pick<SlackBotSettings, 'enabled' | 'slackUserId' | 'waitMessages'>;
@@ -23,7 +26,6 @@ export function shouldPostWait(i: {
     !!i.settings.slackUserId &&
     i.settings.waitMessages === true &&
     i.repo?.slackWaitMessages !== false &&
-    i.wait.kind === 'words' &&
     i.wait.sure &&
     // « Il m'attendait » (#1137): opened by the human, no model was sure of anything.
     i.wait.line !== MISSED_WAIT_LINE &&

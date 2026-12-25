@@ -35,8 +35,10 @@ export interface WaitSender {
   addSource(list: () => PendingSend[]): void;
   /** Something changed (focus, open set, settings): note who was left right now, then look at what is due. */
   poke(): void;
-  /** A send that gave up: the same id may be listed and sent again. */
+  /** A send that did not happen: the same id may be listed and sent again. */
   forget(id: string): void;
+  /** Would the rule still send this listed id now? For a send that awaited something, or tries again. */
+  allows(id: string): boolean;
   /** Look now; resolves once nothing more is due. */
   evaluate(): Promise<void>;
   stop(): void;
@@ -47,7 +49,7 @@ export function createWaitSender(ports: WaitSenderPorts): WaitSender {
   const graceMs = ports.startupGraceMs ?? WAIT_SEND_STARTUP_GRACE_MS;
   const startedAt = ports.now();
   const sources: (() => PendingSend[])[] = [];
-  const watch = new Map<string, { seen: boolean; leftAt?: number }>();
+  const watch = new Map<string, { wsId: string; openedAt: number; seen: boolean; leftAt?: number }>();
   const sent = new Set<string>();
   let timer: ReturnType<typeof setTimeout> | null = null;
   let running: Promise<void> | null = null;
@@ -69,13 +71,9 @@ export function createWaitSender(ports: WaitSenderPorts): WaitSender {
       }
     }
     for (const item of list) {
-      const seen = ports.isSeen(item.wsId);
       const w = watch.get(item.id);
-      if (!w) watch.set(item.id, { seen });
-      else {
-        if (w.seen && !seen) w.leftAt = ports.now();
-        w.seen = seen;
-      }
+      if (!w) watch.set(item.id, { wsId: item.wsId, openedAt: item.openedAt, seen: ports.isSeen(item.wsId) });
+      else note(w);
     }
     if (whole) {
       const listed = new Set(list.map((i) => i.id));
@@ -84,6 +82,15 @@ export function createWaitSender(ports: WaitSenderPorts): WaitSender {
     }
     return list.sort((a, b) => a.openedAt - b.openedAt);
   }
+
+  function note(w: { wsId: string; seen: boolean; leftAt?: number }): void {
+    const seen = ports.isSeen(w.wsId);
+    if (w.seen && !seen) w.leftAt = ports.now();
+    w.seen = seen;
+  }
+
+  const decide = (w: { openedAt: number; seen: boolean; leftAt?: number }) =>
+    decideWaitSend({ now: ports.now(), openedAt: w.openedAt, leftAt: w.leftAt, seen: w.seen, settings: ports.settings() });
 
   function arm(at: number): void {
     if (timer) clearTimeout(timer);
@@ -104,7 +111,6 @@ export function createWaitSender(ports: WaitSenderPorts): WaitSender {
       }
       let wake = Infinity;
       let next: PendingSend | undefined;
-      const settings = ports.settings();
       for (const item of look()) {
         if (sent.has(item.id) || tried.has(item.id) || item.canSend?.() === false) continue;
         const now = ports.now();
@@ -112,8 +118,7 @@ export function createWaitSender(ports: WaitSenderPorts): WaitSender {
           wake = Math.min(wake, startedAt + graceMs);
           continue;
         }
-        const w = watch.get(item.id);
-        const d = decideWaitSend({ now, openedAt: item.openedAt, leftAt: w?.leftAt, seen: w?.seen ?? false, settings });
+        const d = decide(watch.get(item.id)!);
         if (d.send) {
           next = item;
           break;
@@ -124,7 +129,7 @@ export function createWaitSender(ports: WaitSenderPorts): WaitSender {
       tried.add(next.id);
       sent.add(next.id);
       try {
-        await next.send(); // nothing is awaited between the decision and this call: « seen » cannot have changed
+        await next.send(); // a send that awaits before posting asks `allows` again
       } catch (e) {
         sent.delete(next.id);
         say(`${next.id} not sent`, e);
@@ -165,6 +170,12 @@ export function createWaitSender(ports: WaitSenderPorts): WaitSender {
     },
     forget(id) {
       sent.delete(id);
+    },
+    allows(id) {
+      const w = watch.get(id);
+      if (!w || stopped || ports.unsure?.()) return false;
+      note(w);
+      return decide(w).send;
     },
     evaluate,
     stop() {

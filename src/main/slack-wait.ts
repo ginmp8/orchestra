@@ -1,21 +1,26 @@
 // #1138 (spec #1134) — a sure wait of « T'attend » as ONE thread of the owner's direct messages with the bot: posted once (retried like a
-// question, #1081), remembered in the fil lié table, its owner reply passed on to the agent, the message marked when the wait ended in
+// question, #1081; WHEN is the send rule of #1139), remembered in the fil lié table, its owner reply passed on to the agent, the message marked when the wait ended in
 // Orchestra. The waits themselves are the store's (`human-waits.ts`, #1135): nothing of them is copied here. Electron-free: every effect is
 // a port.
 
 import type { HumanWait } from '../shared/human-waits.ts';
 import type { SlackBotSettings } from '../shared/slack-bot.ts';
 import { formatSlackOwnerThread } from '../shared/slack-question.ts';
-import { formatSlackWait, isBareApproval, shouldPostWait, SLACK_WAIT_CHANGED_NOTE, SLACK_WAIT_GONE_NOTE, SLACK_WAIT_SETTLED_NOTE } from '../shared/slack-wait.ts';
+import { formatSlackWait, isBareApproval, shouldPostWait, SLACK_WAIT_CHANGED_NOTE, SLACK_WAIT_GONE_NOTE, SLACK_WAIT_SETTLED_NOTE, WAIT_THREAD_KINDS } from '../shared/slack-wait.ts';
 import type { RepoEntry } from '../shared/types.ts';
 import { filLieKeysOfWorkspace, recordFilLie, resolveFilLie, setFilLieWaitSettled, setFilLieWaitShown, waitThreads, type FilLieWait } from './slack-fil-lie.ts';
 import { OWNER_POST_RETRY_MS, type OwnerThread } from './slack-question.ts';
+import type { PendingSend } from './wait-send.ts';
 
 export interface SlackWaitPorts {
   /** `listHumanWaits`. */
   waits(): HumanWait[];
-  /** `settleHumanWait(id, 'answered')`: the owner answered in the thread. */
-  answered(waitId: string): unknown;
+  /** The owner answered in the thread and the agent has his text: end the wait (a gate is resolved with it). */
+  answered(waitId: string, text: string): unknown;
+  /** #1139: the send rule right before a message leaves (asked after every await, and at each retry). */
+  mayPost?(sendId: string): boolean;
+  /** #1139: something is owed: the sender looks again. `again` = this send did not happen and may be tried again. */
+  owed?(again?: string[]): void;
   settings(): SlackBotSettings;
   /** Undefined = deleted. */
   workspace(id: string): { name: string; repo: RepoEntry | undefined; startedFromSlack: boolean } | undefined;
@@ -39,20 +44,26 @@ export interface SlackWaitPorts {
 export type SlackWaitReply = { refused: string } | { delivered(): void; failed(): void };
 
 export interface SlackWaits {
-  /** Post one wait as the root of its own thread (no-op when it may not be posted, or already was). */
-  postWaitThread(wait: HumanWait): Promise<void>;
-  /** After any change of the waits, the switches or the connection: post what is owed, mark what ended in Orchestra. */
+  /** Post one wait as the root of its own thread (no-op when it may not be posted, or already was). `tried` = its first attempt is over. */
+  postWaitThread(wait: HumanWait, tried?: () => void): Promise<void>;
+  /** #1139: what is owed and not said yet, for the sender: each leaves when the send rule allows it. */
+  pending(): PendingSend[];
+  /** After any change of the waits, the switches or the connection: mark what ended in Orchestra, offer what is owed. */
   sweep(): void;
   /** An owner message (`ts`) in the thread `key`; undefined = nothing particular (not a wait thread, or an ordinary later message). */
   reply(key: string, text: string, ts: string): SlackWaitReply | undefined;
 }
 
 /** One wait and its thread: a workspace's wait that opened at that instant (a re-judged one keeps its age). */
-const same = (w: HumanWait, workspaceId: string, openedAt: number): boolean => w.workspaceId === workspaceId && w.openedAt === openedAt && w.kind === 'words';
+const same = (w: HumanWait, workspaceId: string, openedAt: number): boolean => w.workspaceId === workspaceId && w.openedAt === openedAt && WAIT_THREAD_KINDS.has(w.kind);
+const sendId = (w: HumanWait): string => `wait:${w.workspaceId}@${w.openedAt}`;
+const updateId = (key: string, line: string): string => `update:${key}:${line}`;
 
 export function createSlackWaits(ports: SlackWaitPorts): SlackWaits {
   const posting = new Set<string>();
   const updating = new Set<string>();
+  /** Sends Slack refused until the retries ran out: offered again at the next change or connection. */
+  const gaveUp = new Set<string>();
 
   const openWait = (workspaceId: string, openedAt: number): HumanWait | undefined => ports.waits().find((w) => same(w, workspaceId, openedAt));
   const posted = (w: HumanWait): boolean => waitThreads().some((t) => same(w, t.workspaceId, t.wait.openedAt));
@@ -61,8 +72,9 @@ export function createSlackWaits(ports: SlackWaitPorts): SlackWaits {
 
   function eligible(wait: HumanWait, fil = hasFilLie(wait.workspaceId)): boolean {
     const ws = ports.workspace(wait.workspaceId);
-    return !!ws && shouldPostWait({ wait, settings: ports.settings(), repo: ws.repo, hasFilLie: fil });
+    return !!ws && WAIT_THREAD_KINDS.has(wait.kind) && shouldPostWait({ wait, settings: ports.settings(), repo: ws.repo, hasFilLie: fil });
   }
+  const mayPost = (id: string): boolean => ports.mayPost?.(id) ?? true;
   /** Its thread exists already: a fil lié linked since does not leave it showing an old request. */
   const eligibleForUpdate = (wait: HumanWait): boolean => eligible(wait, false);
 
@@ -77,15 +89,17 @@ export function createSlackWaits(ports: SlackWaitPorts): SlackWaits {
     }
   }
 
-  /** Run `post` until Slack takes it, as a question is (#1081); given up = the next connection offers it again. */
-  async function retried(post: () => Promise<void>): Promise<void> {
+  /** Run `post` until Slack takes it, as a question is (#1081); given up = false, the next connection offers it again. */
+  async function retried(post: () => Promise<void>, tried?: () => void): Promise<boolean> {
     for (let tries = 0; ; tries++) {
       try {
-        return await post();
+        await post();
+        return true;
       } catch (e) {
         ports.log?.(`slack wait post failed: ${e instanceof Error ? e.message : String(e)}`);
         const delay = OWNER_POST_RETRY_MS[tries];
-        if (delay === undefined) return;
+        if (delay === undefined) return false;
+        tried?.(); // #1139: the next wait does not queue behind the retries
         await new Promise((r) => (setTimeout(r, delay) as NodeJS.Timeout).unref?.());
       }
     }
@@ -96,25 +110,29 @@ export function createSlackWaits(ports: SlackWaitPorts): SlackWaits {
     return formatSlackWait({ line: wait.line, lastMessage, workspaceId: wait.workspaceId, mobileBase: ports.mobileBase(), changed });
   }
 
-  async function postWaitThread(wait: HumanWait): Promise<void> {
-    const id = `${wait.workspaceId}@${wait.openedAt}`;
+  async function postWaitThread(wait: HumanWait, tried?: () => void): Promise<void> {
+    const id = sendId(wait);
     if (posting.has(id) || posted(wait) || !eligible(wait)) return;
     posting.add(id);
+    let held = false;
+    let taken = true;
     try {
-      await retried(async () => {
+      taken = await retried(async () => {
         const said = await body(openWait(wait.workspaceId, wait.openedAt) ?? wait, false);
-        // Read again after every await: settled, switched off or re-judged meanwhile.
+        // Read again after every await: settled, switched off, re-judged or looked at meanwhile.
         const now = openWait(wait.workspaceId, wait.openedAt);
         if (!now || !eligible(now)) return;
+        if (!mayPost(id)) return void (held = true);
         const text = formatSlackOwnerThread(ports.workspace(now.workspaceId)?.name ?? now.workspaceId, said);
         const root = await ports.postRoot(text);
         recordFilLie(root.key, now.workspaceId, { wait: { id: now.id, openedAt: now.openedAt, text, line: now.line } });
         markEnded(); // it may have ended while Slack was answering
-      });
+      }, tried);
     } finally {
       posting.delete(id);
     }
-    updateChanged(); // or been judged again
+    if (!taken) gaveUp.add(id);
+    ports.owed?.(held ? [id] : undefined); // it may have been judged again meanwhile
   }
 
   /** The open wait a thread no longer says: judged again with another line. */
@@ -125,48 +143,77 @@ export function createSlackWaits(ports: SlackWaitPorts): SlackWaits {
     return wait && wait.line !== link.wait.line ? { wait, shown: link.wait } : undefined;
   }
 
-  /** Say the new request in the SAME thread: an approval must answer what the thread shows. */
-  async function updateThread(key: string): Promise<void> {
+  /** Say the new request in the SAME thread: an approval must answer what the thread shows. `rule` = the send rule holds it. */
+  async function updateThread(key: string, rule: boolean, tried?: () => void): Promise<void> {
+    if (updating.has(key)) return;
     const [, , threadTs] = key.split(':');
     updating.add(key);
+    let held: string | undefined;
+    let failed: string | undefined;
     try {
-      await retried(async () => {
+      const taken = await retried(async () => {
         for (let c = changed(key); c && eligibleForUpdate(c.wait); c = changed(key)) {
           const said = await body(c.wait, true);
+          if (rule && !mayPost(updateId(key, c.wait.line))) return void (held = updateId(key, c.wait.line));
           const { ts } = await ports.postInThread(threadTs, said);
           setFilLieWaitShown(key, c.wait.line, ts);
         }
-      });
+      }, tried);
+      const c = taken ? undefined : changed(key);
+      if (c) failed = updateId(key, c.wait.line);
     } finally {
       updating.delete(key);
     }
+    if (failed) gaveUp.add(failed);
+    if (held) ports.owed?.([held]);
   }
 
-  function updateChanged(): void {
-    if (!ports.connected()) return;
-    for (const t of waitThreads()) {
-      const c = updating.has(t.key) ? undefined : changed(t.key);
-      if (c && eligibleForUpdate(c.wait)) void updateThread(t.key).catch((e) => ports.log?.(`slack wait: ${e instanceof Error ? e.message : String(e)}`));
+  /** The owner is writing in the thread: what it asks now is said at once. */
+  function updateNow(key: string): void {
+    if (ports.connected()) void updateThread(key, false).catch((e) => ports.log?.(`slack wait: ${e instanceof Error ? e.message : String(e)}`));
+  }
+
+  /** A send as the sender sees it: resolves once the first attempt is over. */
+  const firstTry = (run: (tried: () => void) => Promise<void>): Promise<void> =>
+    new Promise((resolve) => {
+      void run(resolve)
+        .catch((e) => ports.log?.(`slack wait: ${e instanceof Error ? e.message : String(e)}`))
+        .finally(resolve);
+    });
+
+  function pending(): PendingSend[] {
+    const out: PendingSend[] = [];
+    const canSend = (): boolean => ports.connected();
+    for (const w of ports.waits()) {
+      if (posted(w) || !eligible(w)) continue;
+      out.push({ id: sendId(w), wsId: w.workspaceId, openedAt: w.openedAt, canSend, send: () => firstTry((tried) => postWaitThread(w, tried)) });
     }
+    for (const t of waitThreads()) {
+      const c = changed(t.key);
+      if (c && eligibleForUpdate(c.wait)) out.push({ id: updateId(t.key, c.wait.line), wsId: t.workspaceId, openedAt: c.wait.openedAt, canSend, send: () => firstTry((tried) => updateThread(t.key, true, tried)) });
+    }
+    return out;
   }
 
   /** The human wrote to the workspace from Slack: these threads are answered there, their waits end once the text is delivered. */
-  function answeredHere(threads: { key: string; wait: HumanWait; before: FilLieWait['settled'] }[]): SlackWaitReply | undefined {
+  function answeredHere(threads: { key: string; wait: HumanWait; before: FilLieWait['settled'] }[], text: string): SlackWaitReply | undefined {
     if (!threads.length) return undefined;
     // Marked BEFORE the send: the send itself ends the wait, and that end must not read as « answered in Orchestra ».
     for (const t of threads) setFilLieWaitSettled(t.key, 'slack');
     return {
-      delivered: () => threads.forEach((t) => void ports.answered(t.wait.id)),
+      delivered: () => threads.forEach((t) => void ports.answered(t.wait.id, text)),
       failed: () => threads.forEach((t) => setFilLieWaitSettled(t.key, t.before)),
     };
   }
 
   return {
     postWaitThread,
+    pending,
     sweep() {
       markEnded();
-      updateChanged();
-      for (const w of ports.waits()) void postWaitThread(w).catch((e) => ports.log?.(`slack wait: ${e instanceof Error ? e.message : String(e)}`));
+      const again = [...gaveUp];
+      gaveUp.clear();
+      ports.owed?.(again);
     },
     reply(key, text, ts) {
       const link = resolveFilLie(key);
@@ -184,8 +231,9 @@ export function createSlackWaits(ports: SlackWaitPorts): SlackWaits {
         if (!isBareApproval(text)) {
           return answeredHere(waitThreads().flatMap((t) => {
             const open = t.workspaceId === link.workspaceId && !t.wait.settled ? openWait(t.workspaceId, t.wait.openedAt) : undefined;
-            return open ? [{ key: t.key, wait: open, before: t.wait.settled }] : [];
-          }));
+            // A gate is ruled on in its own thread only: other words must not resolve it.
+            return open && open.kind !== 'gate' ? [{ key: t.key, wait: open, before: t.wait.settled }] : [];
+          }), text);
         }
         ports.note(key, SLACK_WAIT_SETTLED_NOTE);
         return { refused: 'the wait is already settled' };
@@ -194,10 +242,10 @@ export function createSlackWaits(ports: SlackWaitPorts): SlackWaits {
       const stale = wait.line !== link.wait.line || Number(ts) < Number(link.wait.changedTs ?? 0);
       if (stale && isBareApproval(text)) {
         ports.note(key, SLACK_WAIT_CHANGED_NOTE);
-        updateChanged();
+        updateNow(key);
         return { refused: 'the request of this wait changed' };
       }
-      return answeredHere([{ key, wait, before }]);
+      return answeredHere([{ key, wait, before }], text);
     },
   };
 }

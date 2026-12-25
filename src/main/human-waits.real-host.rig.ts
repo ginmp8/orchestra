@@ -321,7 +321,7 @@ if (PHASE === 'restart') {
     const OWNER = 'U0OWNER01';
     const DM = 'D0OWNER01';
     try {
-      await store.setSlackBotSettings({ enabled: false, slackUserId: OWNER, defaultRepo: '' });
+      await store.setSlackBotSettings({ enabled: false, slackUserId: OWNER, defaultRepo: '', waitDelayMin: 0, quietStart: '00:00', quietEnd: '00:00' });
       await setSlackToken('bot', tokens.bot);
       await setSlackToken('app', tokens.app);
       fake.setUsers([{ id: OWNER, name: 'olive' }]);

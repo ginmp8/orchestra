@@ -37,7 +37,9 @@ import { getActiveWorkspaceId } from './hibernation-activity';
 import { createSlackWaits, type SlackWaits } from './slack-wait';
 import { listHumanWaits, onHumanWaitsChange, settleHumanWait } from './human-waits';
 import { emptySession, foldEvents } from '../shared/agent-events';
-import { isBareApproval, SLACK_WAIT_TAIL } from '../shared/slack-wait';
+import { isBareApproval, shouldPostWait, SLACK_WAIT_TAIL } from '../shared/slack-wait';
+import { askWaitId, gateWaitId } from '../shared/human-waits-projection';
+import { readHumanGatesOrNull, resolveHumanGate } from './human-gates';
 import { getSlackTokens, setSlackToken, slackTokensSet, type SlackTokenKind } from './secrets';
 import { slackTokenVerdict } from '../shared/host-sidecars';
 import { dispatchSpawnRequest, unarchiveWorkspace } from './workspaces';
@@ -153,22 +155,23 @@ function getQuestions(): SlackQuestionBridge {
     hold: {
       asksOwner: (id) => getRoutes().asksOwner(id),
       hasThread: (id, requestId) => getRoutes().hasOwnerThread(id, requestId),
-      stillParked: (id, requestId) => (sdkLiveAnswerables(id) ?? []).some((e) => e.requestId === requestId),
+      // « Rien à faire » on its row: nothing is left to tell.
+      stillParked: (id, requestId) => !dismissedAsks.has(askWaitId({ workspaceId: id, requestId })) && (sdkLiveAnswerables(id) ?? []).some((e) => e.requestId === requestId),
       changed: () => getWaitSender().poke(),
       gaveUp: (requestId) => waitSender?.forget(requestId),
-      now: () => waitClock(),
+      now: () => Date.now(),
     },
   });
   return questions;
 }
 
-/** #1139: the clock the send rule reads (quiet hours, delay). Test seam: a rig moves it. */
-let waitClock: () => number = Date.now;
+/** Test seam: a rig looks more often than every 10 s. */
 let waitTiming: { tickMs?: number; startupGraceMs?: number } = {};
-export function setWaitSendClockForTest(now: () => number, timing: { tickMs?: number; startupGraceMs?: number } = {}): void {
-  waitClock = now;
+export function setWaitSendTimingForTest(timing: { tickMs?: number; startupGraceMs?: number }): void {
   waitTiming = timing;
 }
+/** #1139: the questions and permissions whose « T'attend » row the human cleared before they were sent. */
+const dismissedAsks = new Set<string>();
 
 /** #1139: the ONE sender of what waits for the owner: not while seen, after the delay, outside quiet hours, oldest first. */
 let waitSender: WaitSender | null = null;
@@ -180,12 +183,13 @@ function getWaitSender(): WaitSender {
     isSeen: (id) => platform.isFocused() && getActiveWorkspaceId() === id,
     unsure: focusSettling,
     settings,
-    now: () => waitClock(),
+    now: () => Date.now(),
     log: (l) => log.warn(l),
     ...waitTiming,
   });
   waitSender = sender;
   sender.addSource(() => getQuestions().heldPosts());
+  sender.addSource(() => getWaits().pending());
   unfollowSeen = onSeenChange(() => sender.poke());
   return sender;
 }
@@ -217,7 +221,17 @@ let unwatchWaits: (() => void) | null = null;
 function getWaits(): SlackWaits {
   waits ??= createSlackWaits({
     waits: listHumanWaits,
-    answered: (id) => void settleHumanWait(id, 'answered'),
+    answered: (id, text) => {
+      // A gate is ruled on where it was opened (the same call as its row's answer); its row then leaves by itself.
+      const gate = readHumanGatesOrNull()?.find((g) => gateWaitId({ gateId: g.id }) === id);
+      if (gate) resolveHumanGate(gate.id, text);
+      else void settleHumanWait(id, 'answered');
+    },
+    mayPost: (id) => getWaitSender().allows(id),
+    owed: (again) => {
+      for (const id of again ?? []) waitSender?.forget(id);
+      waitSender?.poke();
+    },
     settings,
     workspace: (id) => {
       const ws = store.getWorkspace(id);
@@ -238,6 +252,14 @@ function getWaits(): SlackWaits {
 /** #1138: after anything that decides which waits are posted or marked. */
 export function sweepSlackWaits(): void {
   if (slackBotView().health.state === 'connected') getWaits().sweep();
+  else waitSender?.poke(); // a wait that opens in front of the human is noted as seen even while Slack is down
+}
+
+/** #1139: may this workspace's questions and permissions be asked in the owner's direct messages? The gate of every wait message. */
+function mayAskOwner(workspaceId: string): boolean {
+  const ws = store.getWorkspace(workspaceId);
+  if (!ws || ws.slackFilLie === true) return false;
+  return shouldPostWait({ wait: { kind: 'permission', sure: true, line: '' }, settings: settings(), repo: store.repos.find((r) => r.path === ws.repoPath), hasFilLie: false });
 }
 
 function mobileBase(): string {
@@ -368,6 +390,7 @@ function getRoutes(): SlackRoutes {
     },
     onDemande: (at) => demandeListener?.(at),
     waitReply: (key, text, ts) => getWaits().reply(key, text, ts),
+    mayAskOwner,
     answerFromSlack: (i) => (answerPort ? answerPort(i) : getQuestions().answerFromSlack(i)),
     turnInput: sdkLastTurnInput, // #1075: read while the `turn-end` is broadcast, before the next queued turn starts
     setDmCoverage: (c) => {
@@ -542,7 +565,10 @@ export function startSlackBotHost(): void {
   registerSlackEcoute();
   quitting = false;
   getWaitSender(); // dated at boot: what was already waiting then gets the app time to say what is in front of the human
-  unwatchWaits ??= onHumanWaitsChange(sweepSlackWaits);
+  unwatchWaits ??= onHumanWaitsChange((c) => {
+    if (c.type === 'settled' && c.how === 'dismissed') dismissedAsks.add(c.wait.id);
+    sweepSlackWaits();
+  });
   void reconcile();
 }
 
