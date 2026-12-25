@@ -781,8 +781,23 @@ try {
   await jsTap('li.fold[data-fold="ws-am-idle"]');
   const ST2 = await phone.eval(`(() => { const k = document.querySelector('li[data-id="ws-am-kid"]'); return k ? { depth: k.dataset.depth } : null; })()`);
   clause('phone/tree-waiting-row-stays-in-place', ST.idleRows === 1 && ST.kidFold && ST.coordFold === '6 agents' && ST2?.depth === '2', `am-idle rows ${ST.idleRows} (in its fold), its own fold ${ST.kidFold}, am-coord fold « ${ST.coordFold} », am-kid ${JSON.stringify(ST2)}`);
-  saveShot('phone-waits.png', await phone.shot());
   await jsTap('li.fold[data-fold="ws-am-idle"]'); await jsTap('li.fold[data-fold="ws-am-coord"]');
+  // #1141 — back on the list after reading: the row is still there; « Rien à faire » on the phone takes it off the computer too.
+  const convHash = await phone.eval(`location.hash`);
+  await phone.eval(`location.hash = ''; true`);
+  const deskRow = () => cdp.eval(`(() => { const r = document.querySelector('.waiting-row[data-wait-ws="ws-am-idle"]'); return r ? r.querySelector('.waiting-line').textContent : null; })()`);
+  const phoneRow = () => phone.eval(`(() => { const r = document.querySelector('li.wait[data-ws="ws-am-idle"]'); return r && !document.getElementById('home').hidden ? r.querySelector('.wait-line').textContent : null; })()`);
+  const listed = { phone: await waitFor(phoneRow, 10000, 'the wait row on the list'), desk: await waitFor(deskRow, 10000, 'the wait row on the computer') };
+  clause('phone/wait-same-line-as-computer', listed.phone === listed.desk, `after reading it: phone « ${listed.phone} », computer « ${listed.desk} »`);
+  saveShot('phone-waits.png', await phone.shot());
+  saveShot('desktop-waits.png', await cdp.shot());
+  await tapIn('li.wait[data-ws="ws-am-idle"] .wait-x');
+  const settled = await waitFor(async () => !(await phoneRow()) && !(await deskRow()) && (await cdp.eval(`window.orchestra.listHumanWaits().then((l) => l.length === 0)`)), 15000, 'the wait gone everywhere').then(() => true, () => false);
+  clause('phone/wait-done-clears-the-computer', settled && (await phone.eval(`!document.querySelector('#list .waits')`)), `« Rien à faire » on the phone ⇒ computer row ${JSON.stringify(await deskRow())}, store ${await cdp.eval(`window.orchestra.listHumanWaits().then((l) => l.length)`)} wait(s), no empty section`);
+  saveShot('phone-waits-done.png', await phone.shot());
+  saveShot('desktop-waits-done.png', await cdp.shot());
+  await phone.eval(`location.hash = ${JSON.stringify(convHash)}; true`);
+  await waitFor(() => phone.eval(`!!document.querySelector('#conv .ask-opt')`), 15000, 'the question card again');
   const optB = await phone.eval(`(() => { const b = [...document.querySelectorAll('#conv .ask-opt')].find((x) => x.dataset.label === 'Réponse-rig-B'); const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
   for (const [type, extra] of [['mousePressed', { button: 'left', clickCount: 1 }], ['mouseReleased', { button: 'left', clickCount: 1 }]]) await phone.send('Input.dispatchMouseEvent', { type, x: optB.x, y: optB.y, ...extra });
   await waitFor(() => phone.eval(`!!document.querySelector('#conv .ask-opt.picked') && !document.querySelector('#conv .ask-submit').disabled`), 5000, 'option picked, submit enabled');
