@@ -611,10 +611,10 @@ export class DummyWorld {
     const head = reviewHeadOf(t);
     if (!head) return;
     const step = r.steps[r.idx] ?? { do: 'approve' as const };
-    // #1153: told that the CI is still running, a reviewer with no defect to record (an approve, or a verdict that rests on a CI result) records nothing and ends its turn: the loop's reading wakes it. `pending` in the script = it records at once
+    // #1153: told that the CI is still running, a reviewer with no defect to record (an approve, or a verdict that rests on a CI result) records nothing and ends its turn: the loop's reading wakes it. `pending` (or a `path-filter` local run of its own) in the script = it records at once
     const scripted = Object.values(step.tests ?? {});
     const awaited = criteriaTestsOn(s) && ciAwaited(s, r.ticket, head);
-    if (awaited && !scripted.includes('pending') && (step.do === 'approve' || (step.do === 'changes' && scripted.some((w) => w === 'ci' || w === 'ci-red' || w === 'ci-false')))) { this.ev('review-waits-ci', r.ticket, { ws: r.ws, head }); return; }
+    if (awaited && !scripted.includes('pending') && !scripted.includes('path-filter') && (step.do === 'approve' || (step.do === 'changes' && scripted.some((w) => w === 'ci' || w === 'ci-red' || w === 'ci-false')))) { this.ev('review-waits-ci', r.ticket, { ws: r.ws, head }); return; }
     r.idx++;
     this.revCursor.set(r.ticket, r.idx);
     if (step.do === 'die') { this.revs.delete(r.ws); this.ev('review-died', r.ticket, { ws: r.ws }); return; }

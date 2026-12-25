@@ -222,3 +222,19 @@ test('criterion 5: a reminder after the reading carries the reading, not only th
   });
   assert.match(reminders[0] ?? '', /its « still running » wait is over\.\nAlready proven by the LOOP/);
 });
+
+test('criterion 5: a re-read of an approve recorded while the CI ran is not awaited for ever, the silent reviewer is woken', async () => {
+  const home = tmp();
+  const told: string[] = [];
+  const r = await runDummyLoop({
+    home, scenario: oneTicket('p1153-approve-reread', BUILD, [{ do: 'approve', tests: { 1: 'path-filter', 2: 'path-filter' } }, { do: 'silent' }, { do: 'silent' }, { do: 'approve' }]), options: OPTS,
+    wrap: (d) => {
+      const wake = d.fleet.wake.bind(d.fleet);
+      d.fleet.wake = async (ws: string, text: string) => { told.push(text.split('\n')[0]); return wake(ws, text); };
+      return d;
+    },
+  });
+  assert.equal(r.result.exit, 0, `${r.result.reason ?? ''} ${JSON.stringify(r.result.report.parked)}`);
+  assert.ok(told.some((t) => t.startsWith('CI READING T1 ')), 'the reading reaches the re-read');
+  assert.ok(told.some((t) => t.startsWith('RE-ORDER — ') && t.includes('(re-read)')), `the silent reviewer is woken: ${JSON.stringify(told)}`);
+});

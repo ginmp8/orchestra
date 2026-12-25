@@ -43,7 +43,7 @@ export async function stepCiPreRead(ctx: LoopCtx, active: string[]): Promise<voi
     const last = t.review?.briefs[t.review.briefs.length - 1];
     const briefed = !!last && loopSameSha(last.head, head);
     if (mine ? mine.state !== 'wait' : briefed || !!recorded || waitMs <= 0) return; // read (or the wait is spent) for this head; a head briefed with no read stays as it is
-    if (recorded?.verdict === 'approve') return; // any other verdict: the read goes on, a re-read or a replacement of this head still needs it
+    if (recorded?.verdict === 'approve' && !rereadOpen(t, head)) return; // else the read goes on: a re-read (of an approve too) or a replacement of this head still needs it
     const now = deps.now();
     const since = mine?.since ?? now;
     const criteria = mine?.criteria ?? criteriaTestsOfBody(await deps.forge.prBody!(pr));
