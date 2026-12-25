@@ -2,7 +2,7 @@
 
 export const WAIT_FIGURE_FEATURE = 'waiting-list';
 
-export const WAIT_FIGURES = ['judged', 'opened', 'unsure', 'missed', 'nothing-to-do', 'failed'] as const;
+export const WAIT_FIGURES = ['judged', 'opened', 'unsure', 'missed', 'missed-not-model', 'nothing-to-do', 'failed'] as const;
 export type WaitFigure = (typeof WAIT_FIGURES)[number];
 
 export interface WaitFigureRow {
@@ -12,32 +12,43 @@ export interface WaitFigureRow {
   n: number;
 }
 
-export interface WaitFigures {
+/** What one model did and got wrong. */
+export interface ModelWaitFigures {
   /** Turns that got a verdict. */
   judged: number;
   /** Waits in words the judge opened. */
   opened: number;
   unsure: number;
-  /** « Il m'attendait »: a wait the judge did not open. */
+  /** « Il m'attendait » on a turn the judge read and called finished. */
   missed: number;
   /** « Rien à faire » on a wait in words the judge opened: a possible wrong alert. */
   nothingToDo: number;
   /** Calls that gave no verdict. */
   failed: number;
-  /** model → calls made with it (verdicts and failures). */
-  models: Record<string, number>;
 }
 
-const KEY: Record<WaitFigure, Exclude<keyof WaitFigures, 'models'>> = {
+export interface WaitFigures extends ModelWaitFigures {
+  /** « Il m'attendait » that is no model's error: the turn was not judged, or the judge had listed it. */
+  missedNotModel: number;
+  models: Record<string, ModelWaitFigures>;
+}
+
+const KEY: Record<Exclude<WaitFigure, 'missed-not-model'>, keyof ModelWaitFigures> = {
   judged: 'judged', opened: 'opened', unsure: 'unsure', missed: 'missed', 'nothing-to-do': 'nothingToDo', failed: 'failed',
 };
 
+const zero = (): ModelWaitFigures => ({ judged: 0, opened: 0, unsure: 0, missed: 0, nothingToDo: 0, failed: 0 });
+
 export function waitFiguresOf(rows: readonly WaitFigureRow[], since: string, today: string): WaitFigures {
-  const out: WaitFigures = { judged: 0, opened: 0, unsure: 0, missed: 0, nothingToDo: 0, failed: 0, models: {} };
+  const out: WaitFigures = { ...zero(), missedNotModel: 0, models: {} };
   for (const r of rows) {
     if (r.day < since || r.day > today) continue;
+    if (r.figure === 'missed-not-model') {
+      out.missedNotModel += r.n;
+      continue;
+    }
     out[KEY[r.figure]] += r.n;
-    if (r.figure === 'judged' || r.figure === 'failed') out.models[r.model] = (out.models[r.model] ?? 0) + r.n;
+    (out.models[r.model] ??= zero())[KEY[r.figure]] += r.n;
   }
   return out;
 }

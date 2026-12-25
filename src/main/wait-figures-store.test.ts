@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import '../cli/help.ts'; // first: help ↔ feature-cmd import each other
 import { openFeatureStore, recordWaitFigure } from './feature-store.ts';
+import type { WaitFigure } from '../shared/wait-figures.ts';
 import { runFeatureCommand } from '../cli/feature-cmd.ts';
 
 const DAY = 86_400_000;
@@ -15,7 +16,7 @@ const report = (h: string, ...args: string[]) => runFeatureCommand(['report', '-
 test('the report gives, per period, every figure and the model used', () => {
   const h = home();
   const at = (days: number) => Date.now() - days * DAY;
-  const add = (figure: 'judged' | 'opened' | 'unsure' | 'missed' | 'nothing-to-do' | 'failed', model: string, days = 0) => recordWaitFigure(h, { figure, model, at: at(days) });
+  const add = (figure: WaitFigure, model: string, days = 0) => recordWaitFigure(h, { figure, model, at: at(days) });
   add('judged', 'claude-haiku-5-5');
   add('judged', 'claude-haiku-5-5');
   add('opened', 'claude-haiku-5-5');
@@ -23,12 +24,19 @@ test('the report gives, per period, every figure and the model used', () => {
   add('missed', 'claude-haiku-5-5');
   add('nothing-to-do', 'claude-haiku-5-5');
   add('failed', 'claude-sonnet-5-6');
+  add('missed', 'claude-sonnet-5-6');
+  add('missed-not-model', 'claude-opus-5-6');
   add('judged', 'claude-opus-5-6', 40);
   const text = report(h).stdout;
-  assert.match(text, /7d: 2 turn\(s\) judged, 1 wait\(s\) opened, 1 unsure, 1 missed, 1 « rien à faire », 1 failed call\(s\) — model: claude-haiku-5-5 \(2\), claude-sonnet-5-6 \(1\)/);
+  assert.match(text, /7d: 2 turn\(s\) judged, 1 wait\(s\) opened, 1 unsure, 2 missed, 1 « rien à faire », 1 failed call\(s\), 1 missed not on the model/);
+  assert.match(text, /claude-haiku-5-5: 2 judged, 1 opened, 1 unsure, 1 missed, 1 « rien à faire », 0 failed\n\s+claude-sonnet-5-6: 0 judged, 0 opened, 0 unsure, 1 missed, 0 « rien à faire », 1 failed\n/);
   assert.match(text, /90d: 3 turn\(s\) judged/);
   const row = JSON.parse(report(h, '--json').stdout).features[0];
-  assert.deepEqual(row.judge['30'].models, { 'claude-haiku-5-5': 2, 'claude-sonnet-5-6': 1 });
+  assert.deepEqual(row.judge['30'].models, {
+    'claude-haiku-5-5': { judged: 2, opened: 1, unsure: 1, missed: 1, nothingToDo: 1, failed: 0 },
+    'claude-sonnet-5-6': { judged: 0, opened: 0, unsure: 0, missed: 1, nothingToDo: 0, failed: 1 },
+  });
+  assert.equal(row.judge['30'].missedNotModel, 1);
   assert.equal(row.judge['90'].judged, 3);
 });
 

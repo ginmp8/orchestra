@@ -12,12 +12,12 @@ export const missOpening = new Set<string>();
 /** The model a workspace's wait or miss is counted under: the one that judged it. */
 export const judgedModelOf = (workspaceId: string): string => store.getWorkspace(workspaceId)?.judgedModel ?? getWaitJudgeModel();
 
-/** A verdict that stands, on the turn that ended at `turn`: « terminé » makes that turn one a miss can be counted on; « attend » takes over a wait the
- *  human had opened. Stored before the wait opens, updates or closes. */
+/** A verdict that stands, on the turn that ended at `turn`: « terminé » makes a miss on that turn the model's. Stored before the wait opens, updates or
+ *  closes. A wait the human opened stays his (`missedWaitId`), whatever a later verdict says. */
 export function noteVerdict(workspaceId: string, turn: number | undefined, model: string, attend: boolean): void {
   const ws = store.getWorkspace(workspaceId);
   if (!ws) return;
-  void store.upsertWorkspace({ ...ws, judgedModel: model, missableTurn: attend ? undefined : turn, ...(attend ? { missedWaitId: undefined } : {}) });
+  void store.upsertWorkspace({ ...ws, judgedModel: model, missableTurn: attend ? undefined : turn });
 }
 
 /** One judging call with `model`: a verdict (`sure`), or no verdict at all (`null`). */

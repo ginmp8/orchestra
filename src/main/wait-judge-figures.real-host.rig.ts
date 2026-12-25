@@ -144,14 +144,16 @@ const cli = (argv: string[]): Promise<{ code: number; out: string; err: string }
     child.on('close', (code) => resolve({ code: code ?? -1, out, err }));
   });
 
-interface Figures { judged: number; opened: number; unsure: number; missed: number; nothingToDo: number; failed: number; models: Record<string, number> }
+interface ByModel { judged: number; opened: number; unsure: number; missed: number; nothingToDo: number; failed: number }
+interface Figures extends ByModel { missedNotModel: number; models: Record<string, ByModel> }
 /** The figures as `orchestra feature report` gives them, per window. */
 async function report(): Promise<Record<'7' | '30' | '90', Figures>> {
   const r = await cli(['feature', 'report', '--feature', 'waiting-list', '--json']);
   assert.equal(r.code, 0, r.err || r.out);
   return JSON.parse(r.out).features[0].judge;
 }
-const ZERO: Figures = { judged: 0, opened: 0, unsure: 0, missed: 0, nothingToDo: 0, failed: 0, models: {} };
+const NONE: ByModel = { judged: 0, opened: 0, unsure: 0, missed: 0, nothingToDo: 0, failed: 0 };
+const ZERO: Figures = { ...NONE, missedNotModel: 0, models: {} };
 
 before(async () => {
   await hooks.startHooksServer();
@@ -231,17 +233,23 @@ test('3. the report gives, per period, turns judged, waits opened, unsure, misse
   await app.markMissedWait(done);
   const after = await report();
   for (const w of ['7', '30', '90'] as const) {
-    const delta = (k: Exclude<keyof Figures, 'models'>): number => after[w][k] - (before[w] ?? ZERO)[k];
+    const delta = (k: keyof ByModel): number => after[w][k] - (before[w] ?? ZERO)[k];
     assert.deepEqual(
       { judged: delta('judged'), opened: delta('opened'), unsure: delta('unsure'), missed: delta('missed'), nothingToDo: delta('nothingToDo'), failed: delta('failed') },
       { judged: 3, opened: 2, unsure: 1, missed: 1, nothingToDo: 1, failed: 1 },
       `${w} days`,
     );
-    assert.equal(after[w].models['claude-haiku-5-5'] - (before[w].models['claude-haiku-5-5'] ?? 0), 4, 'the model used');
+    const [was, is] = [before[w].models['claude-haiku-5-5'] ?? NONE, after[w].models['claude-haiku-5-5']];
+    assert.deepEqual(
+      Object.fromEntries((Object.keys(NONE) as (keyof ByModel)[]).map((k) => [k, is[k] - was[k]])),
+      { judged: 3, opened: 2, unsure: 1, missed: 1, nothingToDo: 1, failed: 1 },
+      'all of them are the model’s',
+    );
   }
   assert.ok(after['7'].models['claude-sonnet-5-6'] && after['7'].models['claude-opus-5-6'], 'the earlier models stay told apart');
   const text = await cli(['feature', 'report', '--feature', 'waiting-list']);
-  assert.match(text.out, /7d: \d+ turn\(s\) judged, \d+ wait\(s\) opened, \d+ unsure, \d+ missed, \d+ « rien à faire », \d+ failed call\(s\) — model: claude-haiku-5-5 \(\d+\)/);
+  assert.match(text.out, /7d: \d+ turn\(s\) judged, \d+ wait\(s\) opened, \d+ unsure, \d+ missed, \d+ « rien à faire », \d+ failed call\(s\), \d+ missed not on the model/);
+  assert.match(text.out, /claude-haiku-5-5: \d+ judged, \d+ opened, \d+ unsure, \d+ missed, \d+ « rien à faire », \d+ failed/);
 });
 
 test('4. the figures hold no message text and no line', async () => {
@@ -281,8 +289,13 @@ test('5. must fail: a miss counted twice for one turn', async () => {
   await humanTurn(ws, 'May I push? [[ATTEND:Valider le push]]');
   await until(() => !!waits.wordsWaitOf(ws), 'the judged wait');
   await app.settleHumanWait(waits.wordsWaitOf(ws)!.id, 'dismissed');
-  const seen = await app.markMissedWait(ws);
-  assert.equal(seen.counted, false, 'the judge did not miss it');
+  const mine = (await report())['7'];
+  assert.equal((await app.markMissedWait(ws)).counted, true);
+  const listedOnce = (await report())['7'];
+  assert.deepEqual([listedOnce.missed, listedOnce.missedNotModel], [mine.missed, mine.missedNotModel + 1], 'the judge had listed it: not its miss');
+  await app.settleHumanWait(waits.wordsWaitOf(ws)!.id, 'dismissed');
+  assert.equal((await app.markMissedWait(ws)).counted, false, 'once for this turn too');
+  assert.equal((await report())['7'].missedNotModel, listedOnce.missedNotModel);
   // a NEW turn may be missed again
   await app.settleHumanWait(waits.wordsWaitOf(ws)!.id, 'dismissed');
   await humanTurn(ws, 'Still there. [[DONE]]');
@@ -290,7 +303,7 @@ test('5. must fail: a miss counted twice for one turn', async () => {
   assert.equal((await report())['7'].missed, before.missed + 2);
 });
 
-test('6. a miss is the judge’s only: no count for a turn no model read, and a verdict under way is waited for', async () => {
+test('6. a turn no model read counts one miss apart from the model’s, and a verdict under way is waited for', async () => {
   const before = (await report())['7'];
   const excluded = await workspace('Journal privé');
   await (apiHandlers as unknown as { setJudgingExcluded(id: string, x: boolean): Promise<void> }).setJudgingExcluded(excluded, true);
@@ -298,12 +311,13 @@ test('6. a miss is the judge’s only: no count for a turn no model read, and a 
   await app.agentSdkSend(excluded, 'go on');
   await until(() => !!store.getWorkspace(excluded)?.lastTurnEndAt, 'the turn end');
   const unread = await app.markMissedWait(excluded);
-  assert.deepEqual([unread.ok, unread.counted], [true, false], 'listed, not counted');
-  assert.ok(waits.wordsWaitOf(excluded), 'the wait is opened all the same');
+  assert.deepEqual([unread.ok, unread.counted], [true, true], 'listed and counted');
+  assert.ok(waits.wordsWaitOf(excluded), 'the wait is opened');
   const broken = await workspace('Relance facture');
   await humanTurn(broken, 'Broken [[FAIL]]');
-  assert.equal((await app.markMissedWait(broken)).counted, false, 'a failed call is a failed call, not a miss');
-  assert.equal((await report())['7'].missed, before.missed);
+  assert.equal((await app.markMissedWait(broken)).counted, true, 'a failed call: still one miss');
+  const apart = (await report())['7'];
+  assert.deepEqual([apart.missed, apart.missedNotModel], [before.missed, before.missedNotModel + 2], 'neither is the model’s');
 
   // « il m’attendait » while the verdict is still being computed
   const slow = await workspace('Envoi client');
@@ -328,5 +342,21 @@ test('6. a miss is the judge’s only: no count for a turn no model read, and a 
   await app.agentSdkSend(cmd, '/compact');
   await until(() => says.get(cmd)!.length === 0, 'the command’s result');
   await sleep(300);
-  assert.equal((await app.markMissedWait(cmd)).counted, true, 'still the judged turn');
+  assert.equal((await app.markMissedWait(cmd)).counted, true);
+  assert.equal((await report())['7'].missed, before.missed + 1, 'still the judged turn: the model’s miss');
+});
+
+test('7. must fail: « rien à faire » on a wait the human opened counted as the judge’s wrong alert', async () => {
+  const ws = await workspace('Sauvegarde nuit');
+  await humanTurn(ws, 'All done. [[DONE]]');
+  await app.markMissedWait(ws);
+  const id = waits.wordsWaitOf(ws)!.id;
+  const before = (await report())['7'];
+  // a turn the human did not start (a background job ended) is judged « attend » on the same wait
+  await judgeHost.onTurnEnded(ws, { agentMessage: 'The job failed. [[ATTEND:Relancer la sauvegarde]]', superseded: false, answerQueued: false });
+  assert.equal(waits.wordsWaitOf(ws)?.line, 'Relancer la sauvegarde', 'the judge updated the wait');
+  assert.equal(waits.wordsWaitOf(ws)!.id, id);
+  await app.settleHumanWait(id, 'dismissed');
+  const after = (await report())['7'];
+  assert.deepEqual([after.nothingToDo, after.opened], [before.nothingToDo, before.opened]);
 });

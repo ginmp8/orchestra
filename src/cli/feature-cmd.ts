@@ -72,10 +72,11 @@ function mechanismLines(row: JudgedRow): string[] {
 /** #1137: the judge's own count, so the model is changed on figures. */
 function judgeLines(row: JudgedRow): string[] {
   if (!row.judge) return [];
-  return ['  judge:', ...REPORT_WINDOWS.map((w) => {
+  return ['  judge:', ...REPORT_WINDOWS.flatMap((w) => {
     const f = row.judge![w];
-    const models = Object.entries(f.models).sort(([a], [b]) => a.localeCompare(b)).map(([m, n]) => `${m} (${n})`).join(', ') || 'none';
-    return `    ${`${w}d`.padStart(3)}: ${f.judged} turn(s) judged, ${f.opened} wait(s) opened, ${f.unsure} unsure, ${f.missed} missed, ${f.nothingToDo} « rien à faire », ${f.failed} failed call(s) — model: ${models}`;
+    const models = Object.entries(f.models).sort(([a], [b]) => a.localeCompare(b))
+      .map(([m, x]) => `         ${m}: ${x.judged} judged, ${x.opened} opened, ${x.unsure} unsure, ${x.missed} missed, ${x.nothingToDo} « rien à faire », ${x.failed} failed`);
+    return [`    ${`${w}d`.padStart(3)}: ${f.judged} turn(s) judged, ${f.opened} wait(s) opened, ${f.unsure} unsure, ${f.missed} missed, ${f.nothingToDo} « rien à faire », ${f.failed} failed call(s), ${f.missedNotModel} missed not on the model (turn not judged, or it had listed it)`, ...models];
   })];
 }
 

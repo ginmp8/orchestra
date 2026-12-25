@@ -139,7 +139,7 @@ try {
   await waitFor(async () => !(await listed(WRONG)), 10000, 'dismissed');
   await sleep(500);
   const f = report();
-  clause('C3 figures-of-the-app', f.judged === 2 && f.opened === 1 && f.missed === 1 && f.nothingToDo === 1 && f.failed === 0 && f.models['claude-sonnet-5-6'] === 2, JSON.stringify(f));
+  clause('C3 figures-of-the-app', f.judged === 2 && f.opened === 1 && f.missed === 1 && f.nothingToDo === 1 && f.failed === 0 && f.models['claude-sonnet-5-6']?.judged === 2 && f.missedNotModel === 0, JSON.stringify(f));
 } catch (err) {
   clause('rig', false, String(err?.stack ?? err));
   try { fs.writeFileSync(path.join(out, 'failure.png'), await cdp.shot()); } catch { /* */ }
