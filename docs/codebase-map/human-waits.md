@@ -47,7 +47,9 @@ and the judge's `claude` are fake). `pnpm run test:human-waits` — the built ap
 | The figures (judged, opened, unsure, missed, « rien à faire », failed; per day and model) | `src/shared/wait-figures.ts`; `recordWaitFigure` (`src/main/feature-store.ts`, table `judge_figures`); printed under « T'attend » by `orchestra feature report` |
 | Where each is counted | judged / unsure / failed: `recordJudgeCall` in `judgeTurnEnd`; opened / « rien à faire »: `onHumanWaitsChange` (`src/main/wait-figures.ts`) |
 
-- One miss per workspace per turn: `lastTurnEndAt` is stamped on every `result` of a session, `missCountedTurn` remembers the one counted.
-- `opened` and `nothing-to-do` count only waits in words the JUDGE opened: one opened by « il m'attendait » (`missedWaitId`) is neither.
+- A miss is counted only for a turn the judge read and called finished (`missableTurn`), once per turn (`lastTurnEndAt`, stamped on every `result`; `missCountedTurn`). Judging off, excluded, live parent, a stopped turn or a failed call: the wait opens, nothing is counted.
+- `markMissedWait` waits for a judgement under way (`judgementOf`, `wait-judge-host.ts`): it has missed nothing yet and would close the wait.
+- Waits and misses are counted under the model that judged them (`judgedModel`).
+- `opened` and `nothing-to-do` count only waits in words the JUDGE opened: one opened by « il m'attendait » (`missedWaitId`) is neither, until the judge itself says « attend » about it.
 - A figure row is `day, figure, model, n` — never a line, a message or a workspace.
 - Tests: `src/main/wait-judge-figures-criteria.test.ts` (runs `wait-judge-figures.real-host.rig.ts`), `wait-figures-store.test.ts`; built app `pnpm run test:wait-judge`.

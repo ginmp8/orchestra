@@ -32,9 +32,10 @@ const argv = process.argv.slice(2);
 if (argv.includes('--version')) { console.log('2.1.355 (Claude Code)'); process.exit(0); }
 let input = '';
 process.stdin.on('data', (d) => { input += d; });
-process.stdin.on('end', () => {
+process.stdin.on('end', async () => {
   fs.appendFileSync(${JSON.stringify(CALLS)}, JSON.stringify({ model: argv[argv.indexOf('--model') + 1], input }) + '\\n');
   const agent = /<agent_final_message>\\n([\\s\\S]*?)\\n<\\/agent_final_message>/.exec(input)?.[1] ?? '';
+  if (agent.includes('[[GATE]]')) while (!fs.existsSync(${JSON.stringify(path.join(root, 'release'))})) await new Promise((r) => setTimeout(r, 25));
   if (agent.includes('[[FAIL]]')) { console.error('boom'); process.exit(1); }
   const m = /\\[\\[(ATTEND|DOUBT|DONE)(?::([^\\]]*))?\\]\\]/.exec(agent);
   const out = !m || m[1] === 'DONE' ? { verdict: 'termine', sure: true, line: '' } : { verdict: 'attend', sure: m[1] === 'ATTEND', line: m[2] };
@@ -275,9 +276,48 @@ test('5. must fail: a miss counted twice for one turn', async () => {
   const disk = JSON.parse(fs.readFileSync(path.join(root, 'orchestra', 'store.json'), 'utf8'));
   const row = disk.workspaces.find((w: { id: string }) => w.id === ws);
   assert.ok(row.lastTurnEndAt && row.missCountedTurn === row.lastTurnEndAt, 'the counted turn survives a restart');
+  // the judge saw this turn's wait: closing it by mistake and listing it again is not a miss
+  await app.settleHumanWait(waits.wordsWaitOf(ws)!.id, 'dismissed');
+  await humanTurn(ws, 'May I push? [[ATTEND:Valider le push]]');
+  await until(() => !!waits.wordsWaitOf(ws), 'the judged wait');
+  await app.settleHumanWait(waits.wordsWaitOf(ws)!.id, 'dismissed');
+  const seen = await app.markMissedWait(ws);
+  assert.equal(seen.counted, false, 'the judge did not miss it');
   // a NEW turn may be missed again
   await app.settleHumanWait(waits.wordsWaitOf(ws)!.id, 'dismissed');
   await humanTurn(ws, 'Still there. [[DONE]]');
   assert.equal((await app.markMissedWait(ws)).counted, true);
   assert.equal((await report())['7'].missed, before.missed + 2);
+});
+
+test('6. a miss is the judge’s only: no count for a turn no model read, and a verdict under way is waited for', async () => {
+  const before = (await report())['7'];
+  const excluded = await workspace('Journal privé');
+  await (apiHandlers as unknown as { setJudgingExcluded(id: string, x: boolean): Promise<void> }).setJudgingExcluded(excluded, true);
+  says.set(excluded, ['Which one?']);
+  await app.agentSdkSend(excluded, 'go on');
+  await until(() => !!store.getWorkspace(excluded)?.lastTurnEndAt, 'the turn end');
+  const unread = await app.markMissedWait(excluded);
+  assert.deepEqual([unread.ok, unread.counted], [true, false], 'listed, not counted');
+  assert.ok(waits.wordsWaitOf(excluded), 'the wait is opened all the same');
+  const broken = await workspace('Relance facture');
+  await humanTurn(broken, 'Broken [[FAIL]]');
+  assert.equal((await app.markMissedWait(broken)).counted, false, 'a failed call is a failed call, not a miss');
+  assert.equal((await report())['7'].missed, before.missed);
+
+  // « il m’attendait » while the verdict is still being computed
+  const slow = await workspace('Envoi client');
+  const asked = calls().length;
+  says.set(slow, ['Reply SEND OK. [[GATE]] [[ATTEND:Valider l’envoi]]']);
+  await app.agentSdkSend(slow, 'go on');
+  await until(() => calls().length > asked, 'the slow judgement started');
+  let answered = false;
+  const click = app.markMissedWait(slow).finally(() => { answered = true; });
+  await sleep(300);
+  assert.equal(answered, false, 'it waits for the verdict');
+  fs.writeFileSync(path.join(root, 'release'), '');
+  const r = await click;
+  assert.equal(r.ok, false, 'the judge listed it: nothing to add');
+  assert.equal(waits.wordsWaitOf(slow)!.line, 'Valider l’envoi');
+  assert.equal((await report())['7'].missed, before.missed);
 });

@@ -13,7 +13,7 @@ import { childEnv } from '../shared/child-env.ts';
 import { launcherOf } from '../shared/conge.ts';
 import { JUDGE_CONCURRENCY, JUDGE_TIMEOUT_MS, buildJudgeInput, judgeArgs, parseJudgeOutput, type JudgeVerdict } from '../shared/wait-judge.ts';
 import type { Workspace } from '../shared/types';
-import { recordJudgeCall } from './wait-figures';
+import { noteVerdict, recordJudgeCall } from './wait-figures';
 import { getWaitJudgeModel } from './wait-judge-model-setting';
 
 export interface TurnToJudge {
@@ -116,10 +116,13 @@ export async function judgeTurnEnd(turn: TurnToJudge): Promise<JudgeOutcome> {
     const ws = current(); // checked when the call starts, not when it was queued
     if (!ws) return null;
     const model = getWaitJudgeModel(); // #1137: the human's choice, read at each call
+    const turnAt = ws.lastTurnEndAt;
     try {
       const verdict = await callModel(ws, buildJudgeInput(turn), model);
       recordJudgeCall(model, verdict);
-      return current() ? verdict : null;
+      if (!current()) return null;
+      noteVerdict(ws.id, turnAt, model, verdict.verdict === 'attend');
+      return verdict;
     } catch (e) {
       recordJudgeCall(model, null);
       const failure = (e instanceof Error ? e.message : String(e)).replace(/\s+/g, ' ');

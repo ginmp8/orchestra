@@ -1,6 +1,6 @@
-// #1137 criteria tests. 1–5 drive the real flow (composer handler → session queue → judge host → a judge process → stores → CLI) in
+// #1137 criteria tests (6 here guards the count of 2 and 5; criterion 6 itself is the built-app rig). 1–5 drive the real flow (composer handler → session queue → judge host → a judge process → stores → CLI) in
 // wait-judge-figures.real-host.rig.ts, run here in a child under scripts/.r2-register.mjs; each test asserts ITS subtest passed.
-// 6 (the built app, with screenshots) is scripts/e2e-wait-judge.sh (`pnpm run test:wait-judge`).
+// Criterion 6 (the built app, with screenshots) is scripts/e2e-wait-judge.sh (`pnpm run test:wait-judge`).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -24,6 +24,7 @@ for (const [n, what] of [
   [3, 'the report gives, per period, turns judged, waits opened, unsure, misses, « rien à faire », failed calls and the model'],
   [4, 'the figures hold no message text and no line'],
   [5, 'must fail: a miss counted twice for one turn'],
+  [6, 'no miss for a turn no model read, and a verdict under way is waited for'],
 ] as const) {
   test(`${n}. ${what}`, () => passed(n));
 }
