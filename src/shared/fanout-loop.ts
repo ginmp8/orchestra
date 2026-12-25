@@ -20,6 +20,7 @@ import { holdClocks, noteLife, stepLadder, type TurnState } from './fanout-loop-
 import { stepContainers } from './fanout-loop-containers.ts';
 import { stepCiMissing } from './fanout-loop-ci-missing.ts';
 import { gateCiClaims } from './fanout-loop-ci-claims.ts';
+import { provenLinesOf } from './fanout-loop-ci-read.ts';
 import { ciAwaited, stepCiPreRead } from './fanout-loop-ci-preread.ts';
 import { headHoldsNothing, stepEmptyHeads } from './fanout-loop-empty.ts';
 import { isHeadSignal, isTransientOpenFailure, renderOpenRefusedOrder } from './fanout-loop-nomination.ts';
@@ -605,10 +606,10 @@ export async function stepOpen(ctx: LoopCtx): Promise<void> {
 }
 
 /** idle-rule — the wake of a silent reviewer: the SAME brief of the current head, headed by what is owed (and by the move, when its last record is on an older head). */
-export function renderReviewReminder(t: { reviews?: Array<{ head: string }> }, briefText: string, head: string): string {
+export function renderReviewReminder(t: { reviews?: Array<{ head: string }> }, briefText: string, head: string, late: string[] = []): string {
   const prev = (t.reviews ?? []).at(-1);
   const moved = !!prev && !loopSameSha(prev.head, head);
-  return [`REMINDER — the loop is still waiting for your RECORDED verdict on ${head}.${moved ? ` The head moved: your last record is on ${prev!.head.slice(0, 12)}; read the new head and record again.` : ' A verdict you wrote but did not record with `orchestra fanout record` does not count: record it now.'}`, 'Your brief for this head, unchanged:', '', briefText].join('\n');
+  return [`REMINDER — the loop is still waiting for your RECORDED verdict on ${head}.${moved ? ` The head moved: your last record is on ${prev!.head.slice(0, 12)}; read the new head and record again.` : ' A verdict you wrote but did not record with `orchestra fanout record` does not count: record it now.'}`, 'Your brief for this head, unchanged:', '', briefText, ...(late.length ? ['', 'Since that brief the loop read the CI of this head: its « still running » wait is over.', ...late] : [])].join('\n');
 }
 /** The ticket's reviewer reads its current head: spawned once, woken on a new head, never twice on the same one. */
 export async function stepReview(ctx: LoopCtx): Promise<void> {
@@ -624,8 +625,10 @@ export async function stepReview(ctx: LoopCtx): Promise<void> {
     if (last && loopSameSha(last.head, t.head) && (!rv || deps.fleet.live(rv))) { // briefed on this head and the reviewer is alive: it owes its record (bounded); a DEAD reviewer is replaced below
       const head = t.head;
       if (ciAwaited(ctx.st(), id, head)) return; // #1153: it waits for the loop's CI reading to approve (bounded by `ciWaitMs`, counted as progress there): no record is owed yet
+      const pre = ctx.st().loop.ciPre?.[id];
+      const late = pre?.waited && pre.state !== 'wait' ? provenLinesOf(ctx.st().loop, id, head) : []; // #1153: a reminder never repeats a spent CI wait
       if (rv) { // idle-rule: alive but idle with no record: woken again, then released (the next pass replaces it like a dead one); once released and still there it is no progress
-        const v = await owedAgent(ctx, { key: `rev:${rv}:${t.head}`, ws: rv, ticket: id, role: 'reviewer', head, what: `a review record on ${t.head.slice(0, 12)}`, wake: (p) => deps.fleet.wake(rv, withPreface(p, renderReviewReminder(t, last.text, head))), replace: async () => { await deps.fleet.replaceReviewer?.(id); } });
+        const v = await owedAgent(ctx, { key: `rev:${rv}:${t.head}`, ws: rv, ticket: id, role: 'reviewer', head, what: `a review record on ${t.head.slice(0, 12)}`, wake: (p) => deps.fleet.wake(rv, withPreface(p, renderReviewReminder(t, last.text, head, late))), replace: async () => { await deps.fleet.replaceReviewer?.(id); } });
         if (v === 'stalled' || v === 'replaced') return;
       }
       ctx.waitOn(`review:${id}:${t.head}`, deps.options.stallMs);

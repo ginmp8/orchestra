@@ -10,7 +10,7 @@ import { withLoop } from './fanout-loop-side.ts';
 import type { LoopState } from './fanout-loop-side.ts';
 import { ciProvenOf, criteriaTestsOfBody, readTestFile, renderCiReading, type CiReadItem } from './fanout-loop-ci-read.ts';
 import { parseTestRef } from './fanout-criteria-tests.ts';
-import { recordCommand, reviewOn } from './fanout-record.ts';
+import { recordCommand, rereadOpen, reviewOn } from './fanout-record.ts';
 import { criteriaTestsOn } from './fanout-state.ts';
 
 export const DEFAULT_CI_WAIT_MS = 20 * 60_000;
@@ -20,34 +20,41 @@ const mins = (ms: number): number => Math.round(ms / 60_000);
 type CiPre = NonNullable<LoopState['loop']['ciPre']>[string];
 type Conclusive = NonNullable<LoopState['loop']['ciReads']>[string]['reads'];
 
-/** #1153 — is the reviewer of `id` at `head` waiting for the loop's CI reading (CI of the head not finished, no verdict recorded on it)? It owes no record meanwhile: the idle rule and the ladder leave it alone, bounded by `ciWaitMs`. */
+/** #1153 — is the reviewer of `id` at `head` waiting for the loop's CI reading (CI of the head not finished; no verdict on it, or a re-read of it is open)? It owes no record meanwhile: the idle rule and the ladder leave it alone, bounded by `ciWaitMs`. */
 export const ciAwaited = (s: Pick<LoopState, 'loop' | 'tickets'>, id: string, head: string): boolean => {
   const p = s.loop?.ciPre?.[id];
-  return !!p && p.state === 'wait' && loopSameSha(p.head, head) && !(s.tickets[id]?.reviews ?? []).some((r) => loopSameSha(r.head, head));
+  const t = s.tickets[id];
+  return !!p && p.state === 'wait' && loopSameSha(p.head, head) && (!(t?.reviews ?? []).some((r) => loopSameSha(r.head, head)) || rereadOpen(t!, head));
 };
 
 export async function stepCiPreRead(ctx: LoopCtx, active: string[]): Promise<void> {
   const { deps } = ctx;
   const waitMs = deps.options.ciWaitMs ?? DEFAULT_CI_WAIT_MS;
-  if (!criteriaTestsOn(ctx.st()) || !deps.forge.ciTestLog || !deps.forge.prBody || waitMs <= 0) return;
+  if (!criteriaTestsOn(ctx.st()) || !deps.forge.ciTestLog || !deps.forge.prBody) return;
   const set = (id: string, rec: CiPre): void => { ctx.update((x) => withLoop(x, { ...x.loop, ciPre: { ...x.loop.ciPre, [id]: rec } })); };
   for (const id of active) await ctx.guard(`${id} ci-preread`, async () => {
     const s = ctx.st();
     const t = s.tickets[id];
-    if (!t.head || !t.pr || reviewOn(t, t.head, t.tree)) return;
+    if (!t.head || !t.pr) return;
+    const recorded = reviewOn(t, t.head, t.tree);
     const head = t.head, pr = t.pr;
     const cur = s.loop.ciPre?.[id];
     const mine = cur && loopSameSha(cur.head, head) ? cur : null;
     const last = t.review?.briefs[t.review.briefs.length - 1];
     const briefed = !!last && loopSameSha(last.head, head);
-    if (mine ? mine.state !== 'wait' : briefed) return; // read (or the wait is spent) for this head; a head briefed with no read stays as it is
+    if (mine ? mine.state !== 'wait' : briefed || !!recorded || waitMs <= 0) return; // read (or the wait is spent) for this head; a head briefed with no read stays as it is
+    if (recorded?.verdict === 'approve') return; // any other verdict: the read goes on, a re-read or a replacement of this head still needs it
     const now = deps.now();
     const since = mine?.since ?? now;
     const criteria = mine?.criteria ?? criteriaTestsOfBody(await deps.forge.prBody!(pr));
     const files = [...new Set(Object.values(criteria).map((r) => parseTestRef(r)?.path ?? '').filter(Boolean))];
     const ev = { ticket: id, head: head12(head), review: (t.reviews ?? []).length + 1 };
     if (!files.length) { set(id, { head, since, state: 'ready', criteria: {} }); return; } // the PR names no test: nothing to read, the reviewer finds them as before
-    const log = await deps.forge.ciTestLog!(pr, head, files);
+    let log: Awaited<ReturnType<NonNullable<typeof deps.forge.ciTestLog>>>;
+    try { log = await deps.forge.ciTestLog!(pr, head, files); } catch (e) {
+      if (!mine || Date.parse(now) - Date.parse(since) < waitMs) throw e;
+      log = null; // the bound holds even when the log cannot be read
+    }
     if (log === null && !mine) { set(id, { head, since, state: 'ready', criteria: {} }); return; } // unknown (the head moved, the log cannot be read): the pre-#794 path
     const reads: Record<string, CiReadItem> = log === null ? {} : Object.fromEntries(files.map((f) => [f, readTestFile(f, log)]));
     const conclusive = Object.fromEntries(Object.entries(reads).filter(([, r]) => r.read !== 'pending' && r.read !== 'no-run')) as Conclusive;
@@ -60,7 +67,7 @@ export async function stepCiPreRead(ctx: LoopCtx, active: string[]): Promise<voi
     /** the reviewer briefed on this head while the CI ran gets the loop's reading, once (a dead one is replaced by `stepReview`, whose brief carries it) */
     const tell = async (state: 'ready' | 'expired'): Promise<void> => {
       const rv = ctx.st().tickets[id].review?.reviewer?.id;
-      if (!mine || !briefed || !rv || !deps.fleet.live(rv)) return;
+      if (!mine || !briefed || !rv || !deps.fleet.live(rv) || (recorded && !rereadOpen(t, head))) return; // a verdict with no re-read: nobody is waiting
       const side = ctx.st().loop;
       const proven = ciProvenOf({ loop: { ...side, ciPre: { ...side.ciPre, [id]: { head, since, state, criteria } } } }, id, head);
       await deps.fleet.wake(rv, renderCiReading({ ticket: id, head, proven, waitedMin: state === 'expired' ? mins(Date.parse(now) - Date.parse(since)) : null, record: recordCommand(id, head) }));
@@ -69,20 +76,21 @@ export async function stepCiPreRead(ctx: LoopCtx, active: string[]): Promise<voi
     if (open.length) { // CI of this head not finished (or no run yet): the review order goes out, an approval waits for the reading, up to the bound
       keep();
       const waitedMs = Date.parse(now) - Date.parse(since);
-      if (waitedMs >= waitMs) {
+      const waiting = !recorded || rereadOpen(t, head); // the bound runs only while someone owes a verdict on this head
+      if (waiting && waitedMs >= waitMs) {
         await tell('expired');
-        set(id, { head, since, state: 'expired', criteria });
+        set(id, { head, since, state: 'expired', criteria, waited: true });
         ctx.did(`${id}: the CI of ${head.slice(0, 12)} is still not read after ${mins(waitedMs)} min — the reviewer runs what the CI does not prove`, { kind: 'criteria-ci', ...ev, reason: 'wait-expired', waitedMin: mins(waitedMs), reads: open });
         return;
       }
       if (!mine) set(id, { head, since, state: 'wait', criteria });
       ctx.once(`${id}: the CI of ${head.slice(0, 12)} is not finished (${open.map((o) => o.slice(o.lastIndexOf('=') + 1)).join(', ')}) — the review order goes out now; a defect is recorded at once, an approval waits for the loop's CI reading (up to ${mins(waitMs)} min)`, { kind: 'criteria-ci', ...ev, reason: 'ci-wait', reads: open });
-      ctx.waitOn(`ciwait:${id}:${head}`, waitMs);
+      if (waiting) ctx.waitOn(`ciwait:${id}:${head}`, waitMs);
       return;
     }
     keep();
     await tell('ready'); // told BEFORE the state says `ready`: a failed send is retried next pass
-    set(id, { head, since, state: 'ready', criteria });
+    set(id, { head, since, state: 'ready', criteria, ...(mine ? { waited: true as const } : {}) });
     const proven = Object.entries(criteria).filter(([, r]) => { const x = reads[parseTestRef(r)?.path ?? '']; return x?.read === 'ci' || x?.read === 'ci-red'; }).map(([k]) => k);
     ctx.did(`${id}: the loop read the JUnit reports of the CI of ${head.slice(0, 12)} — criteria ${proven.length ? proven.join(', ') : 'none'} proven by CI, ${Object.keys(criteria).length - proven.length} left to the reviewer`, { kind: 'criteria-ci', ...ev, reason: 'pre-read', proven: proven.length, left: Object.keys(criteria).length - proven.length, reads: Object.entries(criteria).map(([k, r]) => `${k}=${reads[parseTestRef(r)?.path ?? ''].read}`) });
   });

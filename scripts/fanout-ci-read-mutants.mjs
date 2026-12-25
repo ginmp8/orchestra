@@ -63,7 +63,7 @@ export const MUTANTS = [
   ['M36-brief-says-proven-with-nothing-proven', CR, [["...(p.proven.length ? ['Already proven by the LOOP", "...(true ? ['Already proven by the LOOP"]]],
   ['M37-brief-lists-nothing-left', CR, [["...(p.left.length ? [`Run locally ONLY the criteria", "...(false as boolean ? [`Run locally ONLY the criteria"]]],
   ['M38-review-order-does-not-wait-for-ci', PR, [["    if (open.length) {", "    if (false as boolean) {"]]],
-  ['M39-the-wait-has-no-bound', PR, [["if (waitedMs >= waitMs) {", "if (false as boolean) {"]]],
+  ['M39-the-wait-has-no-bound', PR, [["if (waiting && waitedMs >= waitMs) {", "if (false as boolean) {"]]],
   ['M40-no-pre-read-when-the-wait-is-0', PR, [["|| waitMs <= 0) return;", ") return;"]]],
   ['M41-review-step-owes-a-record-while-the-ci-runs', LP, [["      if (ciAwaited(ctx.st(), id, head)) return; // #1153", "      // #1153"]]],
   ['M42-the-waiting-reviewer-is-never-told', PR, [["    await tell('ready'); // told BEFORE the state says `ready`: a failed send is retried next pass\n", ""]]],

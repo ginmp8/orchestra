@@ -166,3 +166,59 @@ test('criterion 7b (must fail): a review order held for CI — even a CI longer 
   const firstNomination = r.world.events.find((e) => e.ev === 'ci-start')!.t as number;
   for (const o of orders) assert.ok((o.t as number) - firstNomination < 10 * 60_000, `${String(o.ticket)}: ordered ${Math.round(((o.t as number) - firstNomination) / 60_000)} min after its CI started, not at its end or at the bound`);
 });
+
+// ── criterion 5, the harder paths ─────────────────────────────────────────────────────────────────────────────────
+/** T1 alone, its reviewer's script chosen; `wrap` as the product wires fleet + forge */
+function oneTicket(run: string, implementer: unknown[], reviewer: unknown[]): Scenario {
+  const sc = slowScenario(run);
+  sc.repo.tickets = [sc.repo.tickets[0]];
+  sc.agents = { T1: { implementer, reviewer } } as Scenario['agents'];
+  return sc;
+}
+const PEND = { do: 'changes', tests: { 1: 'pending', 2: 'pending' } };
+const BUILD = [{ do: 'code' }, { do: 'nominate' }];
+
+test('criterion 5: a re-read of the same head after a pending verdict still gets the CI reading', async () => {
+  const home = tmp();
+  const r = await runDummyLoop({ home, scenario: oneTicket('p1153-reread', [...BUILD, { do: 'fixnc', onOrder: true }], [PEND, { do: 'approve' }]), options: OPTS });
+  assert.equal(r.result.exit, 0, `${r.result.reason ?? ''} ${JSON.stringify(r.result.report.parked)}`);
+  assert.equal(r.world.events.filter((e) => e.ev === 'ci-reading-read').length, 1);
+  const last = journal(home, 'p1153-reread').filter((e) => e.kind === 'criteria-map').at(-1)!;
+  assert.deepEqual([last.verdict, last.ci, last.ran], ['approve', 2, 0]);
+});
+
+test('criterion 5: a CI log that throws on every later read does not lift the wait bound — the reviewer is told', async () => {
+  const home = tmp();
+  const told: string[] = [];
+  const r = await runDummyLoop({
+    home, scenario: oneTicket('p1153-throws', BUILD, [{ do: 'approve' }]), options: { ...OPTS, ciWaitMs: 5 * 60_000 },
+    wrap: (d) => {
+      const read = d.forge.ciTestLog!.bind(d.forge);
+      let calls = 0;
+      d.forge.ciTestLog = async (n: number, head: string, files: string[]) => {
+        if (++calls > 1 && !told.length) throw new Error('artifact download failed');
+        return read(n, head, files);
+      };
+      const wake = d.fleet.wake.bind(d.fleet);
+      d.fleet.wake = async (ws: string, text: string) => { if (text.startsWith('CI READING ')) told.push(text); return wake(ws, text); };
+      return d;
+    },
+  });
+  assert.match(told[0] ?? '', /still not readable after \d+ min: the loop stops waiting/);
+  assert.ok(journal(home, 'p1153-throws').some((e) => e.kind === 'criteria-ci' && e.reason === 'wait-expired'));
+  assert.equal(r.result.exit, 0, `${r.result.reason ?? ''} ${JSON.stringify(r.result.report.parked)}`);
+});
+
+test('criterion 5: a reminder after the reading carries the reading, not only the brief that said to wait', async () => {
+  const home = tmp();
+  const reminders: string[] = [];
+  await runDummyLoop({
+    home, scenario: oneTicket('p1153-reminder', BUILD, [{ do: 'silent' }, { do: 'silent' }, { do: 'approve' }]), options: OPTS,
+    wrap: (d) => {
+      const wake = d.fleet.wake.bind(d.fleet);
+      d.fleet.wake = async (ws: string, text: string) => { if (text.includes('REMINDER — ')) reminders.push(text); return wake(ws, text); };
+      return d;
+    },
+  });
+  assert.match(reminders[0] ?? '', /its « still running » wait is over\.\nAlready proven by the LOOP/);
+});
