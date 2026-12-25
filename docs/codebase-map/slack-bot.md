@@ -13,13 +13,28 @@ A colleague's mention or DM is ignored in silence (#1078: the automatic refusal 
 
 A workspace with an open écoute and NO fil lié posts each question (`AskUserQuestion`, and a parked permission) as the root of a new thread in the owner's direct messages with the bot: `*<space name>* — :question: …`, options included. Orchestra shows it as before; the first answer wins.
 
-- **Where a question goes** (`routes.questionKey` then `routes.openOwnerThread`, asked by `slack-question.ts`): a fil lié ⇒ there only (as before); else listening ⇒ a new owner thread; else Orchestra only. A later question never reuses a thread.
+- **Where a question goes** (`routes.questionKey` then `routes.openOwnerThread`, asked by `slack-question.ts`): a fil lié ⇒ there only (as before); else listening ⇒ a new owner thread; else Orchestra only. A later question never reuses a thread. The owner thread is posted when the send rule allows (§ When what waits for the owner is sent).
 - **Never where a colleague reads:** Slack op `post-owner-thread` (`bot.ts`) posts to the owner's MEMBER ID (Slack opens the bot's own direct message); main refuses a returned channel that is not `D…`. No configured owner or bot off ⇒ nothing.
 - **The link:** `recordFilLie(key, ws, {question: requestId})`. Replies reach the workspace through the ordinary fil lié path (`/slack/answer`: pending question first, else a demande whose reply is posted in that thread). It is NOT the workspace's fil lié: `filLieKeysOfWorkspace` / `findFilLieByWorkspace` leave it out; `questionKeysOfWorkspace` lists it. `orchestra slack reply` without `--to` goes to a question thread only during that thread's demande turn (never to a colleague-readable fil lié); `--to` may name it.
 - **Answered in Orchestra** ⇒ `update-message` appends « Répondu dans Orchestra » under the question (`markAnswered`). A later option-shaped reply within 5 min gets the « already answered » note.
 - **A refused post** is tried again (2 s doubling, six times in all, `OWNER_POST_RETRY_MS`), dropped once the question is answered; after that the next Slack connection offers it again.
 - **Across a restart:** the entry keeps the request id (`question: <requestId>`), so the request raised again reuses its thread (tests `slack-owner-thread.test.ts`). **Not covered:** a Slack process that dies after the post and before answering leaves a thread linked to nothing (a reply there starts a new workspace, #1080). Replies are read only when `conversations.list` names the owner's bot conversation (§ Direct messages): else they are ignored and Orchestra is the place to answer.
 - Tests: `slack-owner-question-criteria.test.ts` (rig `slack-owner-question.real-host.rig.ts`: real CLI, host, Slack process, fake Slack, `canUseTool`; only `query` faked), mutants M62–M65 of `slack-bot-mutants`.
+
+## When what waits for the owner is sent (#1139, spec #1134)
+
+One rule for every automatic message to the owner: nothing while the workspace is SEEN (the daemon's notion, #842: client focused AND that workspace open — `platform.isFocused()` + `getActiveWorkspaceId()`), after a delay counted from the opening or from leaving the workspace, never in quiet hours; then one message per wait, oldest first.
+
+| File | Role |
+|---|---|
+| `src/shared/wait-send-rule.ts` | PURE: `decideWaitSend` (seen → delay → quiet), `inQuietHours` (local time, wraps midnight; start = end ⇒ none), `nextQuietEnd`, the settings' defaults (delay 0, 22:00 → 08:00), `WAIT_LEAVE_SETTLE_MS` = 2 s (a focus flicker or an app re-attach sends nothing) |
+| `src/main/wait-send.ts` | `createWaitSender`: sources list what is open and unsent (`PendingSend`), one send at a time, one per id while listed. Looks on every `poke()` and at least every 10 s — a computer that slept through 08:00 sends at the first tick. A wait older than the sender (daemon restart) gets 15 s for the app to say what is in front of the human |
+| `src/main/hostd-focus.ts` `onSeenChange` | pokes the sender on focus / open workspace / attach / detach |
+| `src/main/slack-host.ts` `getWaitSender` | the ONE sender; `setWaitSendClockForTest` = the rigs' clock |
+
+- **Listening agents' questions and permissions** (`slack-question.ts` `hold` port): held until the rule allows; answered in Orchestra or gone with its turn meanwhile ⇒ never posted. A request raised again that already has its thread is linked at once. A **fil lié** asks in its thread at once, rule or not.
+- **Settings:** Settings > Bot Slack (delay, quiet hours), `orchestra settings set slack.wait-delay-min | slack.quiet-start | slack.quiet-end`.
+- **Tests:** `src/shared/wait-send-rule.test.ts`, `src/main/wait-send.test.ts`, criteria `src/main/slack-wait-send-criteria.test.ts` (rig `slack-wait-send.real-host.rig.ts`: CLI → host → Slack process → fake Slack → session; only `query` faked, the clock moved). A rig that asserts an immediate owner message must set `quietStart` = `quietEnd`, else it fails at night.
 
 ## Talking where an écoute listens (#1078)
 
