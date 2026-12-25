@@ -127,6 +127,8 @@ test('#1154 (8) must-FAIL built CLI: a « fixed » on a head whose checks are re
   assert.equal(r.code, 2, r.stdout + r.stderr);
   assert.match(r.stderr, /\[status-checks\].*its checks are RED.*RED src\/x\.ts/s);
   assert.doesNotMatch(r.stdout, /sent to the loop/);
+  for (const code of ['pushed', 'synced', 'connected']) assert.match(w.orchestra('fanout', 'status', 'T2', code).stderr, /\[status-checks\]/, `${code} announces a head too`);
+  for (const code of ['progress', 'blocked']) assert.equal(w.orchestra('fanout', 'status', 'T2', code, 'the checks are red').code, 0, `${code} is never refused`);
 });
 
 for (const [label, checksFile] of [['no checks file', null], ['a checks file with no repoChecks', { checks: [{ run: 'sh check.sh' }] }]] as const) {

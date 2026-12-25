@@ -96,11 +96,13 @@ test('#1154 (3) must-FAIL: a new source-scanning test or check script in neither
     'scripts/check-new.mjs': '\n',
     'src/main/pin.test.ts': "const src = fs.readFileSync(path.join(import.meta.dirname, 'index.ts'), 'utf8');\n",
     'src/main/walk.test.ts': "for (const f of fs.readdirSync(path.join(ROOT, 'src'))) {}\n",
+    'src/main/pieces.test.ts': "const src = fs.readFileSync(path.join(here, '..', 'main', 'index.ts'), 'utf8');\n",
+    'src/main/parent.test.ts': "const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');\nfs.readdirSync(SRC);\n",
     'src/main/pure.test.ts': "import { x } from './index.ts';\nfs.writeFileSync(path.join(tmp, 'data.json'), '{}');\n",
   });
   const problems = listProblems(readList(dir), dir) as string[];
-  assert.deepEqual(problems.map((p) => p.split(':')[0]).sort(), ['scripts/check-new.mjs', 'src/main/pin.test.ts', 'src/main/walk.test.ts']);
-  const list = { checks: ['scripts/check-old.mjs', 'scripts/check-new.mjs'], tests: ['src/main/pin.test.ts'], excluded: { 'src/main/walk.test.ts': ' ' } };
+  assert.deepEqual(problems.map((p) => p.split(':')[0]).sort(), ['scripts/check-new.mjs', 'src/main/parent.test.ts', 'src/main/pieces.test.ts', 'src/main/pin.test.ts', 'src/main/walk.test.ts']);
+  const list = { checks: ['scripts/check-old.mjs', 'scripts/check-new.mjs'], tests: ['src/main/pin.test.ts', 'src/main/pieces.test.ts', 'src/main/parent.test.ts'], excluded: { 'src/main/walk.test.ts': ' ' } };
   assert.deepEqual(listProblems(list, dir), ['src/main/walk.test.ts: excluded with no reason']);
 });
 
@@ -108,5 +110,5 @@ test('#1154 (7) the loop implementer\'s installed role text names the command an
   const role = FANOUT_ROLE_FILES.find((f) => f.role === 'implementer')!.render({ seatRecords: 'on' }, true);
   const line = role.split('\n').find((l) => l.includes('orchestra fanout check <ticket> --head <sha>'));
   assert.ok(line, 'the command is named');
-  assert.match(line, /nominate.*status <ticket> fixed.*repoChecks.*Rerun a red test alone, not its whole rig\./);
+  assert.match(line, /repoChecks.*nominate.*status <ticket> fixed.*Rerun a red test alone, not its whole rig\./);
 });

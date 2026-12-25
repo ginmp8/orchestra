@@ -9,6 +9,8 @@ const CHECK_SCRIPT = /^scripts\/check-[^/]*\.mjs$/;
 const READS = /\b(readFileSync|readdirSync|readFile|readdir|globSync|cpSync)\b|['"`]ls-files['"`]/;
 const SOURCE_EXT = /\.(ts|tsx|mjs|cjs|js|css|sh|json|md|yml|html)$/;
 const SOURCE_DIR = /\b(join|resolve)\([^)\n]*['"`](src|scripts|docs|\.github)(\/[\w./-]*)?['"`]/;
+// a folder above the test's own, walked: `resolve(<this file's folder>, '..')` then readdirSync
+const PARENT_DIR = /\b(join|resolve)\([^\n]*(import\.meta|__dirname|\bhere\b|\bHERE\b)[^\n]*['"]\.\.(\/\.\.)*\/?['"]|new URL\(\s*['"]\.\.(\/\.\.)*\/?['"]/;
 
 /** Tracked and not-yet-committed files (ignored ones left out), repo-relative. */
 export function repoFiles(root) {
@@ -23,11 +25,14 @@ export function scansSources(file, text, files) {
     .replace(/\bimport\(\s*['"][^'"]+['"]\s*\)/g, '')
     .replace(/^\s*\/\/.*$/gm, '')
     .replace(/\/\*[\s\S]*?\*\//g, '');
-  if (SOURCE_DIR.test(code)) return true;
+  if (SOURCE_DIR.test(code) || (/\breaddirSync\(/.test(code) && PARENT_DIR.test(code))) return true;
   const dirs = [];
   for (let d = path.posix.dirname(file); ; d = path.posix.dirname(d)) { dirs.push(d); if (d === '.') break; }
-  for (const m of code.matchAll(/(['"`])((?:(?!\1)[^\n\\])+)\1/g)) {
-    const literal = m[2].replace(/^\$\{[^}]*\}\//, '');
+  const literals = [...code.matchAll(/(['"`])((?:(?!\1)[^\n\\])+)\1/g)].map((m) => m[2]);
+  // a path given in pieces: join(here, '..', 'preload', 'index.ts')
+  const pieces = [...code.matchAll(/(?:,\s*(['"])[\w@.-]+\1){2,}/g)].map((m) => [...m[0].matchAll(/['"]([^'"]+)['"]/g)].map((x) => x[1]).join('/'));
+  for (const raw of [...literals, ...pieces]) {
+    const literal = raw.replace(/^\$\{[^}]*\}\//, '');
     if (!SOURCE_EXT.test(literal) || !/^[\w@./-]+$/.test(literal)) continue;
     if (dirs.some((d) => { const c = path.posix.join(d, literal); return c !== file && files.has(c); })) return true;
   }

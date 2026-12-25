@@ -22,7 +22,7 @@ export const NOMINATE_USAGE = `usage: orchestra fanout nominate <ticket> [--run 
 export const STATUS_USAGE = `usage: orchestra fanout status <ticket> <code> [note...] [--run <id>]
          (#724) a progress signal to the loop — the ONLY way a fanout member talks (a raw \`orchestra bus send\` is refused: [fanout-member-send]). code: ${STATUS_CODES.join(' | ')}
          pushed / fixed / connected / synced = a new head is on your branch (the loop reads git, not your words) · progress / blocked = a line for the log · ask = a question (the note IS the question; the loop answers) · done = a reviewer's final report (refused until its verdict is recorded).
-         fixed (#1154), in a repo that declares \`repoChecks\`: the head is pushed and \`orchestra fanout check <ticket>\` passed on its tree, else refused.
+         pushed / fixed / connected / synced (#1154), in a repo that declares \`repoChecks\`: the head is pushed and \`orchestra fanout check <ticket>\` passed on its tree, else refused.
          Refusals: [status-caller] [status-code] [status-ticket] [status-not-pushed] [status-checks]. Exit 0 sent · 2 refused · 1 usage.`;
 
 const memberRefusedAsResult = (e: unknown): RunResult | null => (e instanceof SeatRefusal ? { code: 2, stdout: '', stderr: `${e.message}\n` } : e instanceof FanoutStateError ? { code: 1, stdout: '', stderr: `${e.message}\n` } : null);
@@ -96,22 +96,24 @@ async function runStatusVerb(args: string[], deps: FanoutDeps, ping: MemberPing)
     if (caller.id !== t.implementer && !reviewersOf(t).has(caller.id ?? '') && caller.id !== (t.accept?.acceptor?.id ?? null)) throw new SeatRefusal('status-caller', `only ${ticket}'s implementer (${t.implementer ?? 'none recorded'}), its reviewer or its test writer sends its status; you are ${caller.id ?? 'not identified'}`);
   }
   const text = note.join(' ').trim();
-  if (code === 'fixed') requireFixedHead(deps, cur, r.run, ticket);
+  if (HEAD_CODES.has(code)) requireAnnouncedHead(deps, cur, r.run, ticket, code);
   if (code === 'ask' && !text) throw new FanoutStateError(`${STATUS_USAGE}\n(code ask needs the question as its note)`);
   const sent = await ping({ run: r.run, to: r.run, kind: kindOfCode(code as StatusCode), body: code === 'ask' ? text : `${ticket}: ${code}${text ? ` — ${text}` : ''}` });
   if (!sent.ok) return { code: 1, stdout: '', stderr: `${ticket}: the loop was NOT told: ${sent.why ?? 'unknown'}\n${r.note}` };
   return { code: 0, stdout: `${ticket}: ${code} sent to the loop\n`, stderr: r.note };
 }
 
-/** #1154 — « fixed » speaks about the head on the branch: in a repo that declares repo-wide checks it is pushed and its tree passed them. An unreachable remote does not block: the worktree's HEAD is judged. */
-function requireFixedHead(deps: FanoutDeps, state: FanoutState, run: string, ticket: string): void {
+/** #1154 — the status codes that say « a new head is on my branch ». `progress` / `blocked` / `ask` are never refused. */
+const HEAD_CODES: ReadonlySet<string> = new Set(['pushed', 'fixed', 'connected', 'synced']);
+/** #1154 — such a code speaks about the head on the branch: in a repo that declares repo-wide checks it is pushed and its tree passed them. An unreachable remote does not block: the worktree's HEAD is judged. */
+function requireAnnouncedHead(deps: FanoutDeps, state: FanoutState, run: string, ticket: string, code: string): void {
   const head = memberGitOut(deps, ['rev-parse', 'HEAD']) ?? '';
   const wide = memberRepoChecks(deps, 'status', head);
   if (!wide) return;
   const branch = state.tickets[ticket]?.branch ?? memberGitOut(deps, ['rev-parse', '--abbrev-ref', 'HEAD']);
   const ls = branch ? deps.runner('git', ['ls-remote', '--heads', 'origin', `refs/heads/${branch}`], deps.cwd) : null;
   const remote = ls && ls.code === 0 ? ls.stdout.trim().split(/\s+/)[0] : null;
-  if (remote !== null && remote !== head) throw new SeatRefusal('status-not-pushed', `${ticket}: your head ${head.slice(0, 12)} is not what origin has for ${branch} (${remote ? remote.slice(0, 12) : 'not pushed'}) — push it, then send fixed`);
+  if (remote !== null && remote !== head) throw new SeatRefusal('status-not-pushed', `${ticket}: your head ${head.slice(0, 12)} is not what origin has for ${branch} (${remote ? remote.slice(0, 12) : 'not pushed'}) — push it, then send ${code}`);
   requireRepoChecks(deps, 'status', state, run, ticket, head, wide);
 }
 
