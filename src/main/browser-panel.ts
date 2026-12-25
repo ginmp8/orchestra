@@ -884,6 +884,7 @@ function buildTab(panel: Panel, opts: { openedBy: BrowserTabOpener; id?: Browser
     if (restorableUrl(url)) restoreUrls.delete(tab);
   };
   wc.on('did-navigate', (_e, url) => {
+    framedTabs.delete(tab); // a new document has no frame yet
     committed(url);
     emitState(panel, tab, {});
   });
@@ -1519,6 +1520,8 @@ const driveLeases = new LeaseBook();
 const tabKeys = new WeakMap<Tab, string>();
 const leaseId = (tab: Tab): string => tabKeys.get(tab) ?? '';
 const leaseTabs = new Map<string, Tab>();
+/** Tabs whose current document has presented a frame since it was last drawn: their input needs no new wait. */
+const framedTabs = new WeakSet<Tab>();
 let leaseTimer: ReturnType<typeof setTimeout> | null = null;
 
 function sweepLeases(): void {
@@ -1559,6 +1562,7 @@ function parkView(wsId: string, tab: Tab): void {
   if (tab.surface === 'detached') win.contentView.addChildView(tab.view);
   tab.view.setVisible(true);
   tab.surface = 'parked';
+  framedTabs.delete(tab);
 }
 
 /** `p`, or `fallback` when it has not settled after `ms` (`capturePage` on a view Chromium does not draw can hang for ever). */
@@ -1617,9 +1621,12 @@ export async function beginAgentAction(wsId: string, tabId: BrowserTabId | undef
     if (d.park) parkView(wsId, tab);
   }
   // Chromium DROPS a click / type / wheel until the current document has presented a frame: wait for one (a screenshot waits for its own)
-  if (kind === 'input' && !(await freshFrame(wc))) {
-    lease.end();
-    throw new Error(NO_FRAME_MESSAGE);
+  if (kind === 'input' && !framedTabs.has(tab)) {
+    if (!(await freshFrame(wc))) {
+      lease.end();
+      throw new Error(NO_FRAME_MESSAGE);
+    }
+    framedTabs.add(tab);
   }
   return lease;
 }
@@ -1649,7 +1656,12 @@ async function captureTabFrameNow(wsId: string, tabId: BrowserTabId | undefined,
       throw new Error(NO_FRAME_MESSAGE);
     }
     const size = img.getSize();
-    const rect = cropRect(opts.clip, size.width, size.height, size.width / Math.max(1, tab.view.getBounds().width));
+    let clip = opts.clip;
+    if (clip) { // a CDP clip is in DOCUMENT coordinates, the frame in viewport ones
+      const [x, y] = await within<number[]>(wc.executeJavaScript('[window.scrollX, window.scrollY]').catch(() => [0, 0]), 500, [0, 0]);
+      clip = { ...clip, x: clip.x - x!, y: clip.y - y! };
+    }
+    const rect = cropRect(clip, size.width, size.height, size.width / Math.max(1, tab.view.getBounds().width));
     const out = rect ? img.crop(rect) : img;
     return (opts.format === 'jpeg' ? out.toJPEG(Math.max(0, Math.min(100, opts.quality ?? 80))) : out.toPNG()).toString('base64');
   } finally {

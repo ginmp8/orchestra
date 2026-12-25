@@ -717,6 +717,37 @@ test('a document with no frame yet (navigated while hidden): the screenshot and 
   assert.equal(order.indexOf('input'), 5, `3 empty, then 2 drawn frames, then the click: ${order}`);
 });
 
+test('input waits for a frame once per drawn document, not at every keystroke (#1164)', async () => {
+  const ws = newWs();
+  openShown(ws);
+  bp.createTab(ws, { openedBy: 'agent' });
+  const tab = bp.getTab(ws, 't2')!;
+  const log = watch(tab);
+  const captures = () => log.filter((l) => l.startsWith('capture')).length;
+  const press = async () => (await bp.beginAgentAction(ws, 't2', 'input')).end();
+  await press();
+  await press();
+  assert.equal(captures(), 2, 'the second keystroke does not wait');
+  wcOf(tab).emitEvent('did-navigate', {}, 'http://localhost:1/next');
+  await press();
+  assert.equal(captures(), 4, 'a new document is waited for');
+  await nap(SETTLE); // the lease ends: the view is hidden again
+  await press();
+  assert.equal(captures(), 6, 'a view drawn again is waited for');
+  await nap(SETTLE);
+});
+
+test('a screenshot clip is in document coordinates: on a scrolled page it is moved into the frame (#1164)', async () => {
+  const ws = newWs();
+  openShown(ws);
+  const wc = wcOf(bp.getActiveTab(ws)!);
+  let cut: unknown;
+  wc.capturePage = () => Promise.resolve({ isEmpty: () => false, getSize: () => ({ width: 640, height: 480 }), crop(r: unknown) { cut = r; return this; }, toPNG: () => Buffer.from('png'), toJPEG: () => Buffer.from('jpg') });
+  wc.executeJavaScript = () => Promise.resolve([0, 100]);
+  await bp.captureTabFrame(ws, undefined, { clip: { x: 10, y: 200, width: 50, height: 40 } });
+  assert.deepEqual(cut, { x: 10, y: 100, width: 50, height: 40 });
+});
+
 test('a click on a tab that yields no frame is REFUSED, not sent into the void (#1164)', async () => {
   const ws = newWs();
   const tab = bp.ensurePanel(ws).tabs[0]!;

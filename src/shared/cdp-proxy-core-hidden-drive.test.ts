@@ -67,6 +67,16 @@ test('an acting command on a background tab takes a lease (kind per method), rea
   ]);
 });
 
+test('a key / button RELEASE is not an \'input\' action: it never waits for a frame of the document its own press may have navigated to (#1164)', async () => {
+  const f = fake({ beginAction: async () => ({ end: () => undefined }) });
+  const core = new CdpProxyCore(f.port);
+  const c = client(core);
+  const sid = await attachTo(core, c, 't2');
+  for (const type of ['keyDown', 'keyUp']) await c.call('Input.dispatchKeyEvent', { type }, sid);
+  for (const type of ['mousePressed', 'mouseReleased']) await c.call('Input.dispatchMouseEvent', { type }, sid);
+  assert.deepEqual(f.events.filter((e) => e.startsWith('begin')), ['begin:t2:input', 'begin:t2:capture', 'begin:t2:input', 'begin:t2:capture']);
+});
+
 test('attach-time chatter (domain enables, setAutoAttach, getFrameTree) takes NO lease: it is not an action', async () => {
   const f = fake({ beginAction: async () => ({ end: () => undefined }) });
   const core = new CdpProxyCore(f.port);

@@ -173,6 +173,12 @@ export async function sendOnLease(
   }
 }
 
+/** A key / button RELEASE parks the view like a capture but never waits for a frame: after a navigating Enter the new document has none yet, and refusing the release would report a key already sent as failed. */
+function actionKind(method: string, params: Record<string, unknown> | undefined): 'capture' | 'input' | 'other' {
+  if (method === 'Page.captureScreenshot' || params?.type === 'keyUp' || params?.type === 'mouseReleased') return 'capture';
+  return method.startsWith('Input.') ? 'input' : 'other';
+}
+
 export class CdpProxyCore {
   private readonly port: CdpPanelPort;
   private readonly nonce: string;
@@ -629,7 +635,7 @@ export class CdpProxyCore {
     if (isActingCdpMethod(method)) {
       if (this.port.beginAction) {
         try {
-          lease = await this.port.beginAction(tabId, method === 'Page.captureScreenshot' ? 'capture' : method.startsWith('Input.') ? 'input' : 'other');
+          lease = await this.port.beginAction(tabId, actionKind(method, params));
         } catch (e) {
           throw new CdpError(e instanceof Error ? e.message : String(e), ERR_SERVER);
         }
