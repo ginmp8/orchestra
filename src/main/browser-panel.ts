@@ -1585,6 +1585,9 @@ async function freshFrame(wc: Electron.WebContents): Promise<Electron.NativeImag
   return (await drawnFrame(wc, deadline)) && drawnFrame(wc, deadline);
 }
 
+/** Resolves once the renderer has submitted a frame of the CURRENT document (two rAF; bounded: a page blocked on a dialog runs none). */
+const PRESENTED = 'new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(1))))';
+
 /**
  * An agent is about to act on `tabId`: the decision (pure) + its effects. A tab on screen needs nothing; any other takes a lease (throttling off; parked
  * outside the window when the action needs frames or input). It never brings a tab to the front, opens a pane or moves the human's focus.
@@ -1650,6 +1653,8 @@ async function captureTabFrameNow(wsId: string, tabId: BrowserTabId | undefined,
     const tab = resolveTab(wsId, tabId);
     const wc = liveContents(tab);
     if (!tab || !wc) throw new Error(`no browser panel open for workspace ${wsId}`);
+    // without this, a renderer that went idle after the last action answers with the state from BEFORE it (measured: 3 of 25, output off)
+    await within<unknown>(wc.executeJavaScript(PRESENTED).catch(() => 0), 500, 0);
     const img = await freshFrame(wc);
     if (!img) {
       log.info(`browser-panel: drive ${wsId.slice(0, 8)}/${tab.id} capture got NO frame (surface ${tab.surface})`);

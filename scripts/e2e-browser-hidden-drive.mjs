@@ -23,6 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocket as WS } from 'ws';
 import { abLayout } from '../src/main/agent-browser-daemon.ts';
 import { privateRuntimeDir } from './lib/rig-runtime.mjs';
+import { wlClick } from './lib/wl-click.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const argv = process.argv.slice(2);
@@ -893,7 +894,8 @@ const ARM_FNS = {
     // a REAL compositor click on the page's button: the human can use it
     const b = await o.eval(`__off.rect('count')`);
     const x = Math.round(rect.left + b.x), y = Math.round(rect.top + b.y);
-    for (const c of [['set', String(x - 3), String(y)], ['set', String(x), String(y)], ['press', 'button1'], ['release', 'button1']]) { sh('swaymsg', ['seat', '-', 'cursor', ...c]); await sleep(200); }
+    const out = JSON.parse(sh('swaymsg', ['-t', 'get_outputs'], { env: swayEnv() }).toString()).find((o) => o.name === 'HEADLESS-1').rect;
+    await wlClick({ runtimeDir: XDG, display: RIG_WAYLAND, x, y, width: out.width, height: out.height }); // swaymsg cannot click: a headless seat has no pointer
     const used = await softWait(async () => (await o.eval('__off.state()')).clicks === 2, 5000, 'the human click to land');
     const got = await o.eval('__off.state()');
     clause(A, 'the-human-can-use-it', used, `compositor click at ${x},${y} (holder ${Math.round(rect.left)},${Math.round(rect.top)}, button ${Math.round(b.x)},${Math.round(b.y)}) → clicks ${got.clicks} (want 2), mousedowns the page got ${JSON.stringify(got.pointer)}`);

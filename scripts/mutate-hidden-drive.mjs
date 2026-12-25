@@ -44,6 +44,8 @@ const MUTANTS = [
     from: '    framedTabs.delete(tab); // a new document has no frame yet\n', to: '' },
   { id: 'release-waits-for-a-frame', file: CORE, test: CORE_T, pattern: 'RELEASE is not',
     from: " || params?.type === 'keyUp' || params?.type === 'mouseReleased'", to: '' },
+  { id: 'copy-before-the-frame-is-presented', file: BP, test: TABS, pattern: 'present the current state',
+    from: '    await within<unknown>(wc.executeJavaScript(PRESENTED).catch(() => 0), 500, 0);\n', to: '' },
   { id: 'clip-not-moved-by-the-scroll', file: BP, test: TABS, pattern: 'document coordinates',
     from: '      clip = { ...clip, x: clip.x - x!, y: clip.y - y! };\n', to: '' },
   { id: 'no-frame-not-waited-for', file: BP, test: TABS, pattern: 'document with no frame yet',

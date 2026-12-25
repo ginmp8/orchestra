@@ -37,6 +37,7 @@ class WebContents {
   isDestroyed() { return this.destroyed; }
   on(ev, fn) { (this.handlers[ev] ||= []).push(fn); }
   emitEvent(ev, ...a) { for (const f of (this.handlers[ev] || [])) f(...a); }
+  executeJavaScript() { return Promise.resolve(1); }
   once() {} setWindowOpenHandler() {}
   setBackgroundThrottling(v) { (this.throttle ??= []).push(v); }
   isLoading() { return !!this.loadingNow; }
@@ -611,6 +612,18 @@ test('a screenshot takes one capture, throws it away and returns the NEXT one â€
     assert.equal(Buffer.from(await bp.capture(ws, 75, id), 'base64').toString(), 'now', `${id}: the first frame after the change is never the answer`);
     assert.equal(n, 2);
   }
+});
+
+test('a screenshot first waits for the renderer to present the current state, then copies (#1164)', async () => {
+  const ws = newWs();
+  openShown(ws);
+  const wc = wcOf(bp.getActiveTab(ws)!);
+  const order: string[] = [];
+  const copy = wc.capturePage.bind(wc);
+  wc.executeJavaScript = async (js: string) => { if (js.includes('requestAnimationFrame')) { await nap(20); order.push('presented'); } return 1; };
+  wc.capturePage = () => { order.push('copy'); return copy(); };
+  await bp.capture(ws);
+  assert.deepEqual(order, ['presented', 'copy', 'copy']);
 });
 
 test('two screenshots of one tab never overlap (#406)', async () => {
