@@ -118,6 +118,7 @@ import { dispatchLoginUrlRequest } from './login-url';
 import { commitAccounts } from './accounts-admin';
 import {
   sdkSend,
+  noteHumanAnswer,
   sdkRunBash,
   sdkStatus,
   sdkInterrupt,
@@ -883,7 +884,11 @@ export const apiHandlers: ApiHandlerTable = {
 
   // ---------- Prompt queue (usage-limited accounts) ----------
 
-  queuePrompt: (id, text) => addQueuedPrompt(id, text),
+  queuePrompt: async (id, text) => {
+    const ws = await addQueuedPrompt(id, text);
+    noteHumanAnswer(id, text); // #1135: a prompt parked for a usage limit is the human's answer already
+    return ws;
+  },
 
   removeQueuedPrompt: (id, promptId) => removeQueuedPrompt(id, promptId),
 
