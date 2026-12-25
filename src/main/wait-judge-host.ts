@@ -41,9 +41,11 @@ export async function onTurnEnded(workspaceId: string, turn: { agentMessage: str
 let unsubscribe: (() => void) | null = null;
 
 export function startWaitJudgeHost(): void {
-  // « rien à faire » also drops a verdict still being computed: it must not reopen the row.
+  // « rien à faire » also drops a verdict still being computed, and what was dismissed is never judged again: neither may reopen the row.
   unsubscribe = onHumanWaitsChange((c) => {
-    if (c.type === 'settled' && c.how === 'dismissed') supersedeJudgements(c.wait.workspaceId);
+    if (c.type !== 'settled' || c.how !== 'dismissed') return;
+    supersedeJudgements(c.wait.workspaceId);
+    unread.delete(c.wait.workspaceId);
   });
   setTurnWatcher({
     humanWrote(workspaceId, text) {

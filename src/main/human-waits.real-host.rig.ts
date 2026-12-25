@@ -409,6 +409,14 @@ if (PHASE === 'restart') {
     release('dismissed');
     await sleep(800);
     assert.equal(wordsOf(ws), undefined);
+    // what was dismissed is not handed to the next judgement either
+    const judged = calls().length;
+    agentSays(ws, 'The mail is noted.');
+    await machine(ws, 'new mail');
+    await until(() => calls().length > judged, 'the next judgement');
+    await sleep(400);
+    assert.ok(!calls().at(-1)!.input.includes('<earlier_agent_message>'), calls().at(-1)!.input);
+    assert.equal(wordsOf(ws), undefined, 'the dismissed row does not come back');
   });
 
   test('7d. a background sub-agent still talking after the turn does not drop its verdict', async () => {
