@@ -380,6 +380,8 @@
    "src/shared/verified-fanout-files.ts",
    "src/shared/verified-fanout-skill.ts",
    "src/shared/voice.ts",
+   "src/shared/wait-figures.ts",
+   "src/shared/wait-judge-model.ts",
    "src/shared/wait-judge.ts",
    "src/shared/watch-subscriptions.ts",
    "src/shared/watcher-status.ts",
@@ -421,6 +423,7 @@
    "src/main/relance-stopped.ts",
    "src/main/watchers.ts",
    "src/main/wave-run-id.ts",
+   "src/renderer/components/agent/model-util.ts",
    "src/shared/acces-mobile.ts",
    "src/shared/accounts-admin.ts",
    "src/shared/accounts.ts",
@@ -596,6 +599,9 @@
    "src/shared/types.ts",
    "src/shared/vague-endormie.ts",
    "src/shared/vague-human.ts",
+   "src/shared/wait-figures.ts",
+   "src/shared/wait-judge-model.ts",
+   "src/shared/wait-judge.ts",
    "src/shared/watch-subscriptions.ts",
    "src/shared/watcher-status.ts",
    "src/shared/window-usage.ts",
@@ -977,6 +983,8 @@
    "src/shared/verified-fanout-files.ts",
    "src/shared/verified-fanout-skill.ts",
    "src/shared/voice.ts",
+   "src/shared/wait-figures.ts",
+   "src/shared/wait-judge-model.ts",
    "src/shared/wait-judge.ts",
    "src/shared/watch-subscriptions.ts",
    "src/shared/watcher-status.ts",
@@ -1205,7 +1213,7 @@
     "scripts/disk-guard.cjs",
     "scripts/verify-disk-guard.mjs"
    ],
-   "group": 9
+   "group": 6
   },
   {
    "id": "test:wiring",
@@ -1420,8 +1428,11 @@
     "src/main/vague-endormie.ts",
     "src/main/veille-reliquats.ts",
     "src/main/verified-fanout-install.ts",
+    "src/main/wait-figures.ts",
     "src/main/wait-judge-host.ts",
+    "src/main/wait-judge-model-setting.ts",
     "src/main/wait-judge.ts",
+    "src/main/wait-miss.ts",
     "src/main/wake-roster.ts",
     "src/main/watch-host.ts",
     "src/main/watch-wiring.ts",
@@ -1430,6 +1441,7 @@
     "src/main/workspace-cleanup.ts",
     "src/main/workspace-loss.ts",
     "src/main/workspaces.ts",
+    "src/renderer/components/agent/model-util.ts",
     "src/shared/acces-mobile-conversation.ts",
     "src/shared/acces-mobile-launch.ts",
     "src/shared/acces-mobile-rpc.ts",
@@ -1711,6 +1723,8 @@
     "src/shared/verified-fanout-files.ts",
     "src/shared/verified-fanout-skill.ts",
     "src/shared/voice.ts",
+    "src/shared/wait-figures.ts",
+    "src/shared/wait-judge-model.ts",
     "src/shared/wait-judge.ts",
     "src/shared/watch-subscriptions.ts",
     "src/shared/watcher-status.ts",
@@ -1721,7 +1735,7 @@
     "src/shared/workspace-ref.ts",
     "src/shared/worktree-sizes.ts"
    ],
-   "group": 19
+   "group": 14
   },
   {
    "id": "test:hung-cli",
@@ -1782,7 +1796,7 @@
     "src/main/workspaces.ts",
     "src/shared/bus-liveness.ts"
    ],
-   "group": 7
+   "group": 5
   },
   {
    "id": "test:session-debug-log",
@@ -1798,7 +1812,7 @@
     "src/main/session-debug-log-fs.ts",
     "src/main/store.ts"
    ],
-   "group": 19
+   "group": 6
   },
   {
    "id": "test:context-seed",
@@ -1813,7 +1827,7 @@
     "src/main/platform/index.ts",
     "src/main/store.ts"
    ],
-   "group": 2
+   "group": 13
   },
   {
    "id": "test:session-budget",
@@ -1888,7 +1902,7 @@
     "@bundle:cli",
     "scripts/e2e-fanout-followup.mjs"
    ],
-   "group": 18
+   "group": 13
   },
   {
    "id": "test:fanout-followup-mutants",
@@ -1909,7 +1923,7 @@
     "@bundle:cli",
     "scripts/e2e-spec-sentence.mjs"
    ],
-   "group": 16
+   "group": 2
   },
   {
    "id": "test:spec-sentence-mutants",
@@ -1963,6 +1977,7 @@
     "src/main/native-pin.ts",
     "src/main/transport/sandbox-manager.ts",
     "src/main/workspaces.ts",
+    "src/renderer/components/agent/model-util.ts",
     "src/shared/accounts.ts",
     "src/shared/agent-wait.ts",
     "src/shared/branch-slots.ts",
@@ -2028,6 +2043,9 @@
     "src/shared/space-name.ts",
     "src/shared/types.ts",
     "src/shared/vague-human.ts",
+    "src/shared/wait-figures.ts",
+    "src/shared/wait-judge-model.ts",
+    "src/shared/wait-judge.ts",
     "src/shared/watch-subscriptions.ts",
     "src/shared/window-usage.ts",
     "src/shared/workspace-cleanup-delay.ts",
@@ -2053,7 +2071,7 @@
     "@bundle:cli",
     "scripts/e2e-fanout-closeout.mjs"
    ],
-   "group": 11
+   "group": 18
   },
   {
    "id": "test:fanout-acceptance",
@@ -2084,7 +2102,7 @@
     "@bundle:cli",
     "scripts/e2e-fanout-jest-config.mjs"
    ],
-   "group": 15
+   "group": 18
   },
   {
    "id": "test:fanout-tree-verdict",
@@ -2096,7 +2114,7 @@
     "scripts/e2e-fanout-tree-verdict.mjs",
     "scripts/lib/mutant-pool.mjs"
    ],
-   "group": 13
+   "group": 12
   },
   {
    "id": "test:fanout-switches",
@@ -2135,6 +2153,7 @@
     "src/main/native-pin.ts",
     "src/main/verified-fanout-install.ts",
     "src/main/workspaces.ts",
+    "src/renderer/components/agent/model-util.ts",
     "src/shared/accounts.ts",
     "src/shared/agent-wait.ts",
     "src/shared/boucle-wait.ts",
@@ -2256,6 +2275,9 @@
     "src/shared/vague-human.ts",
     "src/shared/verified-fanout-files.ts",
     "src/shared/verified-fanout-skill.ts",
+    "src/shared/wait-figures.ts",
+    "src/shared/wait-judge-model.ts",
+    "src/shared/wait-judge.ts",
     "src/shared/watch-subscriptions.ts",
     "src/shared/window-usage.ts",
     "src/shared/workspace-cleanup-delay.ts",
@@ -2286,7 +2308,7 @@
     "src/shared/fanout-plan.test.ts",
     "src/shared/fanout-state-migrate.test.ts"
    ],
-   "group": 3
+   "group": 12
   },
   {
    "id": "test:fanout-switches-mutants",
@@ -2325,6 +2347,7 @@
     "src/main/native-pin.ts",
     "src/main/verified-fanout-install.ts",
     "src/main/workspaces.ts",
+    "src/renderer/components/agent/model-util.ts",
     "src/shared/accounts.ts",
     "src/shared/agent-wait.ts",
     "src/shared/boucle-wait.ts",
@@ -2446,6 +2469,9 @@
     "src/shared/vague-human.ts",
     "src/shared/verified-fanout-files.ts",
     "src/shared/verified-fanout-skill.ts",
+    "src/shared/wait-figures.ts",
+    "src/shared/wait-judge-model.ts",
+    "src/shared/wait-judge.ts",
     "src/shared/watch-subscriptions.ts",
     "src/shared/window-usage.ts",
     "src/shared/workspace-cleanup-delay.ts",
@@ -2564,7 +2590,7 @@
     "src/shared/watcher-status.ts",
     "src/cli/fanout-record.test.ts"
    ],
-   "group": 11
+   "group": 16
   },
   {
    "id": "test:fanout-record-mutants",
@@ -2676,7 +2702,7 @@
     "src/cli/fanout-record.test.ts"
    ],
    "parallel": true,
-   "group": 12
+   "group": 1
   },
   {
    "id": "test:fanout-checks",
@@ -2714,7 +2740,7 @@
     "src/shared/verified-fanout-skill.ts",
     "src/cli/fanout-check.test.ts"
    ],
-   "group": 20
+   "group": 18
   },
   {
    "id": "test:fanout-seat-records",
@@ -2752,7 +2778,7 @@
     "src/shared/verified-fanout-skill.ts",
     "src/cli/fanout-seat-records.test.ts"
    ],
-   "group": 12
+   "group": 2
   },
   {
    "id": "test:fanout-start",
@@ -2864,7 +2890,7 @@
     "src/main/fanout-start-wiring.test.ts",
     "src/main/git-reuse-branch.test.ts"
    ],
-   "group": 13
+   "group": 3
   },
   {
    "id": "test:fanout-run",
@@ -2993,7 +3019,7 @@
    ],
    "parallel": true,
    "slots": 2,
-   "group": 15
+   "group": 10
   },
   {
    "id": "test:fanout-run-mutants-4",
@@ -3125,7 +3151,7 @@
    ],
    "parallel": true,
    "slots": 2,
-   "group": 10
+   "group": 8
   },
   {
    "id": "test:fanout-run-mutants-8",
@@ -3158,7 +3184,7 @@
    ],
    "parallel": true,
    "slots": 2,
-   "group": 7
+   "group": 5
   },
   {
    "id": "test:acceptance-forced",
@@ -3172,7 +3198,7 @@
    ],
    "parallel": true,
    "timeoutMin": 10,
-   "group": 6
+   "group": 7
   },
   {
    "id": "test:harness-brief",
@@ -3198,7 +3224,7 @@
     "scripts/e2e-fanout-freeze-check.mjs",
     "scripts/lib/mutant-pool.mjs"
    ],
-   "group": 12
+   "group": 7
   },
   {
    "id": "test:harness-amend",
@@ -3212,7 +3238,7 @@
    ],
    "parallel": true,
    "timeoutMin": 10,
-   "group": 6
+   "group": 8
   },
   {
    "id": "test:role-guard-cli",
@@ -3283,7 +3309,7 @@
     "!**/*.test.mjs",
     "src/shared/session-budget.test.ts"
    ],
-   "group": 15
+   "group": 6
   },
   {
    "id": "test:pause-ui-render",
@@ -3371,12 +3397,13 @@
     "src/shared/types.ts",
     "src/shared/vague-human.ts",
     "src/shared/voice.ts",
+    "src/shared/wait-figures.ts",
     "src/shared/watcher-status.ts",
     "src/shared/window-usage.ts",
     "src/shared/worktree-sizes.ts",
     "src/renderer/components/pause/**"
    ],
-   "group": 2
+   "group": 17
   },
   {
    "id": "test:memcap-render",
@@ -3471,11 +3498,12 @@
     "src/shared/usage-resume.ts",
     "src/shared/vague-human.ts",
     "src/shared/voice.ts",
+    "src/shared/wait-figures.ts",
     "src/shared/watcher-status.ts",
     "src/shared/window-usage.ts",
     "src/shared/worktree-sizes.ts"
    ],
-   "group": 16
+   "group": 9
   },
   {
    "id": "test:memcap-shot",
@@ -3618,11 +3646,12 @@
     "src/shared/types.ts",
     "src/shared/vague-human.ts",
     "src/shared/voice.ts",
+    "src/shared/wait-figures.ts",
     "src/shared/watcher-status.ts",
     "src/shared/window-usage.ts",
     "src/shared/worktree-sizes.ts"
    ],
-   "group": 2
+   "group": 17
   },
   {
    "id": "test:memory-cap-row-shot",
@@ -3653,7 +3682,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 20
+   "group": 17
   },
   {
    "id": "test:watchers-strip-render",
@@ -3737,11 +3766,12 @@
     "src/shared/types.ts",
     "src/shared/vague-human.ts",
     "src/shared/voice.ts",
+    "src/shared/wait-figures.ts",
     "src/shared/watcher-status.ts",
     "src/shared/window-usage.ts",
     "src/shared/worktree-sizes.ts"
    ],
-   "group": 2
+   "group": 17
   },
   {
    "id": "test:pause-ui-mutants",
@@ -3889,6 +3919,7 @@
     "src/shared/types.ts",
     "src/shared/vague-human.ts",
     "src/shared/voice.ts",
+    "src/shared/wait-figures.ts",
     "src/shared/watcher-status.ts",
     "src/shared/window-usage.ts",
     "src/shared/worktree-sizes.ts",
@@ -3931,7 +3962,7 @@
     "!src/main/verified-fanout-*.ts"
    ],
    "timeoutMin": 10,
-   "group": 16
+   "group": 15
   },
   {
    "id": "test:migrate-transcripts",
@@ -3946,7 +3977,7 @@
     "src/main/store.ts",
     "src/main/workspaces.ts"
    ],
-   "group": 15
+   "group": 20
   },
   {
    "id": "test:migrate-transcripts-mutants",
@@ -3967,7 +3998,7 @@
     "src/main/transcript-move.test.ts"
    ],
    "parallel": true,
-   "group": 13
+   "group": 23
   },
   {
    "id": "test:pause-trap",
@@ -4342,6 +4373,9 @@
     "src/shared/usage-resume.ts",
     "src/shared/vague-human.ts",
     "src/shared/voice.ts",
+    "src/shared/wait-figures.ts",
+    "src/shared/wait-judge-model.ts",
+    "src/shared/wait-judge.ts",
     "src/shared/watcher-status.ts",
     "src/shared/window-usage.ts",
     "src/shared/worktree-sizes.ts",
@@ -4349,7 +4383,7 @@
     "!**/*.test.tsx",
     "!**/*.test.mjs"
    ],
-   "group": 13
+   "group": 3
   },
   {
    "id": "test:browser-reliquats-mutants",
@@ -4702,7 +4736,7 @@
     "src/shared/session-budget.test.ts",
     "src/shared/tool-input-summary.test.ts"
    ],
-   "group": 14
+   "group": 4
   },
   {
    "id": "test:pause-trap-mutants",
@@ -4907,7 +4941,7 @@
     "src/main/store.ts",
     "src/main/workspaces.ts"
    ],
-   "group": 8
+   "group": 16
   },
   {
    "id": "test:admission-wake",
@@ -4943,7 +4977,7 @@
     "src/shared/bus-wake.ts",
     "src/shared/keeper-protocol.ts"
    ],
-   "group": 5
+   "group": 15
   },
   {
    "id": "test:old-channel-closed",
@@ -4961,7 +4995,7 @@
     "src/main/store.ts",
     "src/main/workspaces.ts"
    ],
-   "group": 5
+   "group": 11
   },
   {
    "id": "test:git-identity-mutants",
@@ -5211,6 +5245,9 @@
     "src/shared/usage-resume.ts",
     "src/shared/vague-human.ts",
     "src/shared/voice.ts",
+    "src/shared/wait-figures.ts",
+    "src/shared/wait-judge-model.ts",
+    "src/shared/wait-judge.ts",
     "src/shared/watcher-status.ts",
     "src/shared/window-usage.ts",
     "src/shared/worktree-sizes.ts",
@@ -5251,7 +5288,7 @@
     "src/shared/member-memory.ts",
     "src/shared/resources.ts"
    ],
-   "group": 4
+   "group": 19
   },
   {
    "id": "test:container-memory",
@@ -5550,6 +5587,9 @@
     "src/shared/usage-resume.ts",
     "src/shared/vague-human.ts",
     "src/shared/voice.ts",
+    "src/shared/wait-figures.ts",
+    "src/shared/wait-judge-model.ts",
+    "src/shared/wait-judge.ts",
     "src/shared/watcher-status.ts",
     "src/shared/window-usage.ts",
     "src/shared/worktree-sizes.ts",
@@ -5557,7 +5597,7 @@
     "!**/*.test.tsx",
     "!**/*.test.mjs"
    ],
-   "group": 4
+   "group": 10
   },
   {
    "id": "test:composed-night",
@@ -5815,8 +5855,11 @@
     "src/main/vague-endormie.ts",
     "src/main/veille-reliquats.ts",
     "src/main/verified-fanout-install.ts",
+    "src/main/wait-figures.ts",
     "src/main/wait-judge-host.ts",
+    "src/main/wait-judge-model-setting.ts",
     "src/main/wait-judge.ts",
+    "src/main/wait-miss.ts",
     "src/main/wake-roster.ts",
     "src/main/watch-host.ts",
     "src/main/watch-wiring.ts",
@@ -5950,7 +5993,6 @@
     "src/shared/verified-fanout-files.ts",
     "src/shared/verified-fanout-skill.ts",
     "src/shared/voice.ts",
-    "src/shared/wait-judge.ts",
     "src/shared/workspace-cleanup.ts",
     "src/shared/workspace-name.ts",
     "src/shared/workspace-ref.ts",
@@ -6157,8 +6199,11 @@
     "src/main/vague-roster.ts",
     "src/main/veille-reliquats.ts",
     "src/main/verified-fanout-install.ts",
+    "src/main/wait-figures.ts",
     "src/main/wait-judge-host.ts",
+    "src/main/wait-judge-model-setting.ts",
     "src/main/wait-judge.ts",
+    "src/main/wait-miss.ts",
     "src/main/wake-roster.ts",
     "src/main/watch-host.ts",
     "src/main/watch-wiring.ts",
@@ -6294,7 +6339,6 @@
     "src/shared/verified-fanout-files.ts",
     "src/shared/verified-fanout-skill.ts",
     "src/shared/voice.ts",
-    "src/shared/wait-judge.ts",
     "src/shared/workspace-cleanup.ts",
     "src/shared/workspace-name.ts",
     "src/shared/workspace-ref.ts",
@@ -6615,7 +6659,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 6
+   "group": 37
   },
   {
    "id": "canary:memhog",
@@ -6804,6 +6848,9 @@
     "src/shared/usage-resume.ts",
     "src/shared/vague-human.ts",
     "src/shared/voice.ts",
+    "src/shared/wait-figures.ts",
+    "src/shared/wait-judge-model.ts",
+    "src/shared/wait-judge.ts",
     "src/shared/watcher-status.ts",
     "src/shared/window-usage.ts",
     "src/shared/worktree-sizes.ts",
@@ -7013,6 +7060,9 @@
     "src/shared/usage-resume.ts",
     "src/shared/vague-human.ts",
     "src/shared/voice.ts",
+    "src/shared/wait-figures.ts",
+    "src/shared/wait-judge-model.ts",
+    "src/shared/wait-judge.ts",
     "src/shared/watcher-status.ts",
     "src/shared/window-usage.ts",
     "src/shared/worktree-sizes.ts",
@@ -7089,7 +7139,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 13
+   "group": 4
   },
   {
    "id": "test:turn-boundary",
@@ -7190,7 +7240,7 @@
     "!**/*.test.mjs",
     "src/shared/session-budget.test.ts"
    ],
-   "group": 20
+   "group": 11
   },
   {
    "id": "test:window-usage",
@@ -7550,7 +7600,7 @@
     "scripts/host-role/host-role.test.mjs",
     "src/shared/ci-rigs.test.ts"
    ],
-   "group": 6
+   "group": 19
   },
   {
    "id": "test:cli-surface",
@@ -7593,7 +7643,7 @@
     "scripts/lib/host-role.mjs",
     "src/shared/ci-rigs.test.ts"
    ],
-   "group": 16
+   "group": 9
   },
   {
    "id": "test:cli-grammar-hostd",
@@ -7618,7 +7668,7 @@
     "src/main/store.ts",
     "src/shared/inbox-blocks.ts"
    ],
-   "group": 12
+   "group": 20
   },
   {
    "id": "test:run-status-hostd",
@@ -7793,7 +7843,7 @@
     "src/main/sdk-delivery.ts",
     "src/main/store.ts"
    ],
-   "group": 14
+   "group": 4
   },
   {
    "id": "test:keeper-stop-semantics",
@@ -7808,7 +7858,7 @@
     "src/main/platform/index.ts",
     "src/main/store.ts"
    ],
-   "group": 2
+   "group": 15
   },
   {
    "id": "test:keeper-facade-restart",
@@ -7823,7 +7873,7 @@
     "src/main/keeper-client.ts",
     "src/main/platform/index.ts"
    ],
-   "group": 18
+   "group": 12
   },
   {
    "id": "test:pinned-node",
@@ -7842,7 +7892,7 @@
     "src/main/keeper-runtime-install.ts",
     "src/main/platform/index.ts"
    ],
-   "group": 13
+   "group": 20
   },
   {
    "id": "test:pinned-node-mutants",
@@ -8018,7 +8068,7 @@
     "scripts/session-budget/scratch-guard.mjs",
     "src/shared/memory-scope.ts"
    ],
-   "group": 18
+   "group": 4
   },
   {
    "id": "test:memory-cap-mutants",
@@ -8193,7 +8243,7 @@
     "src/shared/memory-scope.test.ts",
     "src/shared/scope-net.test.ts"
    ],
-   "group": 22
+   "group": 13
   },
   {
    "id": "test:pause-containers",
@@ -8236,7 +8286,7 @@
     "src/main/store.ts",
     "src/main/workspaces.ts"
    ],
-   "group": 18
+   "group": 13
   },
   {
    "id": "test:tool-lines",
@@ -8260,7 +8310,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 8
+   "group": 6
   },
   {
    "id": "test:bloc-html-chrome",
@@ -8478,7 +8528,7 @@
     "!src/main/verified-fanout-*.ts"
    ],
    "timeoutMin": 10,
-   "group": 10
+   "group": 17
   },
   {
    "id": "test:fixtures",
@@ -8498,7 +8548,7 @@
     "src/shared/context-breakdown.ts",
     "src/shared/context-usage.ts"
    ],
-   "group": 2
+   "group": 17
   },
   {
    "id": "test:command-output-mutants",
@@ -8529,7 +8579,7 @@
     "src/shared/builtin-command-output.test.ts"
    ],
    "parallel": true,
-   "group": 16
+   "group": 22
   },
   {
    "id": "test:command-output-e2e",
@@ -8596,7 +8646,7 @@
     "src/main/store.ts",
     "src/shared/bus-wake.ts"
    ],
-   "group": 9
+   "group": 20
   },
   {
    "id": "test:bus-contention",
@@ -8607,7 +8657,7 @@
     "scripts/verify-bus-contention.mjs",
     "src/main/bus.ts"
    ],
-   "group": 3
+   "group": 12
   },
   {
    "id": "test:bus-status",
@@ -8618,7 +8668,7 @@
     "@bundle:cli",
     "scripts/verify-bus-status-cli.mjs"
    ],
-   "group": 14
+   "group": 4
   },
   {
    "id": "test:bus-notice",
@@ -8833,8 +8883,11 @@
     "src/main/vague-endormie.ts",
     "src/main/veille-reliquats.ts",
     "src/main/verified-fanout-install.ts",
+    "src/main/wait-figures.ts",
     "src/main/wait-judge-host.ts",
+    "src/main/wait-judge-model-setting.ts",
     "src/main/wait-judge.ts",
+    "src/main/wait-miss.ts",
     "src/main/wake-roster.ts",
     "src/main/watch-host.ts",
     "src/main/watch-wiring.ts",
@@ -8843,6 +8896,7 @@
     "src/main/workspace-cleanup.ts",
     "src/main/workspace-loss.ts",
     "src/main/workspaces.ts",
+    "src/renderer/components/agent/model-util.ts",
     "src/shared/acces-mobile-conversation.ts",
     "src/shared/acces-mobile-launch.ts",
     "src/shared/acces-mobile-rpc.ts",
@@ -9124,6 +9178,8 @@
     "src/shared/verified-fanout-files.ts",
     "src/shared/verified-fanout-skill.ts",
     "src/shared/voice.ts",
+    "src/shared/wait-figures.ts",
+    "src/shared/wait-judge-model.ts",
     "src/shared/wait-judge.ts",
     "src/shared/watch-subscriptions.ts",
     "src/shared/watcher-status.ts",
@@ -9134,7 +9190,7 @@
     "src/shared/workspace-ref.ts",
     "src/shared/worktree-sizes.ts"
    ],
-   "group": 12
+   "group": 5
   },
   {
    "id": "test:reparent-notice",
@@ -9349,8 +9405,11 @@
     "src/main/vague-endormie.ts",
     "src/main/veille-reliquats.ts",
     "src/main/verified-fanout-install.ts",
+    "src/main/wait-figures.ts",
     "src/main/wait-judge-host.ts",
+    "src/main/wait-judge-model-setting.ts",
     "src/main/wait-judge.ts",
+    "src/main/wait-miss.ts",
     "src/main/wake-roster.ts",
     "src/main/watch-host.ts",
     "src/main/watch-wiring.ts",
@@ -9359,6 +9418,7 @@
     "src/main/workspace-cleanup.ts",
     "src/main/workspace-loss.ts",
     "src/main/workspaces.ts",
+    "src/renderer/components/agent/model-util.ts",
     "src/shared/acces-mobile-conversation.ts",
     "src/shared/acces-mobile-launch.ts",
     "src/shared/acces-mobile-rpc.ts",
@@ -9640,6 +9700,8 @@
     "src/shared/verified-fanout-files.ts",
     "src/shared/verified-fanout-skill.ts",
     "src/shared/voice.ts",
+    "src/shared/wait-figures.ts",
+    "src/shared/wait-judge-model.ts",
     "src/shared/wait-judge.ts",
     "src/shared/watch-subscriptions.ts",
     "src/shared/watcher-status.ts",
@@ -9650,7 +9712,7 @@
     "src/shared/workspace-ref.ts",
     "src/shared/worktree-sizes.ts"
    ],
-   "group": 18
+   "group": 13
   },
   {
    "id": "test:session-key-keeper",
@@ -9665,7 +9727,7 @@
     "src/main/platform/index.ts",
     "src/main/session-identity.ts"
    ],
-   "group": 8
+   "group": 15
   },
   {
    "id": "test:native-manifest",
@@ -9689,7 +9751,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 2
+   "group": 17
   },
   {
    "id": "test:rig-selftest",
@@ -9707,7 +9769,7 @@
     "scripts/run-rig-selftest.sh",
     "scripts/touched-tests-guard.mjs"
    ],
-   "group": 15
+   "group": 8
   },
   {
    "id": "test:fork-control",
@@ -9840,7 +9902,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 19
+   "group": 10
   },
   {
    "id": "scripts/e2e-reopen-last-workspace.sh",
@@ -9866,7 +9928,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 7
+   "group": 5
   },
   {
    "id": "scripts/e2e-boot-heal-bound.mjs",
@@ -9886,7 +9948,7 @@
     "src/shared/ci-rigs.ts",
     "src/shared/session-wedge.ts"
    ],
-   "group": 9
+   "group": 16
   },
   {
    "id": "scripts/e2e-browser-cli-mutants.sh",
@@ -10322,7 +10384,7 @@
     "!src/main/verified-fanout-*.ts"
    ],
    "timeoutMin": 10,
-   "group": 20
+   "group": 16
   },
   {
    "id": "scripts/e2e-browser-tabs.sh",
@@ -10428,7 +10490,7 @@
     "src/main/docker-api.ts",
     "src/main/resource-monitor.ts"
    ],
-   "group": 3
+   "group": 17
   },
   {
    "id": "scripts/e2e-cookie-fuse.sh",
@@ -10479,7 +10541,7 @@
     "src/main/workspaces.ts",
     "src/shared/ci-rigs.ts"
    ],
-   "group": 9
+   "group": 16
   },
   {
    "id": "scripts/e2e-former-branch-drive.sh",
@@ -10522,7 +10584,7 @@
     "src/main/workspaces.ts",
     "src/shared/ci-rigs.ts"
    ],
-   "group": 11
+   "group": 2
   },
   {
    "id": "scripts/e2e-hibernate-wake.sh",
@@ -10598,7 +10660,7 @@
     "src/main/platform/index.ts",
     "src/main/store.ts"
    ],
-   "group": 3
+   "group": 14
   },
   {
    "id": "scripts/e2e-keeper-lifecycle.mjs",
@@ -10761,7 +10823,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 9
+   "group": 18
   },
   {
    "id": "scripts/e2e-opening-task.mjs",
@@ -10785,7 +10847,7 @@
     "src/shared/ci-rigs.ts",
     "src/shared/opening-task.ts"
    ],
-   "group": 18
+   "group": 13
   },
   {
    "id": "scripts/e2e-packaged-run-proof.sh",
@@ -10963,6 +11025,9 @@
     "src/shared/usage-resume.ts",
     "src/shared/vague-human.ts",
     "src/shared/voice.ts",
+    "src/shared/wait-figures.ts",
+    "src/shared/wait-judge-model.ts",
+    "src/shared/wait-judge.ts",
     "src/shared/watcher-status.ts",
     "src/shared/window-usage.ts",
     "src/shared/worktree-sizes.ts",
@@ -11062,7 +11127,7 @@
     "src/main/store.ts",
     "src/shared/ci-rigs.ts"
    ],
-   "group": 4
+   "group": 3
   },
   {
    "id": "scripts/e2e-rename-authority.sh",
@@ -11141,7 +11206,7 @@
     "src/main/resource-monitor.ts",
     "src/main/resources.ts"
    ],
-   "group": 17
+   "group": 9
   },
   {
    "id": "scripts/e2e-session-wedge.sh",
@@ -11160,7 +11225,7 @@
     "src/main/session-watchdog.ts",
     "src/main/store.ts"
    ],
-   "group": 5
+   "group": 14
   },
   {
    "id": "scripts/e2e-spawn-name-human-paths.mjs",
@@ -11180,7 +11245,7 @@
     "src/main/store.ts",
     "src/main/workspaces.ts"
    ],
-   "group": 14
+   "group": 7
   },
   {
    "id": "scripts/e2e-spawn-name-race.mjs",
@@ -11202,7 +11267,7 @@
     "src/main/workspaces.ts",
     "src/shared/ci-rigs.ts"
    ],
-   "group": 17
+   "group": 9
   },
   {
    "id": "scripts/e2e-spawn-name.sh",
@@ -11280,7 +11345,7 @@
     "src/shared/ci-rigs.ts",
     "src/shared/pending-prompts.ts"
    ],
-   "group": 10
+   "group": 14
   },
   {
    "id": "scripts/e2e-stop-before-move.mjs",
@@ -11302,7 +11367,7 @@
     "src/main/workspaces.ts",
     "src/shared/ci-rigs.ts"
    ],
-   "group": 10
+   "group": 8
   },
   {
    "id": "scripts/e2e-usage-resume-rig.sh",
@@ -11340,7 +11405,7 @@
     "src/shared/verified-fanout-files.ts",
     "src/shared/verified-fanout-skill.ts"
    ],
-   "group": 17
+   "group": 5
   },
   {
    "id": "scripts/e2e-browser-agent-tabs.sh",
@@ -11528,7 +11593,7 @@
     "scripts/run-rig-selftest.sh",
     "scripts/touched-tests-guard.mjs"
    ],
-   "group": 33
+   "group": 31
   },
   {
    "id": "scripts/e2e-memory-banner.sh",
@@ -11647,7 +11712,7 @@
     "src/main/workspaces.ts",
     "src/shared/ci-rigs.ts"
    ],
-   "group": 5
+   "group": 10
   },
   {
    "id": "scripts/e2e-usage-resume-chain.mjs",
@@ -11734,7 +11799,7 @@
     "src/shared/fanout-report.test.ts"
    ],
    "parallel": true,
-   "group": 5
+   "group": 9
   },
   {
    "id": "scripts/e2e-live-ports-scratch.mjs",
@@ -11823,7 +11888,7 @@
     "src/shared/artifact-env.test.ts"
    ],
    "parallel": true,
-   "group": 27
+   "group": 25
   },
   {
    "id": "test:hostd-focus-mutants",
@@ -11845,11 +11910,12 @@
     "src/shared/feature-report.ts",
     "src/shared/host-api-split.ts",
     "src/shared/hostd-protocol.ts",
+    "src/shared/wait-figures.ts",
     "src/shared/window-usage.ts",
     "src/main/hostd-focus.test.ts"
    ],
    "parallel": true,
-   "group": 1
+   "group": 15
   },
   {
    "id": "test:accounts-admin",
@@ -11894,7 +11960,7 @@
     "src/shared/accounts-admin.test.ts"
    ],
    "parallel": true,
-   "group": 24
+   "group": 12
   },
   {
    "id": "test:cli-settings",
@@ -11914,7 +11980,7 @@
     "src/main/secrets.ts",
     "src/main/store.ts"
    ],
-   "group": 16
+   "group": 7
   },
   {
    "id": "test:cli-settings-mutants",
@@ -11941,7 +12007,7 @@
     "src/shared/cli-secret-args.ts",
     "src/shared/cli-settings-keys.ts"
    ],
-   "group": 37
+   "group": 34
   },
   {
    "id": "test:usage-gateway-mutants",
@@ -11968,7 +12034,7 @@
     "src/shared/usage-gateway.test.ts"
    ],
    "parallel": true,
-   "group": 15
+   "group": 11
   },
   {
    "id": "test:fanout-contract-intent-mutants",
@@ -12083,7 +12149,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 1
+   "group": 16
   },
   {
    "id": "test:fanout-delivery-mutants",
@@ -12204,7 +12270,7 @@
     "src/shared/fanout-loop-delivery.test.ts"
    ],
    "parallel": true,
-   "group": 24
+   "group": 28
   },
   {
    "id": "test:fanout-bus-orders-mutants",
@@ -12374,7 +12440,7 @@
     "src/shared/hook-body-cap.test.ts"
    ],
    "parallel": true,
-   "group": 32
+   "group": 35
   },
   {
    "id": "test:fanout-empty-carrier-mutants",
@@ -12482,7 +12548,7 @@
     "src/shared/fanout-loop-empty-carrier.test.ts"
    ],
    "parallel": true,
-   "group": 18
+   "group": 13
   },
   {
    "id": "test:fanout-reread-mutants",
@@ -12590,7 +12656,7 @@
     "src/shared/fanout-loop-reread.test.ts"
    ],
    "parallel": true,
-   "group": 28
+   "group": 3
   },
   {
    "id": "test:fanout-ci-missing-mutants",
@@ -12716,7 +12782,7 @@
     "src/shared/fanout-loop-ci-missing.test.ts"
    ],
    "parallel": true,
-   "group": 23
+   "group": 29
   },
   {
    "id": "test:fanout-conflicting-mutants",
@@ -12824,7 +12890,7 @@
     "src/shared/fanout-loop-conflicting.test.ts"
    ],
    "parallel": true,
-   "group": 23
+   "group": 4
   },
   {
    "id": "test:fanout-nomination-mutants",
@@ -12930,7 +12996,7 @@
     "src/shared/fanout-loop-nomination.test.ts"
    ],
    "parallel": true,
-   "group": 29
+   "group": 2
   },
   {
    "id": "test:fanout-deferred-mutants",
@@ -13159,7 +13225,7 @@
     "src/shared/fanout-own-patch.test.ts"
    ],
    "parallel": true,
-   "group": 9
+   "group": 34
   },
   {
    "id": "test:conge-mutants",
@@ -13198,7 +13264,8 @@
     "tsconfig.json",
     "src/main/conge.test.ts",
     "src/shared/conge.test.ts"
-   ]
+   ],
+   "group": 18
   },
   {
    "id": "test:fanout-run-end-mutants",
@@ -13346,7 +13413,7 @@
     "src/shared/fanout-run-end.test.ts"
    ],
    "parallel": true,
-   "group": 30
+   "group": 22
   },
   {
    "id": "test:fanout-close-prs-mutants",
@@ -13457,7 +13524,7 @@
     "src/shared/fanout-close-prs.test.ts"
    ],
    "parallel": true,
-   "group": 36
+   "group": 10
   },
   {
    "id": "test:workspace-cleanup-mutants",
@@ -13467,7 +13534,6 @@
    "timeoutMin": 20,
    "wallSec": 80,
    "parallel": true,
-   "group": 9,
    "paths": [
     "README.md",
     "scripts/.r2-register.mjs",
@@ -13495,7 +13561,8 @@
     "src/shared/workspace-cleanup-delay.ts",
     "src/shared/workspace-cleanup.ts",
     "tsconfig.json"
-   ]
+   ],
+   "group": 29
   },
   {
    "id": "test:fanout-end-notice-mutants",
@@ -13505,7 +13572,6 @@
    "timeoutMin": 20,
    "wallSec": 48,
    "parallel": true,
-   "group": 9,
    "paths": [
     "scripts/fanout-end-notice-mutants.mjs",
     "scripts/mutant-rig-copy.mjs",
@@ -13636,7 +13702,8 @@
     "src/main/fanout-end-notice-wiring.test.ts",
     "src/shared/fanout-end-notice.test.ts",
     "src/shared/fanout-run-skill.test.ts"
-   ]
+   ],
+   "group": 27
   },
   {
    "id": "test:conge-auto-mutants",
@@ -13644,7 +13711,6 @@
    "class": "RUNS_IN_CI",
    "timeoutMin": 20,
    "wallSec": 300,
-   "group": 28,
    "parallel": true,
    "paths": [
     "@bundle:cli",
@@ -13680,7 +13746,8 @@
     "src/main/conge-auto.test.ts",
     "src/main/conge.test.ts",
     "src/shared/conge-auto.test.ts"
-   ]
+   ],
+   "group": 25
   },
   {
    "id": "test:fanout-criteria-tests-mutants",
@@ -13806,7 +13873,7 @@
     "src/shared/fanout-criteria-tests.test.ts"
    ],
    "parallel": true,
-   "group": 22
+   "group": 24
   },
   {
    "id": "test:fanout-preuve-ci-mutants",
@@ -13923,7 +13990,7 @@
     "src/shared/fanout-preuve-ci.test.ts"
    ],
    "parallel": true,
-   "group": 21
+   "group": 23
   },
   {
    "id": "test:fanout-ci-first-mutants",
@@ -14031,7 +14098,7 @@
     "src/shared/fanout-ci-first.test.ts"
    ],
    "parallel": true,
-   "group": 37
+   "group": 36
   },
   {
    "id": "test:fanout-ci-read-mutants",
@@ -14948,7 +15015,7 @@
     "src/shared/fanout-loop-reprise.test.ts"
    ],
    "parallel": true,
-   "group": 34
+   "group": 21
   },
   {
    "id": "test:turn-error-retry-mutants",
@@ -15000,7 +15067,7 @@
     "src/shared/turn-error-retry.test.ts"
    ],
    "parallel": true,
-   "group": 34
+   "group": 6
   },
   {
    "id": "test:fanout-ladder-mutants",
@@ -15112,7 +15179,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 2
+   "group": 32
   },
   {
    "id": "test:fanout-ladder-mutants-2",
@@ -15223,7 +15290,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 20
+   "group": 19
   },
   {
    "id": "test:fanout-ladder-mutants-3",
@@ -15334,7 +15401,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 11
+   "group": 2
   },
   {
    "id": "test:fanout-ladder-mutants-4",
@@ -15445,7 +15512,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 13
+   "group": 4
   },
   {
    "id": "test:fanout-ladder-mutants-5",
@@ -15556,7 +15623,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 35
+   "group": 36
   },
   {
    "id": "test:fanout-ladder-mutants-6",
@@ -15889,7 +15956,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 19
+   "group": 14
   },
   {
    "id": "test:fanout-audit-mutants",
@@ -16356,7 +16423,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 18
+   "group": 13
   },
   {
    "id": "test:fanout-audit-mutants-5",
@@ -16472,7 +16539,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 19
+   "group": 14
   },
   {
    "id": "test:fanout-audit-mutants-6",
@@ -16704,7 +16771,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 25
+   "group": 5
   },
   {
    "id": "test:fanout-audit-mutants-8",
@@ -16820,7 +16887,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 12
+   "group": 3
   },
   {
    "id": "test:fanout-audit-mutants-9",
@@ -16936,7 +17003,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 17
+   "group": 7
   },
   {
    "id": "test:fanout-audit-mutants-10",
@@ -17052,7 +17119,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 5
+   "group": 12
   },
   {
    "id": "test:fanout-journal-mutants",
@@ -17418,7 +17485,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 8
+   "group": 15
   },
   {
    "id": "test:fanout-journal-mutants-4",
@@ -17540,7 +17607,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 4
+   "group": 11
   },
   {
    "id": "test:fanout-journal-mutants-5",
@@ -17661,7 +17728,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 12
+   "group": 3
   },
   {
    "id": "test:fanout-journal-mutants-6",
@@ -17782,7 +17849,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 17
+   "group": 20
   },
   {
    "id": "test:fanout-journal-mutants-7",
@@ -17903,7 +17970,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 15
+   "group": 10
   },
   {
    "id": "test:fanout-journal-mutants-8",
@@ -18145,7 +18212,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 10
+   "group": 8
   },
   {
    "id": "test:fanout-journal-mutants-10",
@@ -18266,7 +18333,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 7
+   "group": 20
   },
   {
    "id": "test:fanout-journal-mutants-11",
@@ -18387,7 +18454,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 14
+   "group": 19
   },
   {
    "id": "test:fanout-journal-mutants-12",
@@ -18508,7 +18575,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 3
+   "group": 17
   },
   {
    "id": "test:fanout-run-mutants-9",
@@ -18541,7 +18608,7 @@
    ],
    "parallel": true,
    "slots": 2,
-   "group": 3
+   "group": 18
   },
   {
    "id": "test:fanout-run-mutants-10",
@@ -18574,7 +18641,7 @@
    ],
    "parallel": true,
    "slots": 2,
-   "group": 20
+   "group": 7
   },
   {
    "id": "test:fanout-run-mutants-11",
@@ -18607,7 +18674,7 @@
    ],
    "parallel": true,
    "slots": 2,
-   "group": 2
+   "group": 17
   },
   {
    "id": "test:fanout-run-mutants-12",
@@ -18640,7 +18707,7 @@
    ],
    "parallel": true,
    "slots": 2,
-   "group": 9
+   "group": 16
   },
   {
    "id": "test:fanout-run-mutants-13",
@@ -18706,7 +18773,7 @@
    ],
    "parallel": true,
    "slots": 2,
-   "group": 16
+   "group": 9
   },
   {
    "id": "test:fanout-run-mutants-15",
@@ -18739,7 +18806,7 @@
    ],
    "parallel": true,
    "slots": 2,
-   "group": 16
+   "group": 9
   },
   {
    "id": "test:fanout-run-mutants-16",
@@ -18823,7 +18890,7 @@
     "!**/*.test.mjs",
     "src/shared/session-budget.test.ts"
    ],
-   "group": 2
+   "group": 3
   },
   {
    "id": "test:slack-context-mutants",
@@ -18847,6 +18914,7 @@
     "src/main/slack-question.ts",
     "src/main/slack-read-host.ts",
     "src/main/slack-routes.ts",
+    "src/renderer/components/agent/model-util.ts",
     "src/shared/acces-mobile-rpc.ts",
     "src/shared/accounts.ts",
     "src/shared/agent-events.ts",
@@ -18878,6 +18946,9 @@
     "src/shared/slack-repo.ts",
     "src/shared/slack-thread-prompt.ts",
     "src/shared/types.ts",
+    "src/shared/wait-figures.ts",
+    "src/shared/wait-judge-model.ts",
+    "src/shared/wait-judge.ts",
     "src/shared/window-usage.ts",
     "src/slack-bot/bot.ts",
     "src/slack-bot/fake-slack.ts",
@@ -18886,7 +18957,7 @@
     "src/shared/slack-thread-prompt.test.ts",
     "src/slack-bot/slack-thread-context.test.ts"
    ],
-   "group": 29
+   "group": 16
   },
   {
    "id": "test:browser-forward-mutants",
@@ -18936,10 +19007,11 @@
     "src/shared/resources.ts",
     "src/shared/session-identity.ts",
     "src/shared/types.ts",
+    "src/shared/wait-figures.ts",
     "src/shared/window-usage.ts",
     "src/main/browser-forward.test.ts"
    ],
-   "group": 11
+   "group": 24
   },
   {
    "id": "test:old-names-removed-mutants",
@@ -19086,7 +19158,7 @@
     "src/shared/verified-fanout-skill-guard.test.ts",
     "src/**"
    ],
-   "group": 14
+   "group": 33
   },
   {
    "id": "test:slack-bot",
@@ -19167,6 +19239,33 @@
    ]
   },
   {
+   "id": "test:wait-judge",
+   "command": "pnpm run test:wait-judge",
+   "class": "RUNS_IN_CI",
+   "wallSec": 40,
+   "paths": [
+    "@bundle:app",
+    "@bundle:cli",
+    "@bundle:keeper",
+    "@bundle:acces-mobile",
+    "@bundle:slack-bot",
+    "README.md",
+    "scripts/build-bus-abi.mjs",
+    "scripts/disk-guard.cjs",
+    "scripts/e2e-contained-rig.sh",
+    "scripts/e2e-wait-judge.mjs",
+    "scripts/e2e-wait-judge.sh",
+    "scripts/lib/bloc-rig.mjs",
+    "scripts/session-budget/fake-anthropic-api.mjs",
+    "!src/shared/fanout-*.ts",
+    "!src/shared/verified-fanout-*.ts",
+    "!src/cli/fanout-*.ts",
+    "!src/main/fanout-*.ts",
+    "!src/main/verified-fanout-*.ts"
+   ],
+   "group": 9
+  },
+  {
    "id": "test:slack-bot-mutants",
    "command": "pnpm run test:slack-bot-mutants",
    "class": "RUNS_IN_CI",
@@ -19217,6 +19316,7 @@
     "src/main/slack-routes.ts",
     "src/main/watchers.ts",
     "src/main/wave-run-id.ts",
+    "src/renderer/components/agent/model-util.ts",
     "src/shared/acces-mobile-rpc.ts",
     "src/shared/accounts.ts",
     "src/shared/agent-events.ts",
@@ -19297,6 +19397,9 @@
     "src/shared/tool-line.ts",
     "src/shared/types.ts",
     "src/shared/usage-resume.ts",
+    "src/shared/wait-figures.ts",
+    "src/shared/wait-judge-model.ts",
+    "src/shared/wait-judge.ts",
     "src/shared/watcher-status.ts",
     "src/shared/window-usage.ts",
     "src/slack-bot/api.ts",
@@ -19373,6 +19476,7 @@
     "src/main/slack-routes.ts",
     "src/main/watchers.ts",
     "src/main/wave-run-id.ts",
+    "src/renderer/components/agent/model-util.ts",
     "src/shared/acces-mobile-rpc.ts",
     "src/shared/accounts.ts",
     "src/shared/agent-events.ts",
@@ -19453,6 +19557,9 @@
     "src/shared/tool-line.ts",
     "src/shared/types.ts",
     "src/shared/usage-resume.ts",
+    "src/shared/wait-figures.ts",
+    "src/shared/wait-judge-model.ts",
+    "src/shared/wait-judge.ts",
     "src/shared/watcher-status.ts",
     "src/shared/window-usage.ts",
     "src/slack-bot/api.ts",
@@ -19529,6 +19636,7 @@
     "src/main/slack-routes.ts",
     "src/main/watchers.ts",
     "src/main/wave-run-id.ts",
+    "src/renderer/components/agent/model-util.ts",
     "src/shared/acces-mobile-rpc.ts",
     "src/shared/accounts.ts",
     "src/shared/agent-events.ts",
@@ -19609,6 +19717,9 @@
     "src/shared/tool-line.ts",
     "src/shared/types.ts",
     "src/shared/usage-resume.ts",
+    "src/shared/wait-figures.ts",
+    "src/shared/wait-judge-model.ts",
+    "src/shared/wait-judge.ts",
     "src/shared/watcher-status.ts",
     "src/shared/window-usage.ts",
     "src/slack-bot/api.ts",
@@ -19685,6 +19796,7 @@
     "src/main/slack-routes.ts",
     "src/main/watchers.ts",
     "src/main/wave-run-id.ts",
+    "src/renderer/components/agent/model-util.ts",
     "src/shared/acces-mobile-rpc.ts",
     "src/shared/accounts.ts",
     "src/shared/agent-events.ts",
@@ -19765,6 +19877,9 @@
     "src/shared/tool-line.ts",
     "src/shared/types.ts",
     "src/shared/usage-resume.ts",
+    "src/shared/wait-figures.ts",
+    "src/shared/wait-judge-model.ts",
+    "src/shared/wait-judge.ts",
     "src/shared/watcher-status.ts",
     "src/shared/window-usage.ts",
     "src/slack-bot/api.ts",
@@ -19902,7 +20017,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 8
+   "group": 15
   },
   {
    "id": "test:fanout-contract-intent-mutants-3",
@@ -20016,7 +20131,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 5
+   "group": 12
   },
   {
    "id": "test:fanout-contract-intent-mutants-4",
@@ -20130,7 +20245,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 4
+   "group": 11
   },
   {
    "id": "test:role-guard-matrix-vf2-2",
@@ -20151,7 +20266,7 @@
     "src/shared/home-scratch.ts",
     "scripts/role-guard/**"
    ],
-   "group": 36
+   "group": 30
   },
   {
    "id": "test:role-guard-matrix-vf2-3",
@@ -20172,7 +20287,7 @@
     "src/shared/home-scratch.ts",
     "scripts/role-guard/**"
    ],
-   "group": 11
+   "group": 2
   },
   {
    "id": "test:role-guard-matrix-vf2-4",
@@ -20193,7 +20308,7 @@
     "src/shared/home-scratch.ts",
     "scripts/role-guard/**"
    ],
-   "group": 9
+   "group": 1
   },
   {
    "id": "test:fanout-wake-mutants",
@@ -20306,7 +20421,7 @@
     "src/shared/fanout-loop-wake.test.ts"
    ],
    "parallel": true,
-   "group": 31
+   "group": 37
   },
   {
    "id": "test:hostd",
@@ -20424,7 +20539,7 @@
     "!**/*.test.mjs",
     "src/shared/session-budget.test.ts"
    ],
-   "group": 13
+   "group": 2
   },
   {
    "id": "test:no-client",
@@ -20521,7 +20636,7 @@
     "!**/*.test.mjs",
     "src/shared/session-budget.test.ts"
    ],
-   "group": 10
+   "group": 26
   },
   {
    "id": "test:no-client-mutants",
@@ -20602,7 +20717,7 @@
    "pathsExtra": [
     "scripts/cli-grammar-mutants.mjs"
    ],
-   "group": 7
+   "group": 5
   },
   {
    "id": "test:cli-agent",

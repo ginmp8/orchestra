@@ -40,6 +40,10 @@ export async function onTurnEnded(workspaceId: string, turn: { agentMessage: str
 
 let unsubscribe: (() => void) | null = null;
 
+/** The judgement under way per workspace, its wait applied: « il m'attendait » answers after it. */
+const judging = new Map<string, Promise<void>>();
+export const judgementOf = (workspaceId: string): Promise<void> | undefined => judging.get(workspaceId);
+
 export function startWaitJudgeHost(): void {
   // « rien à faire » also drops a verdict still being computed, and what was dismissed is never judged again: neither may reopen the row.
   unsubscribe = onHumanWaitsChange((c) => {
@@ -56,7 +60,12 @@ export function startWaitJudgeHost(): void {
     },
     turnStarted: supersedeJudgements,
     turnEnded(workspaceId, turn) {
-      void onTurnEnded(workspaceId, turn).catch(failed('judging a turn end'));
+      const run: Promise<void> = onTurnEnded(workspaceId, turn)
+        .catch(failed('judging a turn end'))
+        .finally(() => {
+          if (judging.get(workspaceId) === run) judging.delete(workspaceId);
+        });
+      judging.set(workspaceId, run);
     },
   });
   void reconcileHumanWaits().catch(failed('reconciling the waits'));

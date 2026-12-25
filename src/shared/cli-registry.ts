@@ -46,7 +46,7 @@ export const NOUN_HELP: Readonly<Record<string, string>> = {
   bus: 'The fleet bus: snapshot, runs, switches',
   watch: 'Stream host pushes as NDJSON: orchestra watch <word…> [--ws X]; agent wait is `agent wait`',
   run: 'A run: pause, resume, release',
-  wait: 'What waits for you (« T\'attend »): list, settle',
+  wait: 'What waits for you (« T\'attend »): list, settle, say one was missed',
   gate: 'Human decision gates',
   repo: 'Repos: add, remove, sync, branches, setup scripts',
   account: 'Accounts: list, set, migrate, usage',
@@ -128,6 +128,7 @@ export const CLI_REGISTRY: readonly CliRegistryEntry[] = [
       { name: 'how', type: 'string', required: false, positional: false, default: 'dismissed' },
     ],
   }),
+  e('wait', 'missed', 'markMissedWait', '« Il m\'attendait »: list a workspace the judge missed, and count one miss for its last turn', { writes: true, target: true }),
   e('workspace', 'seen', 'markSeen', 'Mark a workspace seen (clears its unread bell)', { writes: true, target: true }),
   e('workspace', 'unread', 'setUnread', 'Mark a workspace unread (--unread=false clears it)', {
     writes: true,
