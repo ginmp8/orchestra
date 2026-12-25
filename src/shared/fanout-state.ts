@@ -126,8 +126,8 @@ export type RanWhy = (typeof RAN_WHY)[number];
 export interface CriterionTest { test: string | null; result?: 'green' | 'red';
   /** #773 — present on a `ran` proof the reviewer made of a test (required by `fanout record`; absent only on a state written before it) */
   why?: RanWhy;
-  /** #753 rule 1 — where the proof of the run comes from: `ran` (default, absent = ran: the reviewer ran it on the head), `ci` (the named test passed in a CI job of this very head — `job` = the check name, `line` = the test's line in that job), `not-runnable` (the reviewer could not run it and no CI job of the head did: a BLOCKING finding, no `result`) */
-  source?: 'ran' | 'ci' | 'not-runnable'; job?: string; line?: string }
+  /** #753 rule 1 — where the proof of the run comes from: `ran` (default, absent = ran: the reviewer ran it on the head), `ci` (the named test passed in a CI job of this very head — `job` = the check name, `line` = the test's line in that job), `not-runnable` (the reviewer could not run it and no CI job of the head did: a BLOCKING finding, no `result`), `pending` (#1153: CI of the head has not proven it yet — only in a `changes-requested` record that carries a finding to fix; no `result`, neither green nor missing) */
+  source?: 'ran' | 'ci' | 'not-runnable' | 'pending'; job?: string; line?: string }
 
 export interface TicketState {
   /** Work branch (the nominated ref NAME is frozen once nominated). */
@@ -930,12 +930,16 @@ function criterionTestsOf(v: unknown, where: string): Record<string, CriterionTe
       if (typeof x.test !== 'string' || !x.test.trim() || x.test.length > 300 || x.result !== undefined || x.job !== undefined || x.line !== undefined) throw new FanoutStateError(`${where}[${k}] must be {"test":"<path>::<name>","source":"not-runnable"} (no result, no job)`);
       out[k] = { test: x.test, source: 'not-runnable' }; continue;
     }
+    if (x.source === 'pending') { // #1153: CI has not proven it yet — no result, no job
+      if (typeof x.test !== 'string' || !x.test.trim() || x.test.length > 300 || x.result !== undefined || x.job !== undefined || x.line !== undefined || x.why !== undefined) throw new FanoutStateError(`${where}[${k}] must be {"test":"<path>::<name>","source":"pending"} (no result, no job)`);
+      out[k] = { test: x.test, source: 'pending' }; continue;
+    }
     if (typeof x.test !== 'string' || !x.test.trim() || x.test.length > 300 || (x.result !== 'green' && x.result !== 'red')) throw new FanoutStateError(`${where}[${k}] must be {"test":"<path>::<name>","result":"green|red"} or {"test":null}`);
     if (x.source === 'ci') {
       if (typeof x.job !== 'string' || !x.job.trim() || x.job.length > 120 || typeof x.line !== 'string' || !x.line.trim() || x.line.length > 300) throw new FanoutStateError(`${where}[${k}]: a test proven by CI names the job and the test line: {"source":"ci","job":"<check name>","line":"<the test's line in that job>"}`);
       out[k] = { test: x.test, result: x.result, source: 'ci', job: x.job, line: x.line }; continue;
     }
-    if (x.source !== undefined && x.source !== 'ran') throw new FanoutStateError(`${where}[${k}].source must be ran | ci | not-runnable`);
+    if (x.source !== undefined && x.source !== 'ran') throw new FanoutStateError(`${where}[${k}].source must be ran | ci | not-runnable | pending`);
     if (x.job !== undefined || x.line !== undefined) throw new FanoutStateError(`${where}[${k}]: "job" and "line" belong to source "ci"`);
     if (x.why !== undefined && !(RAN_WHY as readonly unknown[]).includes(x.why)) throw new FanoutStateError(`${where}[${k}].why must be ${RAN_WHY.join(' | ')}`); // optional here: a state written before #773 has none
     out[k] = { test: x.test, result: x.result, ...(x.source === 'ran' ? { source: 'ran' as const } : {}), ...(x.why !== undefined ? { why: x.why as RanWhy } : {}) };
