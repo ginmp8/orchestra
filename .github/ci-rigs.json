@@ -98,7 +98,6 @@
    "src/shared/cdp-capture.ts",
    "src/shared/cdp-loopback-guard.ts",
    "src/shared/cdp-proxy-core.ts",
-   "src/shared/cdp-reset.ts",
    "src/shared/cdp-session-pending.ts",
    "src/shared/cdp-tab-diff.ts",
    "src/shared/child-env.ts",
@@ -300,6 +299,7 @@
    "src/shared/notify-scope.ts",
    "src/shared/open-tools.ts",
    "src/shared/opening-task.ts",
+   "src/shared/ozone-platform.ts",
    "src/shared/password-store.ts",
    "src/shared/pause-auto.ts",
    "src/shared/pause-consigne.ts",
@@ -439,7 +439,6 @@
    "src/shared/browser-agent-tabs.ts",
    "src/shared/browser-chip.ts",
    "src/shared/browser-cli.ts",
-   "src/shared/browser-popup-window.ts",
    "src/shared/browser-tab-memory.ts",
    "src/shared/browser-tab-policy.ts",
    "src/shared/bus-fencing.ts",
@@ -582,6 +581,7 @@
    "src/shared/model-defaults.ts",
    "src/shared/naming-policy.ts",
    "src/shared/noagent.ts",
+   "src/shared/ozone-platform.ts",
    "src/shared/password-store.ts",
    "src/shared/pause-auto.ts",
    "src/shared/pause-consigne.ts",
@@ -712,7 +712,6 @@
    "src/shared/cdp-capture.ts",
    "src/shared/cdp-loopback-guard.ts",
    "src/shared/cdp-proxy-core.ts",
-   "src/shared/cdp-reset.ts",
    "src/shared/cdp-session-pending.ts",
    "src/shared/cdp-tab-diff.ts",
    "src/shared/child-env.ts",
@@ -915,6 +914,7 @@
    "src/shared/notify-scope.ts",
    "src/shared/open-tools.ts",
    "src/shared/opening-task.ts",
+   "src/shared/ozone-platform.ts",
    "src/shared/password-store.ts",
    "src/shared/pause-auto.ts",
    "src/shared/pause-consigne.ts",
@@ -1050,6 +1050,84 @@
   ]
  },
  "rigs": [
+  {
+   "id": "test:electron-upgrade",
+   "command": "pnpm run test:electron-upgrade",
+   "class": "RUNS_IN_CI",
+   "wallSec": 420,
+   "timeoutMin": 25,
+   "paths": [
+    "@bundle:app",
+    "@bundle:cli",
+    "@bundle:keeper",
+    "@bundle:acces-mobile",
+    "@bundle:slack-bot",
+    "docs/research/**",
+    "scripts/fixtures/**",
+    ".github/ci-rigs.json",
+    "README.md",
+    "scripts/acces-mobile-bloc-probe.mjs",
+    "scripts/acces-mobile-bloc-rig.mjs",
+    "scripts/acces-mobile-bloc-rig.sh",
+    "scripts/after-pack-check.cjs",
+    "scripts/agent-browser-pins.json",
+    "scripts/ci/mutant-anchors.json",
+    "scripts/ci/mutant-anchors.mjs",
+    "scripts/ci/selection.mjs",
+    "scripts/disk-guard.cjs",
+    "scripts/e2e-acces-mobile.mjs",
+    "scripts/e2e-acces-mobile.sh",
+    "scripts/e2e-contained-rig.sh",
+    "scripts/e2e-pause-gates.mjs",
+    "scripts/electron-behaviour/main.cjs",
+    "scripts/gen-browser-design-fixtures.mjs",
+    "scripts/lib/fuse-wire.cjs",
+    "scripts/lib/host-role.mjs",
+    "scripts/lib/mutant-anchors.mjs",
+    "scripts/lib/rig-runtime.mjs",
+    "scripts/neutral-memory-guard.mjs",
+    "scripts/pause-canary/bars.mjs",
+    "scripts/pause-canary/bus-tool.mjs",
+    "scripts/pause-canary/ids.mjs",
+    "scripts/pause-canary/lib.mjs",
+    "scripts/pinned-node/lib.cjs",
+    "scripts/pinned-node/pack-check.cjs",
+    "scripts/pinned-node/pins.json",
+    "scripts/pinned-node/smoke.cjs",
+    "scripts/session-budget/fake-anthropic-api.mjs",
+    "src/acces-mobile/page-dom.ts",
+    "src/main/feature-remote-testkit.ts",
+    "src/shared/ci-closure.ts",
+    "src/shared/ci-paths.ts",
+    "src/shared/ci-rigs.ts",
+    "!**/*.test.ts",
+    "!**/*.test.tsx",
+    "!**/*.test.mjs",
+    "scripts/electron-upgrade/upgrade.rig.test.mjs",
+    "src/acces-mobile/bloc-route.test.ts",
+    "src/acces-mobile/conversation-bloc.test.ts",
+    "src/acces-mobile/conversation-close-race.test.ts",
+    "src/acces-mobile/conversation-control.test.ts",
+    "src/acces-mobile/conversation-skills.test.ts",
+    "src/acces-mobile/conversation-stream.test.ts",
+    "src/acces-mobile/host-sidecars-phone.test.ts",
+    "src/acces-mobile/launch.test.ts",
+    "src/acces-mobile/page-css.test.ts",
+    "src/acces-mobile/page-list.test.ts",
+    "src/acces-mobile/page-relaunch.test.ts",
+    "src/acces-mobile/page-waits.test.ts",
+    "src/acces-mobile/pwa.test.ts",
+    "src/acces-mobile/server-launch.test.ts",
+    "src/acces-mobile/server-refusal-drain.test.ts",
+    "src/acces-mobile/server.test.ts",
+    "!src/shared/fanout-*.ts",
+    "!src/shared/verified-fanout-*.ts",
+    "!src/cli/fanout-*.ts",
+    "!src/main/fanout-*.ts",
+    "!src/main/verified-fanout-*.ts"
+   ],
+   "group": 2
+  },
   {
    "id": "test:hostd-unit",
    "command": "pnpm run test:hostd-unit",
@@ -1231,7 +1309,7 @@
     "scripts/disk-guard.cjs",
     "scripts/verify-disk-guard.mjs"
    ],
-   "group": 18
+   "group": 9
   },
   {
    "id": "test:wiring",
@@ -1343,7 +1421,6 @@
     "src/main/hostd-handshake-wiring.ts",
     "src/main/hostd-reverse-call.ts",
     "src/main/hostd-reverse-wiring.ts",
-    "src/main/hostd-unit.ts",
     "src/main/human-wait-sources.ts",
     "src/main/human-waits.ts",
     "src/main/idle-clock.ts",
@@ -1433,7 +1510,6 @@
     "src/main/slack-reply-host.ts",
     "src/main/slack-routes.ts",
     "src/main/spawn-dispatch.ts",
-    "src/main/spawn-profile-gate.ts",
     "src/main/store.ts",
     "src/main/subagent-model-sentinel.ts",
     "src/main/sway-ipc.ts",
@@ -1515,7 +1591,6 @@
     "src/shared/cdp-capture.ts",
     "src/shared/cdp-loopback-guard.ts",
     "src/shared/cdp-proxy-core.ts",
-    "src/shared/cdp-reset.ts",
     "src/shared/cdp-session-pending.ts",
     "src/shared/cdp-tab-diff.ts",
     "src/shared/child-env.ts",
@@ -1674,6 +1749,7 @@
     "src/shared/notify-scope.ts",
     "src/shared/open-tools.ts",
     "src/shared/opening-task.ts",
+    "src/shared/ozone-platform.ts",
     "src/shared/password-store.ts",
     "src/shared/pause-auto.ts",
     "src/shared/pause-consigne.ts",
@@ -1763,7 +1839,7 @@
     "src/shared/workspace-ref.ts",
     "src/shared/worktree-sizes.ts"
    ],
-   "group": 20
+   "group": 11
   },
   {
    "id": "test:hung-cli",
@@ -1780,7 +1856,7 @@
     "src/main/session-watchdog.ts",
     "src/main/store.ts"
    ],
-   "group": 16
+   "group": 15
   },
   {
    "id": "test:claude-code-update",
@@ -1806,7 +1882,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 19
+   "group": 12
   },
   {
    "id": "test:liveness-failed-call",
@@ -1824,7 +1900,7 @@
     "src/main/workspaces.ts",
     "src/shared/bus-liveness.ts"
    ],
-   "group": 11
+   "group": 20
   },
   {
    "id": "test:session-debug-log",
@@ -1840,7 +1916,7 @@
     "src/main/session-debug-log-fs.ts",
     "src/main/store.ts"
    ],
-   "group": 19
+   "group": 4
   },
   {
    "id": "test:context-seed",
@@ -1855,7 +1931,7 @@
     "src/main/platform/index.ts",
     "src/main/store.ts"
    ],
-   "group": 9
+   "group": 15
   },
   {
    "id": "test:session-budget",
@@ -1908,7 +1984,7 @@
     "!**/*.test.mjs",
     "src/shared/session-budget.test.ts"
    ],
-   "group": 8
+   "group": 17
   },
   {
    "id": "test:fanout-open",
@@ -1919,7 +1995,7 @@
     "@bundle:cli",
     "scripts/e2e-fanout-open.mjs"
    ],
-   "group": 15
+   "group": 12
   },
   {
    "id": "test:fanout-followup",
@@ -1930,7 +2006,7 @@
     "@bundle:cli",
     "scripts/e2e-fanout-followup.mjs"
    ],
-   "group": 6
+   "group": 18
   },
   {
    "id": "test:fanout-followup-mutants",
@@ -1951,7 +2027,7 @@
     "@bundle:cli",
     "scripts/e2e-spec-sentence.mjs"
    ],
-   "group": 15
+   "group": 3
   },
   {
    "id": "test:spec-sentence-mutants",
@@ -2065,6 +2141,7 @@
     "src/shared/model-defaults.ts",
     "src/shared/naming-policy.ts",
     "src/shared/noagent.ts",
+    "src/shared/ozone-platform.ts",
     "src/shared/pending-prompts.ts",
     "src/shared/session-identity.ts",
     "src/shared/shell-commands.ts",
@@ -2099,7 +2176,7 @@
     "@bundle:cli",
     "scripts/e2e-fanout-closeout.mjs"
    ],
-   "group": 2
+   "group": 8
   },
   {
    "id": "test:fanout-acceptance",
@@ -2130,7 +2207,7 @@
     "@bundle:cli",
     "scripts/e2e-fanout-jest-config.mjs"
    ],
-   "group": 2
+   "group": 3
   },
   {
    "id": "test:fanout-tree-verdict",
@@ -2142,7 +2219,7 @@
     "scripts/e2e-fanout-tree-verdict.mjs",
     "scripts/lib/mutant-pool.mjs"
    ],
-   "group": 11
+   "group": 6
   },
   {
    "id": "test:fanout-switches",
@@ -2295,6 +2372,7 @@
     "src/shared/model-defaults.ts",
     "src/shared/naming-policy.ts",
     "src/shared/noagent.ts",
+    "src/shared/ozone-platform.ts",
     "src/shared/pending-prompts.ts",
     "src/shared/session-identity.ts",
     "src/shared/shell-commands.ts",
@@ -2315,7 +2393,7 @@
     "src/shared/fanout-demonstration.test.ts",
     "src/shared/fanout-role-texts.test.ts"
    ],
-   "group": 18
+   "group": 2
   },
   {
    "id": "test:fanout-plan",
@@ -2336,7 +2414,7 @@
     "src/shared/fanout-plan.test.ts",
     "src/shared/fanout-state-migrate.test.ts"
    ],
-   "group": 16
+   "group": 6
   },
   {
    "id": "test:fanout-switches-mutants",
@@ -2489,6 +2567,7 @@
     "src/shared/model-defaults.ts",
     "src/shared/naming-policy.ts",
     "src/shared/noagent.ts",
+    "src/shared/ozone-platform.ts",
     "src/shared/pending-prompts.ts",
     "src/shared/session-identity.ts",
     "src/shared/shell-commands.ts",
@@ -2618,7 +2697,7 @@
     "src/shared/watcher-status.ts",
     "src/cli/fanout-record.test.ts"
    ],
-   "group": 4
+   "group": 10
   },
   {
    "id": "test:fanout-record-mutants",
@@ -2730,7 +2809,7 @@
     "src/cli/fanout-record.test.ts"
    ],
    "parallel": true,
-   "group": 29
+   "group": 18
   },
   {
    "id": "test:fanout-checks",
@@ -2768,7 +2847,7 @@
     "src/shared/verified-fanout-skill.ts",
     "src/cli/fanout-check.test.ts"
    ],
-   "group": 7
+   "group": 12
   },
   {
    "id": "test:fanout-seat-records",
@@ -2806,7 +2885,7 @@
     "src/shared/verified-fanout-skill.ts",
     "src/cli/fanout-seat-records.test.ts"
    ],
-   "group": 8
+   "group": 17
   },
   {
    "id": "test:fanout-start",
@@ -2918,7 +2997,7 @@
     "src/main/fanout-start-wiring.test.ts",
     "src/main/git-reuse-branch.test.ts"
    ],
-   "group": 13
+   "group": 20
   },
   {
    "id": "test:fanout-run",
@@ -2948,7 +3027,7 @@
     "src/shared/fanout-loop.test.ts",
     "src/shared/fanout-plan.test.ts"
    ],
-   "group": 15
+   "group": 19
   },
   {
    "id": "test:fanout-run-mutants",
@@ -3047,7 +3126,7 @@
    ],
    "parallel": true,
    "slots": 2,
-   "group": 10
+   "group": 9
   },
   {
    "id": "test:fanout-run-mutants-4",
@@ -3179,7 +3258,7 @@
    ],
    "parallel": true,
    "slots": 2,
-   "group": 7
+   "group": 9
   },
   {
    "id": "test:fanout-run-mutants-8",
@@ -3212,7 +3291,7 @@
    ],
    "parallel": true,
    "slots": 2,
-   "group": 3
+   "group": 6
   },
   {
    "id": "test:acceptance-forced",
@@ -3226,7 +3305,7 @@
    ],
    "parallel": true,
    "timeoutMin": 10,
-   "group": 15
+   "group": 4
   },
   {
    "id": "test:harness-brief",
@@ -3240,7 +3319,7 @@
    ],
    "parallel": true,
    "timeoutMin": 10,
-   "group": 2
+   "group": 14
   },
   {
    "id": "test:freeze-check",
@@ -3252,7 +3331,7 @@
     "scripts/e2e-fanout-freeze-check.mjs",
     "scripts/lib/mutant-pool.mjs"
    ],
-   "group": 12
+   "group": 11
   },
   {
    "id": "test:harness-amend",
@@ -3266,7 +3345,7 @@
    ],
    "parallel": true,
    "timeoutMin": 10,
-   "group": 7
+   "group": 9
   },
   {
    "id": "test:role-guard-cli",
@@ -3279,7 +3358,7 @@
     "scripts/session-budget/scratch-guard.mjs",
     "src/shared/role-guard.ts"
    ],
-   "group": 10
+   "group": 7
   },
   {
    "id": "test:session-identity",
@@ -3431,7 +3510,7 @@
     "src/shared/worktree-sizes.ts",
     "src/renderer/components/pause/**"
    ],
-   "group": 2
+   "group": 14
   },
   {
    "id": "test:memcap-render",
@@ -3531,7 +3610,7 @@
     "src/shared/window-usage.ts",
     "src/shared/worktree-sizes.ts"
    ],
-   "group": 17
+   "group": 3
   },
   {
    "id": "test:memcap-shot",
@@ -3679,7 +3758,7 @@
     "src/shared/window-usage.ts",
     "src/shared/worktree-sizes.ts"
    ],
-   "group": 2
+   "group": 14
   },
   {
    "id": "test:memory-cap-row-shot",
@@ -3710,7 +3789,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 14
+   "group": 11
   },
   {
    "id": "test:watchers-strip-render",
@@ -3799,7 +3878,7 @@
     "src/shared/window-usage.ts",
     "src/shared/worktree-sizes.ts"
    ],
-   "group": 2
+   "group": 14
   },
   {
    "id": "test:pause-ui-mutants",
@@ -3990,7 +4069,7 @@
     "!src/main/verified-fanout-*.ts"
    ],
    "timeoutMin": 10,
-   "group": 7
+   "group": 9
   },
   {
    "id": "test:migrate-transcripts",
@@ -4005,7 +4084,7 @@
     "src/main/store.ts",
     "src/main/workspaces.ts"
    ],
-   "group": 16
+   "group": 7
   },
   {
    "id": "test:migrate-transcripts-mutants",
@@ -4026,7 +4105,7 @@
     "src/main/transcript-move.test.ts"
    ],
    "parallel": true,
-   "group": 26
+   "group": 8
   },
   {
    "id": "test:pause-trap",
@@ -4282,7 +4361,6 @@
     "src/shared/boucle-timing.ts",
     "src/shared/boucle-wait.ts",
     "src/shared/browser-chip.ts",
-    "src/shared/browser-popup-window.ts",
     "src/shared/browser-profile.ts",
     "src/shared/browser-tab-memory.ts",
     "src/shared/browser-tab-policy.ts",
@@ -4411,7 +4489,7 @@
     "!**/*.test.tsx",
     "!**/*.test.mjs"
    ],
-   "group": 20
+   "group": 8
   },
   {
    "id": "test:browser-reliquats-mutants",
@@ -4763,7 +4841,7 @@
     "src/shared/session-budget.test.ts",
     "src/shared/tool-input-summary.test.ts"
    ],
-   "group": 8
+   "group": 18
   },
   {
    "id": "test:pause-trap-mutants",
@@ -4968,7 +5046,7 @@
     "src/main/store.ts",
     "src/main/workspaces.ts"
    ],
-   "group": 5
+   "group": 2
   },
   {
    "id": "test:admission-wake",
@@ -5004,7 +5082,7 @@
     "src/shared/bus-wake.ts",
     "src/shared/keeper-protocol.ts"
    ],
-   "group": 8
+   "group": 4
   },
   {
    "id": "test:old-channel-closed",
@@ -5022,7 +5100,7 @@
     "src/main/store.ts",
     "src/main/workspaces.ts"
    ],
-   "group": 5
+   "group": 9
   },
   {
    "id": "test:git-identity-mutants",
@@ -5153,7 +5231,6 @@
     "src/shared/boucle-timing.ts",
     "src/shared/boucle-wait.ts",
     "src/shared/browser-chip.ts",
-    "src/shared/browser-popup-window.ts",
     "src/shared/browser-profile.ts",
     "src/shared/browser-tab-memory.ts",
     "src/shared/browser-tab-policy.ts",
@@ -5315,7 +5392,7 @@
     "src/shared/member-memory.ts",
     "src/shared/resources.ts"
    ],
-   "group": 20
+   "group": 10
   },
   {
    "id": "test:container-memory",
@@ -5342,7 +5419,7 @@
     "src/shared/container-accounting.ts",
     "src/shared/resources.ts"
    ],
-   "group": 7
+   "group": 16
   },
   {
    "id": "test:container-memory-mutants",
@@ -5495,7 +5572,6 @@
     "src/shared/boucle-timing.ts",
     "src/shared/boucle-wait.ts",
     "src/shared/browser-chip.ts",
-    "src/shared/browser-popup-window.ts",
     "src/shared/browser-profile.ts",
     "src/shared/browser-tab-memory.ts",
     "src/shared/browser-tab-policy.ts",
@@ -5624,7 +5700,7 @@
     "!**/*.test.tsx",
     "!**/*.test.mjs"
    ],
-   "group": 12
+   "group": 6
   },
   {
    "id": "test:composed-night",
@@ -5688,7 +5764,7 @@
     "src/shared/spawn-account.ts",
     "src/**"
    ],
-   "group": 8
+   "group": 19
   },
   {
    "id": "test:roles-position",
@@ -5869,7 +5945,6 @@
     "src/main/slack-reply-host.ts",
     "src/main/slack-routes.ts",
     "src/main/spawn-dispatch.ts",
-    "src/main/spawn-profile-gate.ts",
     "src/main/store.ts",
     "src/main/subagent-model-sentinel.ts",
     "src/main/sway-ipc.ts",
@@ -5920,6 +5995,7 @@
     "src/shared/broadcast-targets.ts",
     "src/shared/browser-cookie-promote.ts",
     "src/shared/browser-hidden-drive.ts",
+    "src/shared/browser-popup-window.ts",
     "src/shared/browser-profile.ts",
     "src/shared/browser-reliquats.ts",
     "src/shared/browser-skill.ts",
@@ -5929,7 +6005,6 @@
     "src/shared/cdp-capture.ts",
     "src/shared/cdp-loopback-guard.ts",
     "src/shared/cdp-proxy-core.ts",
-    "src/shared/cdp-reset.ts",
     "src/shared/cdp-session-pending.ts",
     "src/shared/cdp-tab-diff.ts",
     "src/shared/ci-state.ts",
@@ -6218,7 +6293,6 @@
     "src/main/slack-reply-host.ts",
     "src/main/slack-routes.ts",
     "src/main/spawn-dispatch.ts",
-    "src/main/spawn-profile-gate.ts",
     "src/main/store.ts",
     "src/main/subagent-model-sentinel.ts",
     "src/main/sway-ipc.ts",
@@ -6271,6 +6345,7 @@
     "src/shared/broadcast-targets.ts",
     "src/shared/browser-cookie-promote.ts",
     "src/shared/browser-hidden-drive.ts",
+    "src/shared/browser-popup-window.ts",
     "src/shared/browser-profile.ts",
     "src/shared/browser-reliquats.ts",
     "src/shared/browser-skill.ts",
@@ -6280,7 +6355,6 @@
     "src/shared/cdp-capture.ts",
     "src/shared/cdp-loopback-guard.ts",
     "src/shared/cdp-proxy-core.ts",
-    "src/shared/cdp-reset.ts",
     "src/shared/cdp-session-pending.ts",
     "src/shared/cdp-tab-diff.ts",
     "src/shared/ci-state.ts",
@@ -6534,6 +6608,7 @@
     "scripts/agent-browser-pins.json",
     "scripts/disk-guard.cjs",
     "scripts/e2e-contained-rig.sh",
+    "scripts/lib/fuse-wire.cjs",
     "scripts/lib/host-role.mjs",
     "scripts/lib/rig-runtime.mjs",
     "scripts/pause-canary/bars.mjs",
@@ -6597,6 +6672,7 @@
     "scripts/agent-browser-pins.json",
     "scripts/disk-guard.cjs",
     "scripts/e2e-contained-rig.sh",
+    "scripts/lib/fuse-wire.cjs",
     "scripts/lib/host-role.mjs",
     "scripts/lib/rig-runtime.mjs",
     "scripts/pause-canary/bars.mjs",
@@ -6698,7 +6774,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 25
+   "group": 9
   },
   {
    "id": "canary:memhog",
@@ -6773,7 +6849,6 @@
     "src/shared/boucle-timing.ts",
     "src/shared/boucle-wait.ts",
     "src/shared/browser-chip.ts",
-    "src/shared/browser-popup-window.ts",
     "src/shared/browser-profile.ts",
     "src/shared/browser-tab-memory.ts",
     "src/shared/browser-tab-policy.ts",
@@ -6985,7 +7060,6 @@
     "src/shared/boucle-timing.ts",
     "src/shared/boucle-wait.ts",
     "src/shared/browser-chip.ts",
-    "src/shared/browser-popup-window.ts",
     "src/shared/browser-profile.ts",
     "src/shared/browser-tab-memory.ts",
     "src/shared/browser-tab-policy.ts",
@@ -7178,7 +7252,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 13
+   "group": 18
   },
   {
    "id": "test:turn-boundary",
@@ -7279,7 +7353,7 @@
     "!**/*.test.mjs",
     "src/shared/session-budget.test.ts"
    ],
-   "group": 10
+   "group": 12
   },
   {
    "id": "test:window-usage",
@@ -7357,7 +7431,7 @@
     "!src/main/verified-fanout-*.ts"
    ],
    "timeoutMin": 10,
-   "group": 18
+   "group": 16
   },
   {
    "id": "test:bloc-html-instruction",
@@ -7410,7 +7484,7 @@
     "src/shared/session-budget.test.ts"
    ],
    "timeoutMin": 10,
-   "group": 18
+   "group": 13
   },
   {
    "id": "test:relance",
@@ -7462,7 +7536,7 @@
     "!**/*.test.mjs",
     "src/shared/session-budget.test.ts"
    ],
-   "group": 18
+   "group": 19
   },
   {
    "id": "test:handoff-cache",
@@ -7514,7 +7588,7 @@
     "!**/*.test.mjs",
     "src/shared/session-budget.test.ts"
    ],
-   "group": 17
+   "group": 18
   },
   {
    "id": "test:handoff-role",
@@ -7639,7 +7713,7 @@
     "scripts/host-role/host-role.test.mjs",
     "src/shared/ci-rigs.test.ts"
    ],
-   "group": 10
+   "group": 13
   },
   {
    "id": "test:cli-surface",
@@ -7682,7 +7756,7 @@
     "scripts/lib/host-role.mjs",
     "src/shared/ci-rigs.test.ts"
    ],
-   "group": 15
+   "group": 10
   },
   {
    "id": "test:cli-grammar-hostd",
@@ -7707,7 +7781,7 @@
     "src/main/store.ts",
     "src/shared/inbox-blocks.ts"
    ],
-   "group": 7
+   "group": 11
   },
   {
    "id": "test:run-status-hostd",
@@ -7781,6 +7855,7 @@
     "scripts/e2e-composed-night.mjs",
     "scripts/e2e-contained-rig.sh",
     "scripts/host-role/standin-hostd.ts",
+    "scripts/lib/fuse-wire.cjs",
     "scripts/lib/host-role.mjs",
     "scripts/lib/rig-runtime.mjs",
     "scripts/pause-canary/bars.mjs",
@@ -7865,7 +7940,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 4
+   "group": 5
   },
   {
    "id": "test:inbox-redrive",
@@ -7882,7 +7957,7 @@
     "src/main/sdk-delivery.ts",
     "src/main/store.ts"
    ],
-   "group": 17
+   "group": 7
   },
   {
    "id": "test:keeper-stop-semantics",
@@ -7897,7 +7972,7 @@
     "src/main/platform/index.ts",
     "src/main/store.ts"
    ],
-   "group": 9
+   "group": 13
   },
   {
    "id": "test:keeper-facade-restart",
@@ -7912,7 +7987,7 @@
     "src/main/keeper-client.ts",
     "src/main/platform/index.ts"
    ],
-   "group": 14
+   "group": 18
   },
   {
    "id": "test:pinned-node",
@@ -7968,6 +8043,7 @@
     "scripts/agent-browser-pins.json",
     "scripts/e2e-pinned-node-pack.mjs",
     "scripts/e2e-pinned-node.mjs",
+    "scripts/lib/fuse-wire.cjs",
     "scripts/pinned-node/lib.cjs",
     "scripts/pinned-node/pack-check.cjs",
     "scripts/pinned-node/pins.json",
@@ -8107,7 +8183,7 @@
     "scripts/session-budget/scratch-guard.mjs",
     "src/shared/memory-scope.ts"
    ],
-   "group": 14
+   "group": 5
   },
   {
    "id": "test:memory-cap-mutants",
@@ -8282,7 +8358,7 @@
     "src/shared/memory-scope.test.ts",
     "src/shared/scope-net.test.ts"
    ],
-   "group": 10
+   "group": 7
   },
   {
    "id": "test:pause-containers",
@@ -8307,7 +8383,7 @@
     "src/main/platform/index.ts",
     "src/shared/bus-switches.ts"
    ],
-   "group": 18
+   "group": 19
   },
   {
    "id": "test:hook-cost",
@@ -8325,7 +8401,7 @@
     "src/main/store.ts",
     "src/main/workspaces.ts"
    ],
-   "group": 19
+   "group": 17
   },
   {
    "id": "test:tool-lines",
@@ -8349,7 +8425,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 16
+   "group": 3
   },
   {
    "id": "test:bloc-html-chrome",
@@ -8375,7 +8451,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 13
+   "group": 14
   },
   {
    "id": "test:bloc-html-chrome-2",
@@ -8401,7 +8477,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 11
+   "group": 12
   },
   {
    "id": "test:bloc-html-chrome-3",
@@ -8427,7 +8503,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 15
+   "group": 16
   },
   {
    "id": "test:bloc-budget",
@@ -8454,7 +8530,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 6
+   "group": 7
   },
   {
    "id": "test:bloc-budget-2",
@@ -8481,7 +8557,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 12
+   "group": 13
   },
   {
    "id": "test:bloc-html",
@@ -8508,7 +8584,7 @@
     "!src/main/verified-fanout-*.ts"
    ],
    "timeoutMin": 17,
-   "group": 10
+   "group": 11
   },
   {
    "id": "test:agent-view-removal",
@@ -8538,7 +8614,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 5
+   "group": 6
   },
   {
    "id": "test:sidebar-orca",
@@ -8567,7 +8643,7 @@
     "!src/main/verified-fanout-*.ts"
    ],
    "timeoutMin": 10,
-   "group": 18
+   "group": 13
   },
   {
    "id": "test:fixtures",
@@ -8587,7 +8663,7 @@
     "src/shared/context-breakdown.ts",
     "src/shared/context-usage.ts"
    ],
-   "group": 2
+   "group": 14
   },
   {
    "id": "test:command-output-mutants",
@@ -8618,7 +8694,7 @@
     "src/shared/builtin-command-output.test.ts"
    ],
    "parallel": true,
-   "group": 37
+   "group": 21
   },
   {
    "id": "test:command-output-e2e",
@@ -8660,6 +8736,7 @@
     "@bundle:cli",
     "scripts/disk-guard.cjs",
     "scripts/e2e-contained-rig.sh",
+    "scripts/electron-behaviour/main.cjs",
     "scripts/verify-cli-pipe-flush.mjs",
     "scripts/verify-verify-landed-exit.mjs"
    ]
@@ -8685,7 +8762,7 @@
     "src/main/store.ts",
     "src/shared/bus-wake.ts"
    ],
-   "group": 3
+   "group": 17
   },
   {
    "id": "test:bus-contention",
@@ -8696,7 +8773,7 @@
     "scripts/verify-bus-contention.mjs",
     "src/main/bus.ts"
    ],
-   "group": 18
+   "group": 3
   },
   {
    "id": "test:bus-status",
@@ -8707,7 +8784,7 @@
     "@bundle:cli",
     "scripts/verify-bus-status-cli.mjs"
    ],
-   "group": 4
+   "group": 2
   },
   {
    "id": "test:bus-notice",
@@ -8819,7 +8896,6 @@
     "src/main/hostd-handshake-wiring.ts",
     "src/main/hostd-reverse-call.ts",
     "src/main/hostd-reverse-wiring.ts",
-    "src/main/hostd-unit.ts",
     "src/main/human-wait-sources.ts",
     "src/main/human-waits.ts",
     "src/main/idle-clock.ts",
@@ -8909,7 +8985,6 @@
     "src/main/slack-reply-host.ts",
     "src/main/slack-routes.ts",
     "src/main/spawn-dispatch.ts",
-    "src/main/spawn-profile-gate.ts",
     "src/main/store.ts",
     "src/main/subagent-model-sentinel.ts",
     "src/main/sway-ipc.ts",
@@ -8991,7 +9066,6 @@
     "src/shared/cdp-capture.ts",
     "src/shared/cdp-loopback-guard.ts",
     "src/shared/cdp-proxy-core.ts",
-    "src/shared/cdp-reset.ts",
     "src/shared/cdp-session-pending.ts",
     "src/shared/cdp-tab-diff.ts",
     "src/shared/child-env.ts",
@@ -9150,6 +9224,7 @@
     "src/shared/notify-scope.ts",
     "src/shared/open-tools.ts",
     "src/shared/opening-task.ts",
+    "src/shared/ozone-platform.ts",
     "src/shared/password-store.ts",
     "src/shared/pause-auto.ts",
     "src/shared/pause-consigne.ts",
@@ -9239,7 +9314,7 @@
     "src/shared/workspace-ref.ts",
     "src/shared/worktree-sizes.ts"
    ],
-   "group": 13
+   "group": 20
   },
   {
    "id": "test:reparent-notice",
@@ -9351,7 +9426,6 @@
     "src/main/hostd-handshake-wiring.ts",
     "src/main/hostd-reverse-call.ts",
     "src/main/hostd-reverse-wiring.ts",
-    "src/main/hostd-unit.ts",
     "src/main/human-wait-sources.ts",
     "src/main/human-waits.ts",
     "src/main/idle-clock.ts",
@@ -9441,7 +9515,6 @@
     "src/main/slack-reply-host.ts",
     "src/main/slack-routes.ts",
     "src/main/spawn-dispatch.ts",
-    "src/main/spawn-profile-gate.ts",
     "src/main/store.ts",
     "src/main/subagent-model-sentinel.ts",
     "src/main/sway-ipc.ts",
@@ -9523,7 +9596,6 @@
     "src/shared/cdp-capture.ts",
     "src/shared/cdp-loopback-guard.ts",
     "src/shared/cdp-proxy-core.ts",
-    "src/shared/cdp-reset.ts",
     "src/shared/cdp-session-pending.ts",
     "src/shared/cdp-tab-diff.ts",
     "src/shared/child-env.ts",
@@ -9682,6 +9754,7 @@
     "src/shared/notify-scope.ts",
     "src/shared/open-tools.ts",
     "src/shared/opening-task.ts",
+    "src/shared/ozone-platform.ts",
     "src/shared/password-store.ts",
     "src/shared/pause-auto.ts",
     "src/shared/pause-consigne.ts",
@@ -9771,7 +9844,7 @@
     "src/shared/workspace-ref.ts",
     "src/shared/worktree-sizes.ts"
    ],
-   "group": 19
+   "group": 15
   },
   {
    "id": "test:session-key-keeper",
@@ -9786,7 +9859,7 @@
     "src/main/platform/index.ts",
     "src/main/session-identity.ts"
    ],
-   "group": 11
+   "group": 17
   },
   {
    "id": "test:native-manifest",
@@ -9799,6 +9872,7 @@
     "@bundle:keeper",
     "scripts/after-pack-check.cjs",
     "scripts/agent-browser-pins.json",
+    "scripts/lib/fuse-wire.cjs",
     "scripts/pinned-node/lib.cjs",
     "scripts/pinned-node/pack-check.cjs",
     "scripts/pinned-node/pins.json",
@@ -9810,7 +9884,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 2
+   "group": 14
   },
   {
    "id": "test:rig-selftest",
@@ -9828,7 +9902,7 @@
     "scripts/run-rig-selftest.sh",
     "scripts/touched-tests-guard.mjs"
    ],
-   "group": 6
+   "group": 2
   },
   {
    "id": "test:fork-control",
@@ -9853,6 +9927,7 @@
     "scripts/disk-guard.cjs",
     "scripts/e2e-contained-rig-selftest.sh",
     "scripts/e2e-contained-rig.sh",
+    "scripts/electron-behaviour/main.cjs",
     "scripts/full-suite-guard.mjs",
     "scripts/hermetic-test.mjs",
     "scripts/run-gates.sh",
@@ -9937,7 +10012,7 @@
     "!src/main/verified-fanout-*.ts"
    ],
    "timeoutMin": 17,
-   "group": 9
+   "group": 10
   },
   {
    "id": "scripts/e2e-attach-any-agent.sh",
@@ -9963,7 +10038,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 9
+   "group": 20
   },
   {
    "id": "scripts/e2e-reopen-last-workspace.sh",
@@ -9989,7 +10064,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 4
+   "group": 15
   },
   {
    "id": "scripts/e2e-boot-heal-bound.mjs",
@@ -10009,7 +10084,7 @@
     "src/shared/ci-rigs.ts",
     "src/shared/session-wedge.ts"
    ],
-   "group": 3
+   "group": 19
   },
   {
    "id": "scripts/e2e-browser-cli-mutants.sh",
@@ -10108,7 +10183,7 @@
     "!src/main/verified-fanout-*.ts"
    ],
    "timeoutMin": 10,
-   "group": 20
+   "group": 18
   },
   {
    "id": "scripts/e2e-browser-cli.sh",
@@ -10142,7 +10217,7 @@
     "!src/main/verified-fanout-*.ts"
    ],
    "timeoutMin": 10,
-   "group": 12
+   "group": 10
   },
   {
    "id": "scripts/e2e-browser-signin.sh",
@@ -10173,7 +10248,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 20
+   "group": 19
   },
   {
    "id": "scripts/e2e-browser-daemon.sh",
@@ -10205,7 +10280,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 19
+   "group": 20
   },
   {
    "id": "scripts/e2e-browser-design-proxy-mutants.sh",
@@ -10273,7 +10348,7 @@
     "!src/main/verified-fanout-*.ts"
    ],
    "timeoutMin": 10,
-   "group": 14
+   "group": 11
   },
   {
    "id": "scripts/e2e-browser-design-source.sh",
@@ -10308,7 +10383,7 @@
     "!src/main/verified-fanout-*.ts"
    ],
    "timeoutMin": 10,
-   "group": 9
+   "group": 7
   },
   {
    "id": "scripts/e2e-browser-hidden-drive.sh",
@@ -10381,7 +10456,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 8
+   "group": 9
   },
   {
    "id": "scripts/e2e-browser-profiles.sh",
@@ -10415,7 +10490,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 7
+   "group": 8
   },
   {
    "id": "scripts/e2e-browser-tab-memory.sh",
@@ -10447,7 +10522,7 @@
     "!src/main/verified-fanout-*.ts"
    ],
    "timeoutMin": 10,
-   "group": 11
+   "group": 9
   },
   {
    "id": "scripts/e2e-browser-tabs-registry.sh",
@@ -10476,7 +10551,7 @@
     "!src/main/verified-fanout-*.ts"
    ],
    "timeoutMin": 10,
-   "group": 8
+   "group": 16
   },
   {
    "id": "scripts/e2e-browser-tabs.sh",
@@ -10509,7 +10584,7 @@
     "!src/main/verified-fanout-*.ts"
    ],
    "timeoutMin": 10,
-   "group": 17
+   "group": 11
   },
   {
    "id": "scripts/e2e-browser-whole-flow.sh",
@@ -10544,7 +10619,7 @@
     "!src/main/verified-fanout-*.ts"
    ],
    "timeoutMin": 10,
-   "group": 12
+   "group": 18
   },
   {
    "id": "scripts/e2e-bus-page-header.sh",
@@ -10582,7 +10657,7 @@
     "src/main/docker-api.ts",
     "src/main/resource-monitor.ts"
    ],
-   "group": 3
+   "group": 16
   },
   {
    "id": "scripts/e2e-cookie-fuse.sh",
@@ -10634,7 +10709,7 @@
     "src/main/workspaces.ts",
     "src/shared/ci-rigs.ts"
    ],
-   "group": 6
+   "group": 16
   },
   {
    "id": "scripts/e2e-former-branch-drive.sh",
@@ -10677,7 +10752,7 @@
     "src/main/workspaces.ts",
     "src/shared/ci-rigs.ts"
    ],
-   "group": 17
+   "group": 18
   },
   {
    "id": "scripts/e2e-hibernate-wake.sh",
@@ -10710,7 +10785,7 @@
     "src/shared/hibernation.ts",
     "src/shared/inbox-blocks.ts"
    ],
-   "group": 16
+   "group": 15
   },
   {
    "id": "scripts/e2e-inherit-empty-boot.sh",
@@ -10753,7 +10828,7 @@
     "src/main/platform/index.ts",
     "src/main/store.ts"
    ],
-   "group": 14
+   "group": 19
   },
   {
    "id": "scripts/e2e-keeper-lifecycle.mjs",
@@ -10853,7 +10928,7 @@
     "src/shared/bus-switches.ts",
     "src/shared/pause-memory.ts"
    ],
-   "group": 14
+   "group": 15
   },
   {
    "id": "scripts/e2e-memory-guard-modal.mjs",
@@ -10916,7 +10991,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 13
+   "group": 8
   },
   {
    "id": "scripts/e2e-opening-task.mjs",
@@ -10940,7 +11015,7 @@
     "src/shared/ci-rigs.ts",
     "src/shared/opening-task.ts"
    ],
-   "group": 19
+   "group": 17
   },
   {
    "id": "scripts/e2e-packaged-run-proof.sh",
@@ -10999,7 +11074,6 @@
     "src/shared/boucle-timing.ts",
     "src/shared/boucle-wait.ts",
     "src/shared/browser-chip.ts",
-    "src/shared/browser-popup-window.ts",
     "src/shared/browser-profile.ts",
     "src/shared/browser-tab-memory.ts",
     "src/shared/browser-tab-policy.ts",
@@ -11160,7 +11234,7 @@
     "src/shared/bus-switches.ts",
     "src/shared/ci-rigs.ts"
    ],
-   "group": 15
+   "group": 14
   },
   {
    "id": "scripts/e2e-pause-gates.mjs",
@@ -11190,7 +11264,7 @@
     "src/shared/ci-rigs.ts",
     "src/shared/session-wedge.ts"
    ],
-   "group": 14
+   "group": 13
   },
   {
    "id": "scripts/e2e-r1-repro.mjs",
@@ -11220,7 +11294,7 @@
     "src/main/store.ts",
     "src/shared/ci-rigs.ts"
    ],
-   "group": 3
+   "group": 9
   },
   {
    "id": "scripts/e2e-rename-authority.sh",
@@ -11279,7 +11353,7 @@
     "src/shared/human-gates.ts",
     "src/shared/inbox-blocks.ts"
    ],
-   "group": 10
+   "group": 8
   },
   {
    "id": "scripts/e2e-rss-page-size.mjs",
@@ -11299,7 +11373,7 @@
     "src/main/resource-monitor.ts",
     "src/main/resources.ts"
    ],
-   "group": 13
+   "group": 19
   },
   {
    "id": "scripts/e2e-session-wedge.sh",
@@ -11360,7 +11434,7 @@
     "src/main/workspaces.ts",
     "src/shared/ci-rigs.ts"
    ],
-   "group": 13
+   "group": 5
   },
   {
    "id": "scripts/e2e-spawn-name.sh",
@@ -11388,7 +11462,7 @@
     "!src/main/verified-fanout-*.ts"
    ],
    "timeoutMin": 10,
-   "group": 13
+   "group": 20
   },
   {
    "id": "scripts/e2e-spawn-profile.sh",
@@ -11419,7 +11493,7 @@
     "!src/main/verified-fanout-*.ts"
    ],
    "timeoutMin": 12,
-   "group": 16
+   "group": 17
   },
   {
    "id": "scripts/e2e-spawn-prompt-duplication.mjs",
@@ -11438,7 +11512,7 @@
     "src/shared/ci-rigs.ts",
     "src/shared/pending-prompts.ts"
    ],
-   "group": 4
+   "group": 5
   },
   {
    "id": "scripts/e2e-stop-before-move.mjs",
@@ -11460,7 +11534,7 @@
     "src/main/workspaces.ts",
     "src/shared/ci-rigs.ts"
    ],
-   "group": 6
+   "group": 16
   },
   {
    "id": "scripts/e2e-usage-resume-rig.sh",
@@ -11498,7 +11572,7 @@
     "src/shared/verified-fanout-files.ts",
     "src/shared/verified-fanout-skill.ts"
    ],
-   "group": 12
+   "group": 8
   },
   {
    "id": "scripts/e2e-browser-agent-tabs.sh",
@@ -11536,7 +11610,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 19
+   "group": 18
   },
   {
    "id": "scripts/e2e-browser-popups-mutants.mjs",
@@ -11686,7 +11760,7 @@
     "scripts/run-rig-selftest.sh",
     "scripts/touched-tests-guard.mjs"
    ],
-   "group": 31
+   "group": 37
   },
   {
    "id": "scripts/e2e-memory-banner.sh",
@@ -11805,7 +11879,7 @@
     "src/main/workspaces.ts",
     "src/shared/ci-rigs.ts"
    ],
-   "group": 17
+   "group": 10
   },
   {
    "id": "scripts/e2e-usage-resume-chain.mjs",
@@ -11892,7 +11966,7 @@
     "src/shared/fanout-report.test.ts"
    ],
    "parallel": true,
-   "group": 36
+   "group": 22
   },
   {
    "id": "scripts/e2e-live-ports-scratch.mjs",
@@ -11964,7 +12038,7 @@
     "src/shared/home-scratch.ts",
     "scripts/role-guard/**"
    ],
-   "group": 26
+   "group": 8
   },
   {
    "id": "test:artifact-env-mutants",
@@ -11981,7 +12055,7 @@
     "src/shared/artifact-env.test.ts"
    ],
    "parallel": true,
-   "group": 27
+   "group": 26
   },
   {
    "id": "test:hostd-focus-mutants",
@@ -12008,7 +12082,7 @@
     "src/main/hostd-focus.test.ts"
    ],
    "parallel": true,
-   "group": 1
+   "group": 3
   },
   {
    "id": "test:accounts-admin",
@@ -12024,7 +12098,7 @@
     "src/main/secrets.ts",
     "src/main/store.ts"
    ],
-   "group": 20
+   "group": 4
   },
   {
    "id": "test:accounts-admin-mutants",
@@ -12073,7 +12147,7 @@
     "src/main/secrets.ts",
     "src/main/store.ts"
    ],
-   "group": 5
+   "group": 14
   },
   {
    "id": "test:cli-settings-mutants",
@@ -12100,7 +12174,7 @@
     "src/shared/cli-secret-args.ts",
     "src/shared/cli-settings-keys.ts"
    ],
-   "group": 34
+   "group": 14
   },
   {
    "id": "test:usage-gateway-mutants",
@@ -12127,7 +12201,7 @@
     "src/shared/usage-gateway.test.ts"
    ],
    "parallel": true,
-   "group": 19
+   "group": 25
   },
   {
    "id": "test:fanout-contract-intent-mutants",
@@ -12246,7 +12320,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 18
+   "group": 2
   },
   {
    "id": "test:fanout-delivery-mutants",
@@ -12545,7 +12619,7 @@
     "src/shared/hook-body-cap.test.ts"
    ],
    "parallel": true,
-   "group": 35
+   "group": 36
   },
   {
    "id": "test:fanout-empty-carrier-mutants",
@@ -12769,7 +12843,7 @@
     "src/shared/fanout-loop-reread.test.ts"
    ],
    "parallel": true,
-   "group": 18
+   "group": 15
   },
   {
    "id": "test:fanout-ci-missing-mutants",
@@ -12885,6 +12959,7 @@
     "src/shared/memory-scope.ts",
     "src/shared/memory-size.ts",
     "src/shared/model-defaults.ts",
+    "src/shared/ozone-platform.ts",
     "src/shared/pause-consigne.ts",
     "src/shared/pause-containers.ts",
     "src/shared/pause-lifecycle.ts",
@@ -13011,7 +13086,7 @@
     "src/shared/fanout-loop-conflicting.test.ts"
    ],
    "parallel": true,
-   "group": 13
+   "group": 34
   },
   {
    "id": "test:fanout-nomination-mutants",
@@ -13117,7 +13192,7 @@
     "src/shared/fanout-loop-nomination.test.ts"
    ],
    "parallel": true,
-   "group": 8
+   "group": 24
   },
   {
    "id": "test:fanout-deferred-mutants",
@@ -13240,7 +13315,7 @@
     "src/shared/boucle-phase.test.ts",
     "src/shared/fanout-loop-deferred.test.ts"
    ],
-   "group": 7
+   "group": 23
   },
   {
    "id": "test:fanout-approval-carry-mutants",
@@ -13354,7 +13429,7 @@
     "src/shared/fanout-own-patch.test.ts"
    ],
    "parallel": true,
-   "group": 34
+   "group": 17
   },
   {
    "id": "test:conge-mutants",
@@ -13394,7 +13469,7 @@
     "src/main/conge.test.ts",
     "src/shared/conge.test.ts"
    ],
-   "group": 15
+   "group": 33
   },
   {
    "id": "test:fanout-run-end-mutants",
@@ -13661,7 +13736,7 @@
     "src/shared/fanout-close-prs.test.ts"
    ],
    "parallel": true,
-   "group": 17
+   "group": 27
   },
   {
    "id": "test:workspace-cleanup-mutants",
@@ -13699,7 +13774,7 @@
     "src/shared/workspace-cleanup.ts",
     "tsconfig.json"
    ],
-   "group": 16
+   "group": 2
   },
   {
    "id": "test:fanout-end-notice-mutants",
@@ -13829,6 +13904,7 @@
     "src/shared/memory-scope.ts",
     "src/shared/memory-size.ts",
     "src/shared/model-defaults.ts",
+    "src/shared/ozone-platform.ts",
     "src/shared/pause-consigne.ts",
     "src/shared/pause-containers.ts",
     "src/shared/pause-lifecycle.ts",
@@ -13844,7 +13920,7 @@
     "src/shared/fanout-end-notice.test.ts",
     "src/shared/fanout-run-skill.test.ts"
    ],
-   "group": 6
+   "group": 11
   },
   {
    "id": "test:conge-auto-mutants",
@@ -13888,7 +13964,7 @@
     "src/main/conge.test.ts",
     "src/shared/conge-auto.test.ts"
    ],
-   "group": 25
+   "group": 7
   },
   {
    "id": "test:fanout-criteria-tests-mutants",
@@ -14004,6 +14080,7 @@
     "src/shared/memory-scope.ts",
     "src/shared/memory-size.ts",
     "src/shared/model-defaults.ts",
+    "src/shared/ozone-platform.ts",
     "src/shared/pause-consigne.ts",
     "src/shared/pause-containers.ts",
     "src/shared/pause-lifecycle.ts",
@@ -14251,7 +14328,7 @@
     "src/shared/fanout-ci-first.test.ts"
    ],
    "parallel": true,
-   "group": 23
+   "group": 30
   },
   {
    "id": "test:fanout-ci-read-mutants",
@@ -14371,6 +14448,7 @@
     "src/shared/memory-scope.ts",
     "src/shared/memory-size.ts",
     "src/shared/model-defaults.ts",
+    "src/shared/ozone-platform.ts",
     "src/shared/pause-consigne.ts",
     "src/shared/pause-containers.ts",
     "src/shared/pause-lifecycle.ts",
@@ -14507,6 +14585,7 @@
     "src/shared/memory-scope.ts",
     "src/shared/memory-size.ts",
     "src/shared/model-defaults.ts",
+    "src/shared/ozone-platform.ts",
     "src/shared/pause-consigne.ts",
     "src/shared/pause-containers.ts",
     "src/shared/pause-lifecycle.ts",
@@ -14643,6 +14722,7 @@
     "src/shared/memory-scope.ts",
     "src/shared/memory-size.ts",
     "src/shared/model-defaults.ts",
+    "src/shared/ozone-platform.ts",
     "src/shared/pause-consigne.ts",
     "src/shared/pause-containers.ts",
     "src/shared/pause-lifecycle.ts",
@@ -14779,6 +14859,7 @@
     "src/shared/memory-scope.ts",
     "src/shared/memory-size.ts",
     "src/shared/model-defaults.ts",
+    "src/shared/ozone-platform.ts",
     "src/shared/pause-consigne.ts",
     "src/shared/pause-containers.ts",
     "src/shared/pause-lifecycle.ts",
@@ -14915,6 +14996,7 @@
     "src/shared/memory-scope.ts",
     "src/shared/memory-size.ts",
     "src/shared/model-defaults.ts",
+    "src/shared/ozone-platform.ts",
     "src/shared/pause-consigne.ts",
     "src/shared/pause-containers.ts",
     "src/shared/pause-lifecycle.ts",
@@ -15051,6 +15133,7 @@
     "src/shared/memory-scope.ts",
     "src/shared/memory-size.ts",
     "src/shared/model-defaults.ts",
+    "src/shared/ozone-platform.ts",
     "src/shared/pause-consigne.ts",
     "src/shared/pause-containers.ts",
     "src/shared/pause-lifecycle.ts",
@@ -15266,7 +15349,7 @@
     "src/shared/turn-error-retry.test.ts"
    ],
    "parallel": true,
-   "group": 12
+   "group": 4
   },
   {
    "id": "test:fanout-ladder-mutants",
@@ -15382,7 +15465,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 32
+   "group": 35
   },
   {
    "id": "test:fanout-ladder-mutants-2",
@@ -15497,7 +15580,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 5
+   "group": 12
   },
   {
    "id": "test:fanout-ladder-mutants-3",
@@ -15612,7 +15695,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 4
+   "group": 3
   },
   {
    "id": "test:fanout-ladder-mutants-4",
@@ -15727,7 +15810,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 13
+   "group": 11
   },
   {
    "id": "test:fanout-ladder-mutants-5",
@@ -15842,7 +15925,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 36
+   "group": 34
   },
   {
    "id": "test:fanout-ladder-mutants-6",
@@ -16187,7 +16270,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 20
+   "group": 1
   },
   {
    "id": "test:fanout-audit-mutants",
@@ -16308,7 +16391,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 6
+   "group": 25
   },
   {
    "id": "test:fanout-audit-mutants-2",
@@ -16429,7 +16512,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 6
+   "group": 7
   },
   {
    "id": "test:fanout-audit-mutants-3",
@@ -16670,7 +16753,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 19
+   "group": 5
   },
   {
    "id": "test:fanout-audit-mutants-5",
@@ -16790,7 +16873,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 20
+   "group": 1
   },
   {
    "id": "test:fanout-audit-mutants-6",
@@ -16910,7 +16993,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 1
+   "group": 19
   },
   {
    "id": "test:fanout-audit-mutants-7",
@@ -17030,7 +17113,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 3
+   "group": 6
   },
   {
    "id": "test:fanout-audit-mutants-8",
@@ -17150,7 +17233,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 8
+   "group": 18
   },
   {
    "id": "test:fanout-audit-mutants-9",
@@ -17270,7 +17353,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 11
+   "group": 16
   },
   {
    "id": "test:fanout-audit-mutants-10",
@@ -17390,7 +17473,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 14
+   "group": 17
   },
   {
    "id": "test:fanout-journal-mutants",
@@ -17768,7 +17851,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 16
+   "group": 20
   },
   {
    "id": "test:fanout-journal-mutants-4",
@@ -17894,7 +17977,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 12
+   "group": 10
   },
   {
    "id": "test:fanout-journal-mutants-5",
@@ -18019,7 +18102,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 8
+   "group": 15
   },
   {
    "id": "test:fanout-journal-mutants-6",
@@ -18144,7 +18227,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 9
+   "group": 13
   },
   {
    "id": "test:fanout-journal-mutants-7",
@@ -18269,7 +18352,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 12
+   "group": 26
   },
   {
    "id": "test:fanout-journal-mutants-8",
@@ -18519,7 +18602,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 7
+   "group": 8
   },
   {
    "id": "test:fanout-journal-mutants-10",
@@ -18644,7 +18727,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 9
+   "group": 13
   },
   {
    "id": "test:fanout-journal-mutants-11",
@@ -18769,7 +18852,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 5
+   "group": 12
   },
   {
    "id": "test:fanout-journal-mutants-12",
@@ -18894,7 +18977,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 2
+   "group": 32
   },
   {
    "id": "test:fanout-run-mutants-9",
@@ -18927,7 +19010,7 @@
    ],
    "parallel": true,
    "slots": 2,
-   "group": 15
+   "group": 4
   },
   {
    "id": "test:fanout-run-mutants-10",
@@ -18960,7 +19043,7 @@
    ],
    "parallel": true,
    "slots": 2,
-   "group": 11
+   "group": 16
   },
   {
    "id": "test:fanout-run-mutants-11",
@@ -18993,7 +19076,7 @@
    ],
    "parallel": true,
    "slots": 2,
-   "group": 2
+   "group": 14
   },
   {
    "id": "test:fanout-run-mutants-12",
@@ -19026,7 +19109,7 @@
    ],
    "parallel": true,
    "slots": 2,
-   "group": 18
+   "group": 2
   },
   {
    "id": "test:fanout-run-mutants-13",
@@ -19092,7 +19175,7 @@
    ],
    "parallel": true,
    "slots": 2,
-   "group": 17
+   "group": 11
   },
   {
    "id": "test:fanout-run-mutants-15",
@@ -19125,7 +19208,7 @@
    ],
    "parallel": true,
    "slots": 2,
-   "group": 17
+   "group": 5
   },
   {
    "id": "test:fanout-run-mutants-16",
@@ -19209,7 +19292,7 @@
     "!**/*.test.mjs",
     "src/shared/session-budget.test.ts"
    ],
-   "group": 4
+   "group": 15
   },
   {
    "id": "test:slack-context-mutants",
@@ -19276,7 +19359,7 @@
     "src/shared/slack-thread-prompt.test.ts",
     "src/slack-bot/slack-thread-context.test.ts"
    ],
-   "group": 4
+   "group": 29
   },
   {
    "id": "test:browser-forward-mutants",
@@ -19302,7 +19385,6 @@
     "src/shared/accounts.ts",
     "src/shared/browser-agent-tabs.ts",
     "src/shared/browser-chip.ts",
-    "src/shared/browser-popup-window.ts",
     "src/shared/browser-tab-memory.ts",
     "src/shared/browser-tab-policy.ts",
     "src/shared/container-accounting.ts",
@@ -19331,7 +19413,7 @@
     "src/shared/window-usage.ts",
     "src/main/browser-forward.test.ts"
    ],
-   "group": 24
+   "group": 20
   },
   {
    "id": "test:old-names-removed-mutants",
@@ -19478,7 +19560,7 @@
     "src/shared/verified-fanout-skill-guard.test.ts",
     "src/**"
    ],
-   "group": 33
+   "group": 31
   },
   {
    "id": "test:slack-bot",
@@ -19584,7 +19666,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 11
+   "group": 12
   },
   {
    "id": "test:slack-bot-mutants",
@@ -20342,7 +20424,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 16
+   "group": 20
   },
   {
    "id": "test:fanout-contract-intent-mutants-3",
@@ -20460,7 +20542,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 14
+   "group": 17
   },
   {
    "id": "test:fanout-contract-intent-mutants-4",
@@ -20620,7 +20702,7 @@
     "src/shared/home-scratch.ts",
     "scripts/role-guard/**"
    ],
-   "group": 1
+   "group": 15
   },
   {
    "id": "test:role-guard-matrix-vf2-4",
@@ -20641,7 +20723,7 @@
     "src/shared/home-scratch.ts",
     "scripts/role-guard/**"
    ],
-   "group": 4
+   "group": 3
   },
   {
    "id": "test:fanout-wake-mutants",
@@ -20758,7 +20840,7 @@
     "src/shared/fanout-loop-wake.test.ts"
    ],
    "parallel": true,
-   "group": 37
+   "group": 4
   },
   {
    "id": "test:hostd",
@@ -20778,6 +20860,7 @@
     "scripts/e2e-contained-rig.sh",
     "scripts/hostd-rig/mutants.mjs",
     "scripts/hostd-rig/run.mjs",
+    "scripts/lib/fuse-wire.cjs",
     "scripts/lib/host-role.mjs",
     "scripts/lib/rig-runtime.mjs",
     "scripts/pause-canary/bars.mjs",
@@ -20795,7 +20878,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 2
+   "group": 3
   },
   {
    "id": "test:sidecars-hostd",
@@ -20813,6 +20896,7 @@
     "scripts/agent-browser-pins.json",
     "scripts/disk-guard.cjs",
     "scripts/e2e-contained-rig.sh",
+    "scripts/lib/fuse-wire.cjs",
     "scripts/lib/host-role.mjs",
     "scripts/lib/rig-runtime.mjs",
     "scripts/pause-canary/bars.mjs",
@@ -20831,7 +20915,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 3
+   "group": 4
   },
   {
    "id": "test:cli-answer",
@@ -20876,7 +20960,7 @@
     "!**/*.test.mjs",
     "src/shared/session-budget.test.ts"
    ],
-   "group": 12
+   "group": 8
   },
   {
    "id": "test:no-client",
@@ -20927,7 +21011,7 @@
     "!**/*.test.mjs",
     "src/shared/session-budget.test.ts"
    ],
-   "group": 9
+   "group": 7
   },
   {
    "id": "test:cli-answer-mutants",
@@ -20973,7 +21057,7 @@
     "!**/*.test.mjs",
     "src/shared/session-budget.test.ts"
    ],
-   "group": 22
+   "group": 36
   },
   {
    "id": "test:no-client-mutants",
@@ -21054,7 +21138,7 @@
    "pathsExtra": [
     "scripts/cli-grammar-mutants.mjs"
    ],
-   "group": 19
+   "group": 5
   },
   {
    "id": "test:cli-agent",
@@ -21072,7 +21156,7 @@
     "src/main/session-identity-host.ts",
     "src/main/store.ts"
    ],
-   "group": 17
+   "group": 14
   },
   {
    "id": "test:cli-no-gpu",

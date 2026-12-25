@@ -1,5 +1,5 @@
 // #1159: bare-Electron probe of the behaviours the code relies on. One scenario per start (PROBE_SCEN), one JSON line `PROBE {…}` on stdout.
-// No product code: it measures the Electron binary that runs it. The assertions live in behaviour.rig.test.mjs.
+// No product code: it measures the Electron binary that runs it. Asserted by criterion 7 of scripts/electron-upgrade/upgrade.rig.test.mjs.
 'use strict';
 const { app, BrowserWindow, WebContentsView, View, session, safeStorage } = require('electron');
 const http = require('node:http');
@@ -133,35 +133,172 @@ const scenarios = {
     return { viewWebContents };
   },
 
-  async 'emulation-detach'() {
-    const base = await serve(page('<p>x</p>'));
+  // a hidden view unthrottled for an action, then navigated: taken out of the window and re-throttled at navigation start, as browser-panel.ts does
+  async 'nav-rethrottle'() {
+    const base = await serve(page('<script>window.__t = 0; setInterval(() => window.__t++, 50)</script><p>x</p>'));
+    const other = base.replace('127.0.0.1', 'localhost'); // a cross-site navigation gets a new renderer process
+    const ticks = async (wc) => { const a = await wc.executeJavaScript('window.__t'); await sleep(2000); return ((await wc.executeJavaScript('window.__t')) - a) / 2; };
+    const run = async (target, when) => {
+      const w = mkWin();
+      const view = new WebContentsView({ webPreferences: { backgroundThrottling: true } });
+      w.contentView.addChildView(view);
+      view.setBounds({ x: 0, y: 0, width: 800, height: 600 });
+      const wc = view.webContents;
+      await wc.loadURL(base);
+      view.setVisible(false);
+      await sleep(1500);
+      const idle = await ticks(wc);
+      wc.setBackgroundThrottling(false);
+      await sleep(300);
+      const leased = await ticks(wc);
+      wc.once('did-start-navigation', () => {
+        w.contentView.removeChildView(view);
+        wc.setBackgroundThrottling(true);
+      });
+      if (when === 'again-at-commit') wc.once('did-navigate', () => wc.setBackgroundThrottling(true));
+      await wc.loadURL(`${target}/next?${Math.random()}`);
+      await sleep(3000);
+      const after = await ticks(wc);
+      return { idle, leased, after };
+    };
+    const out = {};
+    for (const [name, target] of [['same', base], ['cross', other]]) {
+      for (const when of ['at-start', 'again-at-commit']) out[`${name}-${when}`] = Promise.all([run(target, when), run(target, when), run(target, when)]);
+    }
+    for (const k of Object.keys(out)) out[k] = await out[k];
+    return out;
+  },
+
+  // every override an agent can leave: set each one, detach(), and see which is still in force (same document, then new ones)
+  async 'detach-overrides'() {
+    let hits = 0;
+    const seen = [];
+    const base = await serve((q, res) => {
+      if (q.url.startsWith('/cached')) { hits += 1; res.setHeader('cache-control', 'max-age=600'); res.end('c'); return; }
+      seen.push(q.headers['x-probe'] ?? null);
+      res.setHeader('content-type', 'text/html');
+      if (q.url.startsWith('/csp')) res.setHeader('content-security-policy', "script-src 'none'");
+      res.end('<!doctype html><title>probe</title><script>window.__ran = true</script><p>x</p>');
+    });
     const w = mkWin();
     const view = new WebContentsView();
     w.contentView.addChildView(view);
     view.setBounds({ x: 0, y: 0, width: 800, height: 600 });
-    await view.webContents.loadURL(base);
     const wc = view.webContents;
-    const width = () => wc.executeJavaScript('window.innerWidth');
-    const before = await width();
+    await wc.loadURL(base);
+    const js = (code) => wc.executeJavaScript(code).catch((e) => { throw new Error(`${code.slice(0, 60)}: ${e.message}`); });
+    const normalUa = wc.getUserAgent();
+    const spin = () => js(`(() => { const t = performance.now(); let x = 0; for (let i = 0; i < 3e7; i++) x += i; return performance.now() - t })()`);
+    const state = async () => ({
+      width: await js('window.innerWidth'),
+      touch: await js('navigator.maxTouchPoints'),
+      dark: await js(`matchMedia('(prefers-color-scheme: dark)').matches`),
+      ua: await js(`navigator.userAgent.startsWith('ProbeUA')`),
+      geo: await js(`new Promise((r) => navigator.geolocation.getCurrentPosition((p) => r(p.coords.latitude), () => r(null), { timeout: 1500, maximumAge: 0 }))`),
+      zone: await js('Intl.DateTimeFormat().resolvedOptions().timeZone'),
+      locale: await js('new Intl.NumberFormat().resolvedOptions().locale'),
+      focus: await js('document.hasFocus()'),
+      online: await js(`fetch('/o?' + Math.random(), { cache: 'no-store' }).then(() => true, () => false)`),
+      header: await js(`fetch('/h?' + Math.random(), { cache: 'no-store' }).then(() => true, () => false)`).then(() => seen[seen.length - 1]),
+      cached: await (async () => { await js(`fetch('/cached').then((r) => r.text())`); const n = hits; await js(`fetch('/cached').then((r) => r.text())`); return hits === n; })(),
+      intercepted: await js(`Promise.race([fetch('/i?' + Math.random(), { cache: 'no-store' }).then(() => false, () => true), new Promise((r) => setTimeout(() => r(true), 1500))])`),
+    });
+    const onNewDocument = async () => {
+      await wc.loadURL(`${base}/plain?${Math.random()}`); const scripts = await js('window.__ran === true');
+      await wc.loadURL(`${base}/csp?${Math.random()}`); const cspBypassed = await js('window.__ran === true');
+      await wc.loadURL(base);
+      return { scripts, cspBypassed };
+    };
+    const snapshot = async () => ({ ...(await state()), ...(await onNewDocument()), spinMs: Math.round(await spin()) });
+    const clean = await snapshot();
     wc.debugger.attach('1.3');
-    await wc.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width: 333, height: 444, deviceScaleFactor: 1, mobile: false });
-    const emulated = await until(async () => (await width()) === 333 && 333, 3000);
+    const send = (m, p) => wc.debugger.sendCommand(m, p);
+    await send('Network.enable');
+    await send('Page.enable');
+    await send('Emulation.setDeviceMetricsOverride', { width: 333, height: 444, deviceScaleFactor: 1, mobile: false });
+    await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 3 });
+    await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
+    await send('Emulation.setUserAgentOverride', { userAgent: 'ProbeUA/1' });
+    await send('Emulation.setGeolocationOverride', { latitude: 12.5, longitude: 3, accuracy: 1 });
+    await send('Emulation.setTimezoneOverride', { timezoneId: 'Pacific/Chatham' });
+    await send('Emulation.setLocaleOverride', { locale: 'eu' });
+    await send('Emulation.setCPUThrottlingRate', { rate: 8 });
+    await send('Emulation.setFocusEmulationEnabled', { enabled: true });
+    await send('Network.setExtraHTTPHeaders', { headers: { 'x-probe': 'yes' } });
+    await send('Network.setCacheDisabled', { cacheDisabled: true });
+    await send('Page.setBypassCSP', { enabled: true });
+    await send('Fetch.enable', { patterns: [{ urlPattern: '*/i?*' }] });
+    const overridden = { ...(await state()), ...(await onNewDocument()), spinMs: Math.round(await spin()) };
+    await send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+    const offline = await js(`fetch('/o?' + Math.random(), { cache: 'no-store' }).then(() => false, () => true)`);
+    await send('Emulation.setScriptExecutionDisabled', { value: true });
+    const scriptsDisabled = await onNewDocument().then((r) => !r.scripts, () => true); // a disabled page also refuses executeJavaScript
     wc.debugger.detach();
     await sleep(500);
-    const afterDetach = await width();
-    wc.debugger.attach('1.3');
-    await wc.debugger.sendCommand('Emulation.clearDeviceMetricsOverride');
-    await sleep(500);
-    const afterClear = await width();
-    return { before, emulated, afterDetach, afterClear };
+    await wc.loadURL(base);
+    return { clean, overridden, offline, scriptsDisabled, left: await snapshot(), uaRestored: wc.getUserAgent() === normalUa };
+  },
+
+  // a view that is not composited: what settles, on a never-attached view and on one removed after it was shown
+  async uncomposited() {
+    const html = `<input id=i style="position:fixed;left:10px;top:10px;width:200px;height:30px"><div style="height:3000px;background:#c81e8a"></div>`;
+    const base = await serve(page(html));
+    const w = mkWin();
+    const bounded = (p, ms = 3000) => Promise.race([Promise.resolve(p).then((v) => ({ settled: true, v }), (e) => ({ settled: true, error: String(e.message) })), sleep(ms).then(() => ({ settled: false }))]);
+    const capture = async (wc) => { const r = await bounded(wc.capturePage()); return r.settled ? (r.v ? `${r.v.getSize().width}x${r.v.getSize().height}` : r.error) : 'hangs'; };
+    const cdp = async (wc, method, params) => { const r = await bounded(wc.debugger.sendCommand(method, params)); return r.settled ? (r.error ?? 'settles') : 'hangs'; };
+    const measure = async (view) => {
+      const wc = view.webContents;
+      wc.debugger.attach('1.3');
+      const capturePage = await capture(wc);
+      const screenshot = await cdp(wc, 'Page.captureScreenshot', {});
+      await wc.executeJavaScript('document.getElementById("i").focus()');
+      const insert = await cdp(wc, 'Input.insertText', { text: 'typed' });
+      const press = await cdp(wc, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: 20, y: 20, button: 'left', clickCount: 1 });
+      const wheel = await cdp(wc, 'Input.dispatchMouseEvent', { type: 'mouseWheel', x: 20, y: 200, deltaX: 0, deltaY: 100 });
+      const typed = await wc.executeJavaScript('document.getElementById("i").value');
+      wc.debugger.detach();
+      return { capturePage, screenshot, insert, press, wheel, typed };
+    };
+    const never = new WebContentsView();
+    await never.webContents.loadURL(base);
+    const shown = new WebContentsView();
+    w.contentView.addChildView(shown);
+    shown.setBounds({ x: 0, y: 0, width: 800, height: 600 });
+    await shown.webContents.loadURL(base);
+    await sleep(800);
+    const attached = await capture(shown.webContents);
+    w.contentView.removeChildView(shown);
+    await sleep(300);
+    return { attached, neverAttached: await measure(never), detachedAfterShown: await measure(shown) };
+  },
+
+  // a secret sealed by one Electron, opened by another (same app name, same keyring)
+  async 'ss-write'() {
+    app.setName('orchestra');
+    const backend = safeStorage.getSelectedStorageBackend?.() ?? null;
+    const sealed = safeStorage.encryptString('sealed-s3cret');
+    fs.writeFileSync(path.join(DIR, 'ss.bin'), sealed);
+    return { backend, prefix: sealed.subarray(0, 3).toString() };
+  },
+
+  async 'ss-read'() {
+    app.setName('orchestra');
+    const sealed = fs.readFileSync(path.join(DIR, 'ss.bin'));
+    const read = (f) => f().then((v) => ({ ok: v }), (e) => ({ error: e.message }));
+    return {
+      backend: safeStorage.getSelectedStorageBackend?.() ?? null,
+      sync: await read(async () => safeStorage.decryptString(sealed)),
+      async: safeStorage.decryptStringAsync ? await read(async () => (await safeStorage.decryptStringAsync(sealed))) : null,
+    };
   },
 
   async 'mv3-extension'() {
     const ext = path.join(DIR, 'ext');
     fs.mkdirSync(ext, { recursive: true });
     const base = await serve(page('<p>x</p>'));
-    fs.writeFileSync(path.join(ext, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: 'probe', version: '1', background: { service_worker: 'sw.js' }, action: { default_title: 'x' }, permissions: ['storage'], host_permissions: ['<all_urls>'], content_scripts: [{ matches: ['<all_urls>'], js: ['cs.js'], run_at: 'document_end' }] }));
-    fs.writeFileSync(path.join(ext, 'sw.js'), `chrome.runtime.onMessage.addListener((_m, _s, reply) => { reply({ sw: true, action: typeof chrome.action, onClicked: typeof chrome.action?.onClicked, tabs: typeof chrome.tabs, windows: typeof chrome.windows }); return true; });`);
+    fs.writeFileSync(path.join(ext, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: 'probe', version: '1', background: { service_worker: 'sw.js' }, action: { default_title: 'x' }, permissions: ['storage', 'offscreen', 'privacy'], host_permissions: ['<all_urls>'], content_scripts: [{ matches: ['<all_urls>'], js: ['cs.js'], run_at: 'document_end' }] }));
+    fs.writeFileSync(path.join(ext, 'sw.js'), `chrome.runtime.onMessage.addListener((_m, _s, reply) => { reply({ sw: true, action: typeof chrome.action, offscreen: typeof chrome.offscreen, privacy: typeof chrome.privacy, tabs: typeof chrome.tabs, windows: typeof chrome.windows }); return true; });`);
     fs.writeFileSync(path.join(ext, 'cs.js'), `chrome.runtime.sendMessage({}, (r) => { document.title = 'ext:' + JSON.stringify(r ?? { err: chrome.runtime.lastError?.message }); });`);
     const ses = session.fromPartition('persist:ext');
     await (ses.extensions?.loadExtension ? ses.extensions.loadExtension(ext) : ses.loadExtension(ext));
