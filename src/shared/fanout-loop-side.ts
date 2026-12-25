@@ -21,6 +21,8 @@ export interface LoopSide {
   busySince: Record<string, string>;
   /** #605-only: `rev:T:head` / `impl:T:head` → how many times a dead reviewer / implementer was replaced for that head (the cap of `LoopOptions.maxReplacements`). */
   replaced: Record<string, number>;
+  /** #1179 — ticket → why the last `fanout start` could not start its implementer (the pass line says it); rewritten by every start. */
+  startRefused?: Record<string, string>;
   /** #628 — ticket → the delivery refusal orders sent to its implementer: `head` it had, `n` orders sent for it (2 with no new head ⇒ the implementer is replaced), `at` the last order, `replacing` = released on purpose (a respawn that is no death). */
   /** #649 — dependent → how many times a CONNECT was sent again because its upstream moved (the report counts them). */
   reconnects: Record<string, number>;
