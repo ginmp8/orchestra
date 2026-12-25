@@ -110,6 +110,10 @@ export interface SlackRoutes {
   questionKey(workspaceId: string): string | undefined;
   /** #1081: a listening workspace with no fil lié asks in a new thread of the owner's direct messages (linked to it); undefined = it does not. */
   openOwnerThread(workspaceId: string, requestId: string, body: string): Promise<OwnerThread> | undefined;
+  /** #1139: would `openOwnerThread` ask the owner for this workspace (bot on, no fil lié, an open écoute)? */
+  asksOwner(workspaceId: string): boolean;
+  /** #1139: this request already has its owner thread (raised again after a restart). */
+  hasOwnerThread(workspaceId: string, requestId: string): boolean;
   /** #1081: mark a question of the owner's direct messages as answered in Orchestra. */
   markAnswered(thread: OwnerThread): void;
   /** #818: post `text` in the fil lié's thread as a plain note (no reaction, `lastReplyTs` untouched). False when the key is unknown. */
@@ -248,6 +252,13 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
     const ids = new Set(ecoutesOf().filter((e) => e.team === at.team && e.channel === at.channel && e.threadTs === at.threadTs && deps.workspaceState(e.workspaceId) === 'live').map((e) => e.workspaceId));
     return ids.size === 1 ? [...ids][0] : undefined;
   }
+
+  /** A fil lié asks there only; neither a fil lié nor an open écoute asks in Orchestra only. */
+  function asksOwner(workspaceId: string): boolean {
+    const s = deps.settings();
+    return s.enabled && !!s.slackUserId && !filLieKeysOfWorkspace(workspaceId).length && !!ecoutesOf(workspaceId).length;
+  }
+  const ownerThreadKey = (workspaceId: string, requestId: string): string | undefined => questionKeysOfWorkspace(workspaceId).find((k) => resolveFilLie(k)?.question === requestId);
 
   /** Every thread whose demandes a workspace answers: its fil liés, then (#1081) the question threads it opened. */
   const linkedKeys = (workspaceId: string): string[] => [...filLieKeysOfWorkspace(workspaceId), ...questionKeysOfWorkspace(workspaceId)];
@@ -597,13 +608,16 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
       const running = runningKey(workspaceId);
       return running && own.includes(running) ? running : undefined;
     },
+    asksOwner,
+    hasOwnerThread(workspaceId, requestId) {
+      return !!ownerThreadKey(workspaceId, requestId);
+    },
     openOwnerThread(workspaceId, requestId, body) {
       const s = deps.settings();
-      // A fil lié asks there only; neither a fil lié nor an open écoute asks in Orchestra only.
-      if (!s.enabled || !s.slackUserId || filLieKeysOfWorkspace(workspaceId).length || !ecoutesOf(workspaceId).length) return undefined;
+      if (!asksOwner(workspaceId)) return undefined;
       const text = formatSlackOwnerThread(deps.workspaceName?.(workspaceId) ?? workspaceId, body);
       // The same request raised again (after a restart) keeps its thread: an answer there still closes it.
-      const had = questionKeysOfWorkspace(workspaceId).find((k) => resolveFilLie(k)?.question === requestId);
+      const had = ownerThreadKey(workspaceId, requestId);
       const where = had ? parseFilLieKey(had) : null;
       if (had && where?.threadTs) return Promise.resolve({ key: had, channel: where.channel, ts: where.threadTs, text });
       // `user` = the owner's member id: Slack opens the bot's own direct message with them, nothing a colleague can read.

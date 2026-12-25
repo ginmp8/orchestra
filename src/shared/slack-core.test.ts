@@ -214,7 +214,7 @@ test('formatDuration', () => {
   assert.deepEqual([0, 12_400, 61_000, 3_725_000, null].map(formatDuration), ['< 1 s', '12 s', '1 min 01 s', '1 h 02', '—']);
 });
 test('settings: off by default, fail closed, a token key is never kept', () => {
-  assert.deepEqual(normalizeSlackBotSettings(undefined), { enabled: false, slackUserId: '', defaultRepo: '' });
+  assert.deepEqual(normalizeSlackBotSettings(undefined), { enabled: false, slackUserId: '', defaultRepo: '', waitDelayMin: 0, quietStart: '22:00', quietEnd: '08:00' });
   assert.equal(normalizeSlackBotSettings({ enabled: true, slackUserId: '' }).enabled, false);
   const kept = normalizeSlackBotSettings({ enabled: true, slackUserId: 'U0OWNER01', botToken: 'xoxb-1-secret' } as never);
   assert.equal(JSON.stringify(kept).includes('xoxb'), false);

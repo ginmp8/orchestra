@@ -28,6 +28,8 @@ export interface HostdFocusDeps {
   onFocusGained?: () => void;
   /** Mirror the open workspace to the host's own readers (hibernation `setActiveWorkspace`). */
   onActiveWorkspace?: (id: string | null) => void;
+  /** #1139: what is « seen » may have changed (focus, open workspace, attach, detach). Told AFTER the new state is readable. */
+  onSeenChange?: () => void;
 }
 
 export interface HostdFocus {
@@ -73,6 +75,7 @@ export function createHostdFocus(deps: HostdFocusDeps, epoch = `${process.pid}-$
       focused = false; // a client's focus + open workspace are only what IT said since it attached
       forgetActive();
       deps.push(HOSTD_FOCUS_SYNC_CHANNEL); // « say your focus + that you are listening »: a binding that outlived a reconnect answers it; a first attach binds after the ack and calls on its own
+      deps.onSeenChange?.();
       return () => self.detachClient();
     },
     clientReady() {
@@ -88,16 +91,19 @@ export function createHostdFocus(deps: HostdFocusDeps, epoch = `${process.pid}-$
       ready = false;
       focused = false;
       forgetActive(); // the next client says its own; a left client's workspace must not mute another's
+      deps.onSeenChange?.();
     },
     setFocus(next) {
       if (!attached) return; // a late call of a client that already left says nothing about anyone
       const gained = next && !focused;
       focused = next;
       if (gained) deps.onFocusGained?.(); // once per GAIN: a repeated `true` is not a new focus
+      deps.onSeenChange?.();
     },
     setActiveWorkspace(id) {
       active = id;
       deps.onActiveWorkspace?.(id);
+      deps.onSeenChange?.();
     },
     enqueueNotification(n) {
       const p = stamp(n);
@@ -126,7 +132,17 @@ const singleton = createHostdFocus({
   push: (c, ...a) => deps.push(c, ...a),
   onFocusGained: () => deps.onFocusGained?.(),
   onActiveWorkspace: (id) => deps.onActiveWorkspace?.(id),
+  onSeenChange: () => {
+    for (const listener of seenListeners) listener();
+  },
 });
+
+/** #1139: more than one host reader may follow « seen » (the wait sender is one), beside the outputs wired at boot. */
+const seenListeners = new Set<() => void>();
+export function onSeenChange(listener: () => void): () => void {
+  seenListeners.add(listener);
+  return () => void seenListeners.delete(listener);
+}
 
 /** Wire the singleton's outputs once at boot (push = `platform.broadcast`, onFocusGained = `syncAllRepos`, onActiveWorkspace = hibernation's). */
 export function configureHostdFocus(d: HostdFocusDeps): void {

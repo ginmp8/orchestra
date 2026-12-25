@@ -149,7 +149,7 @@ before(async () => {
   git('commit', '-m', 'init');
   await store.setAccounts([{ id: 'acc-demo', label: 'demo', configDir: path.join(root, 'claude-config') }]);
   await store.addRepo({ name: 'demo', path: repo, defaultBranch: 'main', accountId: 'acc-demo' });
-  await store.setSlackBotSettings({ enabled: true, slackUserId: OWNER, defaultRepo: repo });
+  await store.setSlackBotSettings({ enabled: true, slackUserId: OWNER, defaultRepo: repo, waitDelayMin: 0, quietStart: '00:00', quietEnd: '00:00' });
   await setSlackToken('bot', TOKENS.bot);
   await setSlackToken('app', TOKENS.app);
   fake.setIms([{ id: COLLEAGUE_DM, user: ALICE }, { id: DM, user: OWNER }]);

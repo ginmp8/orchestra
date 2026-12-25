@@ -31,6 +31,9 @@ import { sessionKeys } from './session-identity-host';
 import { readLastDemandeIn, recordLastDemandeIn } from './slack-last-demande';
 import { createSlackEcouteViews, type SlackEcouteViews } from './slack-ecoute-views';
 import { createSlackQuestionBridge, type SlackQuestionBridge } from './slack-question';
+import { createWaitSender, type WaitSender } from './wait-send';
+import { onSeenChange } from './hostd-focus';
+import { getActiveWorkspaceId } from './hibernation-activity';
 import { getSlackTokens, setSlackToken, slackTokensSet, type SlackTokenKind } from './secrets';
 import { slackTokenVerdict } from '../shared/host-sidecars';
 import { dispatchSpawnRequest, unarchiveWorkspace } from './workspaces';
@@ -142,8 +145,51 @@ function getQuestions(): SlackQuestionBridge {
     answerPermission: sdkAnswerPermission,
     now: Date.now,
     log: (l) => log.info(l),
+    // #1139: a listening agent's question waits for the send rule; a fil lié asks at once.
+    hold: {
+      asksOwner: (id) => getRoutes().asksOwner(id),
+      hasThread: (id, requestId) => getRoutes().hasOwnerThread(id, requestId),
+      stillParked: (id, requestId) => (sdkLiveAnswerables(id) ?? []).some((e) => e.requestId === requestId),
+      changed: () => getWaitSender().poke(),
+      gaveUp: (requestId) => waitSender?.forget(requestId),
+      now: () => waitClock(),
+    },
   });
   return questions;
+}
+
+/** #1139: the clock the send rule reads (quiet hours, delay). Test seam: a rig moves it. */
+let waitClock: () => number = Date.now;
+let waitTiming: { tickMs?: number; startupGraceMs?: number } = {};
+export function setWaitSendClockForTest(now: () => number, timing: { tickMs?: number; startupGraceMs?: number } = {}): void {
+  waitClock = now;
+  waitTiming = timing;
+}
+
+/** #1139: the ONE sender of what waits for the owner: not while seen, after the delay, outside quiet hours, oldest first. */
+let waitSender: WaitSender | null = null;
+let unfollowSeen: (() => void) | null = null;
+function getWaitSender(): WaitSender {
+  if (waitSender) return waitSender;
+  const sender = createWaitSender({
+    // The daemon's one « seen » notion (#842): the attached client has the window focused ON this workspace.
+    isSeen: (id) => platform.isFocused() && getActiveWorkspaceId() === id,
+    settings,
+    now: () => waitClock(),
+    log: (l) => log.warn(l),
+    ...waitTiming,
+  });
+  waitSender = sender;
+  sender.addSource(() => getQuestions().heldPosts());
+  unfollowSeen = onSeenChange(() => sender.poke());
+  return sender;
+}
+
+function stopWaitSender(): void {
+  unfollowSeen?.();
+  unfollowSeen = null;
+  waitSender?.stop();
+  waitSender = null;
 }
 
 function settings(): SlackBotSettings {
@@ -445,11 +491,13 @@ export function startSlackBotHost(): void {
   registerSlackEdit();
   registerSlackEcoute();
   quitting = false;
+  getWaitSender(); // dated at boot: what was already waiting then gets the app time to say what is in front of the human
   void reconcile();
 }
 
 export function stopSlackBotHost(): void {
   quitting = true;
+  stopWaitSender();
   stopChild();
   untap?.();
   untap = null;
@@ -477,6 +525,7 @@ export async function setSlackBotSettings(patch: Partial<SlackBotSettings>): Pro
   log.info(`settings changed — ${before.enabled ? 'ON' : 'OFF'}→${res.settings.enabled ? 'ON' : 'OFF'}`);
   if (before.slackUserId !== res.settings.slackUserId) stopChild(); // the process reads the owner per event, but a fresh start is the clean cut
   await reconcile();
+  waitSender?.poke(); // #1139: a new delay or new quiet hours apply to what is already held
   return { ok: true, view: await slackBotSettingsView() };
 }
 
