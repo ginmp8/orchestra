@@ -3,6 +3,7 @@ import type { Workspace } from '../../shared/types';
 import { BackgroundScriptsCount } from './BackgroundScripts';
 import { SlackEcouteMark } from './SlackEcoutes';
 import { roleLook, rowName, ticketText, type TicketGroup } from '../../shared/space-name';
+import { AgentBrowsingMark } from './AgentBrowsingMark';
 
 export function SpaceName({ w, above }: { w: Workspace; /** the ticket's name when a line above already prints it */ above?: string }) {
   const role = roleLook(w);
@@ -18,6 +19,7 @@ export function SpaceName({ w, above }: { w: Workspace; /** the ticket's name wh
 export function RowRight({ w, showTicket = true }: { w: Workspace; showTicket?: boolean }) {
   return (
     <span className="row-right">
+      <AgentBrowsingMark w={w} />
       <SlackEcouteMark wsId={w.id} />
       <BackgroundScriptsCount wsId={w.id} />
       {w.ticket && showTicket && <span className="sn-ticket">{ticketText(w.ticket)}</span>}

@@ -65,6 +65,7 @@ import type {
   Conge,
   WorkspaceAccount,
 } from './types';
+import type { AgentBrowsing } from './browser-agent-activity';
 import type { ResourceSnapshot } from './resources';
 
 /** Outcome of {@link OrchestraAPI.migrateWorkspaceAccount}. */
@@ -607,6 +608,8 @@ export interface OrchestraAPI {
   browserSetBounds: (wsId: string, bounds: BrowserBounds) => Promise<void>;
   /** Current navigation state (a freshly-mounted panel re-requests this). */
   browserState: (wsId: string) => Promise<BrowserPanelState>;
+  /** The workspaces an agent is browsing right now (#1165): the sidebar row's mark. The pull for the first paint; changes come on `onBrowserAgentBrowsing`. */
+  browserAgentBrowsing: () => Promise<AgentBrowsing[]>;
 
   // --- Browser tabs (the human's tab strip, #393) ---
   // The cap of 8 per workspace and who-closes-what live in src/shared/browser-tab-policy.ts;
@@ -882,6 +885,8 @@ export interface OrchestraAPI {
    *  agent-driven): URL, title, loading, and back/forward availability. Drives
    *  the panel's URL bar / tab / nav buttons. Keyed by workspace id. */
   onBrowserEvent: (cb: (wsId: string, state: BrowserPanelState) => void) => () => void;
+  /** The whole set of workspaces an agent is browsing, pushed whenever it changes (#1165). */
+  onBrowserAgentBrowsing: (cb: (list: AgentBrowsing[]) => void) => () => void;
   /** Fires whenever a repo's base-branch sync state changes (started a
    *  fetch, finished a fetch, ahead/behind count moved). One event per
    *  state transition, keyed by repoPath. */

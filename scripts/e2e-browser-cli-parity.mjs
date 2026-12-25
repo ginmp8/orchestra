@@ -21,13 +21,14 @@ import { fileURLToPath } from 'node:url';
 import { abLayout } from '../src/main/agent-browser-daemon.ts';
 import { privateRuntimeDir } from './lib/rig-runtime.mjs';
 import { BROWSER_SKILL, BROWSER_SKILL_EXAMPLE_HEADING, BROWSER_SKILL_NAME, shellWords } from '../src/shared/browser-skill.ts';
+import { AGENT_BROWSING_LINGER_MS } from '../src/shared/browser-agent-activity.ts';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const argv = process.argv.slice(2);
 const flag = (n, d) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : d; };
 
 // ── arms and mutants (single source of truth for --list, the .sh wrapper and the verdict) ───────────────────────────────────────
-const ARMS = ['navigate', 'load-wait', 'read-page', 'screenshot', 'click', 'type', 'form-input', 'evaluate', 'scroll', 'reveal', 'hidden-panel', 'hidden-wait', 'focus', 'table', 'skill-tabs', 'skill-profile', 'skill'];
+const ARMS = ['navigate', 'load-wait', 'read-page', 'screenshot', 'click', 'type', 'form-input', 'evaluate', 'scroll', 'panel-stays-closed', 'agent-mark', 'mark-click', 'human-pane', 'mark-fit', 'skill-no-reveal', 'hidden-panel', 'hidden-wait', 'focus', 'table', 'skill-tabs', 'skill-profile', 'skill'];
 /** Mutants patch the BUILT bundle in place. `file`: 'chunk' = the main-process chunk main.js requires, 'cli' = dist-electron/cli.js, 'renderer' = dist/assets/index-*.js.
  *  Each edit is a regex/string that must match EXACTLY once (a refactor can never leave a mutant silently inert); `arms` must go RED, every ctl/* of those arms GREEN. */
 const DROP_RE = /(\w+)\.channel\.send\((\w+),(\w+),(\w+)\)\.then\(/;
@@ -48,7 +49,6 @@ const MUTANTS = {
   'load-events-dropped': { file: 'chunk', edits: [[/emit\(([\w$]+),([\w$]+),([\w$]+),([\w$]+)\)\{if\(!\1\.closed\)try\{/, 'emit($1,$2,$3,$4){if($2==="Page.loadEventFired"||$2==="Page.frameStoppedLoading")return;if(!$1.closed)try{']], arms: ['load-wait'], why: 'the proxy never tells the client the page loaded: `open` no longer returns at the load (it times out or returns early)' },
   'tab-close-preflight-off': { file: 'cli', edits: [['if (!verdict.run) {', 'if (false) {']], arms: ['skill-tabs'], why: 'the CLI hands a forbidden `tab close` of the human\'s tab to agent-browser, which prints "closed" and forgets the tab: no browser_tab_not_owner' },
   'tab-list-unannotated': { file: 'cli', edits: [['if (tab.op === "list" && run.code === 0 && abTabs && hostTabs.length > 0) {', 'if (false) {']], arms: ['skill-tabs'], why: '`tab list` no longer says who opened each tab (the skill tells the agent to read the marks before closing)' },
-  'no-auto-open': { file: 'renderer', edits: [[/\.current\.set\((\w+),(\w+)\.next\),\2\.open&&/, '.current.set($1,$2.next),!1&&']], arms: ['reveal'], why: 'the renderer stops opening the pane when the agent navigates it: the user does not see what the agent browses' },
 };
 if (argv.includes('--list')) {
   console.log(`arms: ${ARMS.join(' ')}`);
@@ -195,7 +195,7 @@ class Cdp {
 }
 
 // ── seeding ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-const WS_NAMES = ['b399-one', 'b399-two', 'b399-three', 'b399-four']; // W3: the "never built" workspace of the reveal arm; W2 must stay NEVER-SHOWN until the hidden-panel arm
+const WS_NAMES = ['b399-one', 'b399-two', 'b399-three', 'b399-four', 'b1165-a-workspace-with-a-rather-long-name', 'b1165-bg']; // W3: "never built" until panel-stays-closed; W2 must stay NEVER-SHOWN until the hidden-panel arm; W5 (ticket + context mark) and W6 are the #1165 mark arms'
 function seedWorld(armDir) {
   const fakeHome = path.join(armDir, 'home'), ohome = path.join(armDir, 'oh'), cfg = path.join(armDir, 'claude-config'), repoDir = path.join(armDir, 'repo');
   for (const d of [fakeHome, ohome, cfg, repoDir]) fs.mkdirSync(d, { recursive: true });
@@ -209,7 +209,7 @@ function seedWorld(armDir) {
     const wt = path.join(armDir, 'wt', name);
     fs.mkdirSync(path.dirname(wt), { recursive: true });
     git(repoDir, ['worktree', 'add', '-q', '-b', `e2e/${name}`, wt], fakeHome);
-    return { id: `ws-${name}`, name, repoPath: repoDir, worktreePath: wt, branch: `e2e/${name}`, baseBranch: 'main', createdAt: Date.now() + i, status: 'idle', agent: 'claude', accountId: account.id, key: crypto.randomBytes(24).toString('hex') };
+    return { id: `ws-${name}`, name, repoPath: repoDir, worktreePath: wt, branch: `e2e/${name}`, baseBranch: 'main', createdAt: Date.now() + i, status: 'idle', agent: 'claude', accountId: account.id, key: crypto.randomBytes(24).toString('hex'), ...(i === 4 ? { ticket: '1165', contextTokens: 150000 } : {}) };
   });
   const dir = path.join(ohome, 'userData', 'orchestra'); fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'store.json'), JSON.stringify({ repos: [{ path: repoDir, name: 'b399-repo', defaultBranch: 'main', accountId: account.id }], workspaces: workspaces.map(({ key, ...w }) => w), accounts: [account], selfTuneRuns: [] }, null, 2));
@@ -277,7 +277,7 @@ process.on('SIGTERM', () => process.exit(143));
 async function main() {
   const armDir = path.join(RIG_DIR, 'world'); fs.mkdirSync(armDir, { recursive: true });
   const world = seedWorld(armDir);
-  const [W1, W2, W3, W4] = world.workspaces;
+  const [W1, W2, W3, W4, W5, W6] = world.workspaces;
   const fixture = spawn(process.execPath, [path.join(repoRoot, 'scripts/fixtures/browser-site/server.mjs'), '0'], { env: { PATH: process.env.PATH }, stdio: ['ignore', 'pipe', 'inherit'] });
   const FIX = await new Promise((res, rej) => { let b = ''; fixture.stdout.on('data', (d) => { b += d; const m = /LISTENING (\d+)/.exec(b); if (m) res(`http://127.0.0.1:${m[1]}`); }); fixture.on('exit', () => rej(new Error('fixture exited'))); setTimeout(() => rej(new Error('fixture never listened')), 8000); });
   console.log(`[rig] fixture ${FIX}`);
@@ -304,7 +304,7 @@ async function main() {
     // Assert what the DRIVER handed the app: Chromium may rewrite /proc/<pid>/environ once a bus var is present (seat 2 F2), so the process view is informational only
     clause('ctl', 'scratch-env', env.ORCHESTRA_HOME === world.ohome && env.CLAUDE_CONFIG_DIR === world.cfg && env.HOME === world.fakeHome && env.XDG_RUNTIME_DIR === XDG && !('DISPLAY' in env) && !('DBUS_SESSION_BUS_ADDRESS' in env) && env.WAYLAND_DISPLAY === RIG_WAYLAND,
       `env handed to the app: ORCHESTRA_HOME=${env.ORCHESTRA_HOME} CLAUDE_CONFIG_DIR=${env.CLAUDE_CONFIG_DIR} XDG_RUNTIME_DIR=${env.XDG_RUNTIME_DIR} (the rig's private dir) WAYLAND_DISPLAY=${env.WAYLAND_DISPLAY} DISPLAY=${'DISPLAY' in env ? env.DISPLAY : '<unset>'} DBUS=${'DBUS_SESSION_BUS_ADDRESS' in env ? 'SET' : '<unset>'}`);
-    const ctx = { world, W1, W2, W3, W4, FIX, port, app, ui, targets, env, logFile };
+    const ctx = { world, W1, W2, W3, W4, W5, W6, FIX, port, app, ui, targets, env, logFile };
     await runArms(ctx);
   } catch (e) {
     clause('rig', 'completed', false, `ABORTED: ${e.stack || e}`);
@@ -349,6 +349,35 @@ async function openPane(ctx) {
   if (!state.open) await clickToggle(ctx);
   await waitFor(() => paneVisible(ctx), 15000, 'the Browser pane to be open');
 }
+// #1165 — what the human sees of the pane and the marks
+async function closePane(ctx) {
+  const state = await paneToggle(ctx);
+  if (state?.open) await clickToggle(ctx);
+  await waitFor(async () => !(await paneVisible(ctx)), 10000, 'the pane to be closed');
+}
+/** Where things are: any change an agent command would cause (a pane, a narrower conversation, another workspace in front) changes this string. */
+const layout = (ctx) => ctx.ui.eval(`(() => { const box = (s) => { const e = document.querySelector(s); if (!e) return null; const b = e.getBoundingClientRect(); return [b.left, b.top, b.width].map(Math.round).join(','); }; return JSON.stringify({ pane: box('.browser-pane'), sidebar: box('.sidebar'), main: box('.main'), composer: box('.av-composer'), active: document.querySelector('.ws-item.active .ws-name')?.textContent.trim() ?? null }); })()`);
+/** Counts every time a browser pane is in the DOM after a change, so one that flashes open and closes again is seen. */
+const watchPane = (ctx) => ctx.ui.eval(`(() => { window.__paneSeen = 0; window.__paneWatch?.disconnect(); window.__paneWatch = new MutationObserver(() => { if (document.querySelector('.browser-pane')) window.__paneSeen++; }); window.__paneWatch.observe(document.body, { childList: true, subtree: true }); return true; })()`);
+const paneSeen = (ctx) => ctx.ui.eval('window.__paneSeen');
+const urlInBar = (ctx) => ctx.ui.eval(`document.querySelector('.browser-url-input')?.value ?? null`);
+const markedRows = (ctx) => ctx.ui.eval(`[...document.querySelectorAll('[data-ab-mark]')].map((m) => m.closest('.ws-item')?.querySelector('.ws-name')?.textContent.trim() ?? '?')`);
+/** Later arms start from one human tab: close what a #1165 arm opened. */
+const closeAgentTabs = (ctx, W) => ctx.ui.eval(`window.orchestra.browserState(${JSON.stringify(W.id)}).then(async (s) => { for (const t of s.tabs.filter((t) => t.openedBy === 'agent')) await window.orchestra.browserTabClose(${JSON.stringify(W.id)}, t.id); })`);
+async function clickMark(ctx, W) {
+  const at = await waitFor(() => ctx.ui.eval(`(() => { const m = document.querySelector('[data-ab-mark=${JSON.stringify(W.id)}]'); if (!m) return null; const r = m.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`), 8000, `the mark on ${W.branch}`);
+  await ctx.ui.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y }); await ctx.ui.click(at.x, at.y);
+}
+const rowGeometry = (ctx, W) => ctx.ui.eval(`(() => {
+  const name = [...document.querySelectorAll('.ws-item .ws-name')].find((e) => e.textContent.trim() === ${JSON.stringify(W.branch)}); const row = name.closest('.ws-item'); row.scrollIntoView({ block: 'center' });
+  const box = (e) => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; };
+  const mark = row.querySelector('[data-ab-mark]');
+  const others = [...row.querySelectorAll('.row-right > *, .ws-context, .ws-login, .ws-pills > *')].filter((e) => e !== mark && e.getBoundingClientRect().width > 0).map((e) => ({ cls: e.className.split(' ')[0], ...box(e) }));
+  const m = mark ? box(mark) : null;
+  const top = m ? document.elementFromPoint(m.left + m.width / 2, m.top + m.height / 2) : null;
+  return { sidebar: Math.round(document.querySelector('.sidebar').getBoundingClientRect().width), row: box(row), mark: m, others, hit: !!mark && !!top && mark.contains(top), title: mark?.title ?? '', nameWidth: Math.round(name.getBoundingClientRect().width) };
+})()`);
+
 /** The REAL CLI bundle, with an `env -i` allowlist: exactly what an agent's Bash tool hands it. */
 const cliEnv = (ctx, W, { env: extra = {}, key } = {}) => {
   const base = { PATH: `${path.dirname(process.execPath)}:/usr/bin:/bin`, HOME: ctx.world.fakeHome, ORCHESTRA_HOME: ctx.world.ohome, ORCHESTRA_WS_ID: W.id, ORCHESTRA_SESSION_KEY: key ?? W.key,
@@ -619,34 +648,145 @@ const ARM_FNS2 = {
     } finally { o.close(); }
   },
 
-  async reveal(ctx) {
-    const { W1, FIX, ui } = ctx; const A = 'reveal';
-    await selectWs(ctx, W1); await openPane(ctx);
-    await cli(ctx, W1, ['open', `${FIX}/cli.html`]);
-    if ((await paneToggle(ctx)).open) await clickToggle(ctx);
-    await waitFor(async () => !(await paneVisible(ctx)), 10000, 'the pane to close');
-    clause(A, 'ctl/pane-closed-by-the-user', !(await paneVisible(ctx)), `the user closed the Browser pane (toolbar toggle)`);
-    const quiet = await cli(ctx, W1, ['snapshot', '-i']);
-    await sleep(1200);
-    clause(A, 'ctl/a-read-only-command-does-not-open-it', quiet.code === 0 && !(await paneVisible(ctx)), `snapshot ${show(quiet)} → pane visible: ${await paneVisible(ctx)} (only a navigation reveals the pane)`);
-    const nav = await cli(ctx, W1, ['open', `${FIX}/index.html`]);
-    const opened = await waitFor(() => paneVisible(ctx), 10000, 'the pane to open for the agent').catch(() => false);
-    const urlInBar = await ui.eval(`(document.querySelector('.browser-url-input') || {}).value || null`);
-    clause(A, 'navigation-opens-the-pane-for-the-user', nav.code === 0 && opened === true && /index\.html$/.test(String(urlInBar)), `${show(nav)} → pane visible ${opened}, URL bar ${JSON.stringify(urlInBar)} (the user sees what the agent opens)`);
-    const shot = await ui.send('Page.captureScreenshot', { format: 'png' });
-    saveShot('parity-reveal-app.png', Buffer.from(shot.data, 'base64'));
-    // the FIRST command ever on a workspace whose panel was never built: the host builds it (about:blank) — that must not open the pane either
-    const { W3 } = ctx;
-    await selectWs(ctx, W3);
-    if ((await paneToggle(ctx)).open) await clickToggle(ctx);
-    await waitFor(async () => !(await paneVisible(ctx)), 10000, 'the fresh workspace pane to be closed').catch(() => {});
-    clause(A, 'ctl/fresh-workspace-pane-is-closed', !(await paneVisible(ctx)), `${W3.branch} selected, its pane closed, no panel built yet`);
-    const first = await cli(ctx, W3, ['snapshot', '-i']);
-    const openedBlank = await waitFor(() => paneVisible(ctx), 4000, 'the pane to open for a fresh panel').catch(() => false);
-    // MEASUREMENT: building a panel loads about:blank, and decideBrowserAutoOpen (#393-fu) counts a new (tab,url) key as "the agent drove it" — so the very
-    // first command of a workspace opens its pane (blank). The skill does not promise otherwise; this clause pins what is true so a change is seen.
-    clause(A, 'first-command-on-a-fresh-panel-opens-the-pane-blank', first.code === 0 && openedBlank === true, `snapshot ${show(first)} → pane visible: ${openedBlank} (decideBrowserAutoOpen: key = activeTabId + url, about:blank is a url)`);
+  // ── #1165: the panel never opens for an agent; the sidebar row's mark says it browses ────────────────────────────────────────
+  async 'panel-stays-closed'(ctx) {
+    const { W1, W3, W6, FIX } = ctx; const A = 'panel-stays-closed';
+    await selectWs(ctx, W1); await closePane(ctx);
+    await watchPane(ctx);
+    const before = await layout(ctx);
+    const run = async (W, label, args, base = before) => {
+      const r = await cli(ctx, W, args);
+      await sleep(900); // the panel's events reach the renderer well within this
+      const now = await layout(ctx), seen = await paneSeen(ctx);
+      clause(A, label, r.code === 0 && now === base && seen === 0 && !(await paneVisible(ctx)), `${args.join(' ')} → ${show(r)}; layout ${now === base ? 'unchanged' : `CHANGED ${base} → ${now}`}; a .browser-pane appeared ${seen} time(s)`);
+      return r;
+    };
+    // the focused workspace, its pane closed by the human
+    await run(W1, 'focused-open-leaves-the-pane-closed', ['open', `${FIX}/parity.html?w=a`]);
+    await run(W1, 'focused-open-again-leaves-the-pane-closed', ['open', `${FIX}/cli.html?w=a`]);
+    await run(W1, 'focused-read-leaves-the-pane-closed', ['snapshot', '-i']);
+    await run(W1, 'focused-tab-new-leaves-the-pane-closed', ['tab', 'new', `${FIX}/index.html?w=a`]);
+    await run(W1, 'focused-tab-switch-leaves-the-pane-closed', ['tab', 't1']);
+    // another workspace
+    await run(W6, 'background-open-leaves-the-layout-alone', ['open', `${FIX}/parity.html?w=bg`]);
+    await run(W6, 'background-read-leaves-the-layout-alone', ['get', 'title']);
+    // the FIRST command ever of a workspace whose panel was never built, with the human looking at it
+    await selectWs(ctx, W3); await closePane(ctx);
+    await watchPane(ctx);
+    const fresh = await layout(ctx);
+    await run(W3, 'first-command-of-a-workspace-leaves-the-pane-closed', ['snapshot', '-i'], fresh);
+    await run(W3, 'first-navigation-of-a-workspace-leaves-the-pane-closed', ['open', `${FIX}/cli.html?w=c`], fresh);
+    saveShot('mark-panel-stays-closed.png', Buffer.from((await ctx.ui.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+    await closeAgentTabs(ctx, W1);
     await selectWs(ctx, W1);
+  },
+
+  async 'agent-mark'(ctx) {
+    const { W1, W6, FIX } = ctx; const A = 'agent-mark';
+    await selectWs(ctx, W1); await closePane(ctx);
+    const none = await waitFor(async () => (await markedRows(ctx)).length === 0, 45000, 'no row to be marked (earlier arms done)').catch(() => false);
+    clause(A, 'ctl/no-row-is-marked-before', none === true, `marked rows: ${JSON.stringify(await markedRows(ctx))}`);
+    const r = await cli(ctx, W6, ['open', `${FIX}/parity.html?w=mark`]);
+    const last = Date.now(); // the agent's last command ends here
+    const on = await waitFor(async () => (await markedRows(ctx)).join() === W6.branch, 5000, 'the mark on the browsing row').catch(() => false);
+    clause(A, 'the-browsing-row-shows-the-mark-and-no-other', r.code === 0 && on === true, `${show(r)} → marked rows ${JSON.stringify(await markedRows(ctx))} (the agent is ${W6.branch}; the human looks at ${W1.branch})`);
+    await sleep(Math.max(0, last + 22000 - Date.now()));
+    clause(A, 'the-mark-is-still-there-22-s-after-the-last-command', (await markedRows(ctx)).includes(W6.branch), `marked rows 22 s after: ${JSON.stringify(await markedRows(ctx))} (the daemon stays connected meanwhile)`);
+    const gone = await waitFor(async () => (await markedRows(ctx)).length === 0, 20000, 'the mark to go away').catch(() => false);
+    const after = Date.now() - last;
+    clause(A, 'the-mark-goes-away-once-the-agent-has-stopped', gone === true && after >= 25000 && after <= 38000, `gone ${gone === true}, ${after} ms after the last command (documented delay: ${AGENT_BROWSING_LINGER_MS} ms)`);
+    const doc = fs.readFileSync(path.join(repoRoot, 'docs/codebase-map/browser-panel.md'), 'utf8');
+    // one command longer than the delay that sends the page nothing: the agent is still browsing
+    const long = cli(ctx, W6, ['wait', '45000'], { timeoutMs: 70000 });
+    await sleep(38000);
+    const during = await markedRows(ctx);
+    const lr = await long;
+    clause(A, 'the-mark-stays-during-a-command-longer-than-the-delay', lr.code === 0 && during.includes(W6.branch), `wait 45000 → ${show(lr)}; marked rows 38 s into it: ${JSON.stringify(during)}`);
+    clause(A, 'the-delay-is-in-the-docs', doc.includes(`**${AGENT_BROWSING_LINGER_MS / 1000} s** after the agent's last sign`), `browser-panel.md names the ${AGENT_BROWSING_LINGER_MS / 1000} s delay`);
+  },
+
+  async 'mark-click'(ctx) {
+    const { W1, W6, FIX, ui } = ctx; const A = 'mark-click';
+    await selectWs(ctx, W1); await closePane(ctx);
+    const urlA = `${FIX}/parity.html?w=click-a`, urlB = `${FIX}/cli.html?w=click-b`;
+    const o1 = await cli(ctx, W6, ['open', urlA]);
+    const o2 = await cli(ctx, W6, ['tab', 'new', urlB]); // a background workspace: the new tab is the agent's, the panel's active tab stays
+    const o3 = await cli(ctx, W6, ['get', 'url']);
+    const st = await regTabs(ctx, W6);
+    const tabB = st.tabs.find((t) => t.url === urlB), active = st.tabs.find((t) => t.id === st.activeTabId);
+    clause(A, 'ctl/the-agent-is-on-a-tab-that-is-not-the-active-one', o1.code === 0 && o2.code === 0 && o3.stdout.trim() === urlB && !!tabB && active?.id !== tabB.id, `agent on ${o3.stdout.trim()}; panel active ${active?.url}`);
+    await clickMark(ctx, W6);
+    const shown = await waitFor(async () => (await paneVisible(ctx)) && (await urlInBar(ctx)) === urlB, 10000, 'the pane on the agent\'s tab').catch(() => false);
+    const activeRow = await ui.eval(`document.querySelector('.ws-item.active .ws-name')?.textContent.trim() ?? null`);
+    clause(A, 'a-click-opens-that-workspaces-pane-on-the-agents-tab', shown === true && activeRow === W6.branch && (await regTabs(ctx, W6)).activeTabId === tabB?.id, `row ${activeRow}, pane ${await paneVisible(ctx)}, URL bar ${await urlInBar(ctx)} (want ${urlB})`);
+    saveShot('mark-click.png', Buffer.from((await ui.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+    // the agent goes back to its first tab while the human is elsewhere: the mark follows it
+    await selectWs(ctx, W1);
+    const sw = await cli(ctx, W6, ['tab', 't1']);
+    const rd = await cli(ctx, W6, ['get', 'url']);
+    await clickMark(ctx, W6);
+    const again = await waitFor(async () => (await paneVisible(ctx)) && (await urlInBar(ctx)) === rd.stdout.trim(), 10000, 'the pane on the tab the agent moved to').catch(() => false);
+    clause(A, 'a-later-click-opens-on-the-tab-the-agent-moved-to', sw.code === 0 && rd.stdout.trim() === urlA && again === true, `agent on ${rd.stdout.trim()} → URL bar ${await urlInBar(ctx)}`);
+    await selectWs(ctx, W1);
+  },
+
+  async 'human-pane'(ctx) {
+    const { W1, W3, FIX } = ctx; const A = 'human-pane';
+    await selectWs(ctx, W1); await openPane(ctx);
+    const script = [['open', `${FIX}/parity.html?w=human`], ['snapshot', '-i'], ['tab', 'new', `${FIX}/cli.html?w=human-2`], ['tab', 't1'], ['open', `${FIX}/index.html?w=human-3`]];
+    const agent = async () => { const codes = []; for (const args of script) codes.push((await cli(ctx, W1, args)).code); return codes; };
+    const c1 = await agent(); await sleep(900);
+    clause(A, 'a-pane-the-human-opened-stays-open', c1.every((c) => c === 0) && (await paneVisible(ctx)), `agent commands rc ${c1.join()} → pane visible ${await paneVisible(ctx)}`);
+    await selectWs(ctx, W3); await selectWs(ctx, W1);
+    clause(A, 'it-is-still-open-after-a-workspace-switch', await waitFor(() => paneVisible(ctx), 8000, 'the pane').catch(() => false), `pane visible ${await paneVisible(ctx)}`);
+    await closePane(ctx); await watchPane(ctx);
+    const c2 = await agent(); await sleep(900);
+    clause(A, 'a-pane-the-human-closed-stays-closed', c2.every((c) => c === 0) && !(await paneVisible(ctx)) && (await paneSeen(ctx)) === 0, `agent commands rc ${c2.join()} → pane visible ${await paneVisible(ctx)}, appeared ${await paneSeen(ctx)} time(s)`);
+    await selectWs(ctx, W3); await selectWs(ctx, W1); await sleep(900);
+    clause(A, 'it-is-still-closed-after-a-workspace-switch', !(await paneVisible(ctx)), `pane visible ${await paneVisible(ctx)}`);
+    await closeAgentTabs(ctx, W1);
+  },
+
+  async 'mark-fit'(ctx) {
+    const { W1, W5, FIX, ui } = ctx; const A = 'mark-fit';
+    await selectWs(ctx, W1); await closePane(ctx);
+    // the NARROWEST sidebar, dragged by the human
+    const grip = await ui.eval(`(() => { const r = document.querySelector('.sidebar-resizer').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    await ui.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: grip.x, y: grip.y });
+    await ui.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: grip.x, y: grip.y, button: 'left', clickCount: 1 });
+    await ui.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 20, y: grip.y, button: 'left', buttons: 1 });
+    await ui.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 20, y: grip.y, button: 'left', clickCount: 1 });
+    try {
+      // a running background script beside it, as a session reports one
+      await ui.eval(`window.__injectAgentEvent(${sel(W5.id)}, { type: 'task', kind: 'started', taskId: 'rig-1165', description: 'tail the logs', backgrounded: true, seq: Date.now(), at: Date.now() })`);
+      await waitFor(async () => !(await markedRows(ctx)).includes(W5.branch), 45000, 'the row to be unmarked');
+      const bare = await rowGeometry(ctx, W5);
+      const r = await cli(ctx, W5, ['open', `${FIX}/cli.html?w=fit`]);
+      await waitFor(async () => (await markedRows(ctx)).includes(W5.branch), 8000, 'the mark');
+      const g = await rowGeometry(ctx, W5);
+      clause(A, 'ctl/the-sidebar-is-at-its-narrowest-with-other-marks-on-the-row', r.code === 0 && g.sidebar === 240 && ['bg-scripts-count', 'sn-ticket'].every((c) => g.others.some((o) => o.cls === c)), `sidebar ${g.sidebar} px; other marks on the row: ${g.others.map((o) => o.cls).join(' ')}`);
+      const ax = await ui.send('Runtime.evaluate', { expression: `document.querySelector('[data-ab-mark=${sel(W5.id)}]')` });
+      const tree = await ui.send('Accessibility.getPartialAXTree', { objectId: ax.result.objectId, fetchRelatives: false });
+      const node = tree.nodes[0];
+      clause(A, 'it-is-a-button-with-an-accessible-name-and-a-tooltip', node?.role?.value === 'button' && /agent is browsing/i.test(node?.name?.value ?? '') && node.name.value.includes(W5.name) && /agent is browsing/i.test(g.title), `role ${node?.role?.value}, name ${JSON.stringify(node?.name?.value)}, tooltip ${JSON.stringify(g.title)}`);
+      const overlaps = g.others.filter((o) => o.left < g.mark.right - 0.5 && o.right > g.mark.left + 0.5 && o.top < g.mark.bottom && o.bottom > g.mark.top);
+      clause(A, 'it-fits-the-row-beside-the-other-marks', g.hit && g.mark.width >= 14 && g.mark.left >= g.row.left && g.mark.right <= g.row.right + 0.5 && overlaps.length === 0 && g.others.every((o) => o.right <= g.row.right + 0.5) && Math.abs(g.row.height - bare.row.height) < 1 && g.nameWidth > 40,
+        `without the mark, past the row: ${bare.others.filter((o) => o.right > bare.row.right + 0.5).map((o) => o.cls).join() || 'none'}; mark ${JSON.stringify(g.mark)} in row ${JSON.stringify(g.row)}; hit ${g.hit}; overlaps ${overlaps.map((o) => o.cls).join() || 'none'}; past the row ${g.others.filter((o) => o.right > g.row.right + 0.5).map((o) => o.cls).join() || 'none'}; row height ${bare.row.height} → ${g.row.height}; name ${g.nameWidth} px`);
+      saveShot('mark-fit-240px.png', Buffer.from((await ui.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+    } finally {
+      const at = await ui.eval(`(() => { const r = document.querySelector('.sidebar-resizer').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+      for (const clickCount of [1, 2]) for (const type of ['mousePressed', 'mouseReleased']) await ui.send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', clickCount }); // double-click resets the width
+    }
+  },
+
+  async 'skill-no-reveal'(ctx) {
+    const { ui, world } = ctx; const A = 'skill-no-reveal';
+    const made = await ui.eval(`window.orchestra.createWorkspace({ repoPath: ${sel(world.repoDir)} }).then((w) => ({ worktreePath: w.worktreePath }))`);
+    const file = path.join(made.worktreePath, '.claude', 'skills', BROWSER_SKILL_NAME, 'SKILL.md');
+    const text = await waitFor(() => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null), 30000, 'the skill in the new worktree').catch(() => null);
+    clause(A, 'ctl/the-skill-is-installed-in-a-new-worktree', !!text && text.includes('orchestra browser'), `${file} ${text ? `${text.length} chars` : 'MISSING'}`);
+    const bad = (text ?? '').match(/[^.\n]*(reveal|opens (it|the pane) for|re-open)[^.\n]*/gi);
+    clause(A, 'the-installed-skill-says-no-command-reveals-the-pane', !!text && !bad && /No command opens the pane/.test(text), bad ? `still says: ${JSON.stringify(bad)}` : 'no "reveal" / "opens it for" sentence; says "No command opens the pane"');
   },
 };
 Object.assign(ARM_FNS, ARM_FNS2);

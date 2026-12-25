@@ -33,6 +33,7 @@ import { newerOverview } from '../shared/pause-ui-view';
 import { dismissedWith, newerBanner, type MemoryBannerState } from '../shared/memory-banner';
 import { newerWatchers, type WatchersStatus } from '../shared/watcher-status';
 import { newerVagueMarks, type VagueMarks } from '../shared/vague-human';
+import type { AgentBrowsing } from '../shared/browser-agent-activity';
 import { channelNames, newerEcoutes, type SlackEcouteSnapshot } from '../shared/slack-ecoute-view';
 import type { SelfTuneRun } from '../shared/self-tune';
 import type { DesignPick } from '../shared/design-mode';
@@ -151,6 +152,13 @@ interface State {
   watchers: WatchersStatus | null;
   /** #457 — the app's link to the daemon, pushed by the app's own main process (`hostd:link`). null = the app hosts the fleet itself (no daemon link). */
   hostLink: HostLinkState | null;
+  /** The workspaces an agent is browsing (#1165): the sidebar row's mark. Replaced WHOLESALE by each `browser:agentBrowsing` push; null = not loaded yet. */
+  agentBrowsing: AgentBrowsing[] | null;
+  /** The workspaces whose Browser pane the HUMAN opened (per workspace: a shared flag created a view per workspace visited). No agent command writes it (#1165). */
+  browserOpenIds: ReadonlySet<string>;
+  toggleBrowserPane: (wsId: string) => void;
+  /** The mark was clicked: show `wsId` with its pane open, on the agent's current tab. */
+  openAgentBrowser: (wsId: string) => Promise<void>;
   /** The asleep vagues the human was told about (#429): replaced WHOLESALE by the boot pull and by each `vague:update` push (the later reading wins). The coordinator's row carries the mark, the members' rows are dimmed. null = not loaded yet. */
   vagueMarks: VagueMarks | null;
   /** #1079: the open Slack écoutes of every workspace (null until read). */
@@ -301,6 +309,23 @@ export const useStore = create<State>((set, get) => ({
   watchers: null,
   hostLink: null,
   vagueMarks: null,
+  agentBrowsing: null,
+  browserOpenIds: new Set<string>(),
+  toggleBrowserPane: (wsId) => {
+    if (!get().browserOpenIds.has(wsId)) reportGesture('browser-panel');
+    set((s) => {
+      const next = new Set(s.browserOpenIds);
+      if (!next.delete(wsId)) next.add(wsId);
+      return { browserOpenIds: next };
+    });
+  },
+  openAgentBrowser: async (wsId) => {
+    const tabId = get().agentBrowsing?.find((m) => m.wsId === wsId)?.tabId;
+    // the tab first: a pane that opens then shows it straight away. A tab the agent closed meanwhile is refused — the pane still opens.
+    if (tabId !== undefined) await window.orchestra.browserTabActivate(wsId, tabId).catch(() => {});
+    get().setActive(wsId);
+    if (!get().browserOpenIds.has(wsId)) get().toggleBrowserPane(wsId);
+  },
   slackEcoutes: null,
   slackChannelNames: {},
   memoryBannerDismissed: [],
@@ -438,7 +463,7 @@ export const useStore = create<State>((set, get) => ({
         slog.warn(`startup load: ${what} failed — rendering as empty`, e);
         return fallback;
       });
-    const [repos, workspaces, syncStates, accountUsage, workspaceAccounts, accounts, globalUsage, selfTuneRuns, tickets, humanGatesRes, pauseOverview, memoryBanner, watchers, blocHtmlEnabled, vagueMarks, slackEcoutes, humanWaits] =
+    const [repos, workspaces, syncStates, accountUsage, workspaceAccounts, accounts, globalUsage, selfTuneRuns, tickets, humanGatesRes, pauseOverview, memoryBanner, watchers, blocHtmlEnabled, vagueMarks, slackEcoutes, humanWaits, agentBrowsing] =
       await Promise.all([
         window.orchestra.listRepos(),
         window.orchestra.listWorkspaces(),
@@ -468,6 +493,8 @@ export const useStore = create<State>((set, get) => ({
         orEmpty('slackEcoutes', window.orchestra.slackEcoutes(), null as SlackEcouteSnapshot | null),
         // #1135: the « T'attend » waits for the initial paint (they outlive a daemon restart); later changes ride `human-waits:update`.
         orEmpty('listHumanWaits', window.orchestra.listHumanWaits(), []),
+        // #1165: the « agent is browsing » marks for the initial paint; later changes ride `browser:agentBrowsing`.
+        orEmpty('browserAgentBrowsing', window.orchestra.browserAgentBrowsing(), []),
       ]);
     slog.info(
       `loaded ${workspaces.length} workspace(s), ${repos.length} repo(s), ${accounts.length} account(s), ${tickets.length} ticket(s)`,
@@ -494,6 +521,7 @@ export const useStore = create<State>((set, get) => ({
       selfTuneRuns,
       humanGates: humanGatesRes?.gates ?? [],
       humanWaits,
+      agentBrowsing: get().agentBrowsing ?? agentBrowsing, // a push that landed meanwhile is newer than this read
       // a push that landed while this read was in flight is NEWER than this reply: keep it (rev-stamped by the host)
       pauseOverview: pauseOverview ? newerOverview(get().pauseOverview, pauseOverview) : pauseOverview,
       memoryBanner: memoryBanner ? newerBanner(get().memoryBanner, memoryBanner) : get().memoryBanner,
@@ -1018,6 +1046,10 @@ window.orchestra.onHostLink((hostLink) => {
 });
 window.orchestra.onSlackEcoutes((snapshot) => {
   useStore.setState((st) => ({ slackEcoutes: newerEcoutes(st.slackEcoutes, snapshot), slackChannelNames: channelNames(st.slackChannelNames, snapshot) }));
+});
+
+window.orchestra.onBrowserAgentBrowsing((agentBrowsing) => {
+  useStore.setState({ agentBrowsing });
 });
 
 window.orchestra.onVagueMarks((marks) => {

@@ -14,12 +14,12 @@ export const BROWSER_SKILL_EXAMPLE_HEADING = '## Several commands in one call';
 
 export const BROWSER_SKILL = String.raw`---
 name: orchestra-browser
-description: Drive THIS workspace's embedded Browser pane from Bash with §orchestra browser <command>§ — open pages, read them as a compact snapshot with element refs, click / fill / type / press / wait, screenshots, tabs, console and network. Use it whenever a task needs a real browser (testing a web app you are building, reproducing a UI bug, filling a form, checking a deployed page); the human sees the same pane.
+description: Drive THIS workspace's embedded Browser pane from Bash with §orchestra browser <command>§ — open pages, read them as a compact snapshot with element refs, click / fill / type / press / wait, screenshots, tabs, console and network. Use it whenever a task needs a real browser (testing a web app you are building, reproducing a UI bug, filling a form, checking a deployed page); the human can open the same pane.
 ---
 
 # Drive your Browser pane — §orchestra browser§
 
-One command per call, run from Bash (also inside scripts and sub-agents). It acts on THIS workspace's Browser pane only — the one the human sees beside the chat — so what you open there is visible to them. A failure is a non-zero exit plus a message on stderr.
+One command per call, run from Bash (also inside scripts and sub-agents). It acts on THIS workspace's Browser pane only — the one the human can open beside the chat, on the same pages. A failure is a non-zero exit plus a message on stderr.
 
 ## The loop: open → snapshot → act → snapshot again
 
@@ -108,7 +108,7 @@ orchestra browser eval "(() => { const el = document.querySelector('#q'); Object
 
 ## Focus
 
-Your commands were not observed to move the human's keyboard focus (they are built not to; no instrument here could force a steal, so this is an observation, not a guarantee): they keep typing in the composer while you drive the pane. §open§ and §tab new§ reveal the pane for them; on a page that is already loaded, read-only commands (§snapshot§, §get§, §eval§) do not re-open a pane they closed. The very first command on a workspace builds its pane (a blank page) and opens it for the human.
+Your commands were not observed to move the human's keyboard focus (they are built not to; no instrument here could force a steal, so this is an observation, not a guarantee): they keep typing in the composer while you drive the pane. No command opens the pane or changes their layout, the first one of a workspace included: a mark on your sidebar row says you are browsing, and goes away 30 s after your last command; a click on it opens the pane on your tab. To have the human look at a page, ask them to click it.
 
 ## On a workspace with a browser profile
 

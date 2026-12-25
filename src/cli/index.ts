@@ -2200,8 +2200,10 @@ async function main(rawArgv: string[]): Promise<void> {
           let stderr = '';
           child.stdout.setEncoding('utf8').on('data', (c: string) => (stdout += c));
           child.stderr.setEncoding('utf8').on('data', (c: string) => (stderr += c));
-          child.once('error', reject);
-          child.once('close', (code, signal) => resolve({ code: code ?? (signal ? 1 : 0), stdout, stderr }));
+          // #1165: a long command that sends the page nothing (`wait 60000`) is still browsing — tell the host, or the sidebar mark drops mid-command.
+          const beat = setInterval(() => void requestOnce('/browser', { id, key: process.env.ORCHESTRA_SESSION_KEY ?? '', op: 'tabs' }, { timeoutMs: 5_000 }).catch(() => {}), 10_000);
+          child.once('error', (e) => (clearInterval(beat), reject(e)));
+          child.once('close', (code, signal) => (clearInterval(beat), resolve({ code: code ?? (signal ? 1 : 0), stdout, stderr })));
         });
       // #397: `tab list` says who opened each tab; `tab close` of a tab the user opened is refused HERE — agent-browser prints
       // "Tab closed" and drops the tab from its own list whatever the proxy answers (measured, 0.39.2). Both fail OPEN to the

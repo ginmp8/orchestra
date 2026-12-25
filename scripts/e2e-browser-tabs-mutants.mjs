@@ -23,8 +23,6 @@ const MUTANTS = [
   { id: 'B5-inactive-view-stays-composited', file: P, arms: 'tabs,paint', from: '  if (prev) hideView(prev);\n  panel.attachedId = null;', to: '  panel.attachedId = null;', red: ['pane-hidden-leaves-no-view-over-the-app'] },
   { id: 'B7-workspace-switch-leaves-view-attached', file: P, arms: 'tabs,ws', from: "  const attached = panel.tabs.find((t) => t.id === panel.attachedId);\n  if (attached) hideView(attached); // #406: hidden, not removed — an agent can still drive it\n  panel.attachedId = null;\n}", to: '  panel.attachedId = null;\n}', red: ['switching-workspace-leaves-no-view-over-the-app'] },
   { id: 'B8-errored-tab-not-remembered', file: P, arms: 'down', from: "        url: restorableUrl(t.nav.url) || restoreUrls.get(t) || '',", to: "        url: t.nav.error ? '' : restorableUrl(t.nav.url) || restoreUrls.get(t) || '',", red: ['failed-restore-keeps-the-remembered-url'] },
-  { id: 'B10-background-event-reopens-the-pane', file: 'src/renderer/App.tsx', arms: 'tabs,reopen', from: '      if (!d.open) return;', to: '      if (!state.url) return;', red: ['background-tab-event-does-not-reopen-a-closed-pane'] },
-  { id: 'B11-same-url-agent-navigation-does-not-reopen', file: 'src/shared/browser-tab-policy.ts', arms: 'tabs,reopen', from: 'return { open: navigated || startedLoading, next };', to: 'return { open: navigated, next };', red: ['same-url-agent-navigation-reopens-the-pane'] },
   { id: 'B6-last-tab-evicts-the-panel', file: P, arms: 'last', from: "if (d.replaceWithBlank) createTab(wsId, { openedBy: 'human', activate: true });", to: '', red: ['closing-the-last-tab-leaves-one-fresh-blank-tab'] },
 ];
 

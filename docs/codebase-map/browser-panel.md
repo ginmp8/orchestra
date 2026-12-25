@@ -42,7 +42,7 @@ browser-panel.ts tabs registry ──► WebContentsView (the debugger is attach
    ▼
 platform.broadcast('browser:event', wsId, BrowserPanelState)
    ▼
-preload onBrowserEvent → BrowserPanel URL bar / tab strip / auto-open of the pane   src/renderer/components/BrowserPanel.tsx · App.tsx
+preload onBrowserEvent → BrowserPanel URL bar / tab strip (it never opens the pane)   src/renderer/components/BrowserPanel.tsx
 
 User ── URL bar / tab strip / nav buttons ──► window.orchestra.browser{Navigate,Back,…}(wsId)
    │  IPC (browser:*), same handler table                 src/main/api-handlers.ts
@@ -96,9 +96,9 @@ pattern.
   every workspace" bug: switching workspaces kept the pane open and silently
   created a native `WebContentsView` per workspace visited), `browserWidth`, a
   toolbar toggle beside the file-pane toggle, a `.pane-resizer`, and inline
-  `flex: 0 0 ${browserWidth}px`. Agent navigation auto-opens the pane **for the
-  navigating workspace only** (any `browser:event` with a real URL adds that
-  wsId to the set — revealed when the user is or switches there). Its
+  `flex: 0 0 ${browserWidth}px`. The set of open panes is `browserOpenIds`
+  (`store.ts`), written ONLY by the human — the toolbar toggle and the sidebar
+  row's mark (§ « An agent is browsing »). No agent command writes it (#1165). Its
   `isActive` is gated off when a full-page overlay (Insights / Resources /
   Help) covers the pane row, because a `WebContentsView` composits **above**
   the DOM and would otherwise show through — and also whenever a **modal
@@ -414,6 +414,17 @@ transform — regenerate with `scripts/gen-browser-design-fixtures.mjs`).
 - The screenshot is **best-effort**: a failed `Page.captureScreenshot` still
   delivers the pick's text half rather than aborting the whole capture.
 
+## An agent is browsing (#1165) — the sidebar mark, never the pane
+
+No agent command opens the pane or changes the layout. The workspace's sidebar row says so instead.
+
+- **Delay.** The mark goes away **30 s** after the agent's last sign (`AGENT_BROWSING_LINGER_MS`, `src/shared/browser-agent-activity.ts`). A command still running keeps it, at most `AGENT_BROWSING_COMMAND_MAX_MS` (120 s, the CDP lease's cap). Archive / delete removes it with the panel.
+- **A sign** = an `orchestra browser` call (`servePanelCall`; the CLI repeats it every 10 s while a command runs, so a silent `wait 60000` keeps the mark), a tab the agent opens / switches to, or a CDP command that acts on a tab: `makePanelPort.beginAction` around `beginAgentAction`, so only the proxy's CLIENTS count — design mode rides an in-process lease and never marks. Replies to intercepted requests (`Fetch.continue*` / `fulfillRequest` / `failRequest`, `network route`) are passive: page traffic is not the agent.
+- **Path.** `src/main/browser-agent-activity.ts` (book + expiry timer) → `platform.broadcast('browser:agentBrowsing', [{wsId, tabId?}])` wholesale; first paint pulls `browserAgentBrowsing()`. Both live in the app, where the panel is (daemon host included: the forwarded `browser.call` runs `servePanelCall` there). Store `agentBrowsing`.
+- **Row.** `AgentBrowsingMark` in `RowRight` (both sidebar render paths), a button with its own name and tooltip. A folded tree hides its members' rows, marks included.
+- **Click** = `openAgentBrowser(wsId)`: activate the agent's latest tab (refused quietly if it is gone), select the workspace, open its pane.
+- Rig arms in `scripts/e2e-browser-cli-parity.sh`: `panel-stays-closed`, `agent-mark`, `mark-click`, `human-pane`, `mark-fit`, `skill-no-reveal`.
+
 ## Human tabs (#393) — cap, ownership, restore
 
 The panel holds up to **8 tabs per workspace** (human + agent combined); the human opens / switches / closes them in a strip above the
@@ -440,7 +451,7 @@ URL bar, and each workspace's tabs come back after an app restart. The tabs regi
   startup — 20 workspaces' pages must not load at boot. All saved tabs are built and loaded, the saved one is active. A restored tab keeps its
   remembered URL (`restoreUrls`) until a navigation COMMITS to a restorable URL (`did-navigate` handler), so a snapshot taken while the load
   is starting or ended on an error page (server down at boot) never blanks it — in real Electron `getURL()` keeps the failed URL anyway (rig arm `down`). `destroyPanel` (delete / archive) forgets the entry even if this process never opened the panel.
-- **Auto-open vs a closed pane (#393 F2):** `App.tsx` marks a workspace's pane open on a `browser:event` only when `decideBrowserAutoOpen` (`browser-tab-policy.ts`) says the ACTIVE tab did something an agent does — a new `(activeTabId, url)` key, OR the active tab STARTED loading (a same-url navigate/reload changes no key; `did-start-loading` is its only signal; the memo is `{key, loading}` per workspace, never cleared when the user closes the pane). A background tab's title / loading / in-page event re-publishes the active tab's unchanged url and used to re-open a pane the user had closed (up to 8 live tabs feed that stream). An agent `navigate` still opens it, same url or not (rig arm `reopen`).
+- **No auto-open (#1165):** a `browser:event` only refreshes a mounted `BrowserPanel`; neither a navigation, a new tab nor the first command of a workspace opens a pane or re-opens one the human closed (rig arm `reopen` of `e2e-browser-tabs.mjs`).
 - **IPC (human-facing, additive):** `browserTabNew(wsId, url?)` / `browserTabActivate(wsId, tabId)` / `browserTabClose(wsId, tabId)`
   (`browser:tabNew|tabActivate|tabClose`, `shared/ipc.ts` → `api-handlers.ts` → `preload/index.ts`). State still arrives on `browser:event`
   (`state.tabs` / `activeTabId`; `state.url` etc. mirror the ACTIVE tab, so the URL bar follows it).
@@ -484,7 +495,7 @@ panel's URL bar. A workspace with none keeps **navigation éphémère** (the def
   the new partition — **same tab ids, openers, active tab**, each reloaded at its URL (`restoreUrls` keeps the remembered URL until a navigation
   commits) — the old views (debuggers included) are destroyed and the active one re-composited. Same identity = no-op; a panel that is not open
   is NOT built (it takes the identity from the record at its first `ensurePanel`, restored tabs included). The rebuilt tabs of a workspace that
-  is not on screen broadcast like any tab events do (the renderer's auto-open of a pane on a real URL is pre-existing, #393 review F2).
+  is not on screen broadcast like any tab events do (they open nothing, #1165).
   A view that cannot be built rolls the whole move back (old tabs alive, old identity, old view composited, error surfaced — never a half-built
   panel). `webContents.close()` is ASYNC, so EVERY view close (`destroyTab`: a re-profile, a tab close, a panel teardown) is tracked (`trackClose`) and a
   delete waits for them (`settleClosedViews` → boolean, 3 s cap) before wiping the partition — a page's `pagehide` write must not repopulate a "deleted"
@@ -1176,7 +1187,7 @@ discovery and "create target" onto the panel tabs (Electron has no `Target.creat
   a second CDP client on the app's own debug port. One arm per removed tool + the old server's documented rules:
   `navigate` (url, bare host→https, file:, back/forward, unreachable), `read-page` (snapshot outline, text, refs resolve, live page), `screenshot`
   (png painted, jpeg+quality, default path), `click` (ref, coordinates, miss control), `type`, `form-input` (fill replaces, input/change events),
-  `evaluate`, `scroll`, `load-wait` (`open` returns after the load), `reveal` (a navigation opens the pane for the user; a read-only command does not), `hidden-panel` (the removed server's
+  `evaluate`, `scroll`, `load-wait` (`open` returns after the load), `panel-stays-closed` / `agent-mark` / `mark-click` / `human-pane` / `mark-fit` / `skill-no-reveal` (#1165, § « An agent is browsing »), `hidden-panel` (the removed server's
   rule: screenshot/click/mouse/press/type/fill refused fast, nothing queued; open/snapshot/get/eval/wait/scroll/cookies/storage keep working),
   `skill-profile` (the skill's profile section on the composed build: the human IPC attaches a profile, `cookies get` works, `cookies clear` / a foreign-site `cookies set` are refused, no agent profile verb; the ephemeral control runs `cookies clear` fine), `skill-tabs` (the skill's Tabs section on the composed build: `tab list` marks who opened each tab, a ref does not survive a tab switch, the human's tab cannot be closed — `browser_tab_not_owner`, the agent's own can), `focus` (the skill's "not observed to move the human's keyboard focus", per documented command — an OBSERVATION: nothing reachable in this rig moves the composer's focus, not a compositor click, a CDP click, `Page.bringToFront`, nor a main-process `webContents.focus()`, so the instrument has no positive control and no mutant), `table` (the skill's remaining commands: dblclick, hover, check/uncheck, select, focus, get value, is visible, reload, `snapshot -c/-s/-d`, `--annotate`, `scroll --selector`) and `skill` (the skill exists in a NEW worktree the app just
   created, byte-equal to `BROWSER_SKILL`; its example completes the fixture flow; the same flow with a label not on the page / without the click / with the old bracket-only ref regex

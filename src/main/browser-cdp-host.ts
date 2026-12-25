@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { app } from 'electron';
 import * as bp from './browser-panel.ts';
+import { forgetAgentBrowsing, noteAgentCommand, noteAgentSign } from './browser-agent-activity.ts';
 import { startCdpProxy, type CdpProxyServer } from './browser-cdp-proxy.ts';
 import { seatAcquire, seatChannel, seatForceDetach, seatRelease, setSeatTrace } from './browser-cdp-seat.ts';
 import {
@@ -98,6 +99,7 @@ export function makePanelPort(wsId: string): CdpPanelPort {
     createTab: async (url) => {
       const r = bp.agentOpenTab(wsId, url ? { url } : {});
       if (!r.ok) throw new Error(r.message);
+      noteAgentSign(wsId, r.tabId);
       const info = bp.listTabs(wsId).find((t) => t.id === r.tabId);
       if (!info) throw new Error('the new browser tab disappeared');
       return toCdpTab(info);
@@ -107,6 +109,7 @@ export function makePanelPort(wsId: string): CdpPanelPort {
       if (!r.ok) throw new Error(r.message);
     },
     activateTab: (tabId) => {
+      noteAgentSign(wsId, tabId);
       bp.agentActivateTab(wsId, tabId);
     },
     userAgent: () => {
@@ -130,7 +133,23 @@ export function makePanelPort(wsId: string): CdpPanelPort {
     },
     // #406: nothing is refused here any more — a tab nobody looks at is driven in place (`beginAction`), and the cases that cannot be driven refuse THERE with a clear error.
     framesError: () => (bp.getPanel(wsId) ? null : 'the browser panel is gone'),
-    beginAction: (tabId, kind) => bp.beginAgentAction(wsId, tabId, kind),
+    // #1165: only the proxy's CLIENTS (the agent) come through here — design mode rides an in-process lease — so this is the agent's command.
+    beginAction: async (tabId, kind) => {
+      const settled = noteAgentCommand(wsId, tabId);
+      try {
+        const lease = await bp.beginAgentAction(wsId, tabId, kind);
+        return {
+          touch: () => lease.touch(),
+          end: () => {
+            lease.end();
+            settled();
+          },
+        };
+      } catch (e) {
+        settled();
+        throw e;
+      }
+    },
     windowDark: () => bp.windowDarkReason(),
     captureView: async (tabId, params, info) => {
       const tab = bp.getTab(wsId, tabId);
@@ -210,6 +229,7 @@ export function agentBrowserBinary(): string {
 }
 
 export async function disposeEndpoint(wsId: string): Promise<void> {
+  forgetAgentBrowsing(wsId); // #1165: no panel, no mark
   const p = endpoints.get(wsId);
   if (!p) return;
   endpoints.delete(wsId);
@@ -339,6 +359,7 @@ export async function servePanelCall(call: BrowserPanelCall, stillOpen: (id: str
     if (endpoints.get(id) !== pending || !stillOpen(id)) {
       return { ok: false, code: 'unknown-workspace', error: `workspace ${id} was closed while its browser endpoint was starting` };
     }
+    noteAgentSign(id); // #1165: every call of the CLI says « the agent browses » on the sidebar row; nothing opens the pane
     // `{op:'tabs'}` (#397): who opened each tab and whether the agent may close it — the CLI refuses a forbidden close before agent-browser
     // sees it (agent-browser prints "closed" and drops the tab from its own list whatever the proxy answers). Read-only; own workspace only.
     if (call.op === 'tabs') {

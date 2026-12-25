@@ -235,6 +235,7 @@ const api: OrchestraAPI = {
   browserReload: (wsId) => ipcRenderer.invoke('browser:reload', wsId),
   browserSetBounds: (wsId, bounds) => ipcRenderer.invoke('browser:setBounds', wsId, bounds),
   browserState: (wsId) => ipcRenderer.invoke('browser:state', wsId),
+  browserAgentBrowsing: () => ipcRenderer.invoke('browser:agentBrowsingList'),
   browserTabNew: (wsId, url) => ipcRenderer.invoke('browser:tabNew', wsId, url),
   browserTabActivate: (wsId, tabId) => ipcRenderer.invoke('browser:tabActivate', wsId, tabId),
   browserTabClose: (wsId, tabId) => ipcRenderer.invoke('browser:tabClose', wsId, tabId),
@@ -429,6 +430,11 @@ const api: OrchestraAPI = {
     const listener = (_e: unknown, wsId: string, state: unknown) => cb(wsId, state as never);
     ipcRenderer.on('browser:event', listener);
     return () => ipcRenderer.off('browser:event', listener);
+  },
+  onBrowserAgentBrowsing: (cb) => {
+    const listener = (_e: unknown, list: unknown) => cb(list as never);
+    ipcRenderer.on('browser:agentBrowsing', listener);
+    return () => ipcRenderer.off('browser:agentBrowsing', listener);
   },
   onRepoSyncState: (cb) => {
     const listener = (_e: unknown, s: unknown) => cb(s as never);

@@ -28,7 +28,6 @@ import { dlog } from './debug';
 import type { RepoEntry } from '../shared/types';
 import { isScratchLike } from '../shared/types';
 import { computeMountedIds } from '../shared/mounted-panes';
-import { decideBrowserAutoOpen, type BrowserAutoOpenMemo } from '../shared/browser-tab-policy';
 
 // Max number of workspace panes (StructuredView, the Agent view) kept mounted at
 // once. The cap dates from when every pane was an xterm holding a WebGL context
@@ -157,12 +156,10 @@ export function App() {
   }, [activeId]);
   const [nvimOpen, setNvimOpen] = useState(false);
   const [nvimWidth, setNvimWidth] = useState<number>(() => loadNvimWidth());
-  // PER-WORKSPACE browser-pane open state. A single boolean here was the
-  // "opening the browser opens it for every workspace" bug: with one flag,
-  // switching workspaces kept the pane open and mounted a BrowserPanel for the
-  // new workspace, which created a native WebContentsView (a full renderer
-  // process) per workspace visited — none of which the user asked for.
-  const [browserOpenIds, setBrowserOpenIds] = useState<ReadonlySet<string>>(() => new Set());
+  // PER-WORKSPACE browser-pane open state, written only by the human (the toolbar toggle, the sidebar row's mark): no agent command
+  // opens the pane or changes the layout (#1165).
+  const browserOpenIds = useStore((s) => s.browserOpenIds);
+  const toggleBrowserPane = useStore((s) => s.toggleBrowserPane);
   const [browserWidth, setBrowserWidth] = useState<number>(() => loadBrowserWidth());
 
   // Jump Palette (Ctrl/Cmd+J) — the app's first GLOBAL shortcut. Capture-phase
@@ -187,25 +184,6 @@ export function App() {
     if (jumpOpen) reportGesture('jump-palette');
   }, [jumpOpen]);
 
-  // Auto-open the browser pane FOR THE NAVIGATING WORKSPACE when its agent
-  // drives the panel (the agent's `navigate` tool works main-side, but the
-  // renderer pane only mounts when that workspace's pane is open). A navigation
-  // with a real URL that lands while the pane is closed is the agent — the user
-  // can't drive a closed pane — so mark that workspace's pane open. Because the
-  // open state is per-workspace, a BACKGROUND agent's browsing never yanks the
-  // pane open on the workspace the user is looking at: its own pane is simply
-  // revealed when the user switches there.
-  // Only a NAVIGATION of the active tab counts (decideBrowserAutoOpen): a background tab's title / loading event re-publishes the
-  // active tab's unchanged url and must not re-open a pane the user closed (#393 F2).
-  const browserEventKeys = useRef(new Map<string, BrowserAutoOpenMemo>());
-  useEffect(() => {
-    return window.orchestra.onBrowserEvent((wsId, state) => {
-      const d = decideBrowserAutoOpen(browserEventKeys.current.get(wsId), state);
-      browserEventKeys.current.set(wsId, d.next);
-      if (!d.open) return;
-      setBrowserOpenIds((prev) => (prev.has(wsId) ? prev : new Set(prev).add(wsId)));
-    });
-  }, []);
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => loadSidebarWidth());
   const paneRowRef = useRef<HTMLDivElement>(null);
   const appRef = useRef<HTMLDivElement>(null);
@@ -407,13 +385,7 @@ export function App() {
   // browserOpenIds above.
   const browserOpen = !!active && browserOpenIds.has(active.id);
   const toggleBrowser = () => {
-    if (!active) return;
-    if (!browserOpen) reportGesture('browser-panel');
-    setBrowserOpenIds((prev) => {
-      const next = new Set(prev);
-      if (!next.delete(active.id)) next.add(active.id);
-      return next;
-    });
+    if (active) toggleBrowserPane(active.id);
   };
 
   // The native browser WebContentsView composites ABOVE all renderer DOM, so a
