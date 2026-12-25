@@ -33,6 +33,7 @@ app.whenReady().then(async () => {
   const base = `http://127.0.0.1:${srv.address().port}`;
 
   const win = new BaseWindow({ width: 1000, height: 700, frame: false, show: true, backgroundColor: '#1a1f26' });
+  win.contentView.setBackgroundColor('#1a1f26'); // Electron 45 paints no window `backgroundColor` until a page is loaded (#1159; 33 did)
   const bp = require(BUNDLE);
   bp.initBrowserPanels(() => win);
   // #398: the registry holds no debugger of its own — its CDP commands ride the proxy host's seat (browser-cdp-host.ts, Electron + the proxy).
