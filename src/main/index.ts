@@ -565,7 +565,7 @@ function registerHostChannelsInner(): void {
   // (that registrar refuses writes): recording the human's ruling is a write, on
   // its own channel like bus:setSwitches. resolveHumanGate() records
   // resolved_by=human and re-wakes the asker via the shared #158 path, then
-  // broadcasts the updated open set so surface A and surface B both flip live.
+  // broadcasts the updated open set so the inline row and its « T'attend » row both flip live.
   handle('bus:resolveHumanGate', humanGateResolveHandler);
 }
 

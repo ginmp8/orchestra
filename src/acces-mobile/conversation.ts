@@ -744,6 +744,16 @@ body.v1{background:var(--surface);color:var(--text);font:15px/1.4 -apple-system,
 .v1 .pv{margin-top:6px;font-size:14px;line-height:1.38;color:#c3cad6;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .v1 .pv em{font:700 10.5px var(--mono);font-style:normal;letter-spacing:.06em;text-transform:uppercase;margin-right:6px;color:var(--accent)}
 .v1 .row.waiting .pv{color:var(--text)} .v1 .row.waiting .pv em{color:var(--amber)}
+/* « T'attend » (#1141): two-line rows — what to do, then workspace · age — and « Rien à faire » on each */
+.v1 .wait{display:flex;align-items:center;gap:12px;padding:12px 20px;border-bottom:1px solid var(--hairf);background:rgba(255,200,87,.055);box-shadow:inset 3px 0 0 var(--amber);cursor:pointer}
+.v1 .wait-open{flex:1;min-width:0}
+.v1 .wait-line{font-size:15px;line-height:1.35;font-weight:600;color:var(--text);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.v1 .wait-sub{display:flex;gap:6px;margin-top:4px;min-width:0;font:12px var(--mono);color:var(--dim)}
+.v1 .wait-ws{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.v1 .wait-age{flex:none;font-style:normal} .v1 .wait-age::before{content:'· '} .v1 .wait-age.unsure{color:var(--amber)}
+.v1 .wait-err{margin-top:4px;font-size:13px;color:var(--red)}
+.v1 .wait-x{flex:none;min-height:44px;padding:0 10px;border:1px solid var(--hair2);border-radius:8px;background:none;color:var(--dim);font:inherit;font-size:13px}
+.v1 .wait-more button{width:100%;min-height:44px;padding:0 20px;border:0;border-bottom:1px solid var(--hairf);background:none;color:var(--dim);font:inherit;font-size:13px;text-align:left}
 .v1 .acct{font:10.5px/1 var(--mono);padding:3px 6px;border-radius:5px;border:1px solid var(--hair2);color:var(--dim);flex:none}
 .v1 .a-perso{color:var(--teal);border-color:rgba(79,209,197,.4);background:rgba(79,209,197,.08)}
 .v1 .a-mc{color:var(--violet);border-color:rgba(157,143,255,.42);background:rgba(157,143,255,.09)}
@@ -755,15 +765,11 @@ body.v1{background:var(--surface);color:var(--text);font:15px/1.4 -apple-system,
 .v1 .sw-n{font:500 11px var(--mono)}
 .v1 .sw-err{margin-top:6px;font-size:13px;color:var(--red)}
 .v1 li[data-depth]{--d:min(var(--depth),8);--ind:calc(20px + var(--d)*16px)} /* #373: one 16px step per tree level (clamped at 8: a very deep tree keeps its text width) */
-.v1 .row.child,.v1 .fold[data-depth],.v1 .fold-owner.stand{background-image:repeating-linear-gradient(to right,transparent 0 15px,var(--hair2) 15px 16px);background-repeat:no-repeat;background-position:16px 0;background-size:calc(var(--d)*16px) 100%} /* a hairline at each ancestor's glyph */
+.v1 .row.child,.v1 .fold[data-depth]{background-image:repeating-linear-gradient(to right,transparent 0 15px,var(--hair2) 15px 16px);background-repeat:no-repeat;background-position:16px 0;background-size:calc(var(--d)*16px) 100%} /* a hairline at each ancestor's glyph */
 .v1 .row.child{padding-left:var(--ind);background-color:rgba(255,255,255,.015)}
 .v1 .row.unread .stl{color:var(--accent)}
 .v1 .fold{display:flex;align-items:center;gap:10px;padding:8px 20px 8px calc(var(--ind,20px) + 34px);font:12px var(--mono);color:var(--dim);border-bottom:1px solid var(--hairf);cursor:pointer}
 .v1 .fold-arrow{width:10px;color:var(--faint)} .v1 .fold-run{color:var(--work)} .v1 .fold-unread{color:var(--accent)}
-.v1 .fold-owner{padding:10px 20px;font-size:13px;color:var(--faint)}
-.v1 .fold-owner.stand{display:flex;align-items:center;gap:12px;padding-left:var(--ind)}
-.v1 .so-g{width:22px;display:grid;place-items:center} .v1 .so-g::before{content:"";width:10px;height:10px;border-radius:50%;border:2px dashed var(--yellow)}
-.v1 .fold-owner em{font-style:normal;color:var(--amber);font-size:12px}
 .v1 .g{width:22px;height:22px;display:grid;place-items:center;margin-top:1px}
 .v1 .g::before{content:"";display:block}
 .v1 .g-wait::before{width:12px;height:12px;border-radius:50%;background:var(--yellow);box-shadow:0 0 10px rgba(255,200,87,.65)}
@@ -915,7 +921,8 @@ body.v1{background:var(--surface);color:var(--text);font:15px/1.4 -apple-system,
    sets #home[hidden], this layer overrides it; the conversation keeps the DOCUMENT scroll (its follow-the-end logic is unchanged). */
 .v1 .empty{display:none}
 .v1 #list .row.sel{background-color:rgba(110,168,255,.12);box-shadow:inset 3px 0 0 var(--accent)}
-@media (hover:hover){.v1 #list .row:hover{background-color:rgba(255,255,255,.04)} .v1 #list .row.sel:hover{background-color:rgba(110,168,255,.16)} .v1 #list .fold:hover{color:var(--text)}}
+.v1 #list .wait.sel{background-color:rgba(110,168,255,.12);box-shadow:inset 3px 0 0 var(--accent)}
+@media (hover:hover){.v1 #list .row:hover{background-color:rgba(255,255,255,.04)} .v1 #list .row.sel:hover{background-color:rgba(110,168,255,.16)} .v1 #list .fold:hover{color:var(--text)} .v1 #list .wait:hover{background-color:rgba(255,255,255,.04)}}
 @media (min-width:900px){
 .v1{--side:clamp(320px,26vw,400px)}
 .v1 #home,.v1 #home[hidden]{display:flex!important;position:fixed;z-index:3;top:0;left:0;bottom:0;width:var(--side);min-height:0;overflow-y:auto;border-right:1px solid var(--hair);background:var(--sunken);scrollbar-width:thin;scrollbar-color:var(--hair2) transparent}

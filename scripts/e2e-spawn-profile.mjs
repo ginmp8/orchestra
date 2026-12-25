@@ -1,17 +1,13 @@
-// #401 — `orchestra workspace spawn --profile` end to end on a BUILT Orchestra in the contained rig's own headless sway. The REAL claude CLI (structured
-// session) runs against a LOCAL FAKE Anthropic API — zero tokens. The fixture site (#395: scripts/fixtures/browser-site) is the "website":
-// /signin sets a random `sid` cookie, pages/spawn-profile.html shows it in the TITLE (`who:<sid>` | `who:anon`) and on screen.
-//   a0  the parent (ws-ops, holds profile "Staging admin") signs in through ITS panel; the instrument can say "signed in" (same partition, 2nd read)
-//   a1  `spawn --profile "Staging admin"` as ws-ops (+ its session key) → record carries the profile, the worker's panel shows the parent's sid
-//   a2  `spawn --profile Prod` (a profile ws-ops does NOT hold) → worker still created, warning on stderr, NO profile on the record, panel anon
-//   a3  `spawn` without --profile → ephemeral (anon)
-//   a4  ws-bare (holds nothing) passes "Staging admin" → refused, anon; `--detached` (no parent) → refused, record without profile
-//   a5  identity: ws-ops WITHOUT its key, and ws-ops claimed with ws-bare's key → refused (the host cannot vouch), anon; a body claiming a holding is ignored
-//   a6  a HOSTILE /spawn body (asks for Prod, which ws-ops does not hold; names ws-bare's id and `holds`/`browserProfileId` fields) creates a NEW workspace WITHOUT the profile;
-//       ws-bare's record is unchanged and nobody holds Prod. (That no CLI verb / route / IPC attaches a profile is pinned at source: spawn-profile-wiring.test.ts + #400's browser-profiles-wiring.test.ts;
-//       the guessed-verb check below only proves those three names do not exist.)
-//   a7  the REAL session key: ws-ops' own session is started (a fresh start registers its key, superseding the seeded one), the key is read from its claude CLI's environ,
-//       `spawn --profile` with it is honoured; the seeded (now superseded) key is refused
+// #1160 (ADR 0019, was #401) — every workspace browses on the profil principal however it is created, end to end on a BUILT Orchestra in the contained rig's own
+// headless sway. The REAL claude CLI (structured session) runs against a LOCAL FAKE Anthropic API — zero tokens. The fixture site (#395:
+// scripts/fixtures/browser-site) is the "website": /signin sets a random `sid` cookie, pages/spawn-profile.html shows it in the TITLE (`who:<sid>` | `who:anon`).
+// The store is a PRE-UPDATE one: profiles "Staging admin" (the oldest) and "Prod"; ws-ops has no record, ws-bare is in navigation éphémère.
+//   a0  ws-ops signs in through ITS panel (the principal); ws-bare's panel is signed out
+//   a1  a workspace the HUMAN creates (the app window's own createWorkspace) → nothing recorded, signed in
+//   a2  `orchestra workspace spawn` by an agent, without and with `--profile` (the principal: "carried"; another profile: warning) → signed in
+//   a3  `spawn --detached`, and a spawn by the agent of an EPHEMERAL workspace → signed in
+//   a4  a HOSTILE /spawn body cannot record anything on the new workspace nor touch ws-bare's choice; no CLI verb switches a profile
+//   a5  the skill the app INSTALLED in a spawned worktree says the pane is signed in and comes first
 // Usage: scripts/e2e-spawn-profile.sh <app-dir> [--arms a1,a2,…] [--out <dir>]   (build first: pnpm run build:bundles && pnpm run build:bus-abi)
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -27,7 +23,7 @@ const flag = (n, d) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] 
 const refuse = (m) => { console.log(`REFUSED: ${m}`); process.exit(3); };
 const APP_DIR = argv[0] && !argv[0].startsWith('--') ? fs.realpathSync(argv[0]) : refuse('no <app-dir>');
 const LIVE_HOME = flag('--live-home', null) ?? refuse('--live-home missing');
-const ARMS = new Set(flag('--arms', 'a0,a1,a2,a3,a4,a5,a6,a7').split(','));
+const ARMS = new Set(flag('--arms', 'a0,a1,a2,a3,a4,a5').split(','));
 const RIG_DIR = process.env.RIG_DIR, RIG_WAYLAND = process.env.RIG_WAYLAND;
 if (!RIG_DIR || !RIG_WAYLAND) refuse('run via scripts/e2e-spawn-profile.sh (the contained rig)');
 if (process.env.DISPLAY) refuse('X11 DISPLAY set — would reach the human screen');
@@ -81,6 +77,7 @@ const liveBefore = liveFingerprint();
 
 // ── world ──
 const P = { id: 'bp-0123456789ab', name: 'Staging admin', createdAt: 1 }, Q = { id: 'bp-fedcba987654', name: 'Prod', createdAt: 2 };
+const EPH = 'ephemeral';
 const KEY_OPS = crypto.randomBytes(16).toString('hex'), KEY_BARE = crypto.randomBytes(16).toString('hex');
 const fakeApi = await startFakeApi({ markers: {}, reply: () => ({ text: 'ok' }) });
 const world = (() => {
@@ -95,8 +92,8 @@ const world = (() => {
   const accounts = [{ id: 'acc-rig', label: 'rig', configDir: cfg, env: fakeEnv }];
   const base = { baseBranch: 'main', createdAt: Date.now(), agent: 'claude', status: 'idle', accountId: 'acc-rig', ownsRun: true, branchManuallySet: true, repoPath: repo };
   const workspaces = [
-    { ...base, id: 'ws-ops', name: `${path.basename(repo)} · ops-rig-parent`, worktreePath: wtOps, branch: 'ops-rig-parent', browserProfileId: P.id },
-    { ...base, id: 'ws-bare', name: `${path.basename(repo)} · ops-rig-bare`, worktreePath: wtBare, branch: 'ops-rig-bare' },
+    { ...base, id: 'ws-ops', name: `${path.basename(repo)} · ops-rig-parent`, worktreePath: wtOps, branch: 'ops-rig-parent' },
+    { ...base, id: 'ws-bare', name: `${path.basename(repo)} · ops-rig-bare`, worktreePath: wtBare, branch: 'ops-rig-bare', browserProfileId: EPH },
   ];
   return { d, fakeHome, ohome, cfg, repo, accounts, workspaces, repos: [{ path: repo, name: 'rig-repo', defaultBranch: 'main', accountId: 'acc-rig' }] };
 })();
@@ -142,7 +139,7 @@ function postHooks(route, body) {
     r.on('error', reject); r.end(payload);
   });
 }
-const wsRec = async (id) => cdp.eval(`window.orchestra.listWorkspaces().then((l) => { const w = l.find((x) => x.id === ${JSON.stringify(id)}); return w ? { id: w.id, branch: w.branch, parentId: w.parentId ?? null, browserProfileId: w.browserProfileId ?? null } : null; })`);
+const wsRec = async (id) => cdp.eval(`window.orchestra.listWorkspaces().then((l) => { const w = l.find((x) => x.id === ${JSON.stringify(id)}); return w ? { id: w.id, branch: w.branch, worktreePath: w.worktreePath, parentId: w.parentId ?? null, browserProfileId: w.browserProfileId ?? null } : null; })`);
 const spawnedId = (r) => /^Spawned (\S+) on branch (\S+)$/m.exec(r.stdout)?.[1];
 
 /** Select the workspace's row, make sure its browser pane is open, navigate its panel through the app's own IPC, return the page TITLE (who:<sid>|who:anon). */
@@ -183,128 +180,89 @@ try {
   const st0 = readStore();
   clause('ctl/account-pin', st0.accounts[0].id === st0.workspaces[0].accountId && !LIVE.some((l) => real(st0.accounts[0].configDir).startsWith(l)), `accountId ${st0.workspaces[0].accountId} == account.id ${st0.accounts[0].id}; configDir ${st0.accounts[0].configDir} (scratch)`);
   const opsRec0 = await wsRec('ws-ops');
-  clause('ctl/seed', opsRec0.browserProfileId === P.id, `ws-ops record ${JSON.stringify(opsRec0)}; profiles [${P.name}, ${Q.name}]; keys registered by hash only`);
+  const profiles0 = readStore().browserProfiles;
+  clause('ctl/seed', opsRec0.browserProfileId === null && profiles0.find((x) => x.id === P.id)?.name === 'Principal' && profiles0.find((x) => x.id === Q.id)?.name === 'Prod', `ws-ops record ${JSON.stringify(opsRec0)}; profiles ${JSON.stringify(profiles0)}`);
   const bareBefore = JSON.stringify(await wsRec('ws-bare'));
 
-  // ── a0: the parent signs in through its own panel ──
+  // ── a0: sign in once, in one workspace ──
   let sidOps = null;
   {
     const parent0 = await panelWho('ws-ops', 'ops-rig-parent', 'ops-before');
-    clause('a0/parent-starts-signed-out', parent0.who === 'anon', `ws-ops panel title who:${parent0.who} (profile attached, nothing signed in yet)`);
+    clause('a0/starts-signed-out', parent0.who === 'anon', `ws-ops panel title who:${parent0.who} (nothing signed in yet)`);
     const signin = `${FX}/signin`;
     await cdp.eval(`window.orchestra.browserNavigate('ws-ops', ${JSON.stringify(signin)})`);
     await waitFor(async () => { const s = await cdp.eval(`window.orchestra.browserState('ws-ops')`); return s.url === signin && !s.loading ? s : null; }, 20000, '/signin loaded');
     const parent1 = await panelWho('ws-ops', 'ops-rig-parent', 'ops-after');
     sidOps = parent1.who;
-    const parent2 = await panelWho('ws-ops', 'ops-rig-parent', 'ops-again');
-    clause('a0/parent-signed-in-instrument-says-yes', /^[0-9a-f]{16}$/.test(sidOps) && parent2.who === sidOps, `ws-ops panel who:${sidOps}; a second read in the same panel who:${parent2.who} (the profile partition holds the cookie)`);
+    clause('a0/signed-in-instrument-says-yes', /^[0-9a-f]{16}$/.test(sidOps) && parent1.state.profileId === P.id, `ws-ops panel who:${sidOps} on profileId ${parent1.state.profileId}`);
+    const bare = await panelWho('ws-bare', 'ops-rig-bare', 'bare-eph');
+    clause('a0/ephemeral-workspace-is-signed-out', bare.who === 'anon' && !bare.state.profileId, `ws-bare (navigation éphémère) panel who:${bare.who}`);
     grim('01-parent-signed-in.png');
   }
 
+  /** The new workspace records nothing and its panel is signed in as ws-ops. */
+  const signedIn = async (id, branch, tag) => {
+    const rec = await wsRec(id);
+    const onDisk = readStore().workspaces.find((w) => w.id === id);
+    const w = await panelWho(id, branch, tag);
+    return { ok: !!rec && rec.browserProfileId === null && !('browserProfileId' in onDisk) && w.who === sidOps && w.state.profileId === P.id, rec, detail: `record ${JSON.stringify(rec)}; panel who:${w.who} (parent sid ${sidOps}); panel profileId ${w.state.profileId ?? '(none)'}` };
+  };
   const kids = {};
-  // ── a1: honoured ──
+  const task = ['--task', 'reply ok and stop.'];
+  // ── a1: the human creates a workspace ──
   if (ARMS.has('a1')) {
-    const r = orch(['workspace', 'spawn', '--name', 'impl-prof-honoured', '--task', 'reply ok and stop.', '--profile', P.name], 'ws-ops', KEY_OPS);
-    const id = spawnedId(r); kids.honoured = id;
-    clause('a1/cli-says-passed', r.code === 0 && !!id && r.stdout.includes(`Profile “${P.name}” passed`) && r.stderr === '', `rc ${r.code}; stdout «${r.stdout.trim()}»; stderr «${r.stderr.trim()}»`);
-    const rec = await wsRec(id);
-    const onDiskRec = readStore().workspaces.find((w) => w.id === id);
-    clause('a1/record-carries-the-profile', rec?.browserProfileId === P.id && onDiskRec?.browserProfileId === P.id && rec.parentId === 'ws-ops', `live ${JSON.stringify(rec)}; store.json browserProfileId ${onDiskRec?.browserProfileId}`);
-    const w = await panelWho(id, 'impl-prof-honoured', 'honoured');
-    clause('a1/worker-panel-is-signed-in-as-the-parent', w.who === sidOps, `worker panel who:${w.who} == parent sid ${sidOps}; panel profileId ${w.state.profileId ?? '(none)'}`);
-    grim('02-worker-honoured.png');
+    const made = await cdp.eval(`window.orchestra.createWorkspace({ repoPath: ${JSON.stringify(world.repo)} })`);
+    kids.human = made.id;
+    const r = await signedIn(made.id, made.branch, 'human');
+    clause('a1/a-workspace-the-human-creates-is-signed-in', r.ok && r.rec.parentId === null, r.detail);
+    grim('02-human-created.png');
   }
-  // ── a2: a profile the parent does not hold ──
+  // ── a2: an agent spawns ──
   if (ARMS.has('a2')) {
-    const r = orch(['workspace', 'spawn', '--name', 'impl-prof-refused', '--task', 'reply ok and stop.', '--profile', Q.name], 'ws-ops', KEY_OPS);
-    const id = spawnedId(r); kids.refused = id;
-    clause('a2/refused-worker-still-created-with-a-warning', r.code === 0 && !!id && /^warning: --profile not applied: you hold “Staging admin”/.test(r.stderr) && r.stderr.includes('navigation éphémère'), `rc ${r.code}; stdout «${r.stdout.trim()}»; stderr «${r.stderr.trim()}»`);
-    clause('a2/message-does-not-name-the-unheld-profile', !r.stderr.includes(Q.id) && !r.stdout.includes(Q.id), `stderr «${r.stderr.trim()}» (the requested NAME is echoed; the unheld profile's id never is)`);
-    const rec = await wsRec(id);
-    clause('a2/record-has-no-profile', rec && rec.browserProfileId === null && !('browserProfileId' in (readStore().workspaces.find((w) => w.id === id) ?? {})), `live ${JSON.stringify(rec)}`);
-    const w = await panelWho(id, 'impl-prof-refused', 'refused');
-    clause('a2/refused-worker-panel-is-ephemeral', w.who === 'anon', `worker panel who:${w.who} (parent sid ${sidOps})`);
-    grim('03-worker-refused.png');
+    const r = orch(['workspace', 'spawn', '--name', 'impl-prof-plain', ...task], 'ws-ops', KEY_OPS);
+    kids.plain = spawnedId(r);
+    const w = await signedIn(kids.plain, 'impl-prof-plain', 'plain');
+    clause('a2/a-worker-an-agent-spawns-is-signed-in', r.code === 0 && r.stderr === '' && w.ok && w.rec.parentId === 'ws-ops', `rc ${r.code}; ${w.detail}`);
+    const h = orch(['workspace', 'spawn', '--name', 'impl-prof-honoured', ...task, '--profile', 'Principal'], 'ws-ops', KEY_OPS);
+    kids.honoured = spawnedId(h);
+    const hw = await signedIn(kids.honoured, 'impl-prof-honoured', 'honoured');
+    clause('a2/profile-principal-is-answered-carried', h.code === 0 && h.stderr === '' && h.stdout.includes('Profile “Principal”: every workspace carries it') && hw.ok, `stdout «${h.stdout.trim()}»; ${hw.detail}`);
+    const x = orch(['workspace', 'spawn', '--name', 'impl-prof-refused', ...task, '--profile', Q.name], 'ws-ops', KEY_OPS);
+    kids.refused = spawnedId(x);
+    const xw = await signedIn(kids.refused, 'impl-prof-refused', 'refused');
+    clause('a2/another-profile-is-not-applied-and-the-worker-is-still-signed-in', x.code === 0 && /^warning: --profile not applied: only the profil principal can be carried/.test(x.stderr) && xw.ok, `stderr «${x.stderr.trim()}»; ${xw.detail}`);
+    grim('03-workers.png');
   }
-  // ── a3: no flag ──
+  // ── a3: detached, and spawned by an ephemeral workspace's agent ──
   if (ARMS.has('a3')) {
-    const r = orch(['workspace', 'spawn', '--name', 'impl-prof-plain', '--task', 'reply ok and stop.'], 'ws-ops', KEY_OPS);
-    const id = spawnedId(r); kids.plain = id;
-    const rec = await wsRec(id);
-    const w = await panelWho(id, 'impl-prof-plain', 'plain');
-    clause('a3/no-flag-is-ephemeral', r.code === 0 && rec?.browserProfileId === null && w.who === 'anon' && r.stderr === '', `rc ${r.code}; record ${JSON.stringify(rec)}; panel who:${w.who}; stderr «${r.stderr.trim()}»`);
-  }
-  // ── a4: a caller that holds nothing ──
-  if (ARMS.has('a4')) {
-    const r = orch(['workspace', 'spawn', '--name', 'impl-prof-bare', '--task', 'reply ok and stop.', '--profile', P.name], 'ws-bare', KEY_BARE);
-    const id = spawnedId(r); kids.bare = id;
-    const rec = await wsRec(id);
-    const w = await panelWho(id, 'impl-prof-bare', 'bare');
-    clause('a4/caller-holding-nothing-is-refused', r.code === 0 && /you hold no profil navigateur/.test(r.stderr) && rec?.browserProfileId === null && w.who === 'anon', `rc ${r.code}; stderr «${r.stderr.trim()}»; record ${JSON.stringify(rec)}; panel who:${w.who}`);
-    const det = orch(['workspace', 'spawn', '--detached', '--name', 'impl-prof-detached', '--task', 'reply ok and stop.', '--profile', P.name], 'ws-ops', KEY_OPS);
+    const det = orch(['workspace', 'spawn', '--detached', '--name', 'impl-prof-detached', ...task], 'ws-ops', KEY_OPS);
     kids.detached = spawnedId(det);
-    const detRec = await wsRec(kids.detached);
-    clause('a4/detached-worker-gets-no-profile', det.code === 0 && /a --detached worker has no parent/.test(det.stderr) && detRec?.browserProfileId === null && detRec?.parentId === null, `rc ${det.code}; stderr «${det.stderr.trim()}»; record ${JSON.stringify(detRec)}`);
+    const d = await signedIn(kids.detached, 'impl-prof-detached', 'detached');
+    clause('a3/a-detached-spawn-is-signed-in', det.code === 0 && d.ok && d.rec.parentId === null, `rc ${det.code}; ${d.detail}`);
+    const eph = orch(['workspace', 'spawn', '--name', 'impl-prof-bare', ...task], 'ws-bare', KEY_BARE);
+    kids.bare = spawnedId(eph);
+    const e = await signedIn(kids.bare, 'impl-prof-bare', 'bare-child');
+    clause('a3/a-child-of-an-ephemeral-workspace-is-signed-in', eph.code === 0 && e.ok && e.rec.parentId === 'ws-bare', e.detail);
   }
-  // ── a5: identity ──
-  if (ARMS.has('a5')) {
-    const noKey = orch(['workspace', 'spawn', '--name', 'impl-prof-nokey', '--task', 'reply ok and stop.', '--profile', P.name], 'ws-ops', null);
-    kids.nokey = spawnedId(noKey);
-    const wrongKey = orch(['workspace', 'spawn', '--name', 'impl-prof-forged', '--task', 'reply ok and stop.', '--profile', P.name], 'ws-ops', KEY_BARE);
-    kids.forged = spawnedId(wrongKey);
-    const recs = [await wsRec(kids.nokey), await wsRec(kids.forged)];
-    const wA = await panelWho(kids.nokey, 'impl-prof-nokey', 'nokey');
-    const wB = await panelWho(kids.forged, 'impl-prof-forged', 'forged');
-    const cond = (r, rec, w) => r.code === 0 && /could not vouch/.test(r.stderr) && rec?.browserProfileId === null && w.who === 'anon';
-    clause('a5/no-session-key-is-refused', cond(noKey, recs[0], wA), `rc ${noKey.code}; stderr «${noKey.stderr.trim()}»; record ${JSON.stringify(recs[0])}; panel who:${wA.who}`);
-    clause('a5/another-sessions-key-is-refused', cond(wrongKey, recs[1], wB), `rc ${wrongKey.code}; stderr «${wrongKey.stderr.trim()}»; record ${JSON.stringify(recs[1])}; panel who:${wB.who}`);
-    // raw socket, an old/hostile client: the route takes only a REQUEST — a body that names a holding is ignored
-    const raw = await postHooks('/spawn', { task: 'reply ok and stop.', name: 'impl-prof-raw', from: 'ws-bare', profile: P.id, key: KEY_BARE, holds: P.id, browserProfileId: P.id });
-    kids.raw = raw.id;
-    const rawRec = raw.id ? await wsRec(raw.id) : null;
-    clause('a5/a-body-claiming-a-holding-is-ignored', raw.ok === true && raw.profile?.applied === false && rawRec?.browserProfileId === null, `reply ${JSON.stringify(raw).slice(0, 260)}; record ${JSON.stringify(rawRec)}`);
-  }
-  // ── a6: a hostile body cannot pick another workspace or another profile ──
-  if (ARMS.has('a6')) {
-    // ws-ops holds Staging; the body asks for PROD (not held) and, beside it, names ws-bare and a profile in other fields
-    const hostile = await postHooks('/spawn', { task: 'reply ok and stop.', name: 'impl-prof-hostile', from: 'ws-ops', key: KEY_OPS, profile: Q.id, id: 'ws-bare', workspaceId: 'ws-bare', target: 'ws-bare', holds: Q.id, browserProfileId: Q.id });
+  // ── a4: nothing a caller sends records a choice ──
+  if (ARMS.has('a4')) {
+    const hostile = await postHooks('/spawn', { task: 'reply ok and stop.', name: 'impl-prof-hostile', from: 'ws-ops', profile: Q.id, id: 'ws-bare', workspaceId: 'ws-bare', target: 'ws-bare', holds: Q.id, browserProfileId: EPH });
     kids.hostile = hostile.id;
     const hRec = hostile.id ? await wsRec(hostile.id) : null;
     const onDisk = readStore().workspaces;
-    clause('a6/hostile-body-creates-a-new-workspace-without-the-unheld-profile', hostile.ok === true && hostile.id !== 'ws-bare' && hostile.profile?.applied === false && hRec?.browserProfileId === null && onDisk.filter((w) => w.browserProfileId === Q.id).length === 0, `reply ${JSON.stringify(hostile).slice(0, 220)}; new record ${JSON.stringify(hRec)}; workspaces holding Prod on disk: ${onDisk.filter((w) => w.browserProfileId === Q.id).length}`);
+    clause('a4/a-hostile-body-records-nothing-on-the-new-workspace', hostile.ok === true && hostile.id !== 'ws-bare' && hostile.profile?.applied === false && hRec?.browserProfileId === null, `reply ${JSON.stringify(hostile).slice(0, 220)}; new record ${JSON.stringify(hRec)}`);
     const bareAfter = JSON.stringify(await wsRec('ws-bare'));
-    clause('a6/existing-workspace-record-unchanged', bareAfter === bareBefore && onDisk.find((w) => w.id === 'ws-bare').browserProfileId === undefined, `ws-bare before ${bareBefore} / after ${bareAfter}`);
+    clause('a4/the-humans-ephemeral-choice-is-untouched', bareAfter === bareBefore && onDisk.find((w) => w.id === 'ws-bare').browserProfileId === EPH, `ws-bare before ${bareBefore} / after ${bareAfter}`);
     const verbs = ['attach-profile', 'profile', 'browser-profile'].map((v) => orch([v, 'ws-bare', P.id], 'ws-ops', KEY_OPS));
-    clause('a6/guessed-cli-verbs-do-not-exist', verbs.every((v) => v.code !== 0 && /unknown command/.test(v.stderr)), verbs.map((v) => `rc ${v.code} «${v.stderr.trim().split('\n')[0].slice(0, 70)}»`).join(' | '));
-    const holders = onDisk.filter((w) => w.browserProfileId).map((w) => w.id).sort();
-    const expected = ['ws-ops', ...[kids.honoured].filter(Boolean)].sort();
-    clause('a6/only-ws-ops-and-its-honoured-worker-hold-the-profile', JSON.stringify(holders) === JSON.stringify(expected), `workspaces with a profile on disk: [${holders.join(', ')}] expected [${expected.join(', ')}]`);
+    clause('a4/guessed-cli-verbs-do-not-exist', verbs.every((v) => v.code !== 0 && /unknown command/.test(v.stderr)), verbs.map((v) => `rc ${v.code} «${v.stderr.trim().split('\n')[0].slice(0, 70)}»`).join(' | '));
   }
-  // ── a7: the REAL session key (registered by a fresh session start), and a superseded one ──
-  if (ARMS.has('a7')) {
-    const keyPid = () => {
-      for (const p of fs.readdirSync('/proc').filter((n) => /^\d+$/.test(n))) {
-        try {
-          if (fs.readFileSync(`/proc/${p}/stat`, 'utf8').split(') ')[1][0] === 'Z') continue;
-          const e = environOf(p);
-          if (e.includes('ORCHESTRA_WS_ID=ws-ops') && e.includes(`ORCHESTRA_HOME=${world.ohome}`) && e.some((x) => x.startsWith('ORCHESTRA_SESSION_KEY=')) && fs.readFileSync(`/proc/${p}/cmdline`, 'utf8').includes('claude')) return +p;
-        } catch { /* gone */ }
-      }
-      return null;
-    };
-    await cdp.eval(`window.orchestra.agentSdkSend('ws-ops', 'reply ok and stop.')`);
-    const pid = await waitFor(() => keyPid(), 90000, "ws-ops' real claude CLI carrying ORCHESTRA_SESSION_KEY");
-    const realKey = environOf(pid).find((x) => x.startsWith('ORCHESTRA_SESSION_KEY=')).split('=')[1];
-    const reg = JSON.parse(fs.readFileSync(path.join(world.ohome, 'session-keys.json'), 'utf8')).sessions['ws-ops'];
-    clause('a7/a-fresh-session-registers-its-own-key', !!realKey && realKey !== KEY_OPS && reg.hash === sha256(realKey) && reg.hash !== sha256(KEY_OPS), `claude pid ${pid} carries a key (not the seeded one); session-keys.json ws-ops hash == sha256(that key): ${reg.hash === sha256(realKey)}; the file holds hashes only`);
-    const good = orch(['workspace', 'spawn', '--name', 'impl-prof-realkey', '--task', 'reply ok and stop.', '--profile', P.name], 'ws-ops', realKey);
-    kids.real = spawnedId(good);
-    const gRec = await wsRec(kids.real);
-    clause('a7/real-session-key-passes-the-profile', good.code === 0 && gRec?.browserProfileId === P.id && good.stdout.includes('passed') && good.stderr === '', `rc ${good.code}; stdout «${good.stdout.trim().split('\n').pop()}»; stderr «${good.stderr.trim()}»; record ${JSON.stringify(gRec)}`);
-    const stale = orch(['workspace', 'spawn', '--name', 'impl-prof-superseded', '--task', 'reply ok and stop.', '--profile', P.name], 'ws-ops', KEY_OPS);
-    kids.stale = spawnedId(stale);
-    const sRec = await wsRec(kids.stale);
-    clause('a7/superseded-session-key-is-refused', stale.code === 0 && /could not vouch/.test(stale.stderr) && sRec?.browserProfileId === null, `rc ${stale.code}; stderr «${stale.stderr.trim()}»; record ${JSON.stringify(sRec)}`);
+  // ── a5: the skill the app installed ──
+  if (ARMS.has('a5')) {
+    const r = orch(['workspace', 'spawn', '--name', 'impl-prof-skill', ...task], 'ws-ops', KEY_OPS);
+    const rec = await wsRec(spawnedId(r));
+    const file = path.join(rec.worktreePath, '.claude', 'skills', 'orchestra-browser', 'SKILL.md');
+    const text = await waitFor(() => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null), 30000, 'the installed browser skill');
+    clause('a5/the-installed-skill-says-signed-in-and-first', /description:[^\n]*already signed in: use it FIRST/.test(text) && text.includes('**Use this pane first, before any other browser.**') && !/starts signed out/i.test(text), `${file} (${text.length} bytes): ${JSON.stringify(/description:[^\n]*/.exec(text)?.[0].slice(0, 160))}`);
   }
 
   // ── no live contact ──

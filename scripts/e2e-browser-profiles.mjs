@@ -1,24 +1,25 @@
-// #400 — profils navigateur, on the BUILT app (argv[2] = app dir) inside the contained rig's own headless sway.
+// #400 + #1160 (ADR 0019) — the profil principal and navigation éphémère, on the BUILT app (argv[2] = app dir) inside the contained rig's own headless sway.
 //
-// One scratch world (ORCHESTRA_HOME / HOME / CLAUDE_CONFIG_DIR, TWO seeded workspaces, pinned scratch account, stub `claude`), the shared
-// fixture site (/signin sets a persistent `sid`, /whoami echoes it) and THREE boots of the app on the same world:
-//   boot 1  settings  Settings > Browser: create / duplicate refused / rename (same id) / the unencrypted-storage warning at creation (+ screenshot)
-//           attach    URL-bar chip -> attach: ALL tabs rebuilt on the profile (same ids/URLs, no leaked view, page still painted), one shared jar for
-//                     every tab (sign in on tab 2 -> tab 1 sees it), a 2nd workspace WITHOUT the profile is signed out, a 2nd workspace WITH it shares
-//                     the sign-in, detach / switch return to ephemeral / another jar; disk: only the profile is a persist: partition
-//           human     the agent paths cannot attach: real CLI verbs, hooks-socket routes, the agent's page (no bridge), and IPC from a FOREIGN
-//                     webContents (main-process inspector -> a hidden window) on all four write channels — refused, nothing moved; the app's own window works
-//           restore   session / persistent cookie + localStorage written; GRACEFUL quit
-//   boot 2  restore   same tabs back SIGNED IN, the other workspace signed out, a dangling profile id reads as ephemeral; a NEW sign-in then SIGKILL
-//   boot 3  restore   the sign-in made seconds before the SIGKILL survived (cookie store flushed on change)
-//           flush     (own boots) the same, 9 s margin — the timing arm run 10x unmutated
-//           session   (own boots) a SESSION-cookie sign-in (no expiry): promoted to 30 days in the profile, survives a restart; the workspace without the profile does not
-//           cdp       (own boot) the REAL `orchestra browser` CLI (host-resolved agent identity) against a profile SHARED by two workspaces: `cookies clear` and a cookie write on another site are REFUSED (the other workspace stays signed in), the page's own cookie write works, an EPHEMERAL workspace may clear its own jar
-//           delete    delete an attached profile: carriers detached, tabs reloaded ephemeral & signed out, cookie DB emptied on disk, another profile untouched
+// One scratch world (ORCHESTRA_HOME / HOME / CLAUDE_CONFIG_DIR, THREE seeded workspaces, pinned scratch account, stub `claude`), the shared
+// fixture site (/signin sets a persistent `sid`, /whoami echoes it). The world is a PRE-UPDATE one: three profils navigateur with sign-ins written
+// into their partitions before the first boot, one workspace with no record, one attached to a younger profile.
+//           update    the oldest profile is adopted as "Principal" (same id, sign-in works), workspaces carry it with nothing recorded, a 2nd start
+//                     changes nothing; the same with ONE profile and with NONE (own worlds)
+//           settings  Settings > Browser names the profil principal (no rename / delete), navigation éphémère and the unencrypted-storage warning
+//           attach    URL bar: Principal | Ephemeral; éphémère rebuilds ALL tabs in place (same ids/URLs, no leaked view, painted), signed out;
+//                     one shared jar across tabs and workspaces; an old ephemeral sign-in never resurfaces
+//           human     no agent path can switch / create / rename / delete; the principal cannot be renamed or deleted even from the app's window
+//           restore   GRACEFUL quit then boot: éphémère chosen survives and is signed out, the others come back signed in; then a sign-in seconds
+//                     before SIGKILL survives
+//           delete    delete an unused older profile: record forgotten, cookie DB emptied on disk, the principal untouched
+//           flush     (own boots) the same as the SIGKILL case with a 9 s margin — the timing arm run 10x unmutated
+//           session   (own boots) a SESSION-cookie sign-in (no expiry): promoted to 30 days in the profile, survives a restart; éphémère does not
+//           cdp       (own boot) the REAL `orchestra browser` CLI (host-resolved agent identity) on the principal SHARED by two workspaces: `cookies clear`
+//                     and a cookie write on another site are REFUSED, the page's own cookie write works, an EPHEMERAL workspace may clear its own jar
 // Every clause prints PASS/FAIL with the value that proves it; ctl/* clauses are controls (identity, scratch containment, own sway, instrument).
 // Mutant BUILDS that must redden each arm: scripts/e2e-browser-profiles-mutants.mjs.
 //
-// Usage (via scripts/e2e-browser-profiles.sh): <app-dir> --live-home <real $HOME> [--out dir] [--label name] [--arms settings,attach,human,restore,delete,flush,session,logout,cdp]
+// Usage (via scripts/e2e-browser-profiles.sh): <app-dir> --live-home <real $HOME> [--out dir] [--label name] [--arms update,settings,attach,human,restore,delete,flush,session,logout,rebuild,cdp]
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -36,7 +37,7 @@ const flag = (n, d) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] 
 const APP_DIR = argv[0] && !argv[0].startsWith('--') ? fs.realpathSync(argv[0]) : null;
 const LIVE_HOME = flag('--live-home', null);
 const LABEL = flag('--label', APP_DIR ? path.basename(APP_DIR) : 'app');
-const ARMS = new Set(flag('--arms', 'settings,attach,human,restore,delete,flush,session,logout,rebuild,cdp').split(','));
+const ARMS = new Set(flag('--arms', 'update,settings,attach,human,restore,delete,flush,session,logout,rebuild,cdp').split(','));
 
 const refuse = (m) => { console.log(`REFUSED: ${m}`); process.exit(3); };
 if (!APP_DIR) refuse('no <app-dir>');
@@ -148,8 +149,12 @@ async function startSite() {
   return new Promise((res, rej) => { const t = setTimeout(() => rej(new Error('fixture site did not print LISTENING')), 10000); siteProc.stdout.on('data', (d) => { const m = /LISTENING (\d+)/.exec(String(d)); if (m) { clearTimeout(t); res(+m[1]); } }); });
 }
 
-// ── world: a real git repo + TWO registered worktrees, the PINNED scratch account, a stub `claude` ────────
-function seedWorld(armDir) {
+// ── world: a real git repo + THREE registered worktrees, the PINNED scratch account, a stub `claude` ────────
+// PRE-UPDATE profiles (#1160): the oldest is deliberately not listed first.
+const MAIN_ID = 'bp-aaaaaaaaaaaa', OTHER_ID = 'bp-bbbbbbbbbbbb', DOOMED_ID = 'bp-cccccccccccc';
+const PROFILES = [{ id: OTHER_ID, name: 'Other', createdAt: 2000 }, { id: MAIN_ID, name: 'Staging', createdAt: 1000 }, { id: DOOMED_ID, name: 'Doomed', createdAt: 3000 }];
+/** `records` = the pre-update `browserProfileId` of workspaces 1..3 (undefined = none). */
+function seedWorld(armDir, { profiles = PROFILES, records = [undefined, OTHER_ID, DOOMED_ID] } = {}) {
   const fakeHome = path.join(armDir, 'home'), ohome = path.join(armDir, 'oh'), cfg = path.join(armDir, 'claude-config');
   const repoDir = path.join(armDir, 'repo');
   for (const d of [fakeHome, ohome, cfg, repoDir, path.join(armDir, 'wt')]) fs.mkdirSync(d, { recursive: true });
@@ -159,19 +164,19 @@ function seedWorld(armDir) {
   git(repoDir, ['add', '.'], fakeHome); git(repoDir, ['commit', '-q', '-m', 'seed'], fakeHome);
   const account = { id: 'rig-bp400', label: 'rig (scratch config dir)', configDir: cfg };
   mustBeScratch('account.configDir', account.configDir);
-  const wss = [1, 2].map((n) => {
+  const wss = [1, 2, 3].map((n) => {
     const wt = path.join(armDir, 'wt', `bp400-${n}`); mustBeScratch(`wt${n}`, wt);
     git(repoDir, ['worktree', 'add', '-q', '-b', `e2e/bp400-${n}`, wt], fakeHome);
-    return { id: `ws-bp400-${n}`, name: `bp400-${n}`, repoPath: repoDir, worktreePath: wt, branch: `e2e/bp400-${n}`, baseBranch: 'main', createdAt: Date.now() + n, status: 'idle', agent: 'claude', accountId: account.id };
+    return { id: `ws-bp400-${n}`, name: `bp400-${n}`, repoPath: repoDir, worktreePath: wt, branch: `e2e/bp400-${n}`, baseBranch: 'main', createdAt: Date.now() + n, status: 'idle', agent: 'claude', accountId: account.id, ...(records[n - 1] ? { browserProfileId: records[n - 1] } : {}) };
   });
   // the host vouches for a CLI only through this registry (ADR 0008): the HASH of each workspace's key, 0600 — what a fresh keeper spawn writes
-  const keys = { [wss[0].id]: crypto.randomBytes(24).toString('hex'), [wss[1].id]: crypto.randomBytes(24).toString('hex') };
+  const keys = Object.fromEntries(wss.map((w) => [w.id, crypto.randomBytes(24).toString('hex')]));
   fs.writeFileSync(path.join(ohome, 'session-keys.json'), JSON.stringify({ version: 1, sessions: Object.fromEntries(Object.entries(keys).map(([id, k]) => [id, { hash: crypto.createHash('sha256').update(k).digest('hex'), issuedAt: Date.now() }])) }), { mode: 0o600 });
   const dir = path.join(ohome, 'userData', 'orchestra'); fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'store.json'), JSON.stringify({ repos: [{ path: repoDir, name: 'bp400-repo', defaultBranch: 'main', accountId: account.id }], workspaces: wss, accounts: [account], selfTuneRuns: [] }, null, 2));
+  fs.writeFileSync(path.join(dir, 'store.json'), JSON.stringify({ repos: [{ path: repoDir, name: 'bp400-repo', defaultBranch: 'main', accountId: account.id }], workspaces: wss, accounts: [account], selfTuneRuns: [], ...(profiles.length ? { browserProfiles: profiles } : {}) }, null, 2));
   const stubDir = path.join(armDir, 'stub-bin'); fs.mkdirSync(stubDir, { recursive: true });
   fs.writeFileSync(path.join(stubDir, 'claude'), '#!/bin/sh\necho BP400-STUB-CLAUDE "$@"\nsleep 3600\n', { mode: 0o755 });
-  return { fakeHome, ohome, cfg, account, ws1: wss[0], ws2: wss[1], keys, stubDir, storeFile: path.join(dir, 'store.json'), partitions: path.join(ohome, 'userData', 'Partitions') };
+  return { fakeHome, ohome, cfg, account, ws1: wss[0], ws2: wss[1], ws3: wss[2], keys, stubDir, storeFile: path.join(dir, 'store.json'), partitions: path.join(ohome, 'userData', 'Partitions') };
 }
 const readStore = (w) => JSON.parse(fs.readFileSync(w.storeFile, 'utf8'));
 const wsRec = (w, id) => readStore(w).workspaces.find((x) => x.id === id);
@@ -202,6 +207,28 @@ function procsByHome(home) {
   return out.filter((p) => p !== process.pid);
 }
 const pidAlive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+
+// ── the pre-update sign-ins: a bare Electron writes `sid` into a profile partition BEFORE the built app ever boots ──
+function seedSignIns(world, url, byProfile) {
+  const script = path.join(RIG_DIR, 'seed-cookies.js');
+  fs.writeFileSync(script, `const { app, session } = require('electron');
+app.setPath('userData', process.env.SEED_USERDATA);
+app.whenReady().then(async () => {
+  for (const [id, value] of Object.entries(JSON.parse(process.env.SEED_COOKIES))) {
+    const s = session.fromPartition('persist:orchestra-profile-' + id);
+    await s.cookies.set({ url: process.env.SEED_URL, name: 'sid', value, expirationDate: Math.floor(Date.now() / 1000) + 86400 });
+    await s.cookies.flushStore();
+    s.flushStorageData();
+  }
+  app.quit();
+});
+`);
+  const env = { PATH: '/usr/bin:/bin', HOME: world.fakeHome, XDG_RUNTIME_DIR: XDG, XDG_CONFIG_HOME: path.join(world.fakeHome, '.config'), XDG_CACHE_HOME: path.join(world.fakeHome, '.cache'),
+    WAYLAND_DISPLAY: RIG_WAYLAND, ELECTRON_OZONE_PLATFORM_HINT: 'wayland', LANG: 'C.UTF-8', SEED_USERDATA: path.join(world.ohome, 'userData'), SEED_URL: url, SEED_COOKIES: JSON.stringify(byProfile),
+    ...(process.env.DBUS_SESSION_BUS_ADDRESS ? { DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS } : {}) };
+  sh(path.join(APP_DIR, 'node_modules/electron/dist/electron'), [script, '--ozone-platform=wayland', '--password-store=basic'], { env, timeout: 60000 });
+}
+const sidOf = () => crypto.randomBytes(8).toString('hex');
 
 // ── one boot of the app on the world ─────────────────────────────────────────────────────────────
 const VIEWPORT = { w: 1500, h: 950 };
@@ -318,6 +345,7 @@ async function chooseProfile(b, id) {
   if (!(await b.cdp.eval(`!!document.querySelector('[data-browser-profile-bar]')`))) await clickSel(b, '[data-browser-profile-chip]');
   await waitFor(() => b.cdp.eval(`!!document.querySelector('[data-browser-profile-bar]')`), 10000, 'the profile bar');
   await clickSel(b, `[data-profile-choice="${id}"]`);
+  await waitFor(() => b.cdp.eval(`!document.querySelector('[data-browser-profile-bar]')`), 20000, 'the profile bar to close'); // else the next pick races the close
   await waitFor(async () => (await chip(b))?.id === id, 20000, `the chip to show profile '${id}'`);
   await sleep(1200); // tabs rebuilt + reloaded
 }
@@ -362,13 +390,6 @@ async function openSettings(b) {
 }
 const closeSettings = async (b) => { await b.cdp.click(...(await (async () => { const r = await rectOf(b, '[data-bp-settings] .modal-actions button'); return [r.x, r.y]; })())); await waitFor(() => b.cdp.eval(`!document.querySelector('[data-bp-settings]')`), 10000, 'Settings to close'); await sleep(300); };
 const rows = (b) => b.cdp.eval(`[...document.querySelectorAll('.bp-row')].map((e) => ({ id: e.dataset.profileId, name: e.dataset.profileName, meta: e.querySelector('.bp-meta')?.textContent.trim() }))`);
-async function createProfile(b, name) {
-  await typeInto(b, 'input[aria-label="New profile name"]', name);
-  await clickSel(b, '[data-bp-create]');
-  await sleep(500);
-}
-const idOf = async (b, name) => (await rows(b)).find((r) => r.name === name)?.id ?? null;
-
 function liveCanary() {
   const snap = {};
   for (const d of fs.readdirSync(LIVE_HOME).filter((n) => n === '.claude' || n.startsWith('.claude-')).map((n) => path.join(LIVE_HOME, n))) {
@@ -430,53 +451,109 @@ const COLOR_P = [0x8e, 0x44, 0xad];
 console.log(`[rig] app ${APP_DIR} label ${LABEL} arms ${[...ARMS].join(',')} out ${OUT}\n[rig] fixture: shared site (scripts/fixtures/browser-site/server.mjs) on ${BASE}`);
 const world = seedWorld(path.join(RIG_DIR, 'world'));
 let b = null;
-const S = { staging: null, other: null, doomed: null }; // profile ids
-const MAIN = ['settings', 'attach', 'human', 'restore', 'delete'].some((a) => ARMS.has(a));
+const S = { main: MAIN_ID, other: OTHER_ID, doomed: DOOMED_ID, sidPre: sidOf(), sidDoomed: sidOf() };
+const MAIN = ['update', 'settings', 'attach', 'human', 'restore', 'delete'].some((a) => ARMS.has(a));
 try {
-  // ────────────────────────────── boot 1 ──────────────────────────────
+  seedSignIns(world, BASE, { [MAIN_ID]: S.sidPre, [DOOMED_ID]: S.sidDoomed });
+  const ws1 = world.ws1.id, ws2 = world.ws2.id, ws3 = world.ws3.id;
+  const profileShape = (w) => JSON.stringify(profilesOnDisk(w).map((p) => [p.id, p.name, p.createdAt]));
+  const records = (w) => JSON.stringify(readStore(w).workspaces.map((x) => [x.id, x.browserProfileId ?? null]));
+
+  // ────────────── update: the FIRST start of this build on a pre-update store ──────────────
   if (MAIN) b = await boot(world, 'boot1');
-  const ws1 = world.ws1.id, ws2 = world.ws2.id;
+  if (ARMS.has('update')) {
+    await softWait(() => profilesOnDisk(world).some((p) => p.name === 'Principal'), 10000, 'the adoption on disk');
+    const ps = profilesOnDisk(world);
+    clause('update', 'several-profiles-the-oldest-is-adopted-as-principal', ps.length === 3 && ps.find((p) => p.id === MAIN_ID)?.name === 'Principal' && ps.find((p) => p.id === OTHER_ID)?.name === 'Other' && ps.find((p) => p.id === DOOMED_ID)?.name === 'Doomed', `store.json browserProfiles = ${profileShape(world)} (oldest ${MAIN_ID}, listed second)`);
+    await openBrowserPane(b);
+    await typeUrl(b, P(1));
+    await softWait(async () => (await tabs(b))[0]?.label.includes('Profiles fixture'), 20000, 'ws1 tab to load');
+    const c1 = await chip(b), j1 = await jarOf(b, PQ(1));
+    clause('update', 'existing-workspace-with-no-record-carries-it-after-the-update', c1.id === MAIN_ID && /Principal/.test(c1.label) && !wsRec(world, ws1).browserProfileId, `ws1 (no record before the update): chip ${JSON.stringify(c1)}; record ${wsRec(world, ws1).browserProfileId ?? '<none>'}`);
+    clause('update', 'the-adopted-profiles-sign-in-still-works', j1 === S.sidPre, `ws1 /whoami = ${j1} (the sign-in written before the update: ${S.sidPre})`);
+    await selectWorkspace(b, 'e2e/bp400-2');
+    await openBrowserPane(b);
+    await typeUrl(b, P(2));
+    await softWait(async () => (await tabs(b))[0]?.label.includes('Profiles fixture'), 20000, 'ws2 tab to load');
+    const c2 = await chip(b), j2 = await jarOf(b, PQ(2));
+    clause('update', 'workspace-attached-to-a-younger-profile-carries-the-principal', c2.id === MAIN_ID && j2 === S.sidPre, `ws2 (recorded ${OTHER_ID}): chip ${JSON.stringify(c2)}; /whoami = ${j2}`);
+    await selectWorkspace(b, 'e2e/bp400-1');
+    const after1 = [profileShape(world), records(world)];
+    await teardown(b, 'graceful'); b = null;
+    b = await boot(world, 'boot1b');
+    await openBrowserPane(b);
+    await softWait(async () => (await viewTargets(b)).some((t) => t.url.includes(PQ(1))), 25000, 'the restored view');
+    await sleep(1500);
+    const after2 = [profileShape(world), records(world)], j1b = await jarOf(b, PQ(1));
+    clause('update', 'second-start-changes-nothing', JSON.stringify(after1) === JSON.stringify(after2) && j1b === S.sidPre, `profiles ${after2[0]}; records ${after2[1]}; identical to the first start: ${JSON.stringify(after1) === JSON.stringify(after2)}; ws1 still ${j1b}`);
+    await teardown(b, 'graceful'); b = null;
+
+    // ── ONE existing profile, then NONE: own worlds, same two starts ──
+    for (const [kind, profiles] of [['one', [{ id: MAIN_ID, name: 'Staging admin', createdAt: 1000 }]], ['zero', []]]) {
+      const w = seedWorld(path.join(RIG_DIR, `world-${kind}`), { profiles, records: [] });
+      const pre = sidOf();
+      if (profiles.length) seedSignIns(w, BASE, { [MAIN_ID]: pre });
+      b = await boot(w, `boot-${kind}`);
+      await softWait(() => profilesOnDisk(w).some((p) => p.name === 'Principal'), 10000, 'the adoption on disk');
+      const made = profilesOnDisk(w);
+      await openBrowserPane(b);
+      let sid = pre;
+      if (!profiles.length) {
+        await typeUrl(b, `${BASE}/signin`);
+        await softWait(async () => (await pageText(b, '/signin'))?.startsWith('signed-in'), 15000, 'sign-in page');
+        sid = ((await pageText(b, '/signin')) ?? '').replace('signed-in ', '').trim();
+      }
+      await typeUrl(b, P(1));
+      await softWait(async () => (await tabs(b))[0]?.label.includes('Profiles fixture'), 20000, 'the fixture');
+      const j = await jarOf(b, PQ(1)), c = await chip(b);
+      const first = profileShape(w);
+      await sleep(2500);
+      await teardown(b, 'graceful'); b = null;
+      b = await boot(w, `boot-${kind}2`);
+      await openBrowserPane(b);
+      await softWait(async () => (await viewTargets(b)).some((t) => t.url.includes(PQ(1))), 25000, 'the restored view');
+      await sleep(1500);
+      const j2x = await jarOf(b, PQ(1));
+      clause('update', kind === 'one' ? 'one-profile-is-adopted-with-its-sign-in-and-a-second-start-changes-nothing' : 'zero-profiles-one-principal-is-created-and-a-second-start-changes-nothing',
+        made.length === 1 && made[0].name === 'Principal' && (profiles.length ? made[0].id === MAIN_ID : /^bp-[0-9a-f]{12}$/.test(made[0].id)) && c.id === made[0].id && /^[0-9a-f]{16}$/.test(sid) && j === sid && j2x === sid && profileShape(w) === first,
+        `after the first start ${first}; chip ${JSON.stringify(c)}; /whoami ${j} then ${j2x} (signed in as ${sid}); after the second start ${profileShape(w)}`);
+      await teardown(b, 'term'); b = null;
+    }
+    if (MAIN) b = await boot(world, 'boot1c');
+  }
 
   // ── settings: Settings > Browser ──
-  if (MAIN) {
+  if (ARMS.has('settings')) {
     await openSettings(b);
-    clause('settings', 'ctl/empty-start', (await b.cdp.eval(`!!document.querySelector('[data-bp-empty]')`)) && (await rows(b)).length === 0 && profilesOnDisk(world).length === 0, `no profile yet in the dialog (${(await rows(b)).length} rows) nor on disk (${profilesOnDisk(world).length})`);
-    const warn = await b.cdp.eval(`document.querySelector('[data-profile-warning="create"]')?.textContent ?? null`);
-    clause('settings', 'unencrypted-storage-warning-shown-at-creation', !!warn && /UNENCRYPTED on disk/.test(warn), `create form warning (shown BEFORE any state could have loaded) = ${JSON.stringify(warn)}`);
-
-    await createProfile(b, 'Staging');
-    S.staging = await idOf(b, 'Staging');
-    clause('settings', 'create-adds-a-row-with-a-minted-id', /^bp-[0-9a-f]{12}$/.test(S.staging ?? ''), `row id ${S.staging}`);
-    await softWait(() => profilesOnDisk(world).length === 1, 8000, 'the profile on disk');
-    clause('settings', 'create-persists-in-the-store', safe(() => profilesOnDisk(world)[0].id === S.staging && profilesOnDisk(world)[0].name === 'Staging'), `store.json browserProfiles = ${JSON.stringify(profilesOnDisk(world))}`);
-    const rowWarn = await b.cdp.eval(`!!document.querySelector('.bp-row [data-profile-unencrypted]')`);
-    clause('settings', 'new-profile-row-carries-the-unencrypted-tag', rowWarn, `row tag present=${rowWarn}`);
-
-    await createProfile(b, 'staging'); // duplicate (case-insensitive)
-    const err = await b.cdp.eval(`document.querySelector('[data-bp-error]')?.textContent ?? null`);
-    clause('settings', 'duplicate-name-refused-with-a-message', !!err && /already exists/.test(err) && (await rows(b)).length === 1 && profilesOnDisk(world).length === 1, `error ${JSON.stringify(err)}; rows ${(await rows(b)).length}; disk ${profilesOnDisk(world).length}`);
-
-    // rename keeps the id
-    await clickSel(b, '[data-bp-rename]');
+    await softWait(async () => (await rows(b)).some((r) => r.name === 'Principal'), 8000, 'the Principal row');
+    const rs = await rows(b);
+    const mainRow = await b.cdp.eval(`(() => { const e = document.querySelector('.bp-row[data-profile-main]'); return e ? { id: e.dataset.profileId, name: e.dataset.profileName, buttons: [...e.querySelectorAll('button')].length, unencrypted: !!e.querySelector('[data-profile-unencrypted]') } : null; })()`);
+    clause('settings', 'settings-names-the-principal-and-offers-no-rename-or-delete', rs.length === 3 && mainRow?.id === MAIN_ID && mainRow.name === 'Principal' && mainRow.buttons === 0 && mainRow.unencrypted, `principal row ${JSON.stringify(mainRow)}; rows ${JSON.stringify(rs.map((r) => [r.name, r.meta]))}`);
+    const eph = await b.cdp.eval(`document.querySelector('[data-bp-ephemeral]')?.textContent.trim() ?? null`);
+    clause('settings', 'settings-names-ephemeral-browsing', eph === 'Ephemeral browsing: 0 workspaces', `ephemeral line ${JSON.stringify(eph)}`);
+    const warn = await b.cdp.eval(`document.querySelector('[data-profile-warning="at-rest"]')?.textContent ?? null`);
+    clause('settings', 'unencrypted-storage-warning-stays', !!warn && /UNENCRYPTED on disk/.test(warn), `warning = ${JSON.stringify(warn)}`);
+    clause('settings', 'no-form-creates-a-profile', await b.cdp.eval(`!document.querySelector('[data-bp-create], input[aria-label="New profile name"]')`), 'no create button / name input in the dialog');
+    // an OLDER profile can still be renamed (same id), never to "Principal"
+    await clickSel(b, '[data-bp-rename]', 0);
     await waitFor(() => b.cdp.eval(`!!document.querySelector('input[aria-label^="New name for"]')`), 8000, 'the rename input');
-    await typeInto(b, 'input[aria-label^="New name for"]', 'Staging admin');
+    await typeInto(b, 'input[aria-label^="New name for"]', 'principal');
     await b.cdp.key('Enter', 'Enter', 13);
-    await softWait(async () => (await rows(b))[0]?.name === 'Staging admin', 8000, 'the renamed row');
-    await softWait(() => profilesOnDisk(world)[0]?.name === 'Staging admin', 8000, 'the rename on disk');
-    clause('settings', 'rename-keeps-the-id-and-persists', safe(() => profilesOnDisk(world)[0].id === S.staging && profilesOnDisk(world)[0].name === 'Staging admin') && (await idOf(b, 'Staging admin')) === S.staging, `row ${JSON.stringify((await rows(b))[0])}; disk ${JSON.stringify(profilesOnDisk(world))}`);
-
-    await createProfile(b, 'Other'); S.other = await idOf(b, 'Other');
-    await createProfile(b, 'Doomed'); S.doomed = await idOf(b, 'Doomed');
-    clause('settings', 'three-profiles-listed-and-stored', (await rows(b)).length === 3 && profilesOnDisk(world).length === 3 && new Set([S.staging, S.other, S.doomed]).size === 3, `rows ${JSON.stringify((await rows(b)).map((r) => [r.name, r.meta]))}`);
+    await softWait(async () => !!(await b.cdp.eval(`document.querySelector('[data-bp-error]')`)), 8000, 'the duplicate refusal');
+    const err = await b.cdp.eval(`document.querySelector('[data-bp-error]')?.textContent ?? null`);
+    await typeInto(b, 'input[aria-label^="New name for"]', 'Other admin');
+    await b.cdp.key('Enter', 'Enter', 13);
+    await softWait(() => profilesOnDisk(world).some((p) => p.id === OTHER_ID && p.name === 'Other admin'), 8000, 'the rename on disk');
+    clause('settings', 'an-older-profile-renames-with-the-same-id-never-to-principal', /already exists/.test(err ?? '') && profilesOnDisk(world).some((p) => p.id === OTHER_ID && p.name === 'Other admin') && profilesOnDisk(world).filter((p) => p.name.toLowerCase() === 'principal').length === 1, `refusal ${JSON.stringify(err)}; disk ${profileShape(world)}`);
     saveShot('settings-renderer.png', await b.cdp.shot());
     await closeSettings(b);
   }
 
   // ── attach: the panel's URL bar ──
-  if (ARMS.has('attach') || ARMS.has('human') || ARMS.has('restore') || ARMS.has('delete')) {
+  if (ARMS.has('attach')) {
     await selectWorkspace(b, 'e2e/bp400-1');
     await openBrowserPane(b);
-    await typeUrl(b, P(1));
+    if ((await tabs(b)).length === 1) await typeUrl(b, P(1));
     await waitFor(async () => (await tabs(b))[0]?.label.includes('Profiles fixture'), 20000, 'tab 1 to load the profiles fixture');
     await clickSel(b, '.browser-tab-new');
     await waitFor(async () => (await tabs(b)).length === 2, 10000, 'a 2nd tab');
@@ -484,30 +561,42 @@ try {
     await waitFor(async () => (await tabs(b))[1]?.label.includes('Tabs fixture A'), 20000, 'tab 2 to load fixture A');
     const preTabs = await tabs(b);
     const c0 = await chip(b);
-    clause('attach', 'ctl/starts-ephemeral', c0.id === '' && /Ephemeral/.test(c0.label) && !wsRec(world, ws1).browserProfileId && partDirs(world).every((d) => !d.startsWith('orchestra-profile-')), `chip ${JSON.stringify(c0)}; ws1 record profile=${wsRec(world, ws1).browserProfileId ?? '<none>'}; Partitions on disk ${JSON.stringify(partDirs(world))}`);
-    clause('attach', 'ephemeral-partition-is-not-on-disk', partDirs(world).every((d) => !d.startsWith('orchestra-browser-')), `Partitions/ entries ${JSON.stringify(partDirs(world))} — an ephemeral (non-persist:) partition leaves no directory`);
-    const j0 = await jarOf(b, PQ(1));
-    clause('attach', 'ctl/ephemeral-jar-is-signed-out', j0 === 'anon', `/whoami from tab 1 = ${j0}`);
+    clause('attach', 'ctl/starts-on-the-principal', c0.id === MAIN_ID && /Principal/.test(c0.label) && !wsRec(world, ws1).browserProfileId, `chip ${JSON.stringify(c0)}; ws1 record profile=${wsRec(world, ws1).browserProfileId ?? '<none>'}`);
 
-    // open the bar: choices = Ephemeral + the 3 profiles
     await clickSel(b, '[data-browser-profile-chip]');
     await waitFor(() => b.cdp.eval(`!!document.querySelector('[data-browser-profile-bar]')`), 10000, 'the profile bar');
     const choices = await b.cdp.eval(`[...document.querySelectorAll('[data-profile-choice]')].map((e) => [e.dataset.profileChoice, e.textContent.trim(), e.getAttribute('aria-checked')])`);
-    clause('attach', 'url-bar-lists-ephemeral-and-every-profile', choices.length === 4 && choices[0][0] === '' && choices[0][2] === 'true' && [S.staging, S.other, S.doomed].every((id) => choices.some((c) => c[0] === id)), `choices ${JSON.stringify(choices)}`);
+    clause('attach', 'url-bar-names-the-principal-and-ephemeral-browsing', JSON.stringify(choices) === JSON.stringify([[MAIN_ID, 'Principal', 'true'], ['', 'Ephemeral', 'false']]), `choices ${JSON.stringify(choices)}`);
     saveShot('chip-bar-renderer.png', await b.cdp.shot());
 
-    await chooseProfile(b, S.staging);
+    await chooseProfile(b, '');
     const c1 = await chip(b);
-    clause('attach', 'chip-shows-the-attached-profile', c1.id === S.staging && /Staging admin/.test(c1.label), `chip ${JSON.stringify(c1)}`);
-    clause('attach', 'attach-records-the-profile-on-the-workspace', wsRec(world, ws1).browserProfileId === S.staging && !wsRec(world, ws2).browserProfileId, `store.json ws1.browserProfileId=${wsRec(world, ws1).browserProfileId}; ws2=${wsRec(world, ws2).browserProfileId ?? '<none>'}`);
+    clause('attach', 'chip-shows-ephemeral-browsing', c1.id === '' && /Ephemeral/.test(c1.label), `chip ${JSON.stringify(c1)}`);
+    clause('attach', 'ephemeral-choice-is-recorded-on-the-workspace', wsRec(world, ws1).browserProfileId === 'ephemeral' && wsRec(world, ws2).browserProfileId === OTHER_ID, `store.json ws1.browserProfileId=${wsRec(world, ws1).browserProfileId}; ws2=${wsRec(world, ws2).browserProfileId ?? '<none>'}`);
     const postTabs = await tabs(b);
     clause('attach', 'every-tab-is-rebuilt-in-place-same-ids-and-urls', safe(() => postTabs.length === 2 && postTabs.map((t) => t.id).join() === preTabs.map((t) => t.id).join() && postTabs.map((t) => t.tip).join() === preTabs.map((t) => t.tip).join() && postTabs.findIndex((t) => t.active) === preTabs.findIndex((t) => t.active)), `before ${JSON.stringify(preTabs.map((t) => [t.id, t.tip, t.active]))} → after ${JSON.stringify(postTabs.map((t) => [t.id, t.tip, t.active]))}`);
-    await softWait(async () => (await viewTargets(b)).length === 2 && (await viewTargets(b)).every((t) => t.url.startsWith('http')), 15000, 'two live loaded views');
-    clause('attach', 'no-view-leaked-by-the-rebuild', (await viewTargets(b)).length === 2, `page targets besides the app renderer = ${(await viewTargets(b)).length} (2 tabs → 2 views; a leak would show 4)`);
+    const mine = async () => (await viewTargets(b)).filter((t) => t.url.includes('ws=1'));
+    await softWait(async () => (await mine()).length === 2, 15000, 'two live loaded views');
+    clause('attach', 'no-view-leaked-by-the-rebuild', (await mine()).length === 2, `ws1 page targets = ${(await mine()).length} (2 tabs → 2 views; a leak would show 4)`);
     // the ACTIVE tab (2) is fixture A (red): the rebuilt, re-composited view must be on screen
     const wantA = [0xd6, 0x27, 0x28];
     const pA = await holderColor(b, 'attach-painted-A', wantA, 8000);
     clause('attach', 'rebuilt-active-view-is-painted-on-screen', near(pA.color, wantA), `compositor pixel at the page area = ${hex(pA.color)} (want fixture A ${hex(wantA)}; ${pA.tries} grim tries)`);
+    const j0 = await jarOf(b, PQ(1));
+    clause('attach', 'ephemeral-jar-is-signed-out', j0 === 'anon', `/whoami from tab 1 = ${j0} (the principal is signed in as ${S.sidPre})`);
+    clause('attach', 'ephemeral-partition-is-not-on-disk', partDirs(world).every((d) => !d.startsWith('orchestra-browser-')), `Partitions/ entries ${JSON.stringify(partDirs(world))} — an ephemeral (non-persist:) partition leaves no directory`);
+    // F9: a sign-in made in the EPHEMERAL session must not resurface when the workspace returns to it later
+    await typeUrl(b, `${BASE}/signin`);
+    await softWait(async () => (await pageText(b, '/signin'))?.startsWith('signed-in'), 15000, 'ephemeral sign-in');
+    S.ephSid = ((await pageText(b, '/signin')) ?? '').replace('signed-in ', '').trim();
+    await typeUrl(b, A(1));
+    await softWait(async () => (await tabs(b))[1]?.label.includes('Tabs fixture A'), 15000, 'tab 2 back on fixture A');
+    const jEph = await jarOf(b, AQ(1));
+    clause('attach', 'ctl/ephemeral-sign-in-visible-before-the-return', /^[0-9a-f]{16}$/.test(S.ephSid) && jEph === S.ephSid, `ephemeral /whoami = ${jEph}`);
+
+    await chooseProfile(b, MAIN_ID);
+    const j1a = await jarOf(b, PQ(1));
+    clause('attach', 'returning-to-the-principal-removes-the-record-and-signs-in-again', !wsRec(world, ws1).browserProfileId && j1a === S.sidPre && (await chip(b)).id === MAIN_ID, `record ${wsRec(world, ws1).browserProfileId ?? '<none>'}; /whoami = ${j1a}`);
     saveShot('attached-renderer.png', await b.cdp.shot());
     grim('attached-compositor.png');
 
@@ -515,56 +604,46 @@ try {
     await typeUrl(b, `${BASE}/signin`);
     await softWait(async () => (await pageText(b, '/signin'))?.startsWith('signed-in'), 15000, 'sign-in page');
     const sid = ((await pageText(b, '/signin')) ?? '').replace('signed-in ', '').trim();
-    await typeUrl(b, A(1)); // back to the fixture so tab 2 has a normal page
+    await typeUrl(b, A(1));
     await softWait(async () => (await tabs(b))[1]?.label.includes('Tabs fixture A'), 15000, 'tab 2 back on fixture A');
     const jar1 = await jarOf(b, PQ(1)), jar2 = await jarOf(b, AQ(1));
     S.sid1 = sid;
     clause('attach', 'one-sign-in-is-shared-by-all-the-tabs', /^[0-9a-f]{16}$/.test(sid) && jar1 === sid && jar2 === sid, `signed in on tab 2 (sid ${sid}); /whoami from tab 1 = ${jar1}, tab 2 = ${jar2}`);
-    // the SIGN-IN itself must land in the profile's persistent cookie DB (the partition DIRECTORY alone proves nothing: merely asking Electron for the session creates it)
+    // the SIGN-IN itself must land in the profile's persistent cookie DB (the partition DIRECTORY alone proves nothing)
     let rows1 = null;
-    await softWait(() => { rows1 = cookieRows(world, S.staging); return Array.isArray(rows1) && rows1.some((r) => r[1] === 'sid'); }, 12000, 'the sign-in in the profile cookie DB');
+    await softWait(() => { rows1 = cookieRows(world, MAIN_ID); return Array.isArray(rows1) && rows1.some((r) => r[1] === 'sid' && r[4] === sid); }, 12000, 'the sign-in in the profile cookie DB');
     const sidRow = Array.isArray(rows1) ? rows1.find((r) => r[1] === 'sid') : null;
-    clause('attach', 'warning-matches-the-cookie-db-sign-in-is-stored-in-clear', !!sidRow && sidRow[4] === sid && sidRow[5] === 0, `profile cookie DB row for sid: value=${sidRow ? JSON.stringify(sidRow[4]) : '<none>'} encrypted_value bytes=${sidRow ? sidRow[5] : '<none>'} — the always-on create warning says "UNENCRYPTED on disk": it must be TRUE (if this reads encrypted, the warning is stale: re-decide)`);
-    clause('attach', 'profile-partition-holds-the-sign-in-on-disk', Array.isArray(rows1) && rows1.some((r) => r[1] === 'sid') && partDirs(world).every((d) => !d.startsWith('orchestra-browser-')), `Partitions/ = ${JSON.stringify(partDirs(world))}; cookie DB of "Staging admin" (copy) = ${JSON.stringify(rows1)}`);
+    clause('attach', 'warning-matches-the-cookie-db-sign-in-is-stored-in-clear', !!sidRow && sidRow[4] === sid && sidRow[5] === 0, `profile cookie DB row for sid: value=${sidRow ? JSON.stringify(sidRow[4]) : '<none>'} encrypted_value bytes=${sidRow ? sidRow[5] : '<none>'} — the warning says "UNENCRYPTED on disk": it must be TRUE`);
+    clause('attach', 'profile-partition-holds-the-sign-in-on-disk', Array.isArray(rows1) && rows1.some((r) => r[1] === 'sid' && r[4] === sid) && partDirs(world).every((d) => !d.startsWith('orchestra-browser-')), `Partitions/ = ${JSON.stringify(partDirs(world))}; cookie DB of the principal (copy) = ${JSON.stringify(rows1)}`);
 
-    // a second workspace WITHOUT the profile is signed out
+    // a second workspace shares the sign-in with nothing to attach
     await selectWorkspace(b, 'e2e/bp400-2');
     await openBrowserPane(b);
-    await typeUrl(b, P(2));
-    await waitFor(async () => (await tabs(b))[0]?.label.includes('Profiles fixture'), 20000, 'ws2 tab 1 to load');
-    const c2 = await chip(b), j2 = await jarOf(b, PQ(2));
-    clause('attach', 'second-workspace-without-the-profile-is-signed-out', c2.id === '' && j2 === 'anon', `ws2 chip ${JSON.stringify(c2)}; /whoami = ${j2} (ws1 is signed in as ${sid})`);
-    // F9: sign in to the EPHEMERAL session of ws2 BEFORE the attach — it must NOT resurface when ws2 returns to navigation éphémère
-    await typeUrl(b, `${BASE}/signin`);
-    await softWait(async () => (await pageText(b, '/signin'))?.startsWith('signed-in'), 15000, 'ws2 ephemeral sign-in');
-    S.ephSid = ((await pageText(b, '/signin')) ?? '').replace('signed-in ', '').trim();
     await typeUrl(b, P(2, '&e=1'));
-    await softWait(async () => (await tabs(b))[0]?.tip?.includes('&e=1'), 15000, 'ws2 back on the fixture');
-    const jEph = await jarOf(b, 'ws=2&e=1');
-    clause('attach', 'ctl/ephemeral-sign-in-visible-before-the-attach', /^[0-9a-f]{16}$/.test(S.ephSid) && jEph === S.ephSid && S.ephSid !== sid, `ws2 ephemeral /whoami = ${jEph} (its own sid ${S.ephSid}; the profile's is ${sid})`);
-    // …and WITH the profile it shares the sign-in (one profile, several workspaces)
-    await chooseProfile(b, S.staging);
+    await softWait(async () => (await tabs(b))[0]?.tip?.includes('&e=1'), 15000, 'ws2 on the fixture');
     const j2b = await jarOf(b, 'ws=2&e=1');
-    clause('attach', 'two-workspaces-share-one-profile-and-its-sign-in', j2b === sid && wsRec(world, ws2).browserProfileId === S.staging, `ws2 attached to the same profile: /whoami = ${j2b} (want ${sid}); record ${wsRec(world, ws2).browserProfileId}`);
-    // detach returns it to navigation éphémère; ws1 keeps its sign-in
+    clause('attach', 'two-workspaces-share-one-profile-and-its-sign-in', j2b === sid, `ws2 /whoami = ${j2b} (want ${sid})`);
     await chooseProfile(b, '');
     const j2c = await jarOf(b, 'ws=2&e=1');
-    clause('attach', 'detach-returns-to-ephemeral-signed-out', j2c === 'anon' && !wsRec(world, ws2).browserProfileId && (await chip(b)).id === '', `after detach: /whoami = ${j2c} (its OLD ephemeral sign-in ${S.ephSid} must not resurface — F9); ws2 record profile=${wsRec(world, ws2).browserProfileId ?? '<none>'}`);
-    // the RENDERER's own view of who carries the profile (Settings counts from its workspace store): a detach must reach it
-    await openSettings(b);
-    const usage = (await rows(b)).find((r) => r.id === S.staging)?.meta ?? null;
-    await closeSettings(b);
-    clause('attach', 'settings-usage-count-follows-a-detach', /^1 workspace\b/.test(usage ?? ''), `Settings row "Staging admin" says ${JSON.stringify(usage)} after ws2 detached (ws1 still carries it; a stale record in the renderer would say 2 workspaces)`);
+    clause('attach', 'detach-returns-to-ephemeral-signed-out', j2c === 'anon' && wsRec(world, ws2).browserProfileId === 'ephemeral', `after choosing Ephemeral: /whoami = ${j2c}; ws2 record ${wsRec(world, ws2).browserProfileId}`);
+    // the RENDERER's own view of who carries the profile (Settings counts from its workspace store): the choice must reach it
+    const usage = async () => { await openSettings(b); const v = [(await rows(b)).find((r) => r.id === MAIN_ID)?.meta ?? null, await b.cdp.eval(`document.querySelector('[data-bp-ephemeral]')?.textContent.trim() ?? null`)]; await closeSettings(b); return v; };
+    const u1 = await usage();
+    clause('attach', 'settings-usage-count-follows-a-detach', /^2 workspaces\b/.test(u1[0] ?? '') && u1[1] === 'Ephemeral browsing: 1 workspace', `Settings ${JSON.stringify(u1)} with ws2 in ephemeral browsing`);
     await selectWorkspace(b, 'e2e/bp400-1');
     await sleep(800);
     const j1b = await jarOf(b, PQ(1));
     clause('attach', 'detaching-one-workspace-leaves-the-others-sign-in', j1b === sid, `ws1 /whoami = ${j1b} (want ${sid})`);
-    // switch ws1 to another profile (its own, empty jar), then back
-    await chooseProfile(b, S.other);
+    // ws1 once more to ephemeral: the sign-in it made there earlier must be gone
+    await chooseProfile(b, '');
     const jo = await jarOf(b, PQ(1));
-    await chooseProfile(b, S.staging);
-    const jb = await jarOf(b, PQ(1));
-    clause('attach', 'switching-profile-switches-the-jar', jo === 'anon' && jb === sid, `on "Other": ${jo}; back on "Staging admin": ${jb} (want anon then ${sid})`);
+    clause('attach', 'an-old-ephemeral-sign-in-never-resurfaces', jo === 'anon', `ws1 back on ephemeral: /whoami = ${jo} (its earlier ephemeral sign-in was ${S.ephSid})`);
+    await chooseProfile(b, MAIN_ID);
+    await selectWorkspace(b, 'e2e/bp400-2');
+    await chooseProfile(b, MAIN_ID);
+    const u2 = await usage();
+    clause('attach', 'settings-usage-count-follows-a-return', /^3 workspaces\b/.test(u2[0] ?? '') && u2[1] === 'Ephemeral browsing: 0 workspaces', `Settings ${JSON.stringify(u2)} after both came back`);
+    await selectWorkspace(b, 'e2e/bp400-1');
   }
 
   // ── human: no agent path can attach / switch / create ──
@@ -573,27 +652,29 @@ try {
     await selectWorkspace(b, 'e2e/bp400-2');
     const ctlPeers = orch(world, ['workspace', 'peers'], ws2);
     clause('human', 'ctl/cli-reaches-the-app', ctlPeers.code === 0, `orchestra workspace peers → rc ${ctlPeers.code} (the instrument can reach the app's socket)`);
-    const verbs = [['browser', 'profile', 'attach', S.staging], ['profile', 'attach', S.staging], ['browser', 'attach-profile', S.staging], ['browser', 'use-profile', S.staging], ['profiles', 'create', 'Evil'], ['browser', 'profile', 'create', 'Evil']];
+    const verbs = [['browser', 'profile', 'attach', MAIN_ID], ['profile', 'attach', MAIN_ID], ['browser', 'attach-profile', MAIN_ID], ['browser', 'use-profile', MAIN_ID], ['profiles', 'create', 'Evil'], ['browser', 'profile', 'create', 'Evil']];
     const verbRes = verbs.map((v) => ({ v: v.join(' '), ...orch(world, v, ws2) }));
     clause('human', 'cli-has-no-profile-verb', verbRes.every((r) => r.code !== 0), `orchestra <verb> → rc ${verbRes.map((r) => `${r.v}: ${r.code}`).join(' | ')}`);
     const routes = ['/browserProfileAttach', '/profile', '/browser/profile', '/attachProfile', '/browserProfiles/create'];
     const routeRes = [];
-    for (const r of routes) routeRes.push({ r, ...(await postHooks(world, r, { id: ws2, profileId: S.staging, name: 'Evil', from: ws2 })) });
+    for (const r of routes) routeRes.push({ r, ...(await postHooks(world, r, { id: ws2, profileId: MAIN_ID, name: 'Evil', from: ws2 })) });
     const ctlRoute = await postHooks(world, '/whoami', { id: ws2 });
     clause('human', 'ctl/socket-answers-a-real-route', ctlRoute.status === 200 && /"ok":\s*true/.test(ctlRoute.body), `POST /whoami → ${ctlRoute.status} ${ctlRoute.body.slice(0, 80)}`);
     clause('human', 'socket-has-no-profile-route', routeRes.every((x) => x.status === 200 && x.body.trim() === '{}'), `unknown routes answer an empty {}: ${routeRes.map((x) => `${x.r}: ${x.status} ${x.body.slice(0, 20)}`).join(' | ')}`);
     // the agent's own page: no bridge at all
     await openBrowserPane(b);
+    await typeUrl(b, P(2, '&h=1'));
+    await softWait(async () => (await tabs(b))[0]?.tip?.includes('&h=1'), 15000, 'ws2 page');
     const pageHasBridge = async () => { const t = (await viewTargets(b))[0]; if (!t) return '<no target>'; const c = await Cdp.connect(t.webSocketDebuggerUrl); try { return await c.eval(`JSON.stringify([typeof window.orchestra, typeof require, typeof process, typeof ipcRenderer])`); } finally { c.close(); } };
     const pb = await pageHasBridge();
     const rendererBridge = await b.cdp.eval(`typeof window.orchestra`);
     clause('human', 'agents-page-has-no-ipc-bridge', pb === '["undefined","undefined","undefined","undefined"]' && rendererBridge === 'object', `panel page: ${pb}; app renderer: typeof window.orchestra = ${rendererBridge} (control)`);
     // a FOREIGN webContents (not the app window) invokes every write channel
     const foreign = JSON.parse(await inMain(b, FOREIGN_INVOKE([
-      ['browser:profileAttach', ws2, S.staging],
+      ['browser:profileAttach', ws2, null],
       ['browser:profileAttach', ws1, null],
       ['browserProfiles:create', 'Evil'],
-      ['browserProfiles:rename', S.staging, 'Evil'],
+      ['browserProfiles:rename', MAIN_ID, 'Evil'],
       ['browserProfiles:delete', S.other],
       ['browserProfiles:list'],
     ])));
@@ -602,19 +683,65 @@ try {
     clause('human', 'foreign-webcontents-can-still-read-the-list', Array.isArray(foreign[5]) && foreign[5].length === 3, `browserProfiles:list from the foreign window → ${JSON.stringify(foreign[5]?.map?.((p) => p.name))}`);
     await sleep(800);
     const stateAfter = JSON.stringify({ ws: readStore(world).workspaces.map((w) => [w.id, w.browserProfileId ?? null]), profiles: profilesOnDisk(world) });
-    const j2d = await jarOf(b, PQ(2));
-    clause('human', 'nothing-moved-after-every-agent-path-attempt', stateBefore === stateAfter && j2d === 'anon' && (await chip(b)).id === '', `store (workspaces' profile ids + profiles) identical before/after: ${stateBefore === stateAfter}; ws2 chip ${JSON.stringify(await chip(b))}; ws2 jar ${j2d}`);
-    // control: the app's OWN window can attach (so the refusals above are about the SENDER, not a dead channel)
-    const own = await b.cdp.eval(`window.orchestra.browserProfileAttach(${JSON.stringify(ws2)}, ${JSON.stringify(S.staging)}).then((r) => ({ ok: r.ok, profileId: r.state?.profileId ?? null }))`);
-    clause('human', 'ctl/the-apps-own-window-can-attach', own.ok === true && own.profileId === S.staging && wsRec(world, ws2).browserProfileId === S.staging, `window.orchestra.browserProfileAttach → ${JSON.stringify(own)}; record ${wsRec(world, ws2).browserProfileId}`);
-    await b.cdp.eval(`window.orchestra.browserProfileAttach(${JSON.stringify(ws2)}, null)`);
+    const j2d = await jarOf(b, 'ws=2&h=1');
+    clause('human', 'nothing-moved-after-every-agent-path-attempt', stateBefore === stateAfter && j2d !== 'anon' && (await chip(b)).id === MAIN_ID, `store (workspaces' profile ids + profiles) identical before/after: ${stateBefore === stateAfter}; ws2 chip ${JSON.stringify(await chip(b))}; ws2 jar ${j2d}`);
+    // the principal cannot be deleted or renamed even by the human (the app's own window)
+    const keep = JSON.parse(await b.cdp.eval(`Promise.all([window.orchestra.browserProfileDelete(${JSON.stringify(MAIN_ID)}), window.orchestra.browserProfileRename(${JSON.stringify(MAIN_ID)}, 'Mine')]).then((r) => JSON.stringify(r.map((x) => [x.ok, x.reason ?? null])))`));
+    clause('human', 'the-principal-cannot-be-deleted-or-renamed', JSON.stringify(keep) === '[[false,"main-profile"],[false,"main-profile"]]' && profilesOnDisk(world).some((p) => p.id === MAIN_ID && p.name === 'Principal'), `delete / rename from the app window → ${JSON.stringify(keep)}; disk ${profileShape(world)}`);
+    // control: the app's OWN window can switch (so the refusals above are about the SENDER, not a dead channel)
+    const own = await b.cdp.eval(`window.orchestra.browserProfileAttach(${JSON.stringify(ws2)}, null).then((r) => ({ ok: r.ok, profileId: r.state?.profileId ?? null }))`);
+    clause('human', 'ctl/the-apps-own-window-can-attach', own.ok === true && own.profileId === null && wsRec(world, ws2).browserProfileId === 'ephemeral', `window.orchestra.browserProfileAttach(ws2, null) → ${JSON.stringify(own)}; record ${wsRec(world, ws2).browserProfileId}`);
+    await b.cdp.eval(`window.orchestra.browserProfileAttach(${JSON.stringify(ws2)}, ${JSON.stringify(MAIN_ID)})`);
     await sleep(800);
     await selectWorkspace(b, 'e2e/bp400-1');
   }
 
+  // ── delete: an older profile nobody can attach any more ──
+  if (ARMS.has('delete')) {
+    if (!b) { b = await boot(world, 'boot-delete'); }
+    await selectWorkspace(b, 'e2e/bp400-1');
+    await openBrowserPane(b);
+    await typeUrl(b, P(1, '&d=1'));
+    await softWait(async () => (await tabs(b)).some((t) => t.tip?.includes('&d=1')), 20000, 'a profiles fixture tab');
+    const rowsBefore = cookieRows(world, DOOMED_ID);
+    clause('delete', 'ctl/cookie-db-holds-the-sign-in-before-the-delete', Array.isArray(rowsBefore) && rowsBefore.some((r) => r[1] === 'sid' && r[4] === S.sidDoomed), `cookie DB of the profile (copy) = ${JSON.stringify(rowsBefore)} — the on-disk oracle can SEE a sign-in`);
+    const mainBefore = cookieRows(world, MAIN_ID), jBefore = await jarOf(b, '&d=1'), tabsBefore = (await tabs(b)).map((t) => t.tip);
+    await openSettings(b);
+    const rowCount = (await rows(b)).length;
+    const doomedIdx = (await rows(b)).filter((r) => r.id !== MAIN_ID).findIndex((r) => r.id === DOOMED_ID);
+    await clickSel(b, '[data-bp-delete]', doomedIdx);
+    await waitFor(() => b.cdp.eval(`!!document.querySelector('.dialog-actions .danger-primary')`), 8000, 'the delete confirmation');
+    saveShot('delete-confirm-renderer.png', await b.cdp.shot());
+    await clickSel(b, '.dialog-actions .danger-primary');
+    await softWait(async () => (await rows(b)).length === rowCount - 1, 15000, 'the row to disappear');
+    clause('delete', 'profile-gone-from-dialog-and-store', (await rows(b)).every((r) => r.id !== DOOMED_ID) && profilesOnDisk(world).every((p) => p.id !== DOOMED_ID), `rows ${JSON.stringify((await rows(b)).map((r) => r.name))}; disk ${profileShape(world)}`);
+    await closeSettings(b);
+    await softWait(() => wsRec(world, ws3).browserProfileId !== DOOMED_ID, 8000, 'the record to be forgotten');
+    clause('delete', 'carriers-detached-in-the-store', wsRec(world, ws3).browserProfileId !== DOOMED_ID, `ws3 record ${wsRec(world, ws3).browserProfileId ?? '<none>'}`);
+    const cw1 = await chip(b), jw1 = await jarOf(b, '&d=1');
+    clause('delete', 'no-workspace-loses-the-principal', cw1.id === MAIN_ID && jw1 === jBefore && jw1 !== 'anon' && JSON.stringify((await tabs(b)).map((t) => t.tip)) === JSON.stringify(tabsBefore), `ws1: chip ${JSON.stringify(cw1)}, /whoami ${jBefore} → ${jw1}`);
+    let rowsAfter = null;
+    await softWait(() => { rowsAfter = cookieRows(world, DOOMED_ID); return Array.isArray(rowsAfter) && rowsAfter.length === 0; }, 15000, 'the profile cookie DB to be emptied');
+    clause('delete', 'partition-storage-cleared-on-disk', Array.isArray(rowsAfter) && rowsAfter.length === 0, `cookie DB of the deleted profile (copy): ${JSON.stringify(rowsAfter)} (was ${JSON.stringify(rowsBefore)})`);
+    const mainAfter = cookieRows(world, MAIN_ID);
+    clause('delete', 'another-profile-is-untouched', Array.isArray(mainAfter) && mainAfter.some((r) => r[1] === 'sid') && mainAfter.length === mainBefore.length, `principal cookie DB before ${JSON.stringify(mainBefore)} / after ${JSON.stringify(mainAfter)}`);
+    await typeUrl(b, A(1)); // the restore arm expects fixture A on tab 2
+    await softWait(async () => (await tabs(b)).some((t) => t.label.includes('Tabs fixture A')), 15000, 'tab 2 back on fixture A');
+  }
   // ── restore prep: write storage, graceful quit ──
   if (ARMS.has('restore')) {
+    if (!b) b = await boot(world, 'boot-restore');
     await selectWorkspace(b, 'e2e/bp400-1');
+    if (!S.sid1) { // arm run alone: sign in first
+      await openBrowserPane(b);
+      await typeUrl(b, `${BASE}/signin`);
+      await softWait(async () => (await pageText(b, '/signin'))?.startsWith('signed-in'), 15000, 'sign-in page');
+      S.sid1 = ((await pageText(b, '/signin')) ?? '').replace('signed-in ', '').trim();
+      await typeUrl(b, P(1));
+      await clickSel(b, '.browser-tab-new');
+      await typeUrl(b, A(1));
+      await softWait(async () => (await tabs(b))[1]?.label.includes('Tabs fixture A'), 15000, 'tab 2');
+    }
     await openBrowserPane(b);
     await clickSel(b, '.browser-tab', 0);
     await waitFor(async () => (await tabs(b))[0]?.active, 8000, 'tab 1 active');
@@ -624,12 +751,20 @@ try {
     await softWait(async () => /"cookie"/.test((await pageText(b, '&w=2')) ?? ''), 15000, 'the readback page');
     const t0 = await pageText(b, '&w=2');
     clause('restore', 'ctl/storage-written-before-quit', /sess=1/.test(t0 ?? '') && /perm=1/.test(t0 ?? '') && /ls1/.test(t0 ?? ''), `profiles.html?ws=1&w=2 (no #set) shows ${JSON.stringify(t0)}`);
-    // ws2 gets a DANGLING profile id behind the app's back (a deleted profile still recorded): it must read as ephemeral at the next boot
     S.tabsBeforeQuit = (await tabs(b)).map((t) => [t.id, t.tip, t.active]);
+    // the human puts ws2 in navigation éphémère and signs in there: the CHOICE must survive the restart, the sign-in must not
+    await selectWorkspace(b, 'e2e/bp400-2');
+    await openBrowserPane(b);
+    await chooseProfile(b, '');
+    await typeUrl(b, `${BASE}/signin`);
+    await softWait(async () => (await pageText(b, '/signin'))?.startsWith('signed-in'), 15000, 'ws2 ephemeral sign-in');
+    await typeUrl(b, P(2, '&r=1'));
+    await softWait(async () => (await tabs(b))[0]?.tip?.includes('&r=1'), 15000, 'ws2 off /signin');
     await sleep(2500); // past the cookie flush
     await teardown(b, 'graceful'); b = null;
     const st = readStore(world);
-    st.workspaces.find((w) => w.id === ws2).browserProfileId = 'bp-ffffffffffff';
+    // ws3 gets a DANGLING profile id behind the app's back: it must read as the principal at the next boot
+    st.workspaces.find((w) => w.id === ws3).browserProfileId = 'bp-ffffffffffff';
     fs.writeFileSync(world.storeFile, JSON.stringify(st, null, 2));
 
     // ────────────── boot 2 ──────────────
@@ -639,24 +774,30 @@ try {
     await softWait(async () => (await tabs(b)).length === 2 && (await viewTargets(b)).filter((t) => t.url.startsWith('http')).length === 2, 25000, 'both restored tabs to load');
     const rt = (await tabs(b)).map((t) => [t.id, t.tip, t.active]);
     const c = await chip(b);
-    clause('restore', 'restored-tabs-keep-profile-and-url', JSON.stringify(rt.map((t) => [t[1], t[2]])) === JSON.stringify(S.tabsBeforeQuit.map((t) => [t[1], t[2]])) && c.id === S.staging, `tabs before quit ${JSON.stringify(S.tabsBeforeQuit.map((t) => [t[1], t[2]]))}; restored ${JSON.stringify(rt.map((t) => [t[1], t[2]]))}; chip ${JSON.stringify(c)}`);
+    clause('restore', 'restored-tabs-keep-profile-and-url', JSON.stringify(rt.map((t) => [t[1], t[2]])) === JSON.stringify(S.tabsBeforeQuit.map((t) => [t[1], t[2]])) && c.id === MAIN_ID, `tabs before quit ${JSON.stringify(S.tabsBeforeQuit.map((t) => [t[1], t[2]]))}; restored ${JSON.stringify(rt.map((t) => [t[1], t[2]]))}; chip ${JSON.stringify(c)}`);
     const jr1 = await jarOf(b, '/profiles.html?ws=1'), jr2 = await jarOf(b, AQ(1));
     clause('restore', 'restored-tabs-come-back-signed-in', S.sid1 && jr1 === S.sid1 && jr2 === S.sid1, `after the restart /whoami from both restored tabs = ${jr1} / ${jr2} (signed in as ${S.sid1})`);
     const ptxt = await pageText(b, '/profiles.html?ws=1');
     clause('restore', 'persistent-cookie-and-localstorage-survive-the-restart', /perm=1/.test(ptxt ?? '') && /ls1/.test(ptxt ?? ''), `restored profiles.html shows ${JSON.stringify(ptxt)}`);
     clause('restore', 'session-cookie-survives-the-restart-in-a-profile', /sess=1/.test(ptxt ?? ''), `restored profiles.html shows ${JSON.stringify(ptxt)} (the page wrote \`sess=1\` WITHOUT an expiry before the quit — Electron alone drops those)`);
-    const dbRows = cookieRows(world, S.staging);
+    const dbRows = cookieRows(world, MAIN_ID);
     const sessRow = Array.isArray(dbRows) ? dbRows.find((r) => r[1] === 'sess') : null;
     const sessDays = sessRow ? (sessRow[3] / 1e6 - 11644473600 - Date.now() / 1000) / 86400 : null;
     clause('restore', 'promoted-session-cookie-is-persistent-for-30-days-in-the-cookie-db', !!sessRow && sessRow[2] === 1 && sessDays > 29 && sessDays < 31, `cookie DB row ${JSON.stringify(sessRow)} → expires in ${sessDays === null ? 'n/a' : sessDays.toFixed(2)} days`);
-    // the other workspace: signed out, dangling id → ephemeral
+    // ws2: still ephemeral and signed out
     await selectWorkspace(b, 'e2e/bp400-2');
     await openBrowserPane(b);
-    await typeUrl(b, P(2));
-    await waitFor(async () => (await tabs(b))[0]?.label.includes('Profiles fixture'), 20000, 'ws2 tab to load');
-    const c2 = await chip(b), jr3 = await jarOf(b, PQ(2));
-    clause('restore', 'workspace-without-the-profile-is-signed-out-after-restart', jr3 === 'anon', `ws2 /whoami = ${jr3}`);
-    clause('restore', 'dangling-profile-id-reads-as-ephemeral', c2.id === '' && partDirs(world).every((d) => d !== 'orchestra-profile-bp-ffffffffffff'), `ws2 records bp-ffffffffffff (no such profile): chip ${JSON.stringify(c2)}; Partitions ${JSON.stringify(partDirs(world))}`);
+    await typeUrl(b, P(2, '&r=2'));
+    await softWait(async () => (await tabs(b))[0]?.tip?.includes('&r=2'), 20000, 'ws2 tab to load');
+    const c2 = await chip(b), jr3 = await jarOf(b, 'ws=2&r=2');
+    clause('restore', 'ephemeral-choice-survives-a-restart-and-is-signed-out', c2.id === '' && /Ephemeral/.test(c2.label) && wsRec(world, ws2).browserProfileId === 'ephemeral' && jr3 === 'anon' && partDirs(world).every((d) => !d.startsWith('orchestra-browser-')), `ws2 after the restart: chip ${JSON.stringify(c2)}, record ${wsRec(world, ws2).browserProfileId}, /whoami = ${jr3}; Partitions ${JSON.stringify(partDirs(world))}`);
+    // ws3: a dangling record reads as the principal
+    await selectWorkspace(b, 'e2e/bp400-3');
+    await openBrowserPane(b);
+    await typeUrl(b, P(3));
+    await softWait(async () => (await tabs(b))[0]?.label.includes('Profiles fixture'), 20000, 'ws3 tab to load');
+    const c3 = await chip(b), jr4 = await jarOf(b, PQ(3));
+    clause('restore', 'dangling-profile-id-reads-as-the-principal', c3.id === MAIN_ID && jr4 === S.sid1 && partDirs(world).every((d) => d !== 'orchestra-profile-bp-ffffffffffff'), `ws3 records bp-ffffffffffff (no such profile): chip ${JSON.stringify(c3)}; /whoami = ${jr4}`);
     saveShot('restored-renderer.png', await b.cdp.shot());
     // a NEW sign-in, then SIGKILL a few seconds later: the cookie store must have been flushed on change
     await selectWorkspace(b, 'e2e/bp400-1');
@@ -679,77 +820,14 @@ try {
     clause('restore', 'sign-in-made-seconds-before-a-sigkill-survives', jk === S.sid2, `after SIGKILL + restart /whoami = ${jk} (want the second sign-in ${S.sid2}; the first was ${S.sid1})`);
   }
 
-  // ── delete ──
-  if (ARMS.has('delete')) {
-    if (!b) { b = await boot(world, 'boot-delete'); }
-    await selectWorkspace(b, 'e2e/bp400-1');
-    await openBrowserPane(b);
-    await typeUrl(b, P(1));
-    await waitFor(async () => (await tabs(b)).some((t) => t.label.includes('Profiles fixture')), 20000, 'a profiles fixture tab');
-    if (!S.staging) { // arm run alone: recover ids from the store
-      const ps = profilesOnDisk(world); S.staging = ps.find((p) => p.name === 'Staging admin')?.id; S.doomed = ps.find((p) => p.name === 'Doomed')?.id;
-    }
-    // both workspaces on "Doomed", signed in there
-    await chooseProfile(b, S.doomed);
-    await typeUrl(b, `${BASE}/signin`);
-    await softWait(async () => (await pageText(b, '/signin'))?.startsWith('signed-in'), 15000, 'sign-in page');
-    S.sidD = ((await pageText(b, '/signin')) ?? '').replace('signed-in ', '').trim();
-    await typeUrl(b, P(1));
-    await softWait(async () => (await tabs(b)).some((t) => t.label.includes('Profiles fixture')), 15000, 'fixture back');
-    await selectWorkspace(b, 'e2e/bp400-2');
-    await openBrowserPane(b);
-    await typeUrl(b, A(2));
-    await softWait(async () => (await tabs(b))[0]?.label.includes('Tabs fixture A'), 15000, 'ws2 fixture A');
-    await chooseProfile(b, S.doomed);
-    const jd2 = await jarOf(b, AQ(2));
-    clause('delete', 'ctl/both-workspaces-signed-in-on-the-doomed-profile', jd2 === S.sidD && wsRec(world, world.ws1.id).browserProfileId === S.doomed && wsRec(world, world.ws2.id).browserProfileId === S.doomed, `ws2 /whoami = ${jd2} (sid ${S.sidD}); records ws1=${wsRec(world, world.ws1.id).browserProfileId} ws2=${wsRec(world, world.ws2.id).browserProfileId}`);
-    await sleep(3500); // cookie flush
-    const rowsBefore = cookieRows(world, S.doomed);
-    clause('delete', 'ctl/cookie-db-holds-the-sign-in-before-the-delete', Array.isArray(rowsBefore) && rowsBefore.some((r) => r[1] === 'sid'), `cookie DB of the profile (copy) = ${JSON.stringify(rowsBefore)} — the on-disk oracle can SEE a sign-in`);
-    const stagingBefore = S.staging ? cookieRows(world, S.staging) : null;
-    await selectWorkspace(b, 'e2e/bp400-1');
-    const tabsBeforeDelete1 = (await tabs(b)).map((t) => t.tip);
-    await selectWorkspace(b, 'e2e/bp400-2');
-    const tabsBeforeDelete2 = (await tabs(b)).map((t) => t.tip);
-
-    await openSettings(b);
-    const rowCount = (await rows(b)).length;
-    const doomedIdx = (await rows(b)).findIndex((r) => r.id === S.doomed);
-    await clickSel(b, '[data-bp-delete]', doomedIdx);
-    await waitFor(() => b.cdp.eval(`!!document.querySelector('.dialog-actions .danger-primary')`), 8000, 'the delete confirmation');
-    const detail = await b.cdp.eval(`document.querySelector('.dialog-detail')?.textContent ?? ''`);
-    clause('delete', 'confirmation-names-the-workspaces-that-lose-it', /2 workspaces/.test(detail), `confirm detail: ${JSON.stringify(detail)}`);
-    saveShot('delete-confirm-renderer.png', await b.cdp.shot());
-    await clickSel(b, '.dialog-actions .danger-primary');
-    await softWait(async () => (await rows(b)).length === rowCount - 1, 15000, 'the row to disappear');
-    clause('delete', 'profile-gone-from-dialog-and-store', (await rows(b)).every((r) => r.id !== S.doomed) && profilesOnDisk(world).every((p) => p.id !== S.doomed), `rows ${JSON.stringify((await rows(b)).map((r) => r.name))}; disk ${JSON.stringify(profilesOnDisk(world).map((p) => p.name))}`);
-    await closeSettings(b);
-    clause('delete', 'carriers-detached-in-the-store', !wsRec(world, world.ws1.id).browserProfileId && !wsRec(world, world.ws2.id).browserProfileId, `ws1=${wsRec(world, world.ws1.id).browserProfileId ?? '<none>'} ws2=${wsRec(world, world.ws2.id).browserProfileId ?? '<none>'}`);
-    await sleep(1500);
-    const cw2 = await chip(b), jw2 = await jarOf(b, AQ(2));
-    const tabsAfter2 = (await tabs(b)).map((t) => t.tip);
-    clause('delete', 'open-workspace-tabs-reload-ephemeral-and-signed-out', cw2.id === '' && jw2 === 'anon' && JSON.stringify(tabsAfter2) === JSON.stringify(tabsBeforeDelete2), `ws2 (open): chip ${JSON.stringify(cw2)}, /whoami = ${jw2}; tabs ${JSON.stringify(tabsBeforeDelete2)} → ${JSON.stringify(tabsAfter2)}`);
-    await selectWorkspace(b, 'e2e/bp400-1');
-    await sleep(1200);
-    const cw1 = await chip(b), jw1 = await jarOf(b, PQ(1)), tabsAfter = (await tabs(b)).map((t) => t.tip);
-    clause('delete', 'other-workspace-detached-too-tabs-kept', cw1.id === '' && jw1 === 'anon' && JSON.stringify(tabsAfter) === JSON.stringify(tabsBeforeDelete1), `ws1: chip ${JSON.stringify(cw1)}, /whoami = ${jw1}; tabs ${JSON.stringify(tabsBeforeDelete1)} → ${JSON.stringify(tabsAfter)}`);
-    let rowsAfter = null;
-    await softWait(() => { rowsAfter = cookieRows(world, S.doomed); return Array.isArray(rowsAfter) && rowsAfter.length === 0; }, 15000, 'the profile cookie DB to be emptied');
-    clause('delete', 'partition-storage-cleared-on-disk', Array.isArray(rowsAfter) && rowsAfter.length === 0, `cookie DB of the deleted profile (copy): ${JSON.stringify(rowsAfter)} (was ${JSON.stringify(rowsBefore)})`);
-    if (S.staging && Array.isArray(stagingBefore)) {
-      const stagingAfter = cookieRows(world, S.staging);
-      clause('delete', 'another-profile-is-untouched', Array.isArray(stagingAfter) && stagingAfter.some((r) => r[1] === 'sid') && stagingAfter.length === stagingBefore.length, `Staging admin cookie DB before ${JSON.stringify(stagingBefore)} / after ${JSON.stringify(stagingAfter)}`);
-    }
-    await teardown(b, 'term'); b = null;
-  }
+  if (b) { await teardown(b, 'term'); b = null; }
   // ── flush: a sign-in made seconds before a SIGKILL survives (the cookie store is flushed on change, not on Chromium's 30 s timer) ──
   if (ARMS.has('flush')) {
     if (b) { await teardown(b, 'term'); b = null; }
     b = await boot(world, 'boot-flush');
-    const made = await b.cdp.eval(`window.orchestra.browserProfileCreate('Flush').then((r) => r.profile?.id ?? null)`);
     await selectWorkspace(b, 'e2e/bp400-1');
     await openBrowserPane(b);
-    await chooseProfile(b, made);
+    await chooseProfile(b, MAIN_ID);
     await typeUrl(b, `${BASE}/signin`);
     await softWait(async () => (await pageText(b, '/signin'))?.startsWith('signed-in'), 15000, 'sign-in page');
     const sidF = ((await pageText(b, '/signin')) ?? '').replace('signed-in ', '').trim();
@@ -770,10 +848,9 @@ try {
   if (ARMS.has('session')) {
     if (b) { await teardown(b, 'term'); b = null; }
     b = await boot(world, 'boot-session');
-    const made = await b.cdp.eval(`window.orchestra.browserProfileCreate('Session').then((r) => r.profile?.id ?? null)`);
     await selectWorkspace(b, 'e2e/bp400-1');
     await openBrowserPane(b);
-    await chooseProfile(b, made);
+    await chooseProfile(b, MAIN_ID);
     await typeUrl(b, P(1, '&signin=session'));
     await softWait(async () => /sid=sess/.test((await pageText(b, '&signin=session')) ?? ''), 15000, 'the session sign-in page');
     const sidS = (/sid=(sess[0-9a-f]+)/.exec((await pageText(b, '&signin=session')) ?? '') ?? [])[1];
@@ -781,13 +858,14 @@ try {
     let expProfile = await sidExpiry(b, '&signin=session');
     await softWait(async () => { expProfile = await sidExpiry(b, '&signin=session'); return typeof expProfile === 'number'; }, 6000, 'the promoted expiry');
     const daysAhead = typeof expProfile === 'number' ? (expProfile - Date.now()) / 86400000 : null;
-    // control: the SAME page + cookie in a workspace WITHOUT a profile stays a true session cookie (expires = null) — so the promotion is what differs
+    // control: the SAME page + cookie in an EPHEMERAL workspace stays a true session cookie (expires = null) — so the promotion is what differs
     await selectWorkspace(b, 'e2e/bp400-2');
     await openBrowserPane(b);
+    await chooseProfile(b, '');
     await typeUrl(b, P(2, '&signin=session'));
     await softWait(async () => /sid=sess/.test((await pageText(b, 'ws=2&signin=session')) ?? ''), 15000, 'ws2 session sign-in page');
     const expEph = await sidExpiry(b, 'ws=2&signin=session');
-    clause('session', 'ctl/the-same-cookie-is-a-session-cookie-without-a-profile', expEph === null, `ws2 (ephemeral) cookieStore sid.expires = ${JSON.stringify(expEph)} (null = session)`);
+    clause('session', 'ctl/the-same-cookie-is-a-session-cookie-in-ephemeral-browsing', expEph === null, `ws2 (ephemeral) cookieStore sid.expires = ${JSON.stringify(expEph)} (null = session)`);
     clause('session', 'profile-session-cookie-gets-a-30-day-expiry', daysAhead !== null && daysAhead > 29 && daysAhead < 31, `ws1 (profile) cookieStore sid.expires = ${JSON.stringify(expProfile)} → ${daysAhead === null ? 'n/a' : daysAhead.toFixed(2)} days ahead (sid ${sidS})`);
     // leave the sign-in URLs: restoring `?signin=session` would run the page script again and mint a NEW session sid (fakes the oracle)
     await typeUrl(b, P(2));
@@ -813,13 +891,13 @@ try {
     await teardown(b, 'term'); b = null;
   }
   // ── logout: a logout is never undone by the session-cookie promotion (seat-1 finding of #400: 12/200 resurrected at a logout 243-250 ms after the login) ──
-  // ── rebuild (#400, seat-2 MAJOR): the agent's CLI session on a workspace keeps working — AND stays on its own page — after the human attaches / detaches a profile
-  // or deletes it (every tab is rebuilt in place: same ids, NEW webContents). Probe = `get url` (cheapest call needing the tab's CDP session); it must answer the
-  // fixture page the agent was on, not an error and not a blank tab the daemon opened to recover. 10 attach/detach cycles + 5 deletes in ONE boot (the race is per-batch).
+  // ── rebuild (#400, seat-2 MAJOR): the agent's CLI session on a workspace keeps working — AND stays on its own page — after the human switches between the profil
+  // principal and navigation éphémère (every tab is rebuilt in place: same ids, NEW webContents). Probe = `get url` (cheapest call needing the tab's CDP session); it
+  // must answer the fixture page the agent was on, not an error and not a blank tab the daemon opened to recover. 10 cycles in ONE boot (the race is per-batch).
   if (ARMS.has('rebuild')) {
     if (b) { await teardown(b, 'term'); b = null; }
     b = await boot(world, 'boot-rebuild', { trace: true });
-    const CYCLES = 10, DELETES = 5, PAGE = 'rb=1';
+    const CYCLES = 10, PAGE = 'rb=1';
     const wsrec = { ...world.ws1 };
     await selectWorkspace(b, 'e2e/bp400-1'); await openBrowserPane(b);
     await typeUrl(b, P(1, `&${PAGE}`));
@@ -834,36 +912,16 @@ try {
     const NT = (await tabs(b)).length; // 2 in a fresh world; more when `--arms restore,rebuild` restored tabs first
     const pre = probe();
     clause('rebuild', 'ctl/agent-session-connected-before-the-rebuilds', pre.ok && NT >= 2, `tab new → ${show(second)}; ${NT} tabs; get url before any rebuild → ${show(pre)} (the daemon holds sessions on the tabs)`);
-    const prof = await b.cdp.eval(`window.orchestra.browserProfileCreate('Rebuild').then((r) => r.profile?.id ?? null)`);
+    await chooseProfile(b, MAIN_ID);
     const loopMark = appLog(world).length;
     const att = [], det = [];
     for (let i = 1; i <= CYCLES; i++) {
-      await chooseProfile(b, prof); const a = probe(); att.push(a); if (!a.ok) console.log(`  MEASURED [rebuild] attach #${i}: ${show(a)}`);
       await chooseProfile(b, ''); const d = probe(); det.push(d); if (!d.ok) console.log(`  MEASURED [rebuild] detach #${i}: ${show(d)}`);
+      await chooseProfile(b, MAIN_ID); const a = probe(); att.push(a); if (!a.ok) console.log(`  MEASURED [rebuild] attach #${i}: ${show(a)}`);
     }
     const bad = (xs) => xs.filter((x) => !x.ok).length;
     clause('rebuild', 'agent-commands-keep-working-after-a-profile-attach', bad(att) === 0, `${CYCLES - bad(att)}/${CYCLES} attach rebuilds answered \`get url\` with the fixture page; last: ${show(att.at(-1))}`);
     clause('rebuild', 'agent-commands-keep-working-after-a-profile-detach', bad(det) === 0, `${CYCLES - bad(det)}/${CYCLES} detach rebuilds answered \`get url\` with the fixture page; last: ${show(det.at(-1))}`);
-    const dels = [];
-    for (let i = 1; i <= DELETES; i++) {
-      const pid = await b.cdp.eval(`window.orchestra.browserProfileCreate(${JSON.stringify(`Doomed${i}`)}).then((r) => r.profile?.id ?? null)`);
-      await chooseProfile(b, pid);
-      // a build that cannot survive a rebuild leaves the session dead (or on a blank tab) after the ATTACH above: revive it (`tab new`, which works on such a
-      // build) so the delete is judged on its OWN rebuild and the ctl stays about the instrument. A revive is counted, and fails the delete clause below.
-      let ctl = probe(); let revived = false;
-      if (!ctl.ok) { browserCli(world, wsrec, ['tab', 'new', P(1, `&${PAGE}`)], 30000); revived = true; for (let k = 0; k < 14 && !ctl.ok; k++) { await sleep(500); ctl = probe(); } }
-      await openSettings(b);
-      const idx = (await rows(b)).findIndex((r) => r.id === pid);
-      await clickSel(b, '[data-bp-delete]', idx);
-      await waitFor(() => b.cdp.eval(`!!document.querySelector('.dialog-actions .danger-primary')`), 8000, 'the delete confirmation');
-      await clickSel(b, '.dialog-actions .danger-primary');
-      await softWait(async () => !(await rows(b)).some((r) => r.id === pid), 15000, 'the row to disappear');
-      await closeSettings(b);
-      await sleep(1200);
-      const d = probe(); dels.push({ ...d, ctl: ctl.ok, revived }); if (!d.ok || !ctl.ok) console.log(`  MEASURED [rebuild] delete #${i}: before ${ctl.ok} · after ${show(d)}`);
-    }
-    clause('rebuild', 'agent-connected-on-the-profile-before-each-delete', dels.every((x) => x.ctl), `${dels.filter((x) => x.ctl).length}/${DELETES} probes on the profile before the delete answered with the fixture page (${dels.filter((x) => x.revived).length} needed a revive)`);
-    clause('rebuild', 'agent-commands-keep-working-after-the-profile-is-deleted', bad(dels) === 0 && !dels.some((x) => x.revived), `${DELETES - bad(dels)}/${DELETES} deletes: \`get url\` answered with the fixture page (${dels.filter((x) => x.revived).length} cycles needed a revive after the attach); last: ${show(dels.at(-1))}`);
     const wl = wire(loopMark);
     // every publish the panel made during the loop, as the proxy's diff read it: a rebuild must be `replaced` for EVERY tab, never a tab destroyed or created
     // read from the FULL log (not the display-trimmed `wl`); a line that does not parse is a finding, never a crash that aborts the whole rig
@@ -871,18 +929,17 @@ try {
     const pc = [], unparseable = [];
     for (const l of pcRaw) { try { pc.push(JSON.parse(l.slice(l.indexOf('panel-change ') + 13))); } catch { unparseable.push(l.slice(-80)); } }
     const badPc = pc.filter((x) => x.e.some((e) => /^(destroyed|created):/.test(e)) || x.t.length !== NT);
-    clause('rebuild', 'a-rebuild-replaces-every-tab-and-never-destroys-or-creates-one', pc.length > 0 && badPc.length === 0 && unparseable.length === 0, `${pc.length} panel publishes during ${CYCLES * 2 + DELETES} rebuilds (${NT} tabs); ${badPc.length} showed a half-built tab list or a destroyed/created tab${badPc[0] ? `: ${JSON.stringify(badPc[0])}` : ''}${unparseable.length ? `; UNPARSEABLE trace lines: ${unparseable.length} (…${unparseable[0]})` : ''}`);
+    clause('rebuild', 'a-rebuild-replaces-every-tab-and-never-destroys-or-creates-one', pc.length > 0 && badPc.length === 0 && unparseable.length === 0, `${pc.length} panel publishes during ${CYCLES * 2} rebuilds (${NT} tabs); ${badPc.length} showed a half-built tab list or a destroyed/created tab${badPc[0] ? `: ${JSON.stringify(badPc[0])}` : ''}${unparseable.length ? `; UNPARSEABLE trace lines: ${unparseable.length} (…${unparseable[0]})` : ''}`);
     const blanks = wl.filter((l) => /client->proxy .*"method":"Target\.createTarget"/.test(l)).length;
     const stale = wl.filter((l) => /proxy->client .*Session with given id not found/.test(l)).length;
-    clause('rebuild', 'recovery-never-opens-a-blank-tab-nor-meets-a-dead-session', blanks === 0 && stale === 0, `over ${CYCLES * 2 + DELETES} rebuilds: Target.createTarget from the daemon ${blanks}×, "Session with given id not found" ${stale}×`);
-    if (bad(att) + bad(det) + bad(dels) + blanks + stale > 0) { console.log('  WIRE [rebuild] (first 60 lines of the loop)'); for (const l of wl.slice(0, 60)) console.log(`    ${l}`); }
+    clause('rebuild', 'recovery-never-opens-a-blank-tab-nor-meets-a-dead-session', blanks === 0 && stale === 0, `over ${CYCLES * 2} rebuilds: Target.createTarget from the daemon ${blanks}×, "Session with given id not found" ${stale}×`);
+    if (bad(att) + bad(det) + blanks + stale > 0) { console.log('  WIRE [rebuild] (first 60 lines of the loop)'); for (const l of wl.slice(0, 60)) console.log(`    ${l}`); }
     await teardown(b, 'term'); b = null;
   }
 
   if (ARMS.has('logout')) {
     if (b) { await teardown(b, 'term'); b = null; }
     b = await boot(world, 'boot-logout');
-    const lid = await b.cdp.eval(`window.orchestra.browserProfileCreate('Logout').then((r) => r.profile?.id ?? null)`);
     /** Run the login→logout sweep on the page of the CURRENT workspace's first tab and read its verdict from the page. */
     const sweep = async (ws, query) => {
       await typeUrl(b, `${BASE}/profiles-logout.html?ws=${ws}&${query}`);
@@ -890,9 +947,9 @@ try {
       await softWait(async () => { const t = await pageText(b, `ws=${ws}&`); try { res = JSON.parse(t.trim()); return true; } catch { return false; } }, 60000, `sweep ${query} to finish`);
       return res;
     };
-    await selectWorkspace(b, 'e2e/bp400-2'); await openBrowserPane(b); // ws2 stays EPHEMERAL: the control (no promotion in its session)
+    await selectWorkspace(b, 'e2e/bp400-2'); await openBrowserPane(b); await chooseProfile(b, ''); // ws2 is EPHEMERAL: the control (no promotion in its session)
     const ctl = await sweep(2, 'n=300&lo=238&hi=258&spread=3000');
-    await selectWorkspace(b, 'e2e/bp400-1'); await openBrowserPane(b); await chooseProfile(b, lid);
+    await selectWorkspace(b, 'e2e/bp400-1'); await openBrowserPane(b); await chooseProfile(b, MAIN_ID);
     const prof = await sweep(1, 'n=400&lo=238&hi=258&spread=4000');
     const wide = await sweep(1, 'n=300&lo=225&hi=275&spread=3000');
     clause('logout', 'ctl/the-sweep-really-logged-in-and-out', !!ctl && !!prof && ctl.seen === ctl.n && prof.seen === prof.n && wide.seen === wide.n, `cookies visible right after each login: ephemeral ${ctl?.seen}/${ctl?.n}, profile ${prof?.seen}/${prof?.n}, wide ${wide?.seen}/${wide?.n}`);
@@ -921,7 +978,7 @@ try {
   if (ARMS.has('cdp')) {
     if (b) { await teardown(b, 'term'); b = null; }
     b = await boot(world, 'boot-cdp', { trace: true });
-    const shared = await b.cdp.eval(`window.orchestra.browserProfileCreate('Shared').then((r) => r.profile?.id ?? null)`);
+    const shared = MAIN_ID;
     const ws1rec = { ...world.ws1 }, ws2rec = { ...world.ws2 };
     await selectWorkspace(b, 'e2e/bp400-1'); await openBrowserPane(b); await chooseProfile(b, shared);
     await typeUrl(b, `${BASE}/signin`);

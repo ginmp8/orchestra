@@ -142,6 +142,8 @@ export const APP_JS = `(function () {
   var cntAll = document.getElementById('cntAll'), cntMe = document.getElementById('cntMe');
   var liveEl = document.getElementById('live'), liveText = document.getElementById('liveText');
   var last = [];
+  // « T'attend » (#1141): the computer's waits, in its order; what is blocked on the human is THIS list, not a status.
+  var waits = [], allWaits = false, waitBusy = Object.create(null), waitErr = Object.create(null), WAITS_SHOWN = 5;
   var LABEL = { waiting: 'en attente', running: 'en cours', idle: 'inactif', error: 'erreur', stopped: 'arrêté' };
   var GLYPH = { waiting: 'g-wait', running: 'g-run', idle: 'g-idle', error: 'g-err', stopped: 'g-stop' };
   var PV = { question: 'Question', desktop: 'Bureau', status: 'Note' };
@@ -161,9 +163,10 @@ export const APP_JS = `(function () {
     return Math.floor(s / 86400) + ' j';
   }
   function acct(name) { return el('span', 'acct a-' + String(name).replace(/[^a-z0-9-]/gi, '').toLowerCase(), name); }
-  // « À traiter » = blocked on the human only (en attente). A non lu row stays in its repo, bold with its glyph: a vague's workers
+  // « À traiter » = the « T'attend » list only. A non lu row stays in its repo, bold with its glyph: a vague's workers
   // finishing one after another made a separate « Non lu » section pure noise (Lucas, 2026-10-12).
-  function needs(w) { return w.status === 'waiting'; }
+  function isWaiting(w) { return w.status === 'waiting' || waits.some(function (x) { return x.workspaceId === w.id; }); }
+  function elsewhere(id) { return waits.filter(function (x) { return x.workspaceId !== id; }).length; }
   // Wide screen (a computer's browser): the list stays beside the conversation (CONVERSATION_CSS « wide »), its open row is marked.
   var wide = window.matchMedia ? window.matchMedia('(min-width:900px)') : null, selId = null;
   var open = Object.create(null); // node id -> its fold is open (kept across list refreshes: render() never resets it)
@@ -226,8 +229,8 @@ export const APP_JS = `(function () {
 
   /** Indentation = one step per tree level: data-depth for the tests, --depth for the stylesheet (any depth). */
   function level(li, depth) { li.dataset.depth = String(depth); li.style.setProperty('--depth', String(depth)); return li; }
-  function row(w, withRepo, depth) {
-    var waiting = w.status === 'waiting';
+  function row(w, depth) {
+    var waiting = isWaiting(w);
     var li = level(el('li', 'row ' + (waiting ? 'big waiting' : w.unread ? 'unread' : 'small') + (depth ? ' child' : '')), depth);
     li.dataset.id = w.id; li.dataset.status = w.status; if (w.unread) li.dataset.unread = '1';
     li.addEventListener('click', function () {
@@ -248,7 +251,6 @@ export const APP_JS = `(function () {
     var rb = el('div', 'rb');
     var r1 = el('div', 'r1'); r1.appendChild(el('b', null, w.displayName || w.name)); r1.appendChild(el('time', null, ago(w.at))); rb.appendChild(r1);
     var r2 = el('div', 'r2');
-    if (withRepo) r2.appendChild(el('span', 'repo', w.group));
     r2.appendChild(el('span', 'br', w.branch));
     if (!waiting) r2.appendChild(el('span', 'stl', w.unread ? 'non lu' : (LABEL[w.status] || w.status)));
     r2.appendChild(acct(w.account));
@@ -277,39 +279,71 @@ export const APP_JS = `(function () {
     li.addEventListener('click', function () { open[id] = !open[id]; render(); });
     return li;
   }
-  /** An en attente coordinator with live agents below it: it is listed in « En attente », this line only holds its place. */
-  function standIn(n) {
-    var li = level(el('li', 'fold-owner stand'), n.depth); li.dataset.standIn = n.row.id;
-    li.appendChild(el('span', 'so-g'));
-    li.appendChild(document.createTextNode((n.row.displayName || n.row.name) + ' '));
-    li.appendChild(el('em', null, '(en attente, plus haut)'));
-    return li;
-  }
-  /** One node: its row (or its stand-in), then its fold and — open — its kids one level deeper. */
+  /** One node: its row, then its fold and — open — its kids one level deeper. */
   function drawNode(ul, n) {
-    ul.appendChild(n.standIn ? standIn(n) : row(n.row, false, n.depth));
+    ul.appendChild(row(n.row, n.depth));
     if (!n.kids.length) return;
     ul.appendChild(fold(n));
     if (open[n.row.id]) n.kids.forEach(function (k) { drawNode(ul, k); });
   }
 
+  // « Rien à faire »: the computer settles the wait (every surface drops it); the row leaves at once, the refetch confirms.
+  function settleWait(id) {
+    if (waitBusy[id]) return;
+    waitBusy[id] = true; delete waitErr[id]; render();
+    fetch('/api/wait-done?wait=' + encodeURIComponent(id), { method: 'POST', headers: { Authorization: 'Bearer ' + token } })
+      .then(function (r) {
+        if (r.status === 401) return { ok: false, error: 'Jeton refusé : re-scanne le QR code.' };
+        if (!r.ok) return { ok: false, error: 'Orchestra injoignable : réessaie.' };
+        return r.json();
+      })
+      .then(null, function () { return { ok: false, error: 'Réseau coupé : réessaie.' }; })
+      .then(function (res) {
+        delete waitBusy[id];
+        if (res && res.ok) waits = waits.filter(function (x) { return x.id !== id; });
+        else waitErr[id] = (res && res.error) || 'Échec.';
+        render(); load();
+      });
+  }
+  /** One row of « T'attend »: what the human must do, then the workspace and its age (« pas sûr » when the judge was not). */
+  function waitRow(x) {
+    var li = el('li', 'wait' + (selId === x.workspaceId ? ' sel' : '')); li.dataset.wait = x.id; li.dataset.ws = x.workspaceId;
+    li.addEventListener('click', function () { location.hash = 'w=' + encodeURIComponent(x.workspaceId); });
+    var main = el('div', 'wait-open'); main.appendChild(el('div', 'wait-line', x.line));
+    var sub = el('div', 'wait-sub'); sub.appendChild(el('span', 'wait-ws', x.name));
+    sub.appendChild(el('i', x.sure ? 'wait-age' : 'wait-age unsure', x.sure ? ago(x.openedAt) : 'pas sûr'));
+    main.appendChild(sub);
+    if (waitErr[x.id]) main.appendChild(el('div', 'wait-err', waitErr[x.id]));
+    li.appendChild(main);
+    var done = el('button', 'wait-x', waitBusy[x.id] ? '…' : 'Rien à faire'); done.type = 'button'; done.disabled = !!waitBusy[x.id];
+    done.setAttribute('aria-label', 'Rien à faire : ' + x.name);
+    done.addEventListener('click', function (e) { if (e && e.stopPropagation) e.stopPropagation(); settleWait(x.id); });
+    li.appendChild(done);
+    return li;
+  }
+  /** The section, absent when nothing waits: five rows, the others one tap away (the desktop's « Voir les N autres »). */
+  function drawWaits() {
+    if (!waits.length) return;
+    listEl.appendChild(section('sub w', 'T’attend', waits.length));
+    var ul = el('ul', 'waits');
+    (allWaits ? waits : waits.slice(0, WAITS_SHOWN)).forEach(function (x) { ul.appendChild(waitRow(x)); });
+    if (waits.length > WAITS_SHOWN) {
+      var li = el('li', 'wait-more'), more = el('button', null, allWaits ? 'Réduire' : waits.length - WAITS_SHOWN === 1 ? 'Voir l’autre' : 'Voir les ' + (waits.length - WAITS_SHOWN) + ' autres'); more.type = 'button';
+      more.addEventListener('click', function () { allWaits = !allWaits; render(); });
+      li.appendChild(more); ul.appendChild(li);
+    }
+    listEl.appendChild(ul);
+  }
+
   function render() {
     if (swDrag) { swLate = true; return; } // a refresh mid-swipe would replace the row under the finger: drawn at touchend
-    var me = last.filter(needs);
-    cntAll.textContent = String(last.length); cntMe.textContent = String(me.length); cntMe.className = me.length ? 'hot' : '';
+    cntAll.textContent = String(last.length); cntMe.textContent = String(waits.length); cntMe.className = waits.length ? 'hot' : '';
     segAll.className = needsMe.checked ? '' : 'on'; segMe.className = needsMe.checked ? 'on' : '';
     listEl.textContent = '';
-    var rows = needsMe.checked ? me : last;
-    if (!rows.length) { setState(needsMe.checked ? 'Rien ne t’attend.' : 'Aucun workspace.'); return; }
-    setState('');
-    // V1: what is blocked on the human first (any repo, repo shown); then repos like the desktop sidebar, a coordinator's
-    // workers folded under it. A waiting worker is in « En attente » (never hidden by a fold) and not repeated below.
-    var waiting = rows.filter(needs);
-    if (waiting.length) {
-      listEl.appendChild(section('sub w', 'En attente', waiting.length));
-      var wl = el('ul'); waiting.forEach(function (w) { wl.appendChild(row(w, true, 0)); }); listEl.appendChild(wl);
-    }
+    setState(needsMe.checked ? (waits.length ? '' : 'Rien ne t’attend.') : (last.length ? '' : 'Aucun workspace.'));
+    drawWaits(); // on top, whatever the filter (#1141)
     if (needsMe.checked) return;
+    // Then the repos like the desktop sidebar, a coordinator's workers folded under it; a waiting workspace stays at its place.
     buildTree(last).groups.forEach(function (g) {
       listEl.appendChild(section('rh', g.group, g.count));
       var ul = el('ul', 'repo-g');
@@ -324,7 +358,7 @@ export const APP_JS = `(function () {
     fetch('/api/workspaces', { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' })
       .then(function (r) {
         // A refused token (regenerated, or revoked) must not leave the last list on screen: the phone lost its access.
-        if (r.status === 401) { last = []; listEl.textContent = ''; setState('Jeton refusé : re-scanne le QR code.'); showPair(true); return null; }
+        if (r.status === 401) { last = []; waits = []; listEl.textContent = ''; setState('Jeton refusé : re-scanne le QR code.'); showPair(true); return null; }
         if (!r.ok) { setState('Orchestra injoignable.'); return null; }
         return r.json();
       })
@@ -338,7 +372,7 @@ export const APP_JS = `(function () {
           var go = el('button', 'btn2 upd-go', 'Relancer'); go.type = 'button'; go.addEventListener('click', rlOpen); upd.appendChild(go);
         }
         rlSeen(j.app);
-        last = j.workspaces; render();
+        last = j.workspaces; waits = j.waits || []; render();
       })
       .catch(function () { setState('Orchestra injoignable.'); });
   }
@@ -360,7 +394,7 @@ export const APP_JS = `(function () {
       // right after a launch the list has not refreshed yet: the launch screen knows the row it just made
       var w = last.filter(function (x) { return x.id === m2[1]; })[0] || (launch && launch.meta(m2[1]));
       if (launch) launch.close();
-      home.hidden = true; conv.open(m2[1], w || { name: m2[1] }, last.filter(function (x) { return x.status === 'waiting' && x.id !== m2[1]; }).length, below(m2[1]));
+      home.hidden = true; conv.open(m2[1], w || { name: m2[1] }, elsewhere(m2[1]), below(m2[1]));
       sel(m2[1]);
     } else if (location.hash === '#new' && launch) { conv.close(); home.hidden = true; launch.open(); sel(null); }
     else { conv.close(); if (launch) launch.close(); home.hidden = false; selId = null; load(); }

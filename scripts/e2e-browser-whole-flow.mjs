@@ -43,10 +43,10 @@ const MUTANTS = {
     clauses: ['profile-sign-in-survives-an-app-restart'], why: 'the profile partition loses its persist: prefix — it is in-memory again, so a restart signs the workspace out' },
   'agent-cdp-unscoped': { needs: 400, edits: [[/(function [\w$]+\(([\w$]+)\)\{)if\(\2\.profileId===void 0\)return\{ok:!0\};(?=const [\w$]+=[\w$]+\.get\(\2\.method\))/, '$1return{ok:!0};']],
     clauses: ['cookies-get-refused-when-the-page-embeds-another-site'], why: 'decideAgentCdp lets every cookie method through for a profile workspace (no site scope, no clear/read refusal)' },
-  'spawn-profile-not-held': { needs: 401, edits: [[/([\w$]+)===([\w$]+)\.id\|\|\1!==""&&\1\.toLowerCase\(\)===\2\.name\.toLowerCase\(\)\?/, '!0?']],
-    clauses: ['refused-pass-leaves-the-worker-ephemeral-with-a-message'], why: 'decideSpawnProfile no longer checks the requested profile against the one the parent holds: asking for Prod hands the worker the parent\'s Staging profile' },
+  'spawn-profile-any-name': { needs: 401, edits: [[/([\w$]+)&&\(([\w$]+)===\1\.id\|\|\2\.toLowerCase\(\)===\1\.name\.toLowerCase\(\)\)\?/, '!0?']],
+    clauses: ['another-profile-is-not-applied-with-a-message'], why: 'decideSpawnProfile no longer checks the requested profile against the principal: asking for Prod is answered as carried' },
   'partition-shared': { edits: [[/function ([\w$]+)\(e\)\{return`orchestra-browser-\$\{e\}`\}/, 'function $1(e){return"orchestra-browser-shared"}']],
-    clauses: ['agent-in-another-workspace-sees-anon'], why: 'every workspace shares ONE cookie jar: a sign-in in one reaches the agent of another' },
+    clauses: ['agent-in-another-ephemeral-workspace-sees-anon'], why: 'every ephemeral workspace shares ONE cookie jar: a sign-in in one reaches the agent of another' },
 };
 if (argv.includes('--list')) { console.log(`arms: ${ARMS.join(' ')}\nmutants: ${Object.keys(MUTANTS).join(' ')}`); process.exit(0); }
 const chunkOf = (app) => path.join(app, 'dist-electron', /\.\/(index-[A-Za-z0-9_-]+\.js)/.exec(fs.readFileSync(path.join(app, 'dist-electron/main.js'), 'utf8'))?.[1] ?? 'MISSING');
@@ -476,9 +476,21 @@ const ARM_FNS = {
     const own = await cli(ctx, W1, ['open', `${FIX}/whoami?w=1`]); const ownTxt = await cli(ctx, W1, ['get', 'text', 'body']);
     clause(A, 'agent-in-the-same-workspace-sees-the-session', own.code === 0 && ownTxt.stdout.trim() === sid, `${show(ownTxt)} (want the sid the human signed in with: ${sid})`);
     await selectWs(ctx, W2); await openPane(ctx);
-    const other = await cli(ctx, W2, ['open', `${FIX}/whoami?w=2`]); const otherTxt = await cli(ctx, W2, ['get', 'text', 'body']);
-    const o2 = await oracle(ctx, `${FIX}/whoami?w=2`); const body2 = await o2.eval(`document.body.innerText.trim()`); const jar2 = await o2.eval(`document.cookie`); o2.close();
-    clause(A, 'agent-in-another-workspace-sees-anon', other.code === 0 && otherTxt.stdout.trim() === 'anon' && body2 === 'anon' && !jar2.includes('sid='), `W2 agent: ${show(otherTxt)} · oracle body ${JSON.stringify(body2)} · W2 document.cookie ${JSON.stringify(jar2)}`);
+    const same = await cli(ctx, W2, ['open', `${FIX}/whoami?w=2`]); const sameTxt = await cli(ctx, W2, ['get', 'text', 'body']);
+    clause(A, 'agent-in-another-workspace-shares-the-principals-sign-in', same.code === 0 && sameTxt.stdout.trim() === sid, `W2 agent: ${show(sameTxt)} (want ${sid}: nothing was attached)`);
+    // both in navigation éphémère (the human's choice, the app window's own IPC): each has its own jar
+    const main = await ctx.ui.eval(`window.orchestra.browserProfiles().then((l) => l.find((p) => p.name === 'Principal')?.id ?? null)`);
+    const put = (W, id) => ctx.ui.eval(`window.orchestra.browserProfileAttach(${sel(W.id)}, ${id === null ? 'null' : sel(id)}).then((r) => r.ok)`);
+    await put(W1, null); await put(W2, null);
+    await selectWs(ctx, W1); await openPane(ctx); await typeUrl(ctx, `${FIX}/signin`);
+    const oe = await oracle(ctx, `${FIX}/signin`);
+    const eph = await softWait(() => oe.eval(`/signed-in (\\w+)/.exec(document.body.innerText)?.[1] ?? null`), 8000, 'the ephemeral signin'); oe.close();
+    await typeUrl(ctx, `${FIX}/flow.html?after-ephemeral-signin`);
+    await selectWs(ctx, W2); await openPane(ctx);
+    const other = await cli(ctx, W2, ['open', `${FIX}/whoami?w=2e`]); const otherTxt = await cli(ctx, W2, ['get', 'text', 'body']);
+    const o2 = await oracle(ctx, `${FIX}/whoami?w=2e`); const body2 = await o2.eval(`document.body.innerText.trim()`); const jar2 = await o2.eval(`document.cookie`); o2.close();
+    clause(A, 'agent-in-another-ephemeral-workspace-sees-anon', !!eph && other.code === 0 && otherTxt.stdout.trim() === 'anon' && body2 === 'anon' && !jar2.includes('sid='), `W1 signed in as ${eph}; W2 agent: ${show(otherTxt)} · oracle body ${JSON.stringify(body2)} · W2 document.cookie ${JSON.stringify(jar2)}`);
+    await put(W1, main); await put(W2, main);
     ctx.sid = sid;
     await selectWs(ctx, W1);
     await typeUrl(ctx, `${FIX}/flow.html?after-signin-cookies`); // no tab may stay on /signin: the restart arm reloads every saved tab, and a reloaded /signin mints a NEW sid (it used to be moved off by the popup arm's trailing `open`, which now lands on the agent's own tab, #406)
@@ -559,7 +571,7 @@ const ARM_FNS = {
     const got = after ?? await reg(ctx, W1);
     clause(A, 'human-tabs-restored-after-restart', humanBefore.length > 0 && humanBefore.every((t) => got.some((g) => g.openedBy === 'human' && g.url === t.url)), `before (human, with url) ${JSON.stringify(humanBefore.map((t) => t.url.slice(-22)))} · after ${JSON.stringify(got.map((t) => [t.id, t.openedBy, t.url.slice(-22)]))}`);
     await cli(ctx, W1, ['open', `${FIX}/whoami?w=1`]); const txt = await cli(ctx, W1, ['get', 'text', 'body']);
-    clause(A, 'default-ephemeral-is-signed-out-after-restart', ctx.sid && txt.stdout.trim() === 'anon', `before the restart the same workspace read sid ${ctx.sid}; after: ${show(txt)}`);
+    clause(A, 'default-principal-stays-signed-in-after-restart', !!ctx.sid && txt.stdout.trim() === ctx.sid, `before the restart the same workspace read sid ${ctx.sid}; after: ${show(txt)}`);
   },
 
   async profile(ctx) {
@@ -568,7 +580,6 @@ const ARM_FNS = {
     const storeJson = () => JSON.parse(fs.readFileSync(path.join(world.ohome, 'userData', 'orchestra', 'store.json'), 'utf8'));
     const wsProfile = (W) => storeJson().workspaces.find((w) => w.id === W.id)?.browserProfileId;
     const whoami = async (W, q) => { await cli(ctx, W, ['open', `${FIX}/whoami?w=${q}`]); return (await cli(ctx, W, ['get', 'text', 'body'])).stdout.trim(); };
-    const typeInto = async (s, text) => { await clickSel(ctx, s); await ui.eval(`document.querySelector(${sel(s)}).select()`); await ui.send('Input.insertText', { text }); await sleep(80); };
     // the agent's CLI session on a workspace whose tabs were rebuilt in place (profile attach / detach / delete) must keep working: `get url` is the cheapest probe
     const agentProbe = async (W) => { // first attempt must succeed; a failure is then timed (does it self-heal within 8 s?) and worked around with a fresh tab so the later clauses still run
       const r = await cli(ctx, W, ['get', 'url']); if (r.code === 0) return { ...r, healed: 'n/a' };
@@ -577,31 +588,38 @@ const ARM_FNS = {
       return { ...r, healed: healed ? `self-healed after ${healed}` : 'still stale after 8 s (a fresh `tab new` works)' };
     };
     const chipText = () => ui.eval(`document.querySelector('[data-browser-profile-chip]')?.textContent?.trim() ?? null`);
-    if (!isMerged(400)) nym(A, 400, 'a profil navigateur is created in Settings, attached from the URL bar; its workspace stays signed in across a restart, a workspace without it stays signed out; the agent sees only its own site\'s cookies; deleting it detaches + clears', 'ephemeral per-workspace partitions only; a workspace is signed out after every restart (asserted in the restart arm)', 'create + warning, attach, sign in, agent reads the sid on its own site, cookies get/clear/set refused beyond the page, restart → still signed in, W2 anon, delete → detached and anon');
+    if (!isMerged(400)) nym(A, 400, 'every workspace carries the profil principal; navigation éphémère is the human\'s choice; both survive a restart; the agent sees only its own site\'s cookies', 'ephemeral per-workspace partitions only; a workspace is signed out after every restart', 'warning, éphémère round trip from the URL bar, shared sign-in, cookies get/clear/set refused beyond the page, restart');
     else {
-      // ── Settings > Browser: the warning shows BEFORE the profile exists; create ──
+      // ── Settings > Browser: the principal, the warning, no way to create or delete it ──
       await selectWs(ctx, W1); await openPane(ctx);
       await clickSel(ctx, '[data-bp-open]');
-      await waitFor(() => ui.eval(`!!document.querySelector('[data-bp-settings]') && !!document.querySelector('[data-bp-empty], .bp-list')`), 10000, 'Settings > Browser');
+      await waitFor(() => ui.eval(`!!document.querySelector('.bp-row[data-profile-main]')`), 10000, 'Settings > Browser');
       await sleep(300);
-      const warn = await ui.eval(`document.querySelector('[data-profile-warning="create"]')?.textContent ?? null`);
-      clause(A, 'settings-warns-before-creation-that-sign-ins-sit-unencrypted-on-disk', !!warn && /UNENCRYPTED on disk/.test(warn), `create form warning ${JSON.stringify(warn)}`);
-      await typeInto('input[aria-label="New profile name"]', 'Staging'); await clickSel(ctx, '[data-bp-create]');
-      const row = await softWait(() => ui.eval(`(() => { const r = document.querySelector('.bp-row[data-profile-name="Staging"]'); return r ? r.dataset.profileId : null; })()`), 8000, 'the new profile row');
-      clause(A, 'profile-created-with-a-minted-id-and-stored', /^bp-[0-9a-f]{12}$/.test(row ?? '') && !!(await softWait(() => storeJson().browserProfiles?.some((p) => p.id === row && p.name === 'Staging'), 8000, 'store.json')), `row id ${row}; store.json browserProfiles ${JSON.stringify(storeJson().browserProfiles)}`);
-      const pid = row;
-      if (isMerged(401)) { await typeInto('input[aria-label="New profile name"]', 'Prod'); await clickSel(ctx, '[data-bp-create]'); await softWait(() => ui.eval(`!!document.querySelector('.bp-row[data-profile-name="Prod"]')`), 8000, 'the Prod row'); } // a profile NO workspace will hold: the #401 refusal target
+      const warn = await ui.eval(`document.querySelector('[data-profile-warning="at-rest"]')?.textContent ?? null`);
+      clause(A, 'settings-warns-that-sign-ins-sit-unencrypted-on-disk', !!warn && /UNENCRYPTED on disk/.test(warn), `warning ${JSON.stringify(warn)}`);
+      const row = await ui.eval(`(() => { const r = document.querySelector('.bp-row[data-profile-main]'); return { id: r.dataset.profileId, name: r.dataset.profileName, buttons: r.querySelectorAll('button').length }; })()`);
+      const pid = row.id;
+      clause(A, 'settings-names-the-principal-and-offers-no-delete', /^bp-[0-9a-f]{12}$/.test(pid ?? '') && row.name === 'Principal' && row.buttons === 0 && storeJson().browserProfiles?.some((p) => p.id === pid && p.name === 'Principal'), `row ${JSON.stringify(row)}; store.json browserProfiles ${JSON.stringify(storeJson().browserProfiles)}`);
       const closeSettings = async () => { await clickSel(ctx, '[data-bp-settings] .modal-actions button'); await softWait(async () => !(await rectOf(ctx, '[data-bp-settings]')), 8000, 'Settings to close'); await sleep(300); };
       await closeSettings();
-      // ── attach from the URL bar; the human signs in; the agent of THAT workspace sees the session on its own site ──
+      // ── the URL bar: navigation éphémère and back, the agent's CLI session following the rebuilt tabs ──
+      const pick = async (id) => {
+        await clickSel(ctx, '[data-browser-profile-chip]');
+        await waitFor(() => ui.eval(`!!document.querySelector('[data-browser-profile-bar]')`), 10000, 'the profile bar');
+        await clickSel(ctx, `[data-profile-choice="${id}"]`);
+        await waitFor(() => ui.eval(`!document.querySelector('[data-browser-profile-bar]') && document.querySelector('[data-browser-profile-chip]')?.dataset.profileId === ${sel(id)}`), 15000, 'the chip to follow');
+        await sleep(1200);
+      };
       const preAttach = await cli(ctx, W1, ['get', 'url']);
-      clause(A, 'ctl/agent-session-connected-before-the-attach', preAttach.code === 0, `get url before the attach → ${show(preAttach)} (the daemon now holds sessions on the ephemeral tabs)`);
-      await clickSel(ctx, '[data-browser-profile-chip]');
-      await waitFor(() => ui.eval(`!!document.querySelector('[data-browser-profile-bar]')`), 10000, 'the profile bar');
-      await clickSel(ctx, `[data-profile-choice="${pid}"]`);
-      await softWait(async () => /Staging/.test((await chipText()) ?? ''), 10000, 'the chip to show the profile');
+      clause(A, 'ctl/agent-session-connected-before-the-switch', preAttach.code === 0, `get url before the switch → ${show(preAttach)} (the daemon now holds sessions on the tabs)`);
+      await pick('');
+      const st0 = await ui.eval(`window.orchestra.browserState(${sel(W1.id)})`);
+      clause(A, 'url-bar-puts-the-workspace-in-ephemeral-browsing', /Ephemeral/.test((await chipText()) ?? '') && st0.profileId === undefined && !!(await softWait(() => wsProfile(W1) === 'ephemeral', 8000, 'the workspace record')), `chip ${JSON.stringify(await chipText())}; W1 record ${wsProfile(W1)}`);
+      const postDetach = await agentProbe(W1);
+      clause(A, 'agent-commands-keep-working-after-a-profile-detach', postDetach.code === 0, `get url → ${show(postDetach)} · ${postDetach.healed}`);
+      await pick(pid);
       const st = await ui.eval(`window.orchestra.browserState(${sel(W1.id)})`);
-      clause(A, 'attach-from-the-url-bar-puts-the-workspace-on-the-profile', /Staging/.test((await chipText()) ?? '') && st.profileId === pid && !!(await softWait(() => wsProfile(W1) === pid, 8000, 'the workspace record')) && wsProfile(W2) === undefined, `chip ${JSON.stringify(await chipText())}; panel profileId ${st.profileId}; W1 record ${wsProfile(W1)}, W2 record ${wsProfile(W2) ?? '<none>'}`);
+      clause(A, 'url-bar-puts-the-workspace-back-on-the-principal', /Principal/.test((await chipText()) ?? '') && st.profileId === pid && !!(await softWait(() => wsProfile(W1) === undefined, 8000, 'the workspace record')), `chip ${JSON.stringify(await chipText())}; panel profileId ${st.profileId}; W1 record ${wsProfile(W1) ?? '<none>'}`);
       const postAttach = await agentProbe(W1);
       clause(A, 'agent-commands-keep-working-after-a-profile-attach', postAttach.code === 0, `the tabs were rebuilt on the profile partition (same ids); get url → ${show(postAttach)} · ${postAttach.healed}`);
       await typeUrl(ctx, `${FIX}/signin`);
@@ -614,11 +632,7 @@ const ARM_FNS = {
       clause(A, 'agent-sees-the-profile-session-on-its-own-site', !!sid && mine === sid, `human signed in as ${sid}; the workspace's agent reads /whoami = ${JSON.stringify(mine)}`);
       const own = await cli(ctx, W1, ['cookies', 'get']);
       clause(A, 'agent-may-read-the-cookies-of-the-page-it-is-on', own.code === 0 && own.stdout.includes('sid'), `cookies get on /whoami → ${show(own)}`);
-      await selectWs(ctx, W2); await openPane(ctx);
-      const other = await whoami(W2, 'p2');
-      clause(A, 'workspace-without-the-profile-is-signed-out', other === 'anon' && wsProfile(W2) === undefined, `W2 (no profile) agent reads /whoami = ${JSON.stringify(other)}`);
-      await selectWs(ctx, W1);
-      // ── "own site only": what the agent's cookie commands may reach on a profile workspace ──
+      // ── "own site only": what the agent's cookie commands may reach on a workspace carrying the principal ──
       await cli(ctx, W1, ['open', `${FIX}/profiles-frame.html?c=3`]); await sleep(2500);
       const frameGet = await cli(ctx, W1, ['cookies', 'get']);
       clause(A, 'cookies-get-refused-when-the-page-embeds-another-site', frameGet.code !== 0 && /an embedded frame included/.test(frameGet.stdout + frameGet.stderr), `cookies get on a page embedding http://localhost (page on 127.0.0.1) → ${show(frameGet)}`);
@@ -631,15 +645,19 @@ const ARM_FNS = {
       const cross = await cli(ctx, W1, ['cookies', 'set', 'planted', 'x', '--url', foreign]);
       clause(A, 'cookie-write-on-another-site-refused', cross.code !== 0 && /site other than the page you are on/.test(cross.stdout + cross.stderr), `cookies set --url ${foreign} → ${show(cross)}`);
       const verb = await cli(ctx, W1, ['profile', 'attach', pid]);
-      clause(A, 'no-cli-verb-attaches-a-profile', verb.code !== 0 && wsProfile(W1) === pid, `\`orchestra browser profile attach\` → ${show(verb)}; W1 record still ${wsProfile(W1)}`);
-      // ── restart: the profile's sign-in survives; the workspace without it stays signed out ──
+      clause(A, 'no-cli-verb-attaches-a-profile', verb.code !== 0 && wsProfile(W1) === undefined, `\`orchestra browser profile attach\` → ${show(verb)}; W1 record still ${wsProfile(W1) ?? '<none>'}`);
+      // ── W2 in navigation éphémère, then a restart: the principal's sign-in survives, the choice holds ──
+      await selectWs(ctx, W2); await openPane(ctx); await pick('');
+      const other = await whoami(W2, 'p2');
+      clause(A, 'ephemeral-workspace-is-signed-out', other === 'anon' && wsProfile(W2) === 'ephemeral', `W2 (éphémère) agent reads /whoami = ${JSON.stringify(other)}`);
+      await selectWs(ctx, W1);
       await restartApp(ctx, 'profile-restart');
       await selectWs(ctx, W1); await openPane(ctx);
       const after = await whoami(W1, 'p6');
-      clause(A, 'profile-sign-in-survives-an-app-restart', !!sid && after === sid && wsProfile(W1) === pid, `before the restart sid ${sid}; after: the agent reads /whoami = ${JSON.stringify(after)}; W1 record ${wsProfile(W1)}`);
+      clause(A, 'profile-sign-in-survives-an-app-restart', !!sid && after === sid && wsProfile(W1) === undefined, `before the restart sid ${sid}; after: the agent reads /whoami = ${JSON.stringify(after)}; W1 record ${wsProfile(W1) ?? '<none>'}`);
       await selectWs(ctx, W2); await openPane(ctx);
       const otherAfter = await whoami(W2, 'p7');
-      clause(A, 'workspace-without-the-profile-stays-signed-out-after-restart', otherAfter === 'anon', `W2 agent reads /whoami = ${JSON.stringify(otherAfter)}`);
+      clause(A, 'ephemeral-choice-survives-an-app-restart', otherAfter === 'anon' && wsProfile(W2) === 'ephemeral', `W2 agent reads /whoami = ${JSON.stringify(otherAfter)}; record ${wsProfile(W2)}`);
       await selectWs(ctx, W1);
       const kids = {};
       if (isMerged(401)) {
@@ -653,36 +671,21 @@ const ARM_FNS = {
           const st = await waitFor(async () => { const x = await ui.eval(`window.orchestra.browserState(${sel(k.id)})`); return x.url === url && !x.loading && /^who:/.test(x.title) ? x : null; }, 30000, `${k.branch}'s panel at ${url}`);
           return { who: st.title.slice(4), state: st };
         };
-        kids.honoured = await spawnOne('impl-flow-honoured', ['--profile', 'Staging']);
-        const h = kids.honoured, hrec = h.id ? await softWait(() => rec(h.id)?.browserProfileId === pid && rec(h.id), 8000, 'the worker record') : null;
-        clause(A, 'spawn-with-a-held-profile-passes-it-to-the-worker', h.r.code === 0 && !!h.id && h.r.stdout.includes('Profile “Staging” passed') && !!hrec && hrec.parentId === W1.id, `${show(h.r)}; worker record browserProfileId ${rec(h.id)?.browserProfileId} parent ${rec(h.id)?.parentId}`);
-        const wh = await workerWho(h, 'honoured');
-        clause(A, 'worker-panel-is-signed-in-as-the-parent', !!sid && wh.who === sid && wh.state.profileId === pid, `worker panel who:${wh.who} vs the parent's sid ${sid}; panel profileId ${wh.state.profileId ?? '(none)'}`);
+        const signed = async (k, tag) => { const w = await workerWho(k, tag); return { ok: k.r.code === 0 && !!k.id && !rec(k.id)?.browserProfileId && !!sid && w.who === sid && w.state.profileId === pid, detail: `${show(k.r)}; worker record ${rec(k.id)?.browserProfileId ?? '<none>'}; panel who:${w.who} (sid ${sid})` }; };
+        kids.honoured = await spawnOne('impl-flow-honoured', ['--profile', 'Principal']);
+        const h = await signed(kids.honoured, 'honoured');
+        clause(A, 'spawn-naming-the-principal-is-answered-carried-and-signed-in', h.ok && kids.honoured.r.stdout.includes('every workspace carries it'), h.detail);
         kids.refused = await spawnOne('impl-flow-refused', ['--profile', 'Prod']);
-        const x = kids.refused, wx = await workerWho(x, 'refused');
-        clause(A, 'refused-pass-leaves-the-worker-ephemeral-with-a-message', x.r.code === 0 && !!x.id && /--profile not applied: you hold “Staging”/.test(x.r.stderr) && !rec(x.id)?.browserProfileId && wx.who === 'anon' && wx.state.profileId === undefined, `${show(x.r)}; worker record browserProfileId ${rec(x.id)?.browserProfileId ?? '<none>'}; worker panel who:${wx.who}`);
+        const x = await signed(kids.refused, 'refused');
+        clause(A, 'another-profile-is-not-applied-with-a-message', x.ok && /--profile not applied: only the profil principal/.test(kids.refused.r.stderr), x.detail);
         kids.plain = await spawnOne('impl-flow-plain', []);
-        const pl = kids.plain, wp = await workerWho(pl, 'plain');
-        clause(A, 'spawn-without-a-profile-is-ephemeral', pl.r.code === 0 && !!pl.id && !rec(pl.id)?.browserProfileId && wp.who === 'anon', `${show(pl.r)}; worker panel who:${wp.who}`);
+        const pl = await signed(kids.plain, 'plain');
+        clause(A, 'spawn-without-a-profile-is-signed-in', pl.ok, pl.detail);
         await selectWs(ctx, W1);
       }
-      // ── delete the attached profile: the workspace goes back to navigation éphémère, signed out ──
-      const preDelete = await cli(ctx, W1, ['get', 'url']);
-      clause(A, 'ctl/agent-session-connected-before-the-delete', preDelete.code === 0, `get url before the delete → ${show(preDelete)}`);
-      await clickSel(ctx, '[data-bp-open]');
-      await waitFor(() => ui.eval(`!!document.querySelector('.bp-row[data-profile-id="${pid}"]')`), 10000, 'the profile row');
-      await clickSel(ctx, `.bp-row[data-profile-id="${pid}"] [data-bp-delete]`);
-      await waitFor(() => ui.eval(`!!document.querySelector('.dialog-actions .danger-primary')`), 8000, 'the delete confirmation');
-      const detail = await ui.eval(`document.querySelector('.dialog-detail')?.textContent ?? ''`);
-      await clickSel(ctx, '.dialog-actions .danger-primary');
-      await softWait(() => ui.eval(`!document.querySelector('.bp-row[data-profile-id="${pid}"]')`), 15000, 'the row to disappear');
-      await closeSettings();
-      await sleep(1200);
-      const postDelete = await agentProbe(W1);
-      clause(A, 'agent-commands-keep-working-after-the-profile-is-deleted', postDelete.code === 0, `the tabs were rebuilt ephemeral; get url → ${show(postDelete)} · ${postDelete.healed}`);
-      let gone = ''; for (let i = 0; i < 6 && gone === ''; i++) { gone = await whoami(W1, `p8${i}`); if (gone === '') await sleep(1000); } // the tabs reload ephemeral right after the delete: an empty read is a page caught mid-reload
-      const carriers = isMerged(401) ? 2 : 1, workerDetached = !kids.honoured?.id || !storeJson().workspaces.find((w) => w.id === kids.honoured.id)?.browserProfileId;
-      clause(A, 'deleting-the-attached-profile-detaches-and-signs-out', new RegExp(`${carriers} workspaces? use`).test(detail) && workerDetached && wsProfile(W1) === undefined && (await chipText()) !== null && !/Staging/.test((await chipText()) ?? '') && gone === 'anon' && !(storeJson().browserProfiles ?? []).some((p) => p.id === pid), `confirm detail ${JSON.stringify(detail)}; W1 record ${wsProfile(W1) ?? '<none>'}; chip ${JSON.stringify(await chipText())}; agent reads /whoami = ${JSON.stringify(gone)}; profiles on disk ${JSON.stringify(storeJson().browserProfiles ?? [])}`);
+      // ── the principal cannot be deleted, even from the app's own window ──
+      const del = await ui.eval(`window.orchestra.browserProfileDelete(${sel(pid)}).then((r) => [r.ok, r.reason ?? null])`);
+      clause(A, 'the-principal-cannot-be-deleted', JSON.stringify(del) === '[false,"main-profile"]' && (storeJson().browserProfiles ?? []).some((p) => p.id === pid) && (await whoami(W1, 'p8')) === sid, `delete → ${JSON.stringify(del)}; profiles on disk ${JSON.stringify(storeJson().browserProfiles ?? [])}`);
     }
     if (!isMerged(401)) nym(A, 401, 'orchestra workspace spawn passes a profil navigateur the parent holds (refused otherwise, worker stays ephemeral)', 'no spawn argument', 'the worker panel signed in with the passed profile; a refused pass leaves it ephemeral with a clear message');
   },

@@ -18,7 +18,7 @@ const CT = 'src/shared/fanout-criteria-tests.ts', ST = 'src/shared/fanout-state.
 export const MUTANTS = [
   // R1 — the brief and the role text make the head's CI the first proof
   ['M01-brief-does-not-say-ci-first', CT, [["`CI is the FIRST proof. Read the checks", "`CI is a proof. Read the checks"]]],
-  ['M02-brief-does-not-wait-for-ci', CT, [["CI still running: wait for it, up to ${CI_FIRST_WAIT_MIN} min, before you run anything.", "CI still running: go on."]]],
+  ['M02-brief-does-not-wait-for-ci', CT, [["otherwise wait for it, up to ${CI_FIRST_WAIT_MIN} min.", "otherwise go on."]]],
   ['M03-brief-allows-a-local-run-without-a-reason', CT, [["Only where the CI of this head did not prove the test, run it yourself and say why:", "Run it yourself:"]]],
   ['M04-role-text-not-ci-first', CT, [["CI of THIS head FIRST:", "the head's CI:"]]],
   // R2 — a local run names why; the record refuses one that does not

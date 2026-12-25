@@ -13,8 +13,8 @@ import { parsePart, partProblem, sliceMutants } from './lib/mutant-part.mjs';
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const only = args.includes('--only') ? new Set(args[args.indexOf('--only') + 1].split(',')) : null;
-const TESTS = ['src/shared/fanout-ci-read.test.ts', 'src/shared/junit.test.ts'];
-const CR = 'src/shared/fanout-loop-ci-read.ts', JU = 'src/shared/junit.ts', CL = 'src/shared/fanout-loop-ci-claims.ts', CT = 'src/shared/fanout-criteria-tests.ts', AU = 'src/shared/fanout-audit.ts', LF = 'src/shared/fanout-loop-live-forge.ts', PR = 'src/shared/fanout-loop-ci-preread.ts', PB = 'src/shared/fanout-loop-ci-report-probe.ts', RP = 'src/shared/fanout-report.ts', LL = 'src/shared/fanout-loop.ts', LP = 'src/shared/fanout-loop.ts', CO = 'src/shared/fanout-loop-corrections.ts', RH = 'src/shared/fanout-review-host.ts', RV = 'src/shared/fanout-review.ts', CLI = 'src/cli/fanout-run.ts';
+const TESTS = ['src/shared/fanout-ci-read.test.ts', 'src/shared/junit.test.ts', 'src/cli/fanout-pending-ci.test.ts'];
+const CR = 'src/shared/fanout-loop-ci-read.ts', JU = 'src/shared/junit.ts', CL = 'src/shared/fanout-loop-ci-claims.ts', CT = 'src/shared/fanout-criteria-tests.ts', AU = 'src/shared/fanout-audit.ts', LF = 'src/shared/fanout-loop-live-forge.ts', PR = 'src/shared/fanout-loop-ci-preread.ts', PB = 'src/shared/fanout-loop-ci-report-probe.ts', RP = 'src/shared/fanout-report.ts', LL = 'src/shared/fanout-loop.ts', LP = 'src/shared/fanout-loop.ts', CO = 'src/shared/fanout-loop-corrections.ts', RH = 'src/shared/fanout-review-host.ts', RV = 'src/shared/fanout-review.ts', CLI = 'src/cli/fanout-run.ts', RC = 'src/shared/fanout-record.ts';
 
 /** [id, file, [[from, to], …], note?] — `from` must occur exactly once in `file`; note 'equivalent' = must SURVIVE. */
 export const MUTANTS = [
@@ -63,10 +63,10 @@ export const MUTANTS = [
   ['M36-brief-says-proven-with-nothing-proven', CR, [["...(p.proven.length ? ['Already proven by the LOOP", "...(true ? ['Already proven by the LOOP"]]],
   ['M37-brief-lists-nothing-left', CR, [["...(p.left.length ? [`Run locally ONLY the criteria", "...(false as boolean ? [`Run locally ONLY the criteria"]]],
   ['M38-review-order-does-not-wait-for-ci', PR, [["    if (open.length) {", "    if (false as boolean) {"]]],
-  ['M39-the-wait-has-no-bound', PR, [["if (waitedMs >= waitMs) {", "if (false as boolean) {"]]],
+  ['M39-the-wait-has-no-bound', PR, [["if (waiting && waitedMs >= waitMs) {", "if (false as boolean) {"]]],
   ['M40-no-pre-read-when-the-wait-is-0', PR, [["|| waitMs <= 0) return;", ") return;"]]],
-  ['M41-review-step-ignores-the-hold', LP, [["    if (t.head && ciPreHeld(ctx.st(), id, t.head)) return; // #794: no review order while the CI of the head is not read\n", ""]]],
-  ['M42-corrections-wake-ignores-the-hold', CO, [[" && !ciPreHeld({ loop: readLoopSide(deps.home, deps.run) }, id, head)) {", ") {"]]],
+  ['M41-review-step-owes-a-record-while-the-ci-runs', LP, [["      if (ciAwaited(ctx.st(), id, head)) return; // #1153", "      // #1153"]]],
+  ['M42-the-waiting-reviewer-is-never-told', PR, [["    await tell('ready'); // told BEFORE the state says `ready`: a failed send is retried next pass\n", ""]]],
   ['M43-loop-never-pre-reads', LP, [["  await stepCiPreRead(ctx, activeTickets(ctx.st()));", "  void stepCiPreRead;"]]],
   ['M44-host-gives-the-brief-no-proofs', RH, [["{ kind: a.kind, head: t.head!, base, reviewerSkillPath: skillPath, loop, ciProven, interdiff }", "{ kind: a.kind, head: t.head!, base, reviewerSkillPath: skillPath, loop, interdiff }"]]],
   ['M45-brief-input-drops-the-proofs', RV, [["ciProven: criteriaTestsOn(state) ? o.ciProven ?? [] : [],", "ciProven: [],"]]],
@@ -95,6 +95,10 @@ export const MUTANTS = [
   ['M66-live-probe-counts-the-first-run-only', LF, [["for (const run of await finished(['--branch', branch, '--limit', '10'])) { seen++; const reps = await reportsOf(String(run), []); if (reps.some((r) => r.cases > 0)) return { runs: seen, reports: reps.length }; }", "for (const run of await finished(['--branch', branch, '--limit', '10']).then((x) => x.slice(0, 1))) { seen++; const reps = await reportsOf(String(run), []); if (reps.some((r) => r.cases > 0)) return { runs: seen, reports: reps.length }; }"]]],
   ['M68-live-probe-never-reads-the-pull-request-runs', LF, [["for (const pr of prs) for (const run of await finished(['--commit', pr.headRefOid, '--limit', '3']))", "for (const pr of [] as typeof prs) for (const run of await finished(['--commit', pr.headRefOid, '--limit', '3']))"]]],
   ['M67-audit-start-probe-not-counted', AU, [["else if (e.reason === 'no-report-at-start') l.noReportAtStart++;", ""]]],
+  // #1153 — a criterion pending on CI: recorded with a defect to fix only, never approved, neither green nor missing
+  ['M70-approve-with-a-pending-criterion', RC, [["if (a.verdict === 'approve' && pending.length) recordRefuse('criteria-tests-pending'", "if (false as boolean) recordRefuse('criteria-tests-pending'"]]],
+  ['M71-pending-without-a-finding-to-fix', RC, [["if (a.verdict === 'changes-requested' && pending.length && !", "if (false as boolean && !"]]],
+  ['M72-pending-counted-as-a-local-run', CT, [["ran: withTest - ci - notRunnable - pending,", "ran: withTest - ci - notRunnable,"]]],
   // equivalent: the closing sentence of the re-read (not pinned)
   ['E01-reread-closing-sentence', CL, [["'Record again on the SAME head.'", "'Record again on this same head.'"]], 'equivalent'],
 ];

@@ -1,6 +1,6 @@
 {
   "name": "orchestra",
-  "version": "0.5.494",
+  "version": "0.5.495",
   "description": "Run parallel Claude Code agents in isolated git worktrees",
   "license": "Apache-2.0",
   "author": "Lucas Mas",
@@ -47,6 +47,8 @@
     "test": "node scripts/hermetic-test.mjs 'src/**/*.test.ts'",
     "presuite:shard": "pnpm run build:cli",
     "suite:shard": "node scripts/hermetic-test.mjs --test-shard=${SUITE_SHARD}/${SUITE_SHARDS} 'src/**/*.test.ts'",
+    "check:repo": "pnpm run build:cli && node scripts/repo-checks.mjs",
+    "test:repo-checks-budget": "node --test scripts/repo-checks.budget.test.mjs",
     "test:wiring": "node scripts/verify-answerable-wiring.mjs",
     "test:hung-cli": "bash scripts/e2e-hung-cli-teardown.sh",
     "test:claude-code-update": "bash scripts/e2e-claude-code-update.sh .",

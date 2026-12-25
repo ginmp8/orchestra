@@ -17,6 +17,8 @@ export interface FakeApp {
   workspaces: { id: string; name: string; branch: string; status: string; repoPath: string; accountId: string; archived: boolean }[];
   sent: { id: string; text: string }[];
   rewinds: string[];
+  /** What the real wait store persists (store.json in the app). */
+  humanWaits?: unknown[];
   /** Runs inside `sdkSend`: throw to break it, return a promise to hold it. */
   send: () => void | Promise<void>;
   spawn: () => { ok: boolean; id?: string; error?: string; failed?: true };
@@ -39,11 +41,13 @@ const app = `globalThis.${APP}`;
 const FOLD = `[{ id: 'm1', role: 'user', text: 'first', rewindId: '11111111-1111-4111-8111-111111111111' }, { id: 'm2', role: 'user', text: 'second', rewindId: '22222222-2222-4222-8222-222222222222' }]`;
 const STUBS: Record<string, string> = {
   './app-update-host': `export const appIdentity = () => ({ version: '0', startedAt: 1 }); export const appUpdateState = () => ({ kind: 'none' }); export const relaunchApp = () => ({ ok: false, code: 'dev' });`,
-  './store': `export const store = { get workspaces() { return ${app}.workspaces; }, repos: [{ path: '/r', name: 'r' }], accounts: [{ id: 'perso', label: 'Perso' }], getWorkspace: (id) => ${app}.workspaces.find((w) => w.id === id) };`,
+  './store': `export const store = { get workspaces() { return ${app}.workspaces; }, repos: [{ path: '/r', name: 'r' }], accounts: [{ id: 'perso', label: 'Perso' }], getWorkspace: (id) => ${app}.workspaces.find((w) => w.id === id),
+    upsertWorkspace: async (next) => { const i = ${app}.workspaces.findIndex((w) => w.id === next.id); ${app}.workspaces[i] = next; },
+    getHumanWaits: () => ${app}.humanWaits ?? [], setHumanWaits: async (next) => { ${app}.humanWaits = next; } };`,
   './agent-sdk': `export const sdkSend = async (id, text) => { await ${app}.send(); ${app}.sent.push({ id, text }); };
     export const sdkAnswerAskUserQuestion = () => ${app}.answer(); export const sdkAnswerPermission = () => ${app}.answer();
     export const sdkInterrupt = async () => {}; export const sdkListRepoSkills = async () => []; export const sdkListSkills = async () => [];
-    export const sdkLiveAnswerables = () => []; export const sdkSlashCommands = () => []; export const sdkStopMany = () => {};
+    export const sdkLiveAnswerables = () => []; export const sdkHistory = async () => []; export const sdkSlashCommands = () => []; export const sdkStopMany = () => {};
     export const sdkRewind = async (id, rewindId) => { ${app}.rewinds.push(rewindId); return {}; };
     export const sdkRewindPreview = async () => ({ canRewind: true, filesChanged: [] });`,
   './acces-mobile-feed': `export const mobileFoldedMessages = async () => ${FOLD};
@@ -51,21 +55,25 @@ const STUBS: Record<string, string> = {
     export const noteMobileActivity = () => {}; export const subscribeMobileFeed = () => () => {};`,
   './mark-seen': `export const markWorkspaceSeen = async () => {};`,
   './workspaces': `export const archiveWorkspace = async () => {}; export const dispatchSpawnRequest = async () => ${app}.spawn();`,
-  './logger': `export const log = { info() {}, warn() {}, error() {} };`,
+  './logger': `export const log = { info() {}, warn() {}, error() {} }; export const scoped = () => log;`,
   './host-clients': `export const noteClientsChanged = () => {};`,
   './bloc-html-setting': `export const isBlocHtmlEnabled = () => false;`,
 };
 
 let hooked = false;
+/** The modules of `STUBS` a test keeps REAL (the live feed, « seen »); the boundaries under them stay faked. */
+const kept = new Set<string>();
+const FAKED_UNDER = ['/acces-mobile-routes.ts', '/acces-mobile-feed.ts', '/mark-seen.ts', '/human-waits.ts'];
 /** The product's `mobileRpcHandlers`, loaded with the boundaries above (its own imports are extensionless: resolved to `.ts`). */
-export async function loadPhoneHandlers(fake: FakeApp): Promise<RpcHandlers> {
+export async function loadPhoneHandlers(fake: FakeApp, real: string[] = []): Promise<RpcHandlers> {
   (globalThis as Record<string, unknown>)[APP] = fake;
+  for (const r of real) kept.add(r);
   if (!hooked) {
     hooked = true;
     registerHooks({
       resolve(specifier, context, next) {
         const parent = context.parentURL ?? '';
-        if (parent.endsWith('/acces-mobile-routes.ts') && STUBS[specifier]) {
+        if (FAKED_UNDER.some((m) => parent.endsWith(m)) && STUBS[specifier] && !kept.has(specifier)) {
           return { url: `data:text/javascript,${encodeURIComponent(STUBS[specifier])}`, shortCircuit: true };
         }
         if (specifier.startsWith('.') && !path.extname(specifier) && parent.startsWith('file:') && parent.includes('/src/')) {
@@ -91,15 +99,17 @@ export interface PhoneHost {
   request(method: string, urlPath: string, body?: unknown, as?: Record<string, string>): Promise<{ status: number; body: Record<string, unknown> }>;
   /** The page's `fetch`, over the server's socket. */
   fetch(urlPath: string, init?: { method?: string; headers?: Record<string, string>; body?: string }): Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
+  /** The page's long-lived `fetch('/api/stream')`: the server's own bytes, as they arrive. */
+  stream(urlPath: string, signal?: AbortSignal): Promise<{ ok: boolean; status: number; body: ReadableStream<Uint8Array> }>;
   close(): void;
 }
 
-export async function startPhoneHost(fake: FakeApp = fakeApp()): Promise<PhoneHost> {
+export async function startPhoneHost(fake: FakeApp = fakeApp(), real: string[] = []): Promise<PhoneHost> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'feature-remote-phone-'));
   fs.chmodSync(dir, 0o700);
   const home = path.join(dir, 'home');
   process.env.ORCHESTRA_HOME = home; // where the product's handlers record (platform `orchestraHome()`)
-  const handlers = await loadPhoneHandlers(fake);
+  const handlers = await loadPhoneHandlers(fake, real);
   const sock = path.join(dir, 'am.sock');
   const tokenFile = path.join(dir, 'token');
   fs.writeFileSync(tokenFile, TOKEN + '\n', { mode: 0o600 });
@@ -146,6 +156,25 @@ export async function startPhoneHost(fake: FakeApp = fakeApp()): Promise<PhoneHo
     async fetch(urlPath, init = {}) {
       const r = await raw(init.method ?? 'GET', urlPath, init.body);
       return { ok: r.status >= 200 && r.status < 300, status: r.status, json: async () => parse(r.text) };
+    },
+    stream(urlPath, signal) {
+      return new Promise((resolve, reject) => {
+        const r = http.request({ socketPath: sock, path: urlPath, headers }, (res) => {
+          let done = false;
+          const body = new ReadableStream<Uint8Array>({
+            start(c) {
+              const end = (): void => { if (!done) { done = true; c.close(); } };
+              res.on('data', (d: Buffer) => { if (!done) c.enqueue(new Uint8Array(d)); });
+              res.on('end', end);
+              res.on('close', end);
+            },
+          });
+          resolve({ ok: res.statusCode === 200, status: res.statusCode ?? 0, body });
+        });
+        r.on('error', reject);
+        signal?.addEventListener('abort', () => r.destroy());
+        r.end();
+      });
     },
     close() {
       child.kill('SIGKILL');

@@ -131,7 +131,7 @@ test('C the timeline of a ticket holds each of its events once, in order; the "s
     const mine = inp.events.filter((e) => e.ticket === t.id);
     assert.equal(renderTimeline(inp.events, t.id, true).length, mine.length, `${t.id}: --all lists every event`);
     const main = renderTimeline(inp.events, t.id, false);
-    assert.equal(main.length, mine.filter((e) => !quiet.has(e.kind) || (e.kind === 'skip' && e.reason === 'wait-expired')).length);
+    assert.equal(main.length, mine.filter((e) => !quiet.has(e.kind) || (e.kind === 'skip' && (e.reason === 'wait-expired' || e.reason === 'round-not-sent'))).length);
     const passes = main.map((l) => Number(l.trim().split(/\s+/)[0])).filter((n) => Number.isFinite(n));
     assert.deepEqual(passes, [...passes].sort((a, b) => a - b), `${t.id}: in pass order`);
   }

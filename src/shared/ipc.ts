@@ -44,6 +44,7 @@ import type {
   AgentSkillInfo,
   BrowserBounds,
   BrowserPanelState,
+  BrowserSignInNotice,
   BrowserProfile,
   BrowserProfileId,
   BrowserProfileResult,
@@ -164,8 +165,8 @@ export interface OrchestraAPI {
   setBusSwitches: (next: Partial<BusSwitches>) => Promise<BusSwitches>;
 
   // ---- Human-directed decision gates (#161). A gate whose recipient is the
-  //      HUMAN surfaces in the app as a first-class ask (surface A: an inline
-  //      row in the asking workspace; surface B: the sidebar "Asks" section).
+  //      HUMAN surfaces in the app as a first-class ask: an inline row in the
+  //      asking workspace, and a « T'attend » row that opens it.
   /** Every OPEN human-directed gate, fleet-wide, oldest first. A READ (in
    *  BUS_PANE_IPC_CHANNELS); the initial paint. Live updates ride
    *  {@link onHumanGatesUpdate}. Empty when the bus is down (D1). */
@@ -900,6 +901,8 @@ export interface OrchestraAPI {
    *  agent-driven): URL, title, loading, and back/forward availability. Drives
    *  the panel's URL bar / tab / nav buttons. Keyed by workspace id. */
   onBrowserEvent: (cb: (wsId: string, state: BrowserPanelState) => void) => () => void;
+  /** #1163: an agent asks to sign in from 1Password — told before the approval is asked, and when the request ends. */
+  onBrowserSignIn: (cb: (notice: BrowserSignInNotice) => void) => () => void;
   /** Fires whenever a repo's base-branch sync state changes (started a
    *  fetch, finished a fetch, ahead/behind count moved). One event per
    *  state transition, keyed by repoPath. */

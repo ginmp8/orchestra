@@ -23,6 +23,7 @@ import type {
   UsageSnapshot,
   Workspace,
   WorkspaceAccount,
+  BrowserSignInNotice,
 } from '../shared/types';
 import type { InboxBlock } from '../shared/inbox-blocks';
 import type { HumanGateView } from '../shared/human-gates';
@@ -134,10 +135,8 @@ interface State {
   /** OPEN human-directed decision gates (#161), fleet-wide, oldest first. The
    *  bus DB row is the source of truth; this is a cache replaced WHOLESALE on
    *  every `human-gates:update` push (never merged — a snapshot cannot drift the
-   *  way a delta can, and it makes surface A and surface B read one slice so an
-   *  answer in either flips both live). A flat list, not a per-workspace map:
-   *  surface B (the sidebar "Asks" section) aggregates the whole fleet, and
-   *  surface A filters it by `askedBy === workspaceId`. */
+   *  way a delta can). The asking workspace's inline row filters it by
+   *  `askedBy === workspaceId`. */
   humanGates: HumanGateView[];
   /** « T'attend » (#1135): the open waits; replaced wholesale on every `human-waits:update` push. */
   humanWaits: HumanWait[];
@@ -147,6 +146,8 @@ interface State {
   pauseOverview: PauseUiOverview | null;
   /** The memory banner's state (#289, D-pick3): pushed by main on change, replaced WHOLESALE (null = not loaded yet). The banner is visible while `kind !== 'none'` and not dismissed. */
   memoryBanner: MemoryBannerState | null;
+  /** #1163: the connexion assistée waiting on the human (one at a time), pushed by the app. null = none. */
+  signInNotice: BrowserSignInNotice | null;
   /** Directory-watcher health (#330, D-Q8 A): every armed watcher's state, replaced WHOLESALE by the boot pull and by each `watchers:update` push (the later reading wins). The sidebar strip shows while any is degraded. null = not loaded yet. */
   watchers: WatchersStatus | null;
   /** #457 — the app's link to the daemon, pushed by the app's own main process (`hostd:link`). null = the app hosts the fleet itself (no daemon link). */
@@ -298,6 +299,7 @@ export const useStore = create<State>((set, get) => ({
   humanWaits: [],
   pauseOverview: null,
   memoryBanner: null,
+  signInNotice: null,
   watchers: null,
   hostLink: null,
   vagueMarks: null,
@@ -341,10 +343,8 @@ export const useStore = create<State>((set, get) => ({
     void window.orchestra.setActiveWorkspace(id ?? null).catch(() => {});
     if (id) {
       const ws = get().workspaces.find((w) => w.id === id);
-      // Also fire for `autoUnread` alone: a finished-but-unseen workspace sits
-      // at `idle` (not `waiting`), so gating on the status would leave its bell
-      // lit forever — the row would be permanently unread despite being open.
-      if (ws && (ws.status === 'waiting' || ws.autoUnread)) {
+      // Opening clears the unread bell only: a wait ends on an answer, never on reading (#1136).
+      if (ws?.autoUnread) {
         void window.orchestra.markSeen(id).catch(() => {});
       }
       // Coming back to a manually-tagged workspace is the "read" moment —
@@ -967,9 +967,7 @@ window.orchestra.onInboxUpdate((wsId, count) => {
 // The set of OPEN human-directed decision gates changed (#161) — a gate opened
 // via `orchestra gate open --to human`, or one was resolved (in the UI or by an
 // agent). Main rebuilds the whole set from the bus DB and pushes it, so replace
-// wholesale — surface A (asking workspace's inline row) and surface B (sidebar
-// "Asks" section) both read this one slice, which is what makes an answer in
-// either surface flip the other live. backfill==live: the same DB read backs a
+// wholesale. backfill==live: the same DB read backs a
 // fresh render and one after a restart.
 window.orchestra.onHumanGatesUpdate((gates) => {
   useStore.setState({ humanGates: gates });
@@ -1018,6 +1016,11 @@ window.orchestra.onHostLink((hostLink) => {
 });
 window.orchestra.onSlackEcoutes((snapshot) => {
   useStore.setState((st) => ({ slackEcoutes: newerEcoutes(st.slackEcoutes, snapshot), slackChannelNames: channelNames(st.slackChannelNames, snapshot) }));
+});
+
+// #1163: a sign-in asks the human's approval — show who and where until that same request ends.
+window.orchestra.onBrowserSignIn((notice) => {
+  useStore.setState((st) => ({ signInNotice: notice.pending ? notice : st.signInNotice?.id === notice.id ? null : st.signInNotice }));
 });
 
 window.orchestra.onVagueMarks((marks) => {

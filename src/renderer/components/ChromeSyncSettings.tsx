@@ -95,7 +95,7 @@ export function ChromeSyncSettings() {
           ))}
         </ul>
       )}
-      <form className="bp-create-row" onSubmit={exclude}>
+      <form className="cs-add-row" onSubmit={exclude}>
         <input
           className="accounts-input"
           value={site}

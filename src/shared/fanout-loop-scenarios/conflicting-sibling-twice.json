@@ -77,7 +77,7 @@
       "implementer": [
         {
           "do": "code",
-          "afterMs": 720000
+          "afterMs": 960000
         },
         {
           "do": "nominate"
