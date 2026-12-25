@@ -793,6 +793,7 @@ interface OfflineRecord {
   ownsRun?: unknown;
   noAgent?: unknown;
   conge?: { outcome?: unknown };
+  worktreePath?: unknown;
 }
 
 /** #724 — the workspace tree with the no-agent mark of #612 (a fanout loop's coordinator), read off the store file; `get` is undefined for an unknown id and on any read failure (a member then reads as outside a fanout run: nothing is refused on a guess). */
@@ -2922,6 +2923,7 @@ async function main(rawArgv: string[]): Promise<void> {
         } catch { fanoutDeps.spawned = null; }
       }
       fanoutDeps.isLoopRun = (run) => isLoopRun(run, offlineFanoutLookup()); // #724
+      fanoutDeps.worktreeOf = (id) => { const w = readOfflineRecords(appStoreFile()).find((x) => x.id === id)?.worktreePath; return typeof w === 'string' && fs.existsSync(w) ? w : null; }; // #1154
       if ((args[0] === 'nominate' || args[0] === 'status') && !args.includes('--help') && !args.includes('-h')) { // #724 — the member verbs: write the fact + ping the loop (the host vouches for the caller; a keyed session it cannot vouch writes nothing)
         await settleHostIdentity();
         fanoutDeps.identity = hostIdentity;
