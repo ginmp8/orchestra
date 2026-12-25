@@ -12,7 +12,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wait-send-'));
 for (const k of Object.keys(process.env)) if (k.startsWith('ORCHESTRA_')) delete process.env[k];
 process.env.ORCHESTRA_HOME = path.join(root, '.orchestra');
@@ -46,35 +46,35 @@ process.stdin.on('end', () => {
 `, { mode: 0o755 });
 process.env.PATH = `${bin}:${process.env.PATH}`;
 
-const { startFakeSlack } = await import('../slack-bot/fake-slack.ts');
+const { startFakeSlack } = await import('../src/slack-bot/fake-slack.ts');
 const TOKENS = { bot: 'xoxb-1111-fake-bot-token-AAAA', app: 'xapp-1-fake-app-token-BBBB' };
 const fake = await startFakeSlack(TOKENS);
 process.env.ORCHESTRA_SLACK_API_BASE = fake.apiBase;
 
-const { initPlatform } = await import('./platform/index.ts');
-const focus = await import('./hostd-focus.ts'); // the daemon's « seen »: what the attached app says
+const { initPlatform } = await import('../src/main/platform/index.ts');
+const focus = await import('../src/main/hostd-focus.ts'); // the daemon's « seen »: what the attached app says
 initPlatform({
   kind: 'headless-wait-send-test', broadcast: () => {}, broadcastPtyData: () => true, canBroadcast: () => false, isFocused: () => focus.hostdFocusPlatform.isFocused(), notify: () => {},
   openExternal: () => {}, showItemInFolder: () => {}, openPath: () => {}, openAccountLoginUrl: () => {}, closeAccountLogin: () => {},
   getUserDataDir: () => root, getLogsDir: () => `${root}/logs`, getAppVersion: () => '0.0.0-test', getAppMetrics: () => [],
   isEncryptionAvailable: () => true, encryptString: (s: string) => Buffer.from(s, 'utf8'), decryptString: (b: Buffer) => b.toString('utf8'),
 } as never);
-const { store } = await import('./store.ts');
+const { store } = await import('../src/main/store.ts');
 await (store as unknown as { load?: () => Promise<void> }).load?.();
-const sdk = await import('./agent-sdk.ts');
-const { apiHandlers } = await import('./api-handlers.ts'); // wires the daemon's focus to the open workspace, as at boot
-const host = await import('./slack-host.ts');
-const hooks = await import('./hooks-server.ts');
-const { setSlackToken } = await import('./secrets.ts');
-const { registerSessionKey } = await import('./session-identity-host.ts');
-const { recordFilLie, filLieKey } = await import('./slack-fil-lie.ts');
-const { normalizeSlackBotSettings } = await import('../shared/slack-bot.ts');
-const bus = await import('./bus.ts');
-const gates = await import('./human-gates.ts');
-const waits = await import('./human-waits.ts');
-const sources = await import('./human-wait-sources.ts');
-const wiring = await import('./human-wait-host.ts');
-const judgeHost = await import('./wait-judge-host.ts');
+const sdk = await import('../src/main/agent-sdk.ts');
+const { apiHandlers } = await import('../src/main/api-handlers.ts'); // wires the daemon's focus to the open workspace, as at boot
+const host = await import('../src/main/slack-host.ts');
+const hooks = await import('../src/main/hooks-server.ts');
+const { setSlackToken } = await import('../src/main/secrets.ts');
+const { registerSessionKey } = await import('../src/main/session-identity-host.ts');
+const { recordFilLie, filLieKey } = await import('../src/main/slack-fil-lie.ts');
+const { normalizeSlackBotSettings } = await import('../src/shared/slack-bot.ts');
+const bus = await import('../src/main/bus.ts');
+const gates = await import('../src/main/human-gates.ts');
+const waits = await import('../src/main/human-waits.ts');
+const sources = await import('../src/main/human-wait-sources.ts');
+const wiring = await import('../src/main/human-wait-host.ts');
+const judgeHost = await import('../src/main/wait-judge-host.ts');
 
 const OWNER = 'U0OWNER01';
 const ALICE = 'U0ALICE01';

@@ -1,5 +1,5 @@
 // #1139 criteria tests (one per numbered criterion): each drives the real flow (turn end / `canUseTool` / gate → wait store → host → Slack process →
-// fake Slack → session; only `query` and the judge's `claude` faked, the daemon's clock moved) in slack-wait-send.real-host.rig.ts, run here in a child under scripts/.r2-register.mjs;
+// fake Slack → session; only `query` and the judge's `claude` faked, the daemon's clock moved) in scripts/slack-wait-send.real-host.rig.ts, run here in a child under scripts/.r2-register.mjs;
 // each test below asserts ITS subtest passed.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const RIG = 'src/main/slack-wait-send.real-host.rig.ts';
+const RIG = 'scripts/slack-wait-send.real-host.rig.ts';
 
 let whole: { status: number | null; stdout: string; stderr: string } | undefined;
 const passed = (n: number): void => {
