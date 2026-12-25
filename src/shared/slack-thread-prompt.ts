@@ -222,6 +222,8 @@ export function buildDemandePrompt(p: {
   messages: readonly SlackThreadMessage[] | undefined;
   lastReplyTs?: string;
   names?: Readonly<Record<string, string>>;
+  /** #1140: what the request forwarded, when its own message is not in this thread. */
+  shared?: string;
 }): string {
   const sel = selectThreadContext({ ...p, messages: p.messages ?? [] });
   const later = p.lastReplyTs !== undefined;
@@ -246,7 +248,7 @@ export function buildDemandePrompt(p: {
     parts.push(rendered.join('\n\n'));
   }
   // The request's own message is never thread context, so what it FORWARDS is shown here — still context: someone else's words.
-  const shared = p.messages?.find((m) => m.ts === p.requestTs)?.shared;
+  const shared = p.shared ?? p.messages?.find((m) => m.ts === p.requestTs)?.shared;
   if (shared) {
     const c = clip(replaceMentions(shared, p.names));
     const f = fenceFor(c.text);

@@ -201,7 +201,7 @@ function seedWorld(name, spec) {
   fs.symlinkSync(path.join(RIG_XDG, RIG_WAYLAND), path.join(w.run, RIG_WAYLAND));
   const account = { id: 'rig-kr389', label: 'rig (scratch config dir)', configDir: w['claude-config'] };
   const dir = path.join(w.oh, 'userData', 'orchestra'); fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'store.json'), JSON.stringify({ repos: [], workspaces: [], accounts: [account], selfTuneRuns: [] }, null, 2));
+  fs.writeFileSync(path.join(dir, 'store.json'), JSON.stringify({ repos: [], workspaces: [], accounts: [account] }, null, 2));
   w.secretsFile = path.join(dir, 'secrets.json');
   // The state of "the human used Orchestra on a box with no keyring": every kind of entry stored in plaintext.
   fs.writeFileSync(w.secretsFile, JSON.stringify({ linearApiKey: SEED.linear, enc: false, accountApiKeys: { [account.id]: { value: SEED.key, enc: false } }, accountBaseUrls: { [account.id]: { value: SEED.url, enc: false } } }), { mode: 0o600 });

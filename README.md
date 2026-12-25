@@ -62,7 +62,6 @@ If you've seen [Conductor](https://conductor.build) on macOS, Orchestra is that 
 
 ### Integrations & extras
 - **Linear** — branches named `TEAM-123-…` get a live Linear issue badge in the sidebar
-- **Insights & Improvements** — a monthly self-tune pass regenerates each login's Claude Code insights report and distills new lessons into `~/.claude/LESSONS.md`
 - **In-app help** — the **?** button opens a feature guide; the welcome screen highlights the essentials
 
 ## Install

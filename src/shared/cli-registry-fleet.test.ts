@@ -10,13 +10,12 @@ const CLAIMED = [
   'busHumanGates', 'resolveHumanGate',
   'busSnapshot', 'busListRuns', 'busSwitches', 'busCapSummary', 'getBusDivergence',
   'sampleResources', 'memoryBanner', 'watchersStatus',
-  'listSelfTuneRuns', 'startSelfTune', 'getSelfTuneOutput', 'listSelfTuneReports', 'readSelfTuneLessons',
   'importToSandbox', 'ejectFromSandbox', 'backupSandbox', 'sandboxControlState', 'takeSandboxControl',
   'appUpdateState', 'relaunchInstalled', 'claudeCodeUpdateState', 'runClaudeCodeUpdate', 'ackClaudeCodeUpdate', 'getEnvStatus', 'getUsage',
   'logPath', 'logLevel',
 ];
 const WRITES = [
-  'pausePause', 'pauseResume', 'pauseRelease', 'resolveHumanGate', 'startSelfTune',
+  'pausePause', 'pauseResume', 'pauseRelease', 'resolveHumanGate',
   'importToSandbox', 'ejectFromSandbox', 'backupSandbox', 'takeSandboxControl',
   'relaunchInstalled', 'runClaudeCodeUpdate', 'ackClaudeCodeUpdate',
 ];
@@ -30,7 +29,7 @@ test('criterion 1: every claimed method is a registry entry', () => {
     assert.ok(registered.has(m), `${m} is in CLI_REGISTRY`);
   }
   const noun = new Set(FLEET_REGISTRY_ENTRIES.map((e) => e.noun));
-  assert.deepEqual([...noun].sort(), ['app', 'bus', 'gate', 'insights', 'log', 'resources', 'run', 'sandbox']);
+  assert.deepEqual([...noun].sort(), ['app', 'bus', 'gate', 'log', 'resources', 'run', 'sandbox']);
   const keys = FLEET_REGISTRY_ENTRIES.map((e) => `${e.noun} ${e.verb}`);
   assert.equal(new Set(keys).size, keys.length, 'no noun/verb twice');
 });

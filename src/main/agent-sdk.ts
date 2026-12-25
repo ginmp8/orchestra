@@ -940,7 +940,7 @@ export async function applyAccountEnv(env: Record<string, string>, ws: Workspace
 
 /** Build the SDK subprocess env for a workspace: the pinned account's CLAUDE_CONFIG_DIR (so the agent
  *  logs in as that account), with CLAUDE_CONFIG_DIR otherwise UNSET so a leftover value from Orchestra's
- *  own environment can't silently retarget the session (self-tune.ts:201-206). */
+ *  own environment can't silently retarget the session. */
 async function buildSdkEnv(ws: Workspace, opts: { sessionKey?: string } = {}): Promise<{ env: Record<string, string> }> {
   const env = childEnv();
   delete env.CLAUDE_CONFIG_DIR;

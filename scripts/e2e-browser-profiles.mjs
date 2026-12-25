@@ -173,7 +173,7 @@ function seedWorld(armDir, { profiles = PROFILES, records = [undefined, OTHER_ID
   const keys = Object.fromEntries(wss.map((w) => [w.id, crypto.randomBytes(24).toString('hex')]));
   fs.writeFileSync(path.join(ohome, 'session-keys.json'), JSON.stringify({ version: 1, sessions: Object.fromEntries(Object.entries(keys).map(([id, k]) => [id, { hash: crypto.createHash('sha256').update(k).digest('hex'), issuedAt: Date.now() }])) }), { mode: 0o600 });
   const dir = path.join(ohome, 'userData', 'orchestra'); fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'store.json'), JSON.stringify({ repos: [{ path: repoDir, name: 'bp400-repo', defaultBranch: 'main', accountId: account.id }], workspaces: wss, accounts: [account], selfTuneRuns: [], ...(profiles.length ? { browserProfiles: profiles } : {}) }, null, 2));
+  fs.writeFileSync(path.join(dir, 'store.json'), JSON.stringify({ repos: [{ path: repoDir, name: 'bp400-repo', defaultBranch: 'main', accountId: account.id }], workspaces: wss, accounts: [account], ...(profiles.length ? { browserProfiles: profiles } : {}) }, null, 2));
   const stubDir = path.join(armDir, 'stub-bin'); fs.mkdirSync(stubDir, { recursive: true });
   fs.writeFileSync(path.join(stubDir, 'claude'), '#!/bin/sh\necho BP400-STUB-CLAUDE "$@"\nsleep 3600\n', { mode: 0o755 });
   return { fakeHome, ohome, cfg, account, ws1: wss[0], ws2: wss[1], ws3: wss[2], keys, stubDir, storeFile: path.join(dir, 'store.json'), partitions: path.join(ohome, 'userData', 'Partitions') };

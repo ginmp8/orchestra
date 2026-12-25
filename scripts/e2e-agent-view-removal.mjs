@@ -548,7 +548,7 @@ function seedWorld(home, opt = {}) {
   if (opt.sandbox) { fs.mkdirSync(sbxAdoptDir, { recursive: true }); writeTerminalTranscript(configDir, sbxAdoptDir); }
   const sbx = opt.sandbox ? { gone: sbxRec('gone', path.join(home, 'wt', 'avr-sbx-gone')), live: sbxRec('live', sbxLiveDir), legacy: sbxRec('legacy', path.join(home, 'wt', 'avr-sbx-legacy'), { hasInput: true, sdkSessionId: undefined }), owed: sbxRec('owed', path.join(home, 'wt', 'avr-sbx-owed'), { sdkSessionId: undefined, lastTask: 'AVR-SBX-OWED-BRIEF' }), adoptx: sbxRec('adoptx', sbxAdoptDir, { hasInput: true, sdkSessionId: undefined }) } : null;
   const dir = path.join(home, 'userData', 'orchestra'); fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'store.json'), JSON.stringify({ repos: [repo], workspaces: [...(sbx ? [sbx.gone, sbx.live, sbx.legacy, sbx.owed, sbx.adoptx, ws] : kinds ? [ws, kinds.scratch, kinds.orch] : [ws]), ...extras], accounts: account2 ? [account, account2] : [account], selfTuneRuns: [] }, null, 2));
+  fs.writeFileSync(path.join(dir, 'store.json'), JSON.stringify({ repos: [repo], workspaces: [...(sbx ? [sbx.gone, sbx.live, sbx.legacy, sbx.owed, sbx.adoptx, ws] : kinds ? [ws, kinds.scratch, kinds.orch] : [ws]), ...extras], accounts: account2 ? [account, account2] : [account] }, null, 2));
   // Stub claude: the legacy agent PTY execs `claude` from PATH; a stub keeps the baseline
   // free of API calls. Stays a shell (not exec) so its cmdline names the stub for identity.
   // `slowProfileS` (#230 verifier race): every `bash -ilc <program>` PTY (Run / nvim / login) spends N s in the login profile BEFORE it execs the program —

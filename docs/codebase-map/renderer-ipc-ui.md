@@ -259,7 +259,7 @@ Workspace list with orchestrator nesting, drag-reorder, archive, delete.
   labeled header buttons; closes on outside click or Escape. Section headers
   keep per-kind `+` shortcuts.
 - **Footer strip** (bottom of the aside, in order): env notices →
-  `InsightsSection` row → `UsageBars` (a single compact `.usage-strip` row —
+  `UsageBars` (a single compact `.usage-strip` row —
   login label + 5h/7d/Fable cells, per-account breakdown on the hover panel) →
   an icon-only `.sidebar-footer` (Resources toggle, GitHub, Logs, Linear behind
   tooltips) + version.
@@ -504,20 +504,20 @@ Workspace list with orchestrator nesting, drag-reorder, archive, delete.
   (mounted in App.tsx beside SetupBanner; see
   [sandbox-transport.md](sandbox-transport.md)).
 - **Help.tsx** — `HelpView`, the in-app feature guide: a main-pane overlay
-  (same absolute-overlay contract as `InsightsView`, so kept-alive terminals
+  (same absolute-overlay contract as `BusPane`, so kept-alive terminals
   never unmount) with static per-feature-area content and an external link to
   `docs/guide/`. Opened via the sidebar header's `?` button or the welcome
   screen's "Everything Orchestra can do" button; state is the store's
-  `helpOpen` flag — mutually exclusive with `insightsOpen` (opening one closes
-  the other; `setActive` closes both). The welcome empty state in `App.tsx`
+  `helpOpen` flag — mutually exclusive with the Resources / Bus pages (`setPage`
+  closes it, opening it returns to `workspaces`; `setActive` closes it). The welcome empty state in `App.tsx`
   also renders a `welcome-features` highlight grid.
-- **Bus / Insights / Help overlays vs the toolbar (#253)** — `BusPane` (`page === 'bus'`),
-  `InsightsView` and `HelpView` are absolute `inset: 0` overlays in `<main class="main">`, and the
+- **Bus / Help overlays vs the toolbar (#253)** — `BusPane` (`page === 'bus'`),
+  and `HelpView` are absolute `inset: 0` overlays in `<main class="main">`, and the
   workspace `.toolbar` (z-index 20, height `--toolbar-h`, declared on `.main`) paints OVER them, so
   each is offset with `.toolbar ~ .bus-pane, … { top: var(--toolbar-h) }` — a sibling rule, because
   with no active workspace there is no toolbar and the page must still fill `<main>`. The `.res-page`
   Resources overlay takes the other route (z-index 25, covers the toolbar with its own 48px header).
-  Rig: `scripts/e2e-bus-page-header.sh <app-dir>` (DOM + hit-test + pixels; bus/insights/help ×
+  Rig: `scripts/e2e-bus-page-header.sh <app-dir>` (DOM + hit-test + pixels; bus/help ×
   min/typical/no-workspace).
 - **RepoScriptsModal.tsx** — edit setup/run/archive scripts, account assignment,
   and the repo's default base branch (select fed by `repos:listBranches`, saved
@@ -544,7 +544,7 @@ Workspace list with orchestrator nesting, drag-reorder, archive, delete.
 - **MemoryBanner.tsx** (#289, D5 D-pick3 = option B, mockups `docs/mockups/289/`) — GLOBAL banner above the pane row (before SetupBanner) and on top of the Welcome screen when no workspace is active: two French
   lines, amber while the memory guard HOLDS Admission (`admissionEnabled` on) and red only while runs ARE under the host's memory Pause (the bus says so — never merely "guard below critical"); vanishes by itself on recovery. State = `memoryBanner` in the store (replaced WHOLESALE,
   revision-stamped: initial pull `memoryGuard:banner` + push `memoryGuard:bannerUpdate`; registered by `registerMemoryBannerIpc()` in `memory-banner-host.ts`, NOT the generic served table). « Masquer » stores
-  `memoryBannerDismissed` = every `bannerKey` (episode + kind [+ Pause cycle]) hidden since the last recovery: it comes back on an escalation (held → Pause), a new Pause cycle, the next episode, and when the EPISODE ENDS while a Pause still stands (`episodeOver`: Admission reopened with the Reprise held — the key gains `:over`, ruling #289 b; its sub-line then reads « Reprise retenue — mémoire revenue, mais la Reprise attend (voir l'alerte) », never « Reprise automatique »), not on a de-escalation (« Masquer » on the RED banner also hides its episode's amber one; one unreadable sample keeps the banner, saying « mesure illisible », so no `none` push forgets the dismissals); a `kind:'none'` push forgets them. The component publishes its height as `--memory-banner-h` on `main.main`; the full-page Bus / Insights / Help overlays (`inset: 0`) start below it (`styles.css`; the Resources page covers the whole column by design). Words, kinds and the
+  `memoryBannerDismissed` = every `bannerKey` (episode + kind [+ Pause cycle]) hidden since the last recovery: it comes back on an escalation (held → Pause), a new Pause cycle, the next episode, and when the EPISODE ENDS while a Pause still stands (`episodeOver`: Admission reopened with the Reprise held — the key gains `:over`, ruling #289 b; its sub-line then reads « Reprise retenue — mémoire revenue, mais la Reprise attend (voir l'alerte) », never « Reprise automatique »), not on a de-escalation (« Masquer » on the RED banner also hides its episode's amber one; one unreadable sample keeps the banner, saying « mesure illisible », so no `none` push forgets the dismissals); a `kind:'none'` push forgets them. The component publishes its height as `--memory-banner-h` on `main.main`; the full-page Bus / Help overlays (`inset: 0`) start below it (`styles.css`; the Resources page covers the whole column by design). Words, kinds and the
   dismiss rule are pure (`src/shared/memory-banner.ts`); the publisher (`src/main/memory-banner.ts`, Electron-free) recomputes on every guard edge and every `BANNER_REFRESH_MS` (5 s) while a banner is up OR the guard still holds (the Admission toggle going OFF→ON blanks / restores it with no guard edge) and pushes only on
   a real change. Gates: `memory-banner.test.ts` (real bus + REAL guard), `shared/memory-banner.test.ts`, `memory-banner-wiring.test.ts`, `scripts/memory-banner/mutate-unit.mjs`, and `scripts/e2e-memory-banner.sh <built app>`
   (a BUILT app in a headless sway: thresholds moved around the live MemAvailable through the #285 modal → banner DOM + position + paint + `bus-status` + screenshots; heavy: token).
@@ -600,7 +600,7 @@ The APP process counts; the daemon counts nothing it forwards (one act = one cou
 
 - `src/shared/window-usage.ts` — the rules: `instrumentIpc` wraps `ipcMain.handle`, so every later registration (table, registrars, daemon forwarders) is counted when the catalogue says `act`; outcome from the result (`outcomeOfResult`) or the throw (`outcomeOfThrow`: the daemon's `failed` on a forwarded error, else `thrownIsRefusal`); `WINDOW_GESTURES` / `WINDOW_ABANDONS` = the only names a window report may carry.
 - `src/main/window-usage-host.ts` binds catalogue + store; installed first thing in `registerFrontend()` (`src/main/index.ts`).
-- Gestures with no counted call: `reportGesture` (`src/renderer/usage-gestures.ts`, batched 2 s) from `store.ts` (pages, Insights, diff), `App.tsx` (jump palette, browser, file pane), `BrowserPanel.tsx` (design mode). A gesture whose call is `act` is ignored.
+- Gestures with no counted call: `reportGesture` (`src/renderer/usage-gestures.ts`, batched 2 s) from `store.ts` (pages, diff), `App.tsx` (jump palette, browser, file pane), `BrowserPanel.tsx` (design mode). A gesture whose call is `act` is ignored.
 - One click, several calls (Merge all, plan approval, account Save / Login, repo Save with unchanged fields, a CLI-asked login terminal): `followUp(member)` before the extra call — its success is not an emploi.
 - Abandons: dictation = stopped with no text reaching the composer (`voice.ts` `VoiceSession.take`); Rewind = popover closed without confirm (`RewindControl.tsx`); queued prompt = a removal call that removed something, plus `droppedPrompts` returned by Interrupt / Clear (the human's queued prompts only).
 - **Trap:** a member the window also calls by itself must be `background` in the catalogue, or an idle window counts emplois.

@@ -1,4 +1,4 @@
-// #1045 (spec #1044) — the ONE list of Orchestra's 57 features and of the parts (host / frontend methods, CLI verbs, phone and Slack operations) that make each one.
+// #1045 (spec #1044) — the ONE list of Orchestra's 56 features and of the parts (host / frontend methods, CLI verbs, phone and Slack operations) that make each one.
 // `act` = a deliberate use, counted; `background` = never counted (a method that serves both a gesture and a refresh is background); `plumbing` = no feature, left out of the report.
 // feature-catalogue.test.ts fails when a method, a verb or an operation belongs to none. See docs/codebase-map/feature-report.md.
 
@@ -139,9 +139,6 @@ export const FEATURE_CATALOGUE: readonly Feature[] = [
       cli: 'ticket add, ticket list, ticket rm, ticket pin, ticket refresh, ticket remove, ticket spawn, settings linear-key-source, settings check-linear-key, settings save-linear-key, settings clear-linear-key, watch tickets-update',
     },
     { host: 'listTickets refreshTickets getLinearKeySource checkLinearKey' }),
-  feature(38, 'insights', 'Insights',
-    { host: 'startSelfTune', frontend: 'openSelfTuneReport', cli: 'insights runs, insights start, insights output, insights reports, insights lessons, watch self-tune-update, watch self-tune-output' },
-    { host: 'listSelfTuneRuns getSelfTuneOutput listSelfTuneReports readSelfTuneLessons' }),
   feature(39, 'resources', 'Resources page',
     { cli: 'resources sample, resources memory, resources watchers, review sizes, watch watchers-update' },
     { host: 'sampleResources watchersStatus getWorktreeSizes' }),
@@ -163,7 +160,7 @@ export const FEATURE_CATALOGUE: readonly Feature[] = [
     { host: 'accesMobile', phone: '/mobile/workspaces /mobile/stream /mobile/refused' }),
   feature(43, 'slack-bot', 'Bot Slack',
     { host: 'setSlackBot setSlackBotToken setRepoSlackWaitMessages', cli: 'slack read, slack reply, slack edit, settings slack-bot, settings set-slack-bot, settings set-slack-bot-token, repo slack-wait-messages' },
-    { host: 'slackBot', slack: '/slack/hello /slack/settings /slack/health /slack/lookup /slack/response /slack/replied /slack/refused' }),
+    { host: 'slackBot', slack: '/slack/hello /slack/settings /slack/health /slack/lookup /slack/response /slack/replied /slack/refused /slack/hold' }),
   feature(44, 'claude-code-update', 'Claude Code update',
     { host: 'runClaudeCodeUpdate ackClaudeCodeUpdate', cli: 'app claude-update, app claude-update-run, app claude-update-ack, watch claude-code-update' },
     { host: 'claudeCodeUpdateState' }),

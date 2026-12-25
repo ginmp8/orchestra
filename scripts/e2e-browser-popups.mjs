@@ -177,7 +177,7 @@ function seedWorld(armDir) {
   const ws = { id: 'ws-bp396-1', name: 'bp396-1', repoPath: repoDir, worktreePath: wtDir, branch: 'e2e/bp396-1', baseBranch: 'main', createdAt: Date.now(), status: 'idle', agent: 'claude', accountId: account.id };
   const ws2 = { ...ws, id: 'ws-bp396-2', name: 'bp396-2', worktreePath: wtDir2, branch: 'e2e/bp396-2', createdAt: Date.now() + 1 };
   const dir = path.join(ohome, 'userData', 'orchestra'); fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'store.json'), JSON.stringify({ repos: [{ path: repoDir, name: 'bp396-repo', defaultBranch: 'main', accountId: account.id }], workspaces: [ws, ws2], accounts: [account], selfTuneRuns: [] }, null, 2));
+  fs.writeFileSync(path.join(dir, 'store.json'), JSON.stringify({ repos: [{ path: repoDir, name: 'bp396-repo', defaultBranch: 'main', accountId: account.id }], workspaces: [ws, ws2], accounts: [account] }, null, 2));
   const stubDir = path.join(armDir, 'stub-bin'); fs.mkdirSync(stubDir, { recursive: true });
   fs.writeFileSync(path.join(stubDir, 'claude'), '#!/bin/sh\necho BP396-STUB-CLAUDE "$@"\nsleep 3600\n', { mode: 0o755 });
   // An `xdg-open` that only RECORDS: Chromium/Electron launch external protocols through it (found on PATH, which starts with this dir) — nothing is ever really opened.

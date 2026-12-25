@@ -97,7 +97,7 @@ function seedWorld(armDir) {
     wsRec(ids.w, 'old-vague-member', { parentId: ids.ops }), // …with one member
     wsRec(ids.human, 'old-human')];
   const dir = path.join(ohome, 'userData', 'orchestra'); fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'store.json'), JSON.stringify({ repos: [{ path: repoDir, name: 'mig385-repo', defaultBranch: 'main', accountId: account.id }], workspaces, accounts: [account], selfTuneRuns: [] }, null, 2));
+  fs.writeFileSync(path.join(dir, 'store.json'), JSON.stringify({ repos: [{ path: repoDir, name: 'mig385-repo', defaultBranch: 'main', accountId: account.id }], workspaces, accounts: [account] }, null, 2));
   const stubDir = path.join(armDir, 'stub-bin'); fs.mkdirSync(stubDir, { recursive: true });
   fs.writeFileSync(path.join(stubDir, 'claude'), '#!/bin/sh\nsleep 3600\n', { mode: 0o755 });
   // `orchestra` = the REAL built CLI of the app under test (what an installed shim execs), never a stub

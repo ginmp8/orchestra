@@ -105,7 +105,7 @@ async function appArm() {
   const WS = 'ws-tabs-1';
   const ws = { id: WS, name: 'tabs-1', repoPath: repoDir, worktreePath: wtDir, branch: 'e2e/tabs-1', baseBranch: 'main', createdAt: Date.now(), status: 'idle', agent: 'claude', accountId: account.id };
   const sdir = path.join(ohome, 'userData', 'orchestra'); fs.mkdirSync(sdir, { recursive: true });
-  fs.writeFileSync(path.join(sdir, 'store.json'), JSON.stringify({ repos: [{ path: repoDir, name: 'tabs-repo', defaultBranch: 'main', accountId: account.id }], workspaces: [ws], accounts: [account], selfTuneRuns: [] }, null, 2));
+  fs.writeFileSync(path.join(sdir, 'store.json'), JSON.stringify({ repos: [{ path: repoDir, name: 'tabs-repo', defaultBranch: 'main', accountId: account.id }], workspaces: [ws], accounts: [account] }, null, 2));
   const stub = path.join(armDir, 'stub-bin'); fs.mkdirSync(stub, { recursive: true });
   fs.writeFileSync(path.join(stub, 'claude'), '#!/bin/sh\necho TABS-STUB-CLAUDE "$@"\nsleep 3600\n', { mode: 0o755 });
   env.PATH = `${stub}:${env.PATH}`;

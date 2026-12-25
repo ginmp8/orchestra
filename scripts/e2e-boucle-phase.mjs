@@ -57,7 +57,7 @@ const world = (() => {
   return { d, fakeHome, ohome, cfg, repo };
 })();
 const storeDir = path.join(world.ohome, 'userData', 'orchestra'); fs.mkdirSync(storeDir, { recursive: true });
-fs.writeFileSync(path.join(storeDir, 'store.json'), JSON.stringify({ repos: [{ path: world.repo, name: 'rig-repo', defaultBranch: 'main', accountId: 'acc-rig' }], workspaces: [], accounts: [{ id: 'acc-rig', label: 'rig', configDir: world.cfg }], selfTuneRuns: [] }));
+fs.writeFileSync(path.join(storeDir, 'store.json'), JSON.stringify({ repos: [{ path: world.repo, name: 'rig-repo', defaultBranch: 'main', accountId: 'acc-rig' }], workspaces: [], accounts: [{ id: 'acc-rig', label: 'rig', configDir: world.cfg }] }));
 const stubDir = path.join(world.d, 'bin'); fs.mkdirSync(stubDir, { recursive: true });
 try { fs.symlinkSync(fs.realpathSync(path.join(LIVE_HOME, '.local/bin/claude')), path.join(stubDir, 'claude')); } catch { /* no agent runs here: the stub only has to exist */ }
 const CLI = path.join(APP_DIR, 'dist-electron', 'cli.js');

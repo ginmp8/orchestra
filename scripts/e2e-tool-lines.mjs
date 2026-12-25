@@ -150,7 +150,7 @@ function seedWorld(armDir) {
   mustBeScratch('account.configDir', account.configDir);
   const ws = { id: WS, name: 'tl374-1', repoPath: repoDir, worktreePath: wtDir, branch: 'e2e/tl374-1', baseBranch: 'main', createdAt: Date.now(), status: 'idle', agent: 'claude', accountId: account.id };
   const dir = path.join(ohome, 'userData', 'orchestra'); fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'store.json'), JSON.stringify({ repos: [{ path: repoDir, name: 'tl374-repo', defaultBranch: 'main', accountId: account.id }], workspaces: [ws], accounts: [account], selfTuneRuns: [] }, null, 2));
+  fs.writeFileSync(path.join(dir, 'store.json'), JSON.stringify({ repos: [{ path: repoDir, name: 'tl374-repo', defaultBranch: 'main', accountId: account.id }], workspaces: [ws], accounts: [account] }, null, 2));
   const stubDir = path.join(armDir, 'stub-bin'); fs.mkdirSync(stubDir, { recursive: true });
   fs.writeFileSync(path.join(stubDir, 'claude'), '#!/bin/sh\necho TL374-STUB-CLAUDE "$@"\nsleep 3600\n', { mode: 0o755 });
   return { fakeHome, ohome, cfg, account, ws, stubDir };

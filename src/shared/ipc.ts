@@ -20,7 +20,6 @@ import type { ClaudeCodeUpdateState } from './claude-code-update.ts';
 import type { WatchersStatus } from './watcher-status.ts';
 import type { VagueDelays, VagueMarks } from './vague-human.ts';
 import type { BlocNavigationRequest } from './bloc-html-navigation.ts';
-import type { SelfTuneReport, SelfTuneRun } from './self-tune';
 import type { VoiceEvent, VoiceStartOptions } from './voice';
 import type { DesignPick } from './design-mode';
 import type { WorktreeSizes } from './worktree-sizes';
@@ -353,7 +352,7 @@ export interface OrchestraAPI {
   backupSandbox: (id: string) => Promise<string>;
   markSeen: (id: string) => Promise<void>;
   /** Tell main which workspace the user currently has open (null = none, e.g.
-   *  the Resources/Insights full-pane surfaces). Selection is renderer state,
+   *  the Resources/Bus full-pane surfaces). Selection is renderer state,
    *  but the hibernation sweeper must never stop the process of the pane under
    *  the user's cursor — so the renderer reports it here on every selection.
    *  Also counts as a restore intent: activating a hibernated workspace clears
@@ -809,29 +808,6 @@ export interface OrchestraAPI {
   runScriptStatus: (id: string) => Promise<boolean>;
   /** #612 — what the pane of a no-agent workspace shows: its command, the tail of its log (Chromium noise counted, not shown) and, when it owns a fan-out run, the run's tickets read from its journal. Files only; null = not a no-agent workspace. */
   noAgentPane: (id: string, phaseOnly?: boolean) => Promise<NoAgentPaneData | null>; // #977: `phaseOnly` = the sidebar row's poll (the Boucle's phase, no log read)
-
-  // ---- Insights & Improvements (monthly self-tune). Pipeline runs in main
-  //      (src/main/self-tune.ts); the renderer sees run records, streamed
-  //      transcript chunks, and report paths — never spawns anything itself.
-  /** Self-tune run history, newest first (the in-flight run included). */
-  listSelfTuneRuns: () => Promise<SelfTuneRun[]>;
-  /** Start a manual run NOW. Resolves with the new run record as soon as the
-   *  pipeline starts; rejects if a run is already in flight. */
-  startSelfTune: () => Promise<SelfTuneRun>;
-  /** The buffered transcript of a run (live buffer, or the mirrored file for
-   *  runs from a previous session). */
-  getSelfTuneOutput: (runId: string) => Promise<string>;
-  /** Newest insights report per login, for the "open report" buttons. */
-  listSelfTuneReports: () => Promise<SelfTuneReport[]>;
-  /** Open a login's newest report HTML in the default browser. Resolves false
-   *  when that login has no report yet. */
-  openSelfTuneReport: (loginId: string) => Promise<boolean>;
-  /** Current ~/.claude/LESSONS.md content for the read-only view ('' if absent). */
-  readSelfTuneLessons: () => Promise<string>;
-  /** Fires on every run/step state transition with the full updated run. */
-  onSelfTuneUpdate: (cb: (run: SelfTuneRun) => void) => () => void;
-  /** Live transcript chunks of the in-flight run. */
-  onSelfTuneOutput: (cb: (runId: string, chunk: string) => void) => () => void;
 
   // Voice dictation (composer mic). Frontend-local like pickDirectory: the
   // handlers live in src/main/voice.ts, not the api-handlers table, and the

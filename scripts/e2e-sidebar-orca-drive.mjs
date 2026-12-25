@@ -141,7 +141,7 @@ function seedWorld(home) {
   const m = { ...base, id: ID.m, name: `sor-other · ${BR.m}`, repoPath: repo2Dir, worktreePath: mDir, branch: BR.m, lastTurnStartAt: now - 30000 };
   const dir = path.join(home, 'userData', 'orchestra'); fs.mkdirSync(dir, { recursive: true });
   const storeFile = path.join(dir, 'store.json');
-  fs.writeFileSync(storeFile, JSON.stringify({ repos: [repo, repo2], workspaces: [ops, c1, c2, p, k1, k2, r, l, m], accounts: [account], selfTuneRuns: [] }, null, 2));
+  fs.writeFileSync(storeFile, JSON.stringify({ repos: [repo, repo2], workspaces: [ops, c1, c2, p, k1, k2, r, l, m], accounts: [account] }, null, 2));
   const stubDir = path.join(home, 'stub-bin'); fs.mkdirSync(stubDir, { recursive: true });
   const stubLog = path.join(home, 'stub-argv.log');
   fs.writeFileSync(path.join(stubDir, 'claude'), `#!/bin/sh\necho "$$ $*" >> '${stubLog}'\nsleep 3600\n`, { mode: 0o755 });

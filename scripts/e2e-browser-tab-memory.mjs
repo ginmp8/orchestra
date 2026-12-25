@@ -85,7 +85,7 @@ function seedWorld(armDir) {
   git(['init', '-q', '-b', 'main']); fs.writeFileSync(path.join(repoDir, 'README.md'), '# btm394 seed repo\n'); git(['add', '.']); git(['commit', '-q', '-m', 'seed']);
   const account = { id: 'rig-btm394', label: 'rig (scratch config dir)', configDir: cfg };
   const dir = path.join(ohome, 'userData', 'orchestra'); fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'store.json'), JSON.stringify({ repos: [{ path: repoDir, name: 'btm394-repo', defaultBranch: 'main', accountId: account.id }], workspaces: [], accounts: [account], selfTuneRuns: [] }, null, 2));
+  fs.writeFileSync(path.join(dir, 'store.json'), JSON.stringify({ repos: [{ path: repoDir, name: 'btm394-repo', defaultBranch: 'main', accountId: account.id }], workspaces: [], accounts: [account] }, null, 2));
   const stubDir = path.join(armDir, 'stub-bin'); fs.mkdirSync(stubDir, { recursive: true });
   fs.writeFileSync(path.join(stubDir, 'claude'), '#!/bin/sh\nsleep 3600\n', { mode: 0o755 });
   return { fakeHome, ohome, cfg, stubDir, account };

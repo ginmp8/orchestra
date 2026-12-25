@@ -87,7 +87,7 @@ function seedWorld(armRoot, { inherit, configDir }) {
   put(path.join(login, '.claude.json'), JSON.stringify({ mcpServers: { ...defs, 'my-own': { command: 'mine' } }, projects: { '/scratch/proj': { hasTrustDialogAccepted: true } } }, null, 2));
   put(path.join(login, '.orchestra-inherited.json'), JSON.stringify({ source: g, symlinks: LINKS, mcpServers: INJECTED }, null, 2));
   const account = { id: 'rig-c10', label: 'mc', configDir: login, ...(inherit === undefined ? {} : { inherit }) };
-  put(path.join(oh, 'userData', 'orchestra', 'store.json'), JSON.stringify({ repos: [], workspaces: [], accounts: [account], selfTuneRuns: [] }, null, 2));
+  put(path.join(oh, 'userData', 'orchestra', 'store.json'), JSON.stringify({ repos: [], workspaces: [], accounts: [account] }, null, 2));
   return { home, oh, login, account };
 }
 function snapshot(dir) {

@@ -47,7 +47,7 @@ const mk = (tag) => {
 };
 const A = mk('reo-a'), B = mk('reo-b'), C = mk('reo-c');
 const storeDir = path.join(home, 'userData', 'orchestra'); fs.mkdirSync(storeDir, { recursive: true });
-fs.writeFileSync(path.join(storeDir, 'store.json'), JSON.stringify({ repos: [{ path: repoDir, name: 'reo-repo', defaultBranch: 'main', accountId: account.id }], workspaces: [A, B, C], accounts: [account], selfTuneRuns: [] }, null, 2));
+fs.writeFileSync(path.join(storeDir, 'store.json'), JSON.stringify({ repos: [{ path: repoDir, name: 'reo-repo', defaultBranch: 'main', accountId: account.id }], workspaces: [A, B, C], accounts: [account] }, null, 2));
 
 const electron = path.join(APP_DIR, 'node_modules/electron/dist/electron');
 const builtVersion = JSON.parse(fs.readFileSync(path.join(APP_DIR, 'package.json'), 'utf8')).version;

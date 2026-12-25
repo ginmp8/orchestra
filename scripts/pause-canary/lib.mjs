@@ -225,7 +225,7 @@ export async function makeRig({ label, spec, apiUrl, appBin, claudeBin, storeExt
       : [mk('lead', spec.lead, { ownsRun: true, kind: 'orchestrator' }), mk('ops', spec.ops, { ownsRun: true, kind: 'orchestrator', parentId: spec.lead })]),
     ...spec.workers.map((w) => mk(w.k, w.id, { parentId: spec.ops, lastTask: `pc task ${w.k}` })),
   ];
-  fs.writeFileSync(path.join(H, 'userData/orchestra/store.json'), JSON.stringify({ repos: [], workspaces: wsList, accounts: [acct, acctB], selfTuneRuns: [], ...storeExtra }, null, 2));
+  fs.writeFileSync(path.join(H, 'userData/orchestra/store.json'), JSON.stringify({ repos: [], workspaces: wsList, accounts: [acct, acctB], ...storeExtra }, null, 2));
   return { H, cfg, cfgB, repo, remote, wt, acct, acctB, wsList, spec, names: namesOf(spec), appBin, bus: null, sockInfo };
 }
 

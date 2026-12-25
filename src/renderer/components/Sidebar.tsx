@@ -48,7 +48,6 @@ import { SlackBotSettings } from './SlackBotSettings';
 import { RepoScriptsModal } from './RepoScriptsModal';
 import { NewWorkspaceBranchPopover } from './NewWorkspaceBranchPopover';
 import { UsageBars } from './UsageBars';
-import { InsightsSection } from './Insights';
 import { HelpIcon } from './Help';
 import { AccountsSettings } from './AccountsSettings';
 import {
@@ -2827,7 +2826,6 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
           ))}
         </div>
       )}
-      <InsightsSection />
       <UsageBars />
       {/* « Mise à jour disponible »: a newer Claude Code is published than the one installed; the button lives in its popover. */}
       <ClaudeCodeUpdateStrip />

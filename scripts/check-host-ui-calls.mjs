@@ -77,10 +77,10 @@ function selfTest() {
     fs.writeFileSync(path.join(tmp, 'src/main/index.ts'), 'await dialog.showOpenDialog(win, {});\n');
     const clean = scan(tmp);
     if (clean.some((h) => !h.ok) || clean.length !== 3) { console.error('self-test: positive control failed', clean); return 1; }
-    fs.writeFileSync(path.join(tmp, 'src/main/self-tune.ts'), 'await platform.openPath(p);\n');
+    fs.writeFileSync(path.join(tmp, 'src/main/other.ts'), 'await platform.openPath(p);\n');
     fs.writeFileSync(path.join(tmp, 'src/main/host.ts'), 'await dialog.showMessageBox({});\n');
     const bad = scan(tmp).filter((h) => !h.ok).map((h) => h.file).sort();
-    if (bad.join() !== 'src/main/host.ts,src/main/self-tune.ts') { console.error('self-test: negative control failed', bad); return 1; }
+    if (bad.join() !== 'src/main/host.ts,src/main/other.ts') { console.error('self-test: negative control failed', bad); return 1; }
     console.log('self-test OK — a direct platform.open* / dialog.* in host code is DIRTY, the funnel and the frontend files are CLEAN');
     return 0;
   } finally {

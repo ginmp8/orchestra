@@ -27,6 +27,8 @@ export interface FilLieWait {
   line: string;
   /** Slack ts of the last such update: an approval written before it approved something else. */
   changedTs?: string;
+  /** #1140: the wait was said in a thread that held an earlier one — the ts of its own message; absent = the root. */
+  messageTs?: string;
   /** Answered in this thread (`slack`) or marked as answered in Orchestra (`orchestra`); absent = not yet. */
   settled?: 'slack' | 'orchestra';
 }
@@ -37,7 +39,7 @@ const botThread = (e: FilLie): boolean => !!e.question || !!e.wait;
 function readWait(w: unknown): FilLieWait | undefined {
   const v = w as Partial<FilLieWait> | undefined;
   if (!v || typeof v !== 'object' || typeof v.id !== 'string' || !v.id || typeof v.openedAt !== 'number') return undefined;
-  return { id: v.id, openedAt: v.openedAt, text: typeof v.text === 'string' ? v.text : '', line: typeof v.line === 'string' ? v.line : '', ...(typeof v.changedTs === 'string' && v.changedTs ? { changedTs: v.changedTs } : {}), ...(v.settled === 'slack' || v.settled === 'orchestra' ? { settled: v.settled } : {}) };
+  return { id: v.id, openedAt: v.openedAt, text: typeof v.text === 'string' ? v.text : '', line: typeof v.line === 'string' ? v.line : '', ...(typeof v.changedTs === 'string' && v.changedTs ? { changedTs: v.changedTs } : {}), ...(typeof v.messageTs === 'string' && v.messageTs ? { messageTs: v.messageTs } : {}), ...(v.settled === 'slack' || v.settled === 'orchestra' ? { settled: v.settled } : {}) };
 }
 
 /** One Slack demande whose turn has not ended yet: the message whose 👀 the reply swaps, and when it arrived. */
@@ -188,6 +190,14 @@ export function recordFilLie(key: string, workspaceId: string, opts?: { question
 /** #1138: the threads opened for waits, oldest first. */
 export function waitThreads(): { key: string; workspaceId: string; wait: FilLieWait }[] {
   return [...load()].flatMap(([key, e]) => (e.wait ? [{ key, workspaceId: e.workspaceId, wait: { ...e.wait } }] : []));
+}
+
+/** #1140: the thread of an earlier wait now holds `wait`; what else is kept of it (the last reply) stays. */
+export function setFilLieWait(key: string, wait: FilLieWait): void {
+  const e = load().get(key);
+  if (!e) return;
+  e.wait = { ...wait };
+  save();
 }
 
 /** #1138: how the wait of a thread was closed; undefined opens it again (a reply that could not be delivered). */

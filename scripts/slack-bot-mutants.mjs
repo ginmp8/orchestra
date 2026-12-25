@@ -89,7 +89,7 @@ const MUTANTS = [
   ['wait-late-ok-approves', 'src/main/slack-wait.ts', [["if (!isBareApproval(text)) {", 'if (true) {']], 'a late « ok » in a settled thread reaches the agent (#1138)', WAIT_RIG],
   ['wait-slack-answer-marked', 'src/main/slack-wait.ts', [["    for (const t of threads) setFilLieWaitSettled(t.key, 'slack');\n", '']], 'an answer given in Slack is marked « Répondu dans Orchestra », and a second « ok » passes (#1138)', WAIT_RIG],
   ['wait-stale-ok-approves', 'src/main/slack-wait.ts', [["if (stale && isBareApproval(text)) {", 'if (false) {']], 'an « ok » written for an older request approves the new one (#1138)', WAIT_RIG],
-  ['wait-refused-ok-in-context', 'src/main/slack-host.ts', [["hidden: (key, m) => !!resolveFilLie(key)?.wait", 'hidden: (key, m) => false && !!resolveFilLie(key)?.wait']], 'a refused « ok » comes back to the agent as thread context (#1138)', WAIT_RIG],
+  ['wait-refused-ok-in-context', 'src/main/slack-host.ts', [["hidden: (key, m) => isWaitThread(key)", 'hidden: (key, m) => false && isWaitThread(key)']], 'a refused « ok » comes back to the agent as thread context (#1138)', WAIT_RIG],
   ['wait-missed-posted', 'src/shared/slack-wait.ts', [["    i.wait.line !== MISSED_WAIT_LINE &&\n", '']], 'a wait the human opened by « il m’attendait » is sent (#1138)', WAIT_RIG],
   ['wait-posted-twice', 'src/main/slack-wait.ts', [["if (posting.has(id) || posted(wait) || !eligible(wait)) return;", 'if (posting.has(id) || !eligible(wait)) return;']], 'a wait is posted again after a change or a restart (#1138)', WAIT_RIG],
   ['private-non-awaited-sent', 'src/slack-bot/bot.ts', [["if (!a.ids?.some((x) => x === heard.user || x === heard.botId)) return;", '']], 'a direct message by someone nobody awaits is sent to main (#1082)'],

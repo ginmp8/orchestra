@@ -70,7 +70,7 @@ function seedWorld(dir) {
     return { id: `ws-${name}`, name, repoPath: repoDir, worktreePath: wt, branch: `e2e/${name}`, baseBranch: 'main', createdAt: Date.now() + i, status: 'idle', agent: 'claude', accountId: account.id, key: crypto.randomBytes(24).toString('hex') };
   });
   const sd = path.join(ohome, 'userData', 'orchestra'); fs.mkdirSync(sd, { recursive: true });
-  fs.writeFileSync(path.join(sd, 'store.json'), JSON.stringify({ repos: [{ path: repoDir, name: 'b843-repo', defaultBranch: 'main', accountId: account.id }], workspaces: workspaces.map(({ key, ...w }) => w), accounts: [account], selfTuneRuns: [] }, null, 2));
+  fs.writeFileSync(path.join(sd, 'store.json'), JSON.stringify({ repos: [{ path: repoDir, name: 'b843-repo', defaultBranch: 'main', accountId: account.id }], workspaces: workspaces.map(({ key, ...w }) => w), accounts: [account] }, null, 2));
   fs.writeFileSync(path.join(ohome, 'session-keys.json'), JSON.stringify({ version: 1, sessions: Object.fromEntries(workspaces.map((w) => [w.id, { hash: sha256(w.key), issuedAt: Date.now() }])) }), { mode: 0o600 });
   const stubDir = path.join(dir, 'stub-bin'); fs.mkdirSync(stubDir, { recursive: true });
   fs.writeFileSync(path.join(stubDir, 'claude'), '#!/bin/sh\necho B843-STUB-CLAUDE "$@"\nsleep 3600\n', { mode: 0o755 });
