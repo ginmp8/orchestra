@@ -183,6 +183,7 @@ function getWaitSender(): WaitSender {
     // The daemon's one « seen » notion (#842): the attached client has the window focused ON this workspace.
     isSeen: (id) => platform.isFocused() && getActiveWorkspaceId() === id,
     unsure: focusSettling,
+    follow: () => listHumanWaits().map((w) => w.workspaceId),
     settings,
     now: () => Date.now(),
     log: (l) => log.warn(l),
@@ -238,6 +239,7 @@ function getWaits(): SlackWaits {
       const ws = store.getWorkspace(id);
       return ws ? { name: spaceLabel(ws), repo: store.repos.find((r) => r.path === ws.repoPath), startedFromSlack: ws.slackFilLie === true } : undefined;
     },
+    gateQuestion: (waitId) => readHumanGatesOrNull()?.find((g) => gateWaitId({ gateId: g.id }) === waitId)?.question,
     lastMessage: lastMessageOf,
     mobileBase,
     postRoot: (text) => getRoutes().postOwnerRoot(text),
@@ -252,8 +254,10 @@ function getWaits(): SlackWaits {
 
 /** #1138: after anything that decides which waits are posted or marked. */
 export function sweepSlackWaits(): void {
-  if (slackBotView().health.state === 'connected') getWaits().sweep();
-  else waitSender?.poke(); // a wait that opens in front of the human is noted as seen even while Slack is down
+  if (slackBotView().health.state === 'connected') {
+    getWaits().sweep();
+    getQuestions().sweep();
+  } else waitSender?.poke(); // a wait that opens in front of the human is noted as seen even while Slack is down
 }
 
 /** #1139: the waits of every kind told to the owner and still open. */
@@ -277,12 +281,15 @@ function mobileBase(): string {
   return am.tailnetHost ? `https://${am.tailnetHost}:${am.servePort}` : '';
 }
 
+/** A thread the bot opened for a wait, question and permission threads included. */
+const isWaitThread = (key: string): boolean => !!resolveFilLie(key)?.wait || !!resolveFilLie(key)?.question;
+
 /** #815: the thread as the Slack process reads it, and the owner id that labels the owner's own messages. */
 const contextDeps: SlackContextDeps = {
   ownerId: () => settings().slackUserId,
   readThread: async (key) => threadMessagesFrom(await askSlackProcess('read-thread', { key })),
   // #1138: a bare approval of a wait thread approves only when it is the demande itself — a refused one must not come back as context.
-  hidden: (key, m) => !!resolveFilLie(key)?.wait && m.user === settings().slackUserId && isBareApproval(m.text ?? ''),
+  hidden: (key, m) => isWaitThread(key) && m.user === settings().slackUserId && isBareApproval(m.text ?? ''),
 };
 
 /** #815: `orchestra slack read` (hooks socket) → this workspace's fil lié thread, through the Slack process. Off / not running ⇒ 'unavailable'. */

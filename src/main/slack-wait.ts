@@ -25,6 +25,8 @@ export interface SlackWaitPorts {
   settings(): SlackBotSettings;
   /** Undefined = deleted. */
   workspace(id: string): { name: string; repo: RepoEntry | undefined; startedFromSlack: boolean } | undefined;
+  /** The whole question of a gate's row (the row's line is cut). */
+  gateQuestion?(waitId: string): string | undefined;
   /** The agent's last message (its end is shown). */
   lastMessage(workspaceId: string): Promise<string | undefined>;
   mobileBase(): string;
@@ -118,8 +120,10 @@ export function createSlackWaits(ports: SlackWaitPorts): SlackWaits {
   }
 
   async function body(wait: HumanWait, changed: boolean): Promise<string> {
-    const lastMessage = await ports.lastMessage(wait.workspaceId).catch(() => undefined);
-    return formatSlackWait({ line: wait.line, lastMessage, workspaceId: wait.workspaceId, mobileBase: ports.mobileBase(), changed });
+    // A gate opens mid-turn: the last message is the previous turn's, and the owner rules on the question itself.
+    const question = wait.kind === 'gate' ? (ports.gateQuestion?.(wait.id) ?? wait.line) : undefined;
+    const lastMessage = question === undefined ? await ports.lastMessage(wait.workspaceId).catch(() => undefined) : undefined;
+    return formatSlackWait({ line: wait.line, question, lastMessage, workspaceId: wait.workspaceId, mobileBase: ports.mobileBase(), changed });
   }
 
   async function postWaitThread(wait: HumanWait, tried?: () => void): Promise<void> {
@@ -249,6 +253,11 @@ export function createSlackWaits(ports: SlackWaitPorts): SlackWaits {
     },
     reply(key, text, ts) {
       const link = resolveFilLie(key);
+      // A settled question or permission thread: nothing parked takes this « ok », and it must not reach the agent as a new message.
+      if (link?.question && isBareApproval(text) && !ports.waits().some((w) => w.id === askWaitId({ workspaceId: link.workspaceId, requestId: link.question! }))) {
+        ports.note(key, SLACK_WAIT_SETTLED_NOTE);
+        return { refused: 'the wait is already settled' };
+      }
       if (!link?.wait) return undefined;
       const ws = ports.workspace(link.workspaceId);
       // A deleted workspace is never replaced for a wait thread: the answer would reach another agent.

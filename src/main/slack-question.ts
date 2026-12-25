@@ -169,7 +169,7 @@ export function createSlackQuestionBridge(ports: SlackQuestionPorts) {
             tried();
             opening.delete(requestId);
             entry.thread = t;
-            if (!state.settled) return add(t.key);
+            if (!state.settled && ports.hold?.stillParked(wsId, requestId) !== false) return add(t.key);
             settled.set(t.key, { questions, at: ports.now(), permission });
             ports.markAnswered?.(t);
           },
@@ -253,11 +253,21 @@ export function createSlackQuestionBridge(ports: SlackQuestionPorts) {
       if (state) state.settled = true;
       const key = keyOfRequest.get(event.requestId);
       if (!key) return;
-      keyOfRequest.delete(event.requestId);
-      const gone = drop(key, event.requestId);
-      if (!gone) return;
-      settled.set(key, { questions: gone.questions, at: ports.now(), permission: !!(gone.permission && gone.thread) });
-      if (gone.thread && !gone.fromSlack) ports.markAnswered?.(gone.thread);
+      settle(key, event.requestId);
+    }
+  }
+
+  function settle(key: string, requestId: string): void {
+    const gone = drop(key, requestId);
+    if (!gone) return;
+    settled.set(key, { questions: gone.questions, at: ports.now(), permission: !!(gone.permission && gone.thread) });
+    if (gone.thread && !gone.fromSlack) ports.markAnswered?.(gone.thread);
+  }
+
+  /** #1139: an owner thread whose request ended with no `answerable-resolved` (turn interrupted, « rien à faire ») says so too. */
+  function sweep(): void {
+    for (const [key, list] of [...pending]) {
+      for (const p of list) if (p.thread && !p.fromSlack && ports.hold?.stillParked(p.wsId, p.requestId) === false) settle(key, p.requestId);
     }
   }
 
@@ -312,7 +322,7 @@ export function createSlackQuestionBridge(ports: SlackQuestionPorts) {
     return { ok: true, handled: false, outcome: 'no-pending' };
   }
 
-  return { onAgentEvent, answerFromSlack, heldPosts, pendingCount: (key: string) => pending.get(key)?.length ?? 0 };
+  return { onAgentEvent, answerFromSlack, heldPosts, sweep, pendingCount: (key: string) => pending.get(key)?.length ?? 0 };
 }
 
 export type SlackQuestionBridge = ReturnType<typeof createSlackQuestionBridge>;

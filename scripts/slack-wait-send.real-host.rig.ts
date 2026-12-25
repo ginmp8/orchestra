@@ -618,3 +618,75 @@ test('8. must fail: a message for a workspace the human is looking at, two messa
   answerHere(later, l.requestId);
   await settleAll(reattached);
 });
+
+test('9. in a settled thread of any kind a bare approval is not passed on; a wait ended in Orchestra marks its message; a gate shows its whole question', async () => {
+  clockTo(12);
+  const gated = await workspace('Long gate');
+  const long = `Which of these <!channel> options? ${'x'.repeat(200)} Option A: publish. Option B: hold.`;
+  await gate(gated, long);
+  await sentOnce(gated);
+  assert.ok(mine(gated)[0].text.includes('Option A: publish. Option B: hold.'), mine(gated)[0].text);
+  assert.ok(mine(gated)[0].text.includes('&lt;!channel&gt;'), 'escaped');
+  assert.ok(!mine(gated)[0].text.includes('done for'), 'no message of an earlier turn');
+  await settleAll(gated);
+
+  const marked = (ts: unknown): Promise<void> => until(() => updates().some((u) => u.ts === ts && u.text.includes('Répondu dans Orchestra')), 'the mark');
+  const notes = (ts: string): number => fake.posts().filter((p) => p.thread_ts === ts && /déjà réglée|déjà reçu une réponse/.test(p.text)).length; // the bridge says it in its 5 min grace
+  async function refused(ws: Ws, ts: string, text: string): Promise<void> {
+    const before = turnsOf(ws.id).length;
+    const noted = notes(ts);
+    await ownerReplies({ ts }, text);
+    await until(() => notes(ts) > noted, `« ${text} » refused`);
+    await sleep(300);
+    assert.equal(turnsOf(ws.id).length, before, `« ${text} » never reaches the agent`);
+  }
+
+  const question = await workspace('Settled question');
+  const q = ask(question);
+  await sentOnce(question);
+  const qts = (mine(question)[0] as { ts: string }).ts;
+  answerHere(question, q.requestId);
+  await marked(qts);
+  await refused(question, qts, 'ok');
+  advance(6); // past the grace: the persisted thread alone refuses it
+  await refused(question, qts, 'oui');
+
+  for (const [name, end] of [
+    ['Cleared permission', async (ws: Ws) => settleAll(ws)],
+    ['Interrupted permission', async (_ws: Ws, abort: AbortController) => abort.abort()],
+  ] as const) {
+    const ws = await workspace(name);
+    await sdk.sdkSetPermissionMode(ws.id, 'default');
+    const abort = new AbortController();
+    void canUseTools.get(ws.id)!('Bash', { command: 'true' }, { toolUseID: `tu-${ws.id}`, requestId: `req-${ws.id}`, signal: abort.signal });
+    await sentOnce(ws);
+    const ts = (mine(ws)[0] as { ts: string }).ts;
+    await end(ws, abort);
+    await marked(ts);
+    await refused(ws, ts, 'oui');
+    assert.equal(updates().filter((u) => u.ts === ts).length, 1, `${name}: marked once`);
+  }
+});
+
+test('10. left while a refused post waits to be tried again: the delay runs from then', async () => {
+  clockTo(12);
+  await setByCli('slack.wait-delay-min', '30');
+  for (const [name, open] of [['Left words', (w: Ws) => endsWaiting(w, 'Valider la suite')], ['Left question', async (w: Ws) => void ask(w)]] as const) {
+    const ws = await workspace(name);
+    await open(ws);
+    await quiet();
+    fake.failNext('chat.postMessage', 'internal_error');
+    advance(30);
+    await until(() => mine(ws).length === 1, 'the refused try');
+    await look(ws);
+    await sleep(200);
+    await leave();
+    advance(29);
+    await quiet();
+    assert.equal(mine(ws).length, 1, `${name}: 29 minutes after he left`);
+    advance(1);
+    await until(() => mine(ws).length === 2, 'the try that goes through');
+    await settleAll(ws);
+  }
+  await setByCli('slack.wait-delay-min', '0');
+});

@@ -103,3 +103,36 @@ test('a wait older than the sender (daemon restart) gives the app time to say wh
   assert.deepEqual(w.sent, [], 'the app said he is looking at it');
   done();
 });
+
+test('« left at » is kept while the item is unlisted, and followed for a workspace not listed yet', async () => {
+  const seen = new Set<string>();
+  let now = at(12);
+  let listed: PendingSend[] = [];
+  const sent: string[] = [];
+  const sender = createWaitSender({
+    isSeen: (ws) => seen.has(ws),
+    follow: () => ['ws-a', 'ws-b'],
+    settings: () => ({ waitDelayMin: 30, quietStart: '22:00', quietEnd: '08:00' }),
+    now: () => now,
+    tickMs: 3_600_000,
+    startupGraceMs: 0,
+  });
+  const item = (id: string): PendingSend => ({ id, wsId: `ws-${id}`, openedAt: at(12), send: () => void sent.push(id) });
+  sender.addSource(() => listed);
+  listed = [item('a')];
+  sender.poke();
+  listed = []; // a post given up on; `b` not offered yet
+  now += 60 * min;
+  seen.add('ws-a').add('ws-b');
+  sender.poke();
+  seen.clear();
+  sender.poke();
+  now += min;
+  listed = [item('a'), item('b')];
+  await sender.evaluate();
+  assert.deepEqual(sent, [], 'one minute after he left');
+  now += 29 * min;
+  await sender.evaluate();
+  assert.deepEqual(sent, ['a', 'b']);
+  sender.stop();
+});

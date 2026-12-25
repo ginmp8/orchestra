@@ -22,6 +22,8 @@ export interface WaitSenderPorts {
   now(): number;
   /** True while nobody can say what is in front of the human (an app attached that has not said yet): nothing is sent. */
   unsure?(): boolean;
+  /** Workspaces with an open wait, listed or not: their « left at » is followed. */
+  follow?(): string[];
   log?(line: string): void;
   tickMs?: number;
   /** A wait older than the sender (daemon restart) waits this long, so the app has time to say what is in front of the human. */
@@ -49,7 +51,9 @@ export function createWaitSender(ports: WaitSenderPorts): WaitSender {
   const graceMs = ports.startupGraceMs ?? WAIT_SEND_STARTUP_GRACE_MS;
   const startedAt = ports.now();
   const sources: (() => PendingSend[])[] = [];
-  const watch = new Map<string, { wsId: string; openedAt: number; seen: boolean; leftAt?: number }>();
+  const listed = new Map<string, { wsId: string; openedAt: number }>();
+  /** Per workspace, never dropped: an item unlisted between two tries must not lose when he left. */
+  const visits = new Map<string, { seen: boolean; leftAt?: number }>();
   const sent = new Set<string>();
   let timer: ReturnType<typeof setTimeout> | null = null;
   let running: Promise<void> | null = null;
@@ -70,27 +74,37 @@ export function createWaitSender(ports: WaitSenderPorts): WaitSender {
         say('a source failed', e);
       }
     }
-    for (const item of list) {
-      const w = watch.get(item.id);
-      if (!w) watch.set(item.id, { wsId: item.wsId, openedAt: item.openedAt, seen: ports.isSeen(item.wsId) });
-      else note(w);
+    let followed: string[] = [];
+    try {
+      followed = ports.follow?.() ?? [];
+    } catch (e) {
+      say('the workspaces to follow', e);
     }
+    for (const wsId of new Set([...visits.keys(), ...followed, ...list.map((i) => i.wsId)])) visit(wsId);
+    for (const item of list) listed.set(item.id, { wsId: item.wsId, openedAt: item.openedAt });
     if (whole) {
-      const listed = new Set(list.map((i) => i.id));
-      for (const id of watch.keys()) if (!listed.has(id)) watch.delete(id);
-      for (const id of sent) if (!listed.has(id)) sent.delete(id);
+      const now = new Set(list.map((i) => i.id));
+      for (const id of listed.keys()) if (!now.has(id)) listed.delete(id);
+      for (const id of sent) if (!now.has(id)) sent.delete(id);
     }
     return list.sort((a, b) => a.openedAt - b.openedAt);
   }
 
-  function note(w: { wsId: string; seen: boolean; leftAt?: number }): void {
-    const seen = ports.isSeen(w.wsId);
-    if (w.seen && !seen) w.leftAt = ports.now();
-    w.seen = seen;
+  function visit(wsId: string): { seen: boolean; leftAt?: number } {
+    const seen = ports.isSeen(wsId);
+    let v = visits.get(wsId);
+    if (!v) visits.set(wsId, (v = { seen }));
+    else {
+      if (v.seen && !seen) v.leftAt = ports.now();
+      v.seen = seen;
+    }
+    return v;
   }
 
-  const decide = (w: { openedAt: number; seen: boolean; leftAt?: number }) =>
-    decideWaitSend({ now: ports.now(), openedAt: w.openedAt, leftAt: w.leftAt, seen: w.seen, settings: ports.settings() });
+  const decide = (w: { wsId: string; openedAt: number }) => {
+    const v = visit(w.wsId);
+    return decideWaitSend({ now: ports.now(), openedAt: w.openedAt, leftAt: v.leftAt, seen: v.seen, settings: ports.settings() });
+  };
 
   function arm(at: number): void {
     if (timer) clearTimeout(timer);
@@ -118,7 +132,7 @@ export function createWaitSender(ports: WaitSenderPorts): WaitSender {
           wake = Math.min(wake, startedAt + graceMs);
           continue;
         }
-        const d = decide(watch.get(item.id)!);
+        const d = decide(item);
         if (d.send) {
           next = item;
           break;
@@ -172,9 +186,8 @@ export function createWaitSender(ports: WaitSenderPorts): WaitSender {
       sent.delete(id);
     },
     allows(id) {
-      const w = watch.get(id);
+      const w = listed.get(id);
       if (!w || stopped || ports.unsure?.()) return false;
-      note(w);
       return decide(w).send;
     },
     evaluate,

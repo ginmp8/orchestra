@@ -26,3 +26,6 @@ test('5. formal questions, permissions, gates and error stops follow the same ru
 test('6. a question of a listening agent follows the rule; an agent started from Slack still asks in its thread at once', () => passed(6));
 test('7. the messages are on by default; the delay and the quiet hours are settings in the app and the CLI', () => passed(7));
 test('8. must fail: a message for a workspace the human is looking at, two messages for one wait, a message at 03:00', () => passed(8));
+// Beside the criteria: what the review found.
+test('a settled thread of any kind takes no bare approval, is marked when ended in Orchestra, and a gate shows its whole question', () => passed(9));
+test('a workspace left while a refused post waits counts the delay from then', () => passed(10));
