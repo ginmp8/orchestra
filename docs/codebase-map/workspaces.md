@@ -735,7 +735,7 @@ env-guarding) in [hooks-cli-socket.md](hooks-cli-socket.md).
   an in-memory `removedIds` set; `upsertWorkspace` DROPS (warn-logged) an upsert
   of an id that is absent AND tombstoned — so no stale `getWorkspace` → `await` →
   `upsertWorkspace({...ws})` (~65 callers, e.g. `clearBusRunStale`,
-  `wakeAgentWithPrompt`, `human-gates syncWorkspaceGateCounts`, whose loop
+  `wakeAgentWithPrompt`, `human-wait-sources syncWorkspaceWaitCounts`, whose loop
   iterates an OLD array snapshot) can resurrect a deleted workspace. An id
   present in the store still updates; a never-removed id (spawn/create — fresh
   UUIDs) still inserts. `persistWorkspacePatch` is NOT a racer (get→upsert with no

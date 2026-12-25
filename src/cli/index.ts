@@ -793,6 +793,7 @@ interface OfflineRecord {
   ownsRun?: unknown;
   noAgent?: unknown;
   conge?: { outcome?: unknown };
+  worktreePath?: unknown;
 }
 
 /** #724 — the workspace tree with the no-agent mark of #612 (a fanout loop's coordinator), read off the store file; `get` is undefined for an unknown id and on any read failure (a member then reads as outside a fanout run: nothing is refused on a guess). */
@@ -1568,13 +1569,7 @@ async function main(rawArgv: string[]): Promise<void> {
       if (model !== undefined) body.model = model;
       if (effort !== undefined) body.effort = effort;
       if (account !== undefined) body.account = account; // #480: omitted → the host gives the child the CALLER's account
-      // #401: the profile REQUEST rides with the session key, so the host can vouch the call is the live session of `from`
-      // (ADR 0008). What the caller holds is read by the host from its own record — never sent from here.
-      if (profile !== undefined) {
-        body.profile = profile;
-        const key = process.env[SESSION_KEY_ENV]?.trim();
-        if (key) body.key = key;
-      }
+      if (profile !== undefined) body.profile = profile; // #401/#1160: the host only answers it
       if (detached) body.detached = true;
       let res: OrchestraResponse;
       try {
@@ -1586,14 +1581,14 @@ async function main(rawArgv: string[]): Promise<void> {
         throw e;
       }
       // #401: what became of the pass is told in EVERY outcome — the worker WAS created either way (a refused pass says so on stderr, an honoured one on stdout);
-      // an app that predates --profile ignores it and answers no decision: said too, never a silent ephemeral worker.
+      // an app that predates --profile ignores it and answers no decision: said too, never a silence.
       const reportProfile = (): void => {
         const passed = res.profile as { applied?: unknown; message?: unknown } | undefined;
         if (passed && typeof passed.message === 'string') {
           if (passed.applied === true) process.stdout.write(`${passed.message}\n`);
           else process.stderr.write(`warning: ${passed.message}\n`);
         } else if (profile !== undefined) {
-          process.stderr.write('warning: --profile not applied: this Orchestra did not report a profile decision (it may predate --profile). The worker starts in navigation éphémère.\n');
+          process.stderr.write('warning: --profile not applied: this Orchestra did not report a profile decision (it may predate --profile).\n');
         }
       };
       if (!res.ok) {
@@ -2269,7 +2264,7 @@ async function main(rawArgv: string[]): Promise<void> {
         ['parent', (res.parentId as string | null | undefined) ?? 'none (top-level)'],
         ['repo', (res.repoPath as string | undefined) || '(none)'],
         ['base', (res.baseBranch as string | undefined) || '(none)'],
-        // #401: the profil navigateur this workspace holds — the value `orchestra spawn --profile` accepts. (Key kept ≤ the widest one: no re-pad.)
+        // #401/#1160: the profil navigateur this workspace carries (`ephemeral` = navigation éphémère). (Key kept ≤ the widest one: no re-pad.)
         ['browser', ((p) => (p === undefined ? '(not vouched)' : p ? `${p.name} (${p.id})` : 'ephemeral'))(res.browserProfile as { id: string; name: string } | null | undefined)],
       ];
       const w = Math.max(...lines.map(([k]) => k.length));
@@ -2922,6 +2917,7 @@ async function main(rawArgv: string[]): Promise<void> {
         } catch { fanoutDeps.spawned = null; }
       }
       fanoutDeps.isLoopRun = (run) => isLoopRun(run, offlineFanoutLookup()); // #724
+      fanoutDeps.worktreeOf = (id) => { const w = readOfflineRecords(appStoreFile()).find((x) => x.id === id)?.worktreePath; return typeof w === 'string' && fs.existsSync(w) ? w : null; }; // #1154
       if ((args[0] === 'nominate' || args[0] === 'status') && !args.includes('--help') && !args.includes('-h')) { // #724 — the member verbs: write the fact + ping the loop (the host vouches for the caller; a keyed session it cannot vouch writes nothing)
         await settleHostIdentity();
         fanoutDeps.identity = hostIdentity;

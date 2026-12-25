@@ -1,8 +1,6 @@
 // #606 (spec #601 stories 12–15, decisions 6–7) — `stepCorrections` of the Boucle (`orchestra fanout run`): findings to the SAME author in ONE batch, the SAME reviewer on the new head,
 // a fresh author only when the author is dead, and the situation (open findings + candidate tree) seen twice parks the ticket. No counters, nothing in memory between passes: the state file is the memory.
 // Built on the FROZEN NAMES v1 of ledger #613 (LoopDeps / FleetPort / GitPort, #603's rounds + parkTicket): the narrow `CorrectionsDeps` below is a structural SUBSET of LoopDeps, so the real LoopCtx assigns to it.
-import { ciPreHeld } from './fanout-loop-ci-preread.ts';
-import { readLoopSide } from './fanout-loop-side.ts';
 import { countsThrough } from './fanout-record.ts';
 import { LoopKilled } from './fanout-loop-kill.ts';
 import { renderRunChoices } from './fanout-brief-common.ts';
@@ -13,7 +11,7 @@ import { contractFindingId, contractVersion } from './fanout-contracts.ts';
 import { cascadeEvents } from './fanout-cascade-events.ts';
 import type { EventInput } from './fanout-loop-events.ts';
 import {
-  applyTicketPatch, blockingMinors, parkTicket, readState, recordRound, sameContent, situationFingerprint, stateFile, switchesOf, updateState,
+  applyTicketPatch, blockingMinors, findingClosed, parkTicket, readState, recordRound, sameContent, situationFingerprint, stateFile, switchesOf, updateState,
   type FanoutState, type FindingRecord, type ReviewEntry, type TicketState,
 } from './fanout-state.ts';
 
@@ -86,14 +84,36 @@ export function batchTextOf(state: FanoutState, ticket: string): { text: string;
   const round = (state.tickets[ticket].rounds ?? []).length || 1;
   return { text: renderBatch(state, ticket, x, round, false), round, findings: x.fix, head: x.r.head };
 }
-/** ONE message for the whole round (never one per finding); a plain MINOR is not in it. */
-export function renderBatch(state: FanoutState, ticket: string, c: { r: ReviewEntry; fix: string[] }, round: number, fresh: boolean): string {
+/** #1152 — an order that repeats the batch outside this step (a contract point's answer) tells the author too: noted on that review's round. */
+export function noteBatchSent(state: FanoutState, ticket: string, to: string): FanoutState {
+  const last = [...(state.tickets[ticket].reviews ?? [])].reverse().find((r) => r.verdict === 'changes-requested');
+  const fix = last ? mustFixOf(state, ticket, last).fix : [];
+  if (!fix.length) return state;
+  const rounds = (state.tickets[ticket].rounds ?? []).map((q) => (q.n === last!.n ? { ...q, sent: { to, findings: [...new Set([...(q.sent?.to === to ? q.sent.findings : []), ...fix])] } } : q));
+  return { ...state, tickets: { ...state.tickets, [ticket]: { ...state.tickets[ticket], rounds } } };
+}
+/** #1152 — the findings of a review on a replaced head still to tell the author: not settled, and not already sent to this same session of this author. */
+function owedOnReplacedHead(t: TicketState, fix: string[], live: (ws: string) => boolean): { fix: string[]; why: 'settled' | 'already-sent' | null } {
+  const open = fix.filter((f) => !findingClosed(t.findings[f]));
+  if (!open.length) return { fix: [], why: 'settled' };
+  const author = t.implementer;
+  const startedAt = t.start?.at ? Date.parse(t.start.at) : 0; // a respawned author never read what was sent before it
+  const sent = new Set(author && live(author) ? (t.rounds ?? []).filter((q) => q.sent?.to === author && !(startedAt > Date.parse(q.at))).flatMap((q) => q.sent!.findings) : []);
+  const owed = open.filter((f) => !sent.has(f));
+  return { fix: owed, why: owed.length ? null : 'already-sent' };
+}
+/** ONE message for the whole round (never one per finding); a plain MINOR is not in it. `movedTo` = the branch head, when the review read an earlier one (#1152). */
+export function renderBatch(state: FanoutState, ticket: string, c: { r: ReviewEntry; fix: string[] }, round: number, fresh: boolean, movedTo?: string): string {
   const t = state.tickets[ticket];
   const lines = c.fix.map((id, i) => { const f = t.findings[id]; return `${i + 1}. ${id} ${f.severity}${f.kind === 'process' ? ' (process: edit the PR body)' : ''} — ${f.text ?? '(the reviewer gave no text: read its review)'}${f.raisedOn ? ` [raised on ${short(f.raisedOn)}]` : ''}${demoOf(f)}`; });
   return [
-    `Corrections for ${ticket}, round ${round} — the reviewer read ${short(c.r.head)} and asked for changes.`,
+    movedTo
+      ? `Corrections for ${ticket}, round ${round} — raised on ${short(c.r.head)}, an EARLIER head of your branch (it is now at ${short(movedTo)}): the reviewer asked for changes there.`
+      : `Corrections for ${ticket}, round ${round} — the reviewer read ${short(c.r.head)} and asked for changes.`,
     ...(fresh ? ['You replace the previous author of this ticket: the branch already holds its work — read it before changing anything.'] : []),
-    `Fix ALL ${c.fix.length} in ONE push to ${t.branch ?? 'your branch'}, then stop; your reviewer reads the fix. Do not message anyone and do not record a verdict.`,
+    movedTo
+      ? `Check each of the ${c.fix.length} against your current head and fix those that still hold, in ONE push to ${t.branch ?? 'your branch'}, then stop. If none still holds, push nothing: your reviewer reads your current head. Do not message anyone and do not record a verdict.`
+      : `Fix ALL ${c.fix.length} in ONE push to ${t.branch ?? 'your branch'}, then stop; your reviewer reads the fix. Do not message anyone and do not record a verdict.`,
     ...lines,
     ...(renderRunChoices(state) ? ['', '## Choices of the run', renderRunChoices(state)] : []),
     ...(c.fix.some((id) => t.findings[id].kind === 'process') ? [`For a "process" finding: edit the PR body, then push a commit (\`git commit --allow-empty\` if nothing else changes) and run ONE \`orchestra fanout status ${ticket} fixed "<new head sha>"\` saying it is done — a finding is only closed on a later head than the one it was raised on.`] : []),
@@ -101,7 +121,8 @@ export function renderBatch(state: FanoutState, ticket: string, c: { r: ReviewEn
 }
 
 /** The pass: for every ticket in review that is not merged / dropped / parked — (1) a review that asked for changes and whose round is not recorded yet is a round: the same situation (or the same tree) seen before parks the ticket,
- *  else the batch goes to the live author (a dead one is replaced through `start`, which never doubles a live one) and the round is recorded AFTER the send (a crash resends, never loses); (2) a head (a new sha, even with the same tree) the reviewer has not read since the batch
+ *  else the batch goes to the live author (a dead one is replaced through `start`, which never doubles a live one) and the round is recorded AFTER the send (a crash resends, never loses). Only the LATEST review is sent; on a replaced head (#1152)
+ *  it carries what is still open and not yet told to that author. A round recorded without a send is journaled with why; (2) a head (a new sha, even with the same tree) the reviewer has not read since the batch
  *  wakes the recorded reviewer (`spawnReviewer`: same one while live). */
 export async function runCorrections(ctx: CorrectionsCtx): Promise<CorrectionsOutcome[]> {
   const { deps } = ctx;
@@ -128,7 +149,7 @@ export async function runCorrections(ctx: CorrectionsCtx): Promise<CorrectionsOu
       // a finding id is never reused (`finding-exists`), so an undo cycle shows up as the same CONTENT rejected again: the earlier changing review that read this tree
       // (an ADJACENT same-tree review is the author doing nothing: `seenFp` parks it when the findings are the same, a reviewer who changed its mind about unchanged content gets a round)
       const seenTree = !!x.r.tree && changing.some((o, i) => o.r.n < x.r.n && o.r.tree === x.r.tree && changing.slice(i + 1).some((m) => m.r.n < x.r.n && m.r.tree !== x.r.tree));
-      const keep = (s: FanoutState): FanoutState => recordRound(s, id, fp, deps.now(), x.r.n).state; // n = the review's number (#603's recordRound takes it)
+      const keep = (s: FanoutState, sent?: { to: string; findings: string[] }): FanoutState => recordRound(s, id, fp, deps.now(), x.r.n, sent).state; // n = the review's number (#603's recordRound takes it)
       if (seenFp || seenTree) {
         // #733: the SAME contract finding held on the same tree twice is a question about the contract's sentence, not a stuck author: a contract point asks the plan step (amend / confirm); the consumer waits on it. A contract that already had its point answered parks as before
         const held = heldContracts(cur, id, x.fix).find((c) => contractPointRefusal(cur, id, c) === null);
@@ -159,11 +180,17 @@ export async function runCorrections(ctx: CorrectionsCtx): Promise<CorrectionsOu
         break;
       }
       const onCurrent = sameContent(x.r.head, x.r.tree, head, tree);
-      if (!onCurrent || x !== changing[changing.length - 1]) { cur = store.update(keep); continue; } // a round already overtaken by a newer head / review: recorded, nothing to send
-      const a = await sendBatch(ctx, cur, id, x, (cur.tickets[id].rounds?.length ?? 0) + 1);
-      if (a.kind === 'blocked') { out.push({ ticket: id, action: 'blocked', why: a.why }); stop = true; break; }
-      cur = store.update(keep);
-      out.push({ ticket: id, action: 'sent', to: a.to, round: a.round, findings: x.fix, noted: x.noted, replaced: a.replaced });
+      const overtaken = x !== changing[changing.length - 1] || (cur.tickets[id].reviews ?? []).some((r) => r.n > x.r.n);
+      const owed = overtaken ? { fix: [] as string[], why: 'overtaken-by-newer-review' as const } : onCurrent ? { fix: x.fix, why: null } : owedOnReplacedHead(cur.tickets[id], x.fix, (ws) => deps.fleet.live(ws));
+      if (owed.why) { // journaled BEFORE the record: a crash between the two says it again, never loses it
+        deps.log(`corrections: ${id} — round of review ${x.r.n} (on ${short(x.r.head)}) recorded, nothing sent: ${owed.why}`, { kind: 'skip', ticket: id, reason: 'round-not-sent', why: owed.why, review: x.r.n, findings: x.fix, head: x.r.head.slice(0, 12) });
+        cur = store.update((s) => keep(s));
+        continue;
+      }
+      const a = await sendBatch(ctx, cur, id, { ...x, fix: owed.fix }, (cur.tickets[id].rounds?.length ?? 0) + 1, false, onCurrent ? undefined : head);
+      if (a.kind === 'blocked') { out.push({ ticket: id, action: 'blocked', why: a.why }); stop = onCurrent; break; } // on a replaced head the newer head's review does not wait for this send
+      cur = store.update((s) => keep(s, { to: a.to, findings: owed.fix }));
+      out.push({ ticket: id, action: 'sent', to: a.to, round: a.round, findings: owed.fix, noted: x.noted, replaced: a.replaced });
     }
     if (stop) return;
     // (1b) a batch that is out, whose round is recorded, with the head unchanged and the author DEAD (out of context / gone) — or live but STARTED AFTER the round (the loop's `start` step respawned
@@ -180,7 +207,7 @@ export async function runCorrections(ctx: CorrectionsCtx): Promise<CorrectionsOu
         const a2 = await sendBatch(ctx, cur2, id, lastChanging, cur2.tickets[id].rounds?.length ?? 1, startedAfter);
         if (a2.kind === 'blocked') out.push({ ticket: id, action: 'blocked', why: a2.why });
         else {
-          store.update((x) => ({ ...x, tickets: { ...x.tickets, [id]: { ...x.tickets[id], rounds: (x.tickets[id].rounds ?? []).map((q) => (q.n === lastChanging.r.n ? { ...q, at: deps.now() } : q)) } } }));
+          store.update((x) => ({ ...x, tickets: { ...x.tickets, [id]: { ...x.tickets[id], rounds: (x.tickets[id].rounds ?? []).map((q) => (q.n === lastChanging.r.n ? { ...q, at: deps.now(), sent: { to: a2.to, findings: lastChanging.fix } } : q)) } } }));
           out.push({ ticket: id, action: 'sent', to: a2.to, round: a2.round, findings: lastChanging.fix, noted: lastChanging.noted, replaced: a2.replaced });
         }
         return;
@@ -191,7 +218,7 @@ export async function runCorrections(ctx: CorrectionsCtx): Promise<CorrectionsOu
     const last = changing[changing.length - 1];
     const reviewed = (h: string): boolean => (t2.reviews ?? []).some((r) => r.head.startsWith(h) || h.startsWith(r.head));
     const want = t2.review?.reviewer?.id ?? null;
-    if (last && want && done(store.read()!, last) && !reviewed(head) && !ciPreHeld({ loop: readLoopSide(deps.home, deps.run) }, id, head)) { // #794: the CI of the head is not read yet: the reviewer is not woken to run tests itself
+    if (last && want && (done(store.read()!, last) || !sameContent(last.r.head, last.r.tree, head, tree)) && !reviewed(head)) {
       const live = deps.fleet.live(want);
       const briefsBefore = t2.review?.briefs?.length ?? 0;
       const got = await deps.fleet.spawnReviewer(id, head); // a NEW sha (even with the same tree) is read: a finding raised on a head is only closed on a later one
@@ -206,7 +233,7 @@ export async function runCorrections(ctx: CorrectionsCtx): Promise<CorrectionsOu
   return out;
 }
 
-async function sendBatch(ctx: CorrectionsCtx, state: FanoutState, id: string, x: { r: ReviewEntry; fix: string[]; noted: string[] }, round: number, fresh = false): Promise<{ kind: 'sent'; to: string; replaced: boolean; round: number } | { kind: 'blocked'; why: string }> {
+async function sendBatch(ctx: CorrectionsCtx, state: FanoutState, id: string, x: { r: ReviewEntry; fix: string[]; noted: string[] }, round: number, fresh = false, movedTo?: string): Promise<{ kind: 'sent'; to: string; replaced: boolean; round: number } | { kind: 'blocked'; why: string }> {
   const { deps } = ctx;
   const store = ctx.store ?? diskStore(deps);
   let author = state.tickets[id].implementer;
@@ -221,9 +248,9 @@ async function sendBatch(ctx: CorrectionsCtx, state: FanoutState, id: string, x:
     deps.log(`corrections: ${id} — author ${author ?? 'none recorded'} is not live: a fresh author ${again} was started on its branch`, { kind: 'replace', role: 'implementer', ticket: id, actor: again, reason: 'died', via: 'corrections', ...(author ? { was: author } : {}) });
     author = again;
   }
-  const text = renderBatch(store.read()!, id, x, round, replaced);
+  const text = renderBatch(store.read()!, id, x, round, replaced, movedTo);
   try { await deps.fleet.wake(author, text); } catch (e) { if (e instanceof LoopKilled) throw e; deps.log(`corrections: ${id} — wake of ${author} failed (${(e as Error).message}); retried on the next pass`, { kind: 'error', ticket: id, reason: 'corrections-wake-failed', actor: author, round, error: (e as Error).message }); return { kind: 'blocked', why: 'wake-failed' }; }
-  deps.log(`corrections: ${id} — one batch of ${x.fix.length} to ${author}${x.noted.length ? `; noted, not sent: ${x.noted.join(', ')}` : ''}`, { kind: 'order', order: 'corrections', ticket: id, reason: 'changes-requested', actor: author, round, findings: x.fix, noted: x.noted, head: x.r.head.slice(0, 12), fresh: replaced });
+  deps.log(`corrections: ${id} — one batch of ${x.fix.length} to ${author}${movedTo ? `, raised on the replaced head ${short(x.r.head)}` : ''}${x.noted.length ? `; noted, not sent: ${x.noted.join(', ')}` : ''}`, { kind: 'order', order: 'corrections', ticket: id, reason: movedTo ? 'replaced-head' : 'changes-requested', actor: author, round, findings: x.fix, noted: x.noted, head: x.r.head.slice(0, 12), ...(movedTo ? { current: movedTo.slice(0, 12) } : {}), fresh: replaced });
   return { kind: 'sent', to: author, replaced, round };
 }
 

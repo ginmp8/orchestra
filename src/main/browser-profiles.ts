@@ -1,5 +1,5 @@
-// Profils navigateur (#400, ADR 0010) — the SERVICE: create / rename / delete a profile, attach / detach one on a
-// workspace. Electron-free (every effect is a dep), so browser-profiles.test.ts drives the real orchestration; the
+// Profils navigateur (#400, ADR 0010; #1160, ADR 0019) — the SERVICE: create / rename / delete a profile, put a workspace
+// in navigation éphémère or back on the profil principal. Electron-free (every effect is a dep), so browser-profiles.test.ts drives the real orchestration; the
 // wiring to the store, the session partitions and the panel is browser-profiles-host.ts. HUMAN-FACING only: the IPC
 // registrar (browser-profiles-ipc.ts) is its one caller, and it refuses anything but the app's own window.
 import type {
@@ -9,7 +9,7 @@ import type {
   BrowserProfileRefusal,
   BrowserProfileResult,
 } from '../shared/types';
-import { checkProfileName, decideAttach, decideDelete } from '../shared/browser-profile.ts';
+import { checkProfileName, decideAttach, decideDelete, effectiveProfileId, mainProfile } from '../shared/browser-profile.ts';
 
 export interface BrowserProfilesDeps {
   getProfiles(): BrowserProfile[];
@@ -40,11 +40,8 @@ export interface BrowserProfilesService {
   create(name: unknown): Promise<BrowserProfileResult>;
   rename(id: unknown, name: unknown): Promise<BrowserProfileResult>;
   remove(id: unknown): Promise<BrowserProfileResult>;
-  /** `profileId === null` detaches (navigation éphémère). */
+  /** `profileId === null` = navigation éphémère; the profil principal's id = back on it. */
   assign(wsId: unknown, profileId: unknown): Promise<BrowserProfileResult>;
-  /** Profiles whose delete is RUNNING (set when it starts on the serial chain, cleared when it ends — ok, refused or thrown). Read-only: #401's spawn asks it
-   *  at the record build so it never hands a worker a profile whose carriers this delete already scanned. */
-  deleting(): BrowserProfileId[];
 }
 
 export function createBrowserProfilesService(deps: BrowserProfilesDeps): BrowserProfilesService {
@@ -57,18 +54,6 @@ export function createBrowserProfilesService(deps: BrowserProfilesDeps): Browser
     return run;
   };
 
-  const deleting = new Set<BrowserProfileId>();
-  /** Marks `id` as deleting for the whole run of `fn` (the flag is up in the SAME synchronous turn as `fn`'s carrier scan, so no record can slip between). */
-  const whileDeleting = async <T>(id: unknown, fn: () => Promise<T>): Promise<T> => {
-    const profileId = id as BrowserProfileId;
-    deleting.add(profileId);
-    try {
-      return await fn();
-    } finally {
-      deleting.delete(profileId);
-    }
-  };
-
   const refuse = (reason: BrowserProfileRefusal, message: string): BrowserProfileResult => ({
     ok: false,
     reason,
@@ -79,8 +64,6 @@ export function createBrowserProfilesService(deps: BrowserProfilesDeps): Browser
   return {
     list: () => deps.getProfiles(),
 
-    deleting: () => [...deleting],
-
     create: (name) =>
       serial(async () => {
         const profiles = deps.getProfiles();
@@ -88,7 +71,9 @@ export function createBrowserProfilesService(deps: BrowserProfilesDeps): Browser
         if (!c.ok) return refuse(c.reason, c.message);
         let id = deps.mintId();
         while (profiles.some((p) => p.id === id)) id = deps.mintId();
-        const profile: BrowserProfile = { id, name: c.name, createdAt: deps.now() };
+        // never older than the profil principal (a clock step must not hand the role to a new profile)
+        const createdAt = Math.max(deps.now(), (mainProfile(profiles)?.createdAt ?? -1) + 1);
+        const profile: BrowserProfile = { id, name: c.name, createdAt };
         await deps.setProfiles([...profiles, profile]);
         return { ok: true, profiles: deps.getProfiles(), profile };
       }),
@@ -98,6 +83,7 @@ export function createBrowserProfilesService(deps: BrowserProfilesDeps): Browser
         const profiles = deps.getProfiles();
         const cur = profiles.find((p) => p.id === id);
         if (!cur) return refuse('unknown-profile', 'That browser profile no longer exists.');
+        if (cur.id === mainProfile(profiles)?.id) return refuse('main-profile', 'The profil principal cannot be renamed.');
         const c = checkProfileName(name, profiles, cur.id);
         if (!c.ok) return refuse(c.reason, c.message);
         const profile = { ...cur, name: c.name };
@@ -106,22 +92,17 @@ export function createBrowserProfilesService(deps: BrowserProfilesDeps): Browser
       }),
 
     remove: (id) =>
-      serial(() => whileDeleting(id, async () => {
+      serial(async () => {
         const profiles = deps.getProfiles();
         const d = decideDelete({ profiles, workspaces: deps.workspaces(), profileId: id as BrowserProfileId });
         if (!d.ok) return refuse(d.reason, d.message);
         const profileId = id as BrowserProfileId;
-        // 1. every workspace carrying it goes back to navigation éphémère and its open tabs reload there — the old
+        // 1. a record still naming it is forgotten, and any OPEN panel running on it moves to the profil principal — the old
         //    views (the only writers into the partition) are destroyed before anything is wiped;
-        for (const wsId of d.detach) {
-          await deps.setWorkspaceProfile(wsId, undefined);
-          await deps.clearEphemeral(wsId);
-          deps.reprofilePanel(wsId, undefined);
-        }
-        //    …and so is any OPEN panel still running on it though its workspace record says otherwise (a half-failed earlier move);
+        for (const wsId of d.forget) await deps.setWorkspaceProfile(wsId, undefined);
         for (const wsId of deps.openPanelsOn(profileId)) {
-          await deps.clearEphemeral(wsId);
-          deps.reprofilePanel(wsId, undefined);
+          const recorded = deps.workspaces().find((w) => w.id === wsId)?.browserProfileId;
+          deps.reprofilePanel(wsId, effectiveProfileId(recorded, profiles));
         }
         //    …then we wait for the closed views to be really gone (async unload) so none can write the partition back;
         if (!(await deps.settleViews())) {
@@ -140,7 +121,7 @@ export function createBrowserProfilesService(deps: BrowserProfilesDeps): Browser
         // 3b. only then is the profile forgotten.
         await deps.setProfiles(profiles.filter((p) => p.id !== profileId));
         return { ok: true, profiles: deps.getProfiles() };
-      })),
+      }),
 
     assign: (wsId, profileId) =>
       serial(async () => {
@@ -150,15 +131,15 @@ export function createBrowserProfilesService(deps: BrowserProfilesDeps): Browser
         const d = decideAttach({ profiles: deps.getProfiles(), current: ws.browserProfileId, target });
         if (!d.ok) return refuse(d.reason, d.message);
         const prev = ws.browserProfileId;
-        // Back to navigation éphémère from a profile: its old ephemeral session must not resurface with sign-ins made before the attach (F9).
+        // Into navigation éphémère: its old ephemeral session must not resurface with sign-ins made earlier (F9).
         if (d.changed && d.profileId === undefined) await deps.clearEphemeral(wsId);
-        if (prev !== d.profileId) await deps.setWorkspaceProfile(wsId, d.profileId);
+        if (prev !== d.record) await deps.setWorkspaceProfile(wsId, d.record);
         let state: BrowserPanelState;
         try {
           state = deps.reprofilePanel(wsId, d.profileId);
         } catch (e) {
           // the panel could not move: do not leave the record claiming an identity the tabs do not run on
-          if (prev !== d.profileId) await deps.setWorkspaceProfile(wsId, prev).catch(() => {});
+          if (prev !== d.record) await deps.setWorkspaceProfile(wsId, prev).catch(() => {});
           throw e;
         }
         return { ok: true, profiles: deps.getProfiles(), state };

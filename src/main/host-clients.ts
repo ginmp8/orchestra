@@ -37,6 +37,8 @@ export interface HostClientsPorts {
   /** True when this process is the daemon (ORCHESTRA_ROLE=hostd) — its display is never the user's. */
   isDaemon(): boolean;
   log?(line: string): void;
+  /** A parked record was dropped (its keeper is gone): what listed it must let go. */
+  parkedDropped?(): void;
 }
 
 /** Run one open on THIS process's own display (the app, or the single-process host). The attached app binds `runHostOpen`'s deps to this. */
@@ -169,6 +171,11 @@ export function noteSettled(wsId: string, requestId: string): void {
   writeRecord(m);
 }
 
+/** The requests of `wsId` written down as parked and not settled. */
+export function parkedRequestIds(wsId: string): string[] {
+  return [...(readRecord().get(wsId)?.keys() ?? [])];
+}
+
 /** Workspaces whose request was parked before this process started and is not live in a session here yet. */
 export function parkedAcrossRestart(): string[] {
   const p = P();
@@ -198,6 +205,7 @@ export async function reraiseParkedRequestsAsync(client: ClientKind): Promise<st
         const m = readRecord();
         m.delete(wsId);
         writeRecord(m); // the keeper is gone: no CLI waits for an answer. A live keeper whose reattach failed keeps its record (retried at the next edge)
+        p.parkedDropped?.();
       }
     } finally {
       reraising.delete(wsId);

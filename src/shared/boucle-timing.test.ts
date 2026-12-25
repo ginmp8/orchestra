@@ -100,3 +100,11 @@ test('a SYNC sent mid-review is a correction until the new head, whatever the pa
     [16.1, pass(H1)], [17, { kind: 'review-brief', head: H1, ...A }], [18, pass(H1)], [19, { kind: 'review-brief', head: H2, ...A }], [20, pass(H2)]);
   assert.deepEqual(shape(t).slice(2), [['review', at(12), at(16)], ['fix', at(16), at(19)], ['review', at(19), null]]);
 });
+
+test('#1151: a red sent WITH its re-run is still the wait on CI; the re-run confirming it starts the correction', () => {
+  const H1 = 'aaaaaaaaaaaa';
+  const pass = { kind: 'pass', tickets: [`A nominated@${H1.slice(0, 8)} waits review-spawn x`] };
+  const start: Array<[number, Record<string, unknown>]> = [[0, { kind: 'start', ...A }], [10, { kind: 'nominate', head: H1, ...A }], [15, { kind: 'order', order: 'ci', reason: 'ci-red-rerunning', head: H1, ...A }], [18, pass]];
+  assert.deepEqual(shape(fold(...start)).slice(1), [['wait', at(10), null]]);
+  assert.deepEqual(shape(fold(...start, [20, { kind: 'skip', reason: 'ci-red-already-told', head: H1, ...A }])).slice(1), [['wait', at(10), at(20)], ['fix', at(20), null]]);
+});

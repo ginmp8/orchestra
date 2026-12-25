@@ -3,6 +3,7 @@ import type { BusSnapshot, BusRunSummary } from './bus-view.ts';
 import type { NoAgentPaneData } from './noagent-pane.ts';
 import type { BusSwitches } from './bus-switches.ts';
 import type { ModelDefaults } from './model-defaults.ts';
+import type { MarkMissedWaitResult } from './wait-figures.ts';
 import type { MemoryGuardSettings, MemoryGuardSetResult, MemoryGuardView } from './memory-guard.ts';
 import type { CapSwitchSummary } from './memory-cap-view.ts';
 import type { AccesMobileSettings, AccesMobileSetResult, AccesMobileView } from './acces-mobile.ts';
@@ -10,6 +11,7 @@ import type { SlackBotSettings, SlackBotSetResult, SlackBotSettingsView } from '
 import type { SlackEcouteSnapshot } from './slack-ecoute-view.ts';
 import type { EffortDefaults } from './effort-defaults.ts';
 import type { HumanGateView, HumanGateResolveResult } from './human-gates.ts';
+import type { HumanWait, HumanWaitEnd } from './human-waits.ts';
 import type { PauseMode } from './pause-lifecycle.ts';
 import type { PauseUiOverview, PauseUiReleaseResult, PauseUiWriteResult } from './pause-ui.ts';
 import type { MemoryBannerState } from './memory-banner.ts';
@@ -160,8 +162,8 @@ export interface OrchestraAPI {
   setBusSwitches: (next: Partial<BusSwitches>) => Promise<BusSwitches>;
 
   // ---- Human-directed decision gates (#161). A gate whose recipient is the
-  //      HUMAN surfaces in the app as a first-class ask (surface A: an inline
-  //      row in the asking workspace; surface B: the sidebar "Asks" section).
+  //      HUMAN surfaces in the app as a first-class ask: an inline row in the
+  //      asking workspace, and a « T'attend » row that opens it.
   /** Every OPEN human-directed gate, fleet-wide, oldest first. A READ (in
    *  BUS_PANE_IPC_CHANNELS); the initial paint. Live updates ride
    *  {@link onHumanGatesUpdate}. Empty when the bus is down (D1). */
@@ -715,6 +717,16 @@ export interface OrchestraAPI {
   /** Patch the effort defaults; resolves with the normalized, persisted value. */
   setEffortDefaults: (next: Partial<EffortDefaults>) => Promise<EffortDefaults>;
   /** The Bloc HTML switch (#418, ADR 0011): ON unless the human turned it off. */
+  /** « T'attend » (#1135): the open waits, oldest first; a change pushes the whole set. */
+  listHumanWaits: () => Promise<HumanWait[]>;
+  /** End one wait (« rien à faire » by default). `ok:false` when it was already ended. */
+  settleHumanWait: (id: string, how?: HumanWaitEnd) => Promise<{ ok: boolean }>;
+  onHumanWaitsUpdate: (cb: (waits: HumanWait[]) => void) => () => void;
+  /** Judging of turn ends — OFF by default. */
+  waitJudgeEnabled: () => Promise<boolean>;
+  setWaitJudgeEnabled: (next: boolean) => Promise<boolean>;
+  /** Keep one workspace's messages from the judge. */
+  setJudgingExcluded: (id: string, excluded: boolean) => Promise<void>;
   blocHtmlEnabled: () => Promise<boolean>;
   /** Persist the switch; resolves with the stored value. Sessions started afterwards follow it; a running turn is untouched. */
   setBlocHtmlEnabled: (next: boolean) => Promise<boolean>;
@@ -729,6 +741,12 @@ export interface OrchestraAPI {
   /** Persist both delays (validated: whole minutes, 1 … 1440). Applies at the sweep's next pass — no restart. An invalid value writes nothing and resolves `{ok:false,error}`. */
   setVagueDelays: (next: VagueDelays) => Promise<{ ok: true; delays: VagueDelays } | { ok: false; error: string }>;
   /** #351 — hours before the host releases a forgotten worker (0 = off, default 24). */
+  /** #1137: the model that judges a turn end for « T'attend ». */
+  waitJudgeModel: () => Promise<string>;
+  /** #1137: choose it; an unknown model is refused (throws the reason). */
+  setWaitJudgeModel: (model: string) => Promise<string>;
+  /** #1137: « Il m'attendait » — open the wait the judge missed on this workspace and count one miss per turn. */
+  markMissedWait: (workspaceId: string) => Promise<MarkMissedWaitResult>;
   congeDelayHours: () => Promise<number>;
   setCongeDelayHours: (hours: number) => Promise<{ ok: true; hours: number } | { ok: false; error: string }>;
   /** The marks of the asleep vagues the human was told about (#429) — the boot / reload pull; later changes ride `onVagueMarks`. */

@@ -1,6 +1,7 @@
 // #455 (spec #448, ADR 0013): the host's start, split from the window's so a windowless process can run it (as prototype #139 did). Moved VERBATIM from
 // src/main/index.ts (`createMainWindow` + the `whenReady` steps + `shutdownSubsystems`); no behaviour change — the app is still the only host. Nothing in this file
 // touches a BrowserWindow, `ipcMain` or `dialog`: those are the frontend's (index.ts), and a grep gate in host-split.test.ts keeps it so.
+import { startWaitFigures, stopWaitFigures } from './wait-figures.ts';
 import { startFeatureMechanisms, stopFeatureMechanisms } from './feature-mechanisms.ts';
 import { startFanoutLoopReaper } from './fanout-acceptance-wiring.ts';
 import { platform } from './platform';
@@ -53,6 +54,9 @@ import { primeLocalSyncStates, syncAllRepos } from './repo-sync';
 import { startPromptQueueFlusher, stopPromptQueueFlusher } from './prompt-queue';
 import { reconcileParkedCounts, startInboxWatcher, stopInboxWatcher } from './inbox-tray';
 import { startHumanGatesWatcher, stopHumanGatesWatcher, reconcileHumanGates } from './human-gates';
+import { startProductionHumanWaitSources } from './human-wait-host';
+import { stopHumanWaitSources, syncHumanWaits } from './human-wait-sources';
+import { startWaitJudgeHost, stopWaitJudgeHost } from './wait-judge-host';
 import { startSessionWatchdog, stopSessionWatchdog, setBootWedgeRunResolver } from './session-watchdog';
 import { reapKeepersNow, startResourceMonitor, stopResourceMonitor } from './resource-monitor';
 import { startDockerSweep, stopDockerSweep } from './docker-sweep-host';
@@ -187,7 +191,9 @@ export async function startHostServices(): Promise<void> {
     keeperAlive: async (ws) => !!(await probeKeeper(ws))?.running,
     slackReaches: (ws) => !!filLieKeyOfWorkspace(ws) || listSlackEcoutes(ws).length > 0, // a fil lié, or (#1081) a listening workspace
     log: (l) => log.info(l),
+    parkedDropped: syncHumanWaits,
   });
+  startProductionHumanWaitSources(); // #1136: before any session or gate read can change the « T'attend » list
   await startHooksServer();
   // The opt-in sidecars (#844): Accès mobile (#334), Bot slack (#813), the Claude Code update monitor — each gated by its own setting, none blocks boot; the host role (app or `hostd`) owns them, not a window.
   startHostSidecars(); // the role is index.ts's, captured at module load (the env var is stripped at startup)
@@ -221,7 +227,10 @@ export async function startHostServices(): Promise<void> {
   // Reconcile once so a gate opened/resolved via the CLI while the app was closed
   // paints/clears correctly at boot (the DB row is the source of truth).
   startHumanGatesWatcher();
+  startWaitFigures(); // #1137: count what the judge did
   reconcileHumanGates();
+  // #1135 « T'attend » — judge turn ends (off by default) and end a wait when its human writes.
+  startWaitJudgeHost();
   // #257 — the fleet Pause overview push (rides the same bus-dir watch) + a boot publish: a pause may have landed while the app was down.
   startPauseUiWatcher();
   reconcilePauseUi();
@@ -494,6 +503,9 @@ export function stopHostServices(): void {
   stopPromptQueueFlusher();
   stopInboxWatcher();
   stopHumanGatesWatcher();
+  stopHumanWaitSources();
+  stopWaitJudgeHost();
+  stopWaitFigures();
   stopPauseUiWatcher();
   stopSessionWatchdog();
   stopResourceMonitor();

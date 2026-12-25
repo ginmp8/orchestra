@@ -2,6 +2,7 @@
 // The host (never the CLI) resolves the caller ({id,key} vs the session-key registry, ADR 0008) and the target (id / branch / handle), checks the method is a
 // CLI_REGISTRY entry, validates the args against the entry, calls the existing handler table (`apiHandlers`), and journals every WRITE (c-journal).
 // Authority: any caller acts as the human — the two later refusals (self-approval, secret in argv) are added by their tickets at the `// REFUSALS` seam.
+import { asAgentCall } from './call-author.ts';
 import { registryEntryForMethod, type CliArg, type CliRegistryEntry } from '../shared/cli-registry.ts';
 import { thrownIsRefusal } from '../shared/feature-report.ts';
 import { resolveWorkspaceRef, type WorkspaceRefCandidate } from '../shared/workspace-ref.ts';
@@ -169,7 +170,7 @@ export async function callRouteReply(msg: Record<string, unknown>, deps: CallRou
   const handler = deps.handlerFor(method);
   if (typeof handler !== 'function') return finish({ ok: false, error: `the host has no handler for ${method}` }, target);
   try {
-    const result = await handler(...built.args);
+    const result = await (caller ? asAgentCall(() => handler(...built.args)) : handler(...built.args));
     // A handler that REPORTS a failure instead of throwing (the inbox actions: `{ok:false, reason}`, `{released, remaining, error}`) is a refusal — exit non-zero, a `refused` journal line.
     const failure = reportedFailure(result);
     if (failure) return finish({ ok: false, error: failure }, target);

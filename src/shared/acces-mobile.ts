@@ -4,6 +4,7 @@
 import { resolveWorkspaceAccountId, type Account } from './accounts.ts';
 import type { RepoEntry, Workspace, WorkspaceStatus } from './types.ts';
 import { summarizeReply } from './reply-segments.ts';
+import type { HumanWait } from './human-waits.ts';
 
 export interface AccesMobileSettings {
   /** Off by default: nothing listens for the phone unless the human turned it on. */
@@ -180,9 +181,32 @@ export interface MobileWorkspaceRow {
 
 export type PreviewOf = (ws: Workspace) => MobileWorkspaceRow['preview'] | undefined;
 
+/** One line of « T'attend » (#1141): the computer's wait, plus the title the phone shows for its workspace. */
+export interface PhoneWait {
+  id: string;
+  workspaceId: string;
+  name: string;
+  line: string;
+  /** false ⇒ « pas sûr » in place of the age. */
+  sure: boolean;
+  openedAt: number;
+}
+
+/** The computer's open waits as the phone lists them: the SAME order (never re-sorted), a wait of a workspace the phone does not
+ *  list dropped (nothing to open). */
+export function projectPhoneWaits(waits: readonly HumanWait[], rows: readonly MobileWorkspaceRow[]): PhoneWait[] {
+  const names = new Map(rows.map((r) => [r.id, r.displayName]));
+  return waits.flatMap((w) => {
+    const name = names.get(w.workspaceId);
+    return name === undefined ? [] : [{ id: w.id, workspaceId: w.workspaceId, name, line: w.line, sure: w.sure, openedAt: w.openedAt }];
+  });
+}
+
 export interface MobileWorkspaceList {
   ok: true;
   workspaces: MobileWorkspaceRow[];
+  /** « T'attend », oldest first (#1141). */
+  waits: PhoneWait[];
   /** A newer Orchestra is installed on the computer (the running one keeps the old code until relaunched) — the phone says so. */
   appUpdate?: { version: string | null };
   /** The running app: after a phone relaunch, a changed `startedAt` is what proves a NEW app answers. */
