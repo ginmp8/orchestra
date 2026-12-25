@@ -59,19 +59,19 @@ const green = (name: string): CheckInfo => ({ name, status: 'green' });
 const pend = (name: string): CheckInfo => ({ name, status: 'pending' });
 
 // ── re-run, flaky ───────────────────────────────────────────────────────────────────────────────────────────────
-test('red → ONE automatic re-run of the red jobs only, no message to the author yet', async () => {
+test('red → ONE automatic re-run of the red jobs only, and the author is told in the same pass (#1151)', async () => {
   const w = world();
   w.script[1] = [red('unit'), green('lint')];
   const r = await w.pass();
   assert.deepEqual(w.reruns, [{ n: 1, names: ['unit'] }]);
   assert.deepEqual(r.reran, ['A']);
-  assert.equal(w.wakes.length, 0);
+  assert.equal(w.wakes.length, 1);
   await w.pass(); // CI has not restarted yet (same job id): nothing new
   assert.equal(w.reruns.length, 1, 'MUST-FAIL guard: the re-run happens once per head');
-  assert.equal(w.wakes.length, 0, 'a stale red (same job id) is not "red again"');
+  assert.equal(w.wakes.length, 1, 'a stale red (same job id) sends nothing more');
 });
 
-test('the re-run goes green → listed flaky, the author is never told, the ticket stays open', async () => {
+test('the re-run goes green → listed flaky, the author is told to ignore it, the ticket stays open', async () => {
   const w = world();
   w.script[1] = [red('unit'), green('lint')];
   await w.pass();
@@ -79,7 +79,8 @@ test('the re-run goes green → listed flaky, the author is never told, the tick
   const r = await w.pass();
   assert.deepEqual(w.state.tickets.A.ci?.flaky, ['unit']);
   assert.deepEqual(r.flaky, ['A:unit']);
-  assert.equal(w.wakes.length, 0);
+  assert.equal(w.wakes.length, 2);
+  assert.match(w.wakes[1].text, /unit ended green — that red was flaky, ignore it/);
   assert.equal(w.state.tickets.A.status, 'started');
 });
 
@@ -105,13 +106,13 @@ test('pending checks are waited for: no re-run, no message', async () => {
 });
 
 // ── the author ──────────────────────────────────────────────────────────────────────────────────────────────────
-test('red again after the re-run → the author gets the check NAME and the LOG extract, once per head', async () => {
+test('the first red sends the check NAME and the LOG extract with its re-run; red again with the same failure sends nothing', async () => {
   const w = world();
   w.script[1] = [red('unit', { logExtract: 'AssertionError: expected 3 got 4 at orders.test.ts:12' })];
-  await w.pass();
+  assert.deepEqual((await w.pass()).told, ['A']);
   w.script[1] = [red('unit', { jobId: 'unit-2', logExtract: 'AssertionError: expected 3 got 4 at orders.test.ts:12' })];
   const r = await w.pass();
-  assert.deepEqual(r.told, ['A']);
+  assert.deepEqual(r.told, []);
   assert.equal(w.wakes.length, 1);
   assert.equal(w.wakes[0].ws, 'ws-A');
   assert.match(w.wakes[0].text, /Check: unit/);
@@ -123,15 +124,15 @@ test('red again after the re-run → the author gets the check NAME and the LOG 
   assert.equal(w.state.tickets.A.status, 'started');
 });
 
-test('an author that cannot be woken is retried next pass (nothing recorded)', async () => {
+test('an author that cannot be woken at the first red is told once the re-run has ended (nothing recorded)', async () => {
   const w = world();
   w.script[1] = [red('unit')];
-  await w.pass();
-  w.script[1] = [red('unit', { jobId: 'unit-2' })];
   const ctx = w.ctx();
   ctx.deps.fleet.wake = async () => { throw new Error('gone'); };
   await stepCi(ctx);
+  assert.equal(w.state.tickets.A.ci?.notice, null);
   assert.equal(w.state.tickets.A.ci?.told, null);
+  w.script[1] = [red('unit', { jobId: 'unit-2' })];
   await w.pass();
   assert.equal(w.wakes.length, 1);
 });
@@ -187,7 +188,7 @@ test('the fix turns it green → no park, the record keeps nothing to wait on', 
 // ── the environment pause ───────────────────────────────────────────────────────────────────────────────────────
 const two = (options?: CiOptions): ReturnType<typeof world> => world({ options, tickets: [{ id: 'A', pr: 1, head: sha('a') }, { id: 'B', pr: 2, head: sha('b') }, { id: 'C', pr: 3, head: sha('c') }] });
 
-test('the same check red on two pull requests → the run pauses: no message, no re-run, the reason names check + PRs', async () => {
+test('the same check red on two pull requests → the run pauses: each author had it with the re-run, the pause sends nothing, no further re-run, the reason names check + PRs', async () => {
   const w = two();
   w.script[1] = [red('build'), green('lint')];
   w.script[2] = [red('build')];
@@ -201,11 +202,11 @@ test('the same check red on two pull requests → the run pauses: no message, no
   assert.equal(p?.check, 'build');
   assert.deepEqual(p?.prs, [1, 2]);
   assert.match(p?.reason ?? '', /build/);
-  assert.equal(w.wakes.length, 0, 'no message to an author');
+  assert.deepEqual(w.wakes.map((x) => x.ws), ['ws-A', 'ws-B'], 'each told with its re-run; the pause adds nothing');
   assert.equal(w.reruns.length, 2, 'only the two re-runs made before the pause');
   const again = await w.pass(); // a paused run does nothing
   assert.equal(again.paused, true);
-  assert.equal(w.reruns.length + w.wakes.length, 2);
+  assert.equal(w.reruns.length + w.wakes.length, 4);
 });
 
 test('MUST-FAIL: one pull request red on a check is NOT the environment (the run goes through the re-run path)', async () => {
@@ -217,6 +218,19 @@ test('MUST-FAIL: one pull request red on a check is NOT the environment (the run
   assert.equal(r.paused, false);
   assert.equal(pausedOf(w.state), null);
   assert.deepEqual(w.reruns.map((x) => x.n).sort(), [1, 3]);
+});
+
+test('#1151: a check already red and told on one pull request does not delay the message for another\'s first red', async () => {
+  const w = two();
+  w.script[1] = [red('test')];
+  await w.pass(); // A: re-run + message
+  w.script[1] = [red('test', { jobId: 'test-2' })];
+  await w.pass(); // A: confirmed, waiting for its fix
+  w.script[2] = [red('test', { jobId: 'B1' })];
+  const r = await w.pass();
+  assert.deepEqual(r.reran, ['B']);
+  assert.deepEqual(r.told, ['B'], 'told in the pass of its re-run');
+  assert.deepEqual(w.wakes.map((x) => x.ws), ['ws-A', 'ws-B']);
 });
 
 test('two DIFFERENT checks red on different pull requests are not the environment', async () => {
@@ -240,10 +254,11 @@ test('resume: the paused PRs are re-run once (the human fixed the environment), 
   await w.pass();
   assert.equal(w.state.tickets.A.ci?.flaky.length, 0);
   assert.equal(w.state.tickets.B.ci?.flaky.length, 0);
-  assert.equal(w.wakes.length, 0);
+  assert.equal(w.wakes.length, 4, 'the two sent with the re-runs, then « the environment, ignore it » to each');
+  assert.ok(w.wakes.slice(2).every((x) => /was the environment/.test(x.text)));
 });
 
-test('a resumed run whose environment is STILL red pauses AGAIN after the re-run — no author is ever told', async () => {
+test('a resumed run whose environment is STILL red pauses AGAIN after the re-run — nothing more is sent to an author', async () => {
   const w = two();
   w.script[1] = [red('build')];
   w.script[2] = [red('build')];
@@ -256,7 +271,7 @@ test('a resumed run whose environment is STILL red pauses AGAIN after the re-run
   const r = await w.pass();
   assert.equal(r.paused, true);
   assert.equal(pausedOf(w.state)?.check, 'build');
-  assert.equal(w.wakes.length, 0);
+  assert.equal(w.wakes.length, 2, 'only the messages sent with the first re-runs');
 });
 
 test('resume with NO job ids (rerunSettleMs set): the acknowledged red is skipped until the re-run, a stale red inside the settle window is not counted, a fresh one pauses again', async () => {
@@ -270,7 +285,7 @@ test('resume with NO job ids (rerunSettleMs set): the acknowledged red is skippe
   assert.equal((await w.pass()).paused, false, 'inside the settle window the old red is the old run');
   w.clock += 2000;
   assert.equal((await w.pass()).paused, true);
-  assert.equal(w.wakes.length, 0);
+  assert.equal(w.wakes.length, 2, 'only the messages sent with the first re-runs');
 });
 
 // ── pre-review findings (MAJOR 1-3, MINOR 1) ────────────────────────────────────────────────────────────────────
@@ -311,7 +326,7 @@ test('backstop: a noisy log cannot loop the run — told twice for the same chec
   w.push('A', sha('2'));
   w.script[1] = [red('test', { jobId: 'j4', logExtract: 'noise four' })];
   await w.pass();
-  assert.equal(w.wakes.length, 2);
+  assert.equal(w.wakes.length, 3, 'the message sent with the re-run, then CI_TELLS_MAX confirmed ones');
   assert.equal(w.state.tickets.A.status, 'parked');
 });
 
@@ -332,21 +347,22 @@ test('a green in between closes the episode: a later red on another head is told
   assert.equal(w.wakes.length, 2);
 });
 
-test('a re-run that never reached the forge (same red run) is given up after the expiry: the author is told, NOT re-run again', async () => {
+test('a re-run that never reached the forge (same red run) is given up after the expiry: the author already has the red, NOT re-run again', async () => {
   const w = world({ options: { rerunExpireMs: 60_000 } });
   w.script[1] = [red('unit')];
   await w.pass();
   assert.equal(w.reruns.length, 1);
   await w.pass();
-  assert.equal(w.wakes.length, 0, 'before the expiry: still waiting');
+  assert.equal(w.wakes.length, 1, 'told with the re-run');
   w.clock += 61_000;
   await w.pass();
   assert.equal(w.reruns.length, 1, 'bounded: one re-run per ticket');
-  assert.equal(w.wakes.length, 1);
+  assert.equal(w.wakes.length, 1, 'the same red again: nothing more');
+  assert.equal(w.state.tickets.A.ci?.told?.names[0], 'unit');
 });
 
 // ── review r1 @c1fa4c01 (ledger #613 comment 7173156742) ───────────────────────────────────────────────────────
-test('MAJOR 1: A\'s re-run (in flight when B went red) finishes red AFTER the resume → nobody is told, B is re-run, the run pauses again once B is red again', async () => {
+test('MAJOR 1: A\'s re-run (in flight when B went red) finishes red AFTER the resume → nothing more is sent, B is re-run, the run pauses again once B is red again', async () => {
   const w = two();
   w.script[1] = [red('unit', { jobId: 'A1' })];
   await w.pass(); // A re-run
@@ -358,12 +374,12 @@ test('MAJOR 1: A\'s re-run (in flight when B went red) finishes red AFTER the re
   w.state = resumeRun(w.state, T);
   const r = await w.pass();
   assert.equal(r.paused, false);
-  assert.equal(w.wakes.length, 0, 'the environment is not told to an author');
+  assert.deepEqual(w.wakes.map((x) => x.ws), ['ws-A', 'ws-B'], 'each told with its first re-run: the environment adds none');
   assert.deepEqual(w.reruns.map((x) => x.n), [1, 2, 1, 2], 'A and B each get ONE environment re-run after the one before the pause');
   w.script[1] = [red('unit', { jobId: 'A3' })];
   w.script[2] = [red('unit', { jobId: 'B3' })];
   assert.equal((await w.pass()).paused, true);
-  assert.equal(w.wakes.length, 0);
+  assert.equal(w.wakes.length, 2);
 });
 
 test('MAJOR 1: the environment mark is forgotten once the check is green (a later red on that check is a normal red)', async () => {
@@ -381,7 +397,9 @@ test('MAJOR 1: the environment mark is forgotten once the check is green (a late
   w.script[1] = [red('unit', { jobId: 'n1' })];
   await w.pass();
   assert.equal(w.reruns.length, 4, 'no further re-run: the ticket spent its own before the pause');
-  assert.equal(w.wakes.length, 1, 'told at once: it is no longer the environment');
+  assert.equal(w.wakes.length, 5, 'two with the re-runs, two « ignore it », then the new red');
+  assert.equal(w.wakes[4].ws, 'ws-A');
+  assert.match(w.wakes[4].text, /^CI is red/, 'told at once: it is no longer the environment');
 });
 
 test('MAJOR A: a ticket that spent its re-run BEFORE the pause is not stuck after the resume — environment re-run, then green (4 passes)', async () => {
@@ -400,7 +418,8 @@ test('MAJOR A: a ticket that spent its re-run BEFORE the pause is not stuck afte
   w.script[1] = [green('unit')]; // the environment was fixed
   w.script[2] = [green('unit')];
   for (let i = 0; i < 4; i++) { w.clock += 20 * 60_000; await w.pass(); }
-  assert.equal(w.wakes.length, 0);
+  assert.deepEqual(w.wakes.map((x) => x.ws), ['ws-A', 'ws-B', 'ws-A', 'ws-B'], 'each: its first red, then « the environment, ignore it »');
+  assert.ok(w.wakes.slice(2).every((x) => /was the environment, not your change/.test(x.text)));
   assert.equal(w.state.tickets.A.ci?.env.length, 0);
   assert.equal(w.state.tickets.A.ci?.flaky.length, 0, 'an environment re-run is not flaky');
 });
@@ -420,8 +439,8 @@ test('MAJOR A: the environment re-run is spent once — if A stays red alone (no
   w.script[1] = [red('unit', { jobId: 'A3', logExtract: 'FAIL real bug' })];
   w.script[2] = [green('unit')];
   for (let i = 0; i < 4; i++) { w.clock += 20 * 60_000; await w.pass(); }
-  assert.equal(w.wakes.length, 1);
-  assert.equal(w.wakes[0].ws, 'ws-A');
+  assert.equal(w.wakes.length, 4, 'two with the re-runs, B « ignore it », A the DIFFERENT failure');
+  assert.deepEqual(w.wakes.filter((x) => /FAIL real bug/.test(x.text)).map((x) => x.ws), ['ws-A']);
   assert.equal(w.reruns.length, 4, 'no further re-run');
 });
 
@@ -437,7 +456,8 @@ test('an environment re-run stands in for the ticket\'s own: red alone after it,
   w.script[2] = [green('unit')];
   await w.pass();
   assert.equal(w.reruns.length, 2);
-  assert.equal(w.wakes.length, 1);
+  assert.equal(w.wakes.length, 4, 'two with the re-runs, A the different failure, B « ignore it »');
+  assert.deepEqual(w.wakes.filter((x) => /FAIL real\b/.test(x.text)).map((x) => x.ws), ['ws-A']);
 });
 
 test('m6: B depends on A; A pushed its fix and is still pending (or green but unmerged): B\'s old red is not its own — no re-run spent, nobody told', async () => {
@@ -447,7 +467,7 @@ test('m6: B depends on A; A pushed its fix and is still pending (or green but un
     w.script[2] = [red('unit')];
     await w.pass();
     assert.equal(w.reruns.filter((x) => x.n === 2).length, upstream[0].status === 'green' ? 1 : 0, 'pending upstream: held; green upstream: B red is its own again');
-    assert.equal(w.wakes.length, 0);
+    assert.equal(w.wakes.length, upstream[0].status === 'green' ? 1 : 0);
   }
 });
 
@@ -467,6 +487,7 @@ test('MAJOR 2: a stack A→B→C with the same red on all three is A\'s fault �
   const r = await w.pass();
   assert.equal(r.paused, false);
   assert.deepEqual(w.reruns.map((x) => x.n), [1]);
+  assert.deepEqual(w.wakes.map((x) => x.ws), ['ws-A'], '#1151: the carried reds of B and C do not make A\'s own red « shared »: A is told with its re-run');
   w.script[1] = [red('unit', { jobId: 'u2' })];
   await w.pass();
   assert.deepEqual(w.wakes.map((x) => x.ws), ['ws-A']);
@@ -502,7 +523,7 @@ test('m3: one re-run per TICKET in total — a second episode on a later head is
   w.script[1] = [red('b')];
   await w.pass();
   assert.equal(w.reruns.length, 1);
-  assert.equal(w.wakes.length, 1);
+  assert.equal(w.wakes.length, 3, 'told with the re-run, « ignore it », then the later red');
 });
 
 test('m5: the same log tail on ANOTHER check is not "the same failure"', async () => {
@@ -733,17 +754,17 @@ test('#655 flaky: the check was never re-run → nothing listed at merge', () =>
   assert.equal(flakyAtMerge(w.state, 'A', T), w.state);
 });
 
-test('#655 no job id from the forge: the red is STILL re-run once; the old run showing within the settle window is not judged; the author is told only after it', async () => {
+test('#655 no job id from the forge: the red is STILL re-run once; the old run showing within the settle window is not judged', async () => {
   const w = world();
   w.script[1] = [red('unit', { jobId: undefined })];
   await w.pass();
   assert.deepEqual(w.reruns, [{ n: 1, names: ['unit'] }]);
   await w.pass();
-  assert.equal(w.wakes.length, 0, 'inside the settle window the red is the old run');
+  assert.equal(w.wakes.length, 1, 'told with the re-run');
   w.clock += 61_000;
   await w.pass();
-  assert.equal(w.wakes.length, 1);
-  assert.match(w.wakes[0].text, /after one automatic re-run/);
+  assert.equal(w.wakes.length, 1, 'the same failure after the window: nothing more');
+  assert.match(w.wakes[0].text, /re-run of the red jobs is going/);
   assert.equal(w.reruns.length, 1);
 });
 
@@ -767,13 +788,13 @@ async function paused() {
 }
 const watch = (w: ReturnType<typeof world>) => stepPauseWatch(w.ctx());
 
-test('#655 the environment pause is automatic: the record carries the backoff, no author told', async () => {
+test('#655 the environment pause is automatic: the record carries the backoff, the pause tells no author', async () => {
   const w = await paused();
   const p = pausedOf(w.state);
   assert.ok(p?.auto);
   assert.equal(p?.auto?.tries, 0);
   assert.equal(Date.parse(p!.auto!.nextAt) - w.clock, 2 * 60_000);
-  assert.equal(w.wakes.length, 0);
+  assert.equal(w.wakes.length, 2, 'only the messages sent with the re-runs before the pause');
 });
 
 test('#655 the paused run re-runs the red checks with backoff 2, 5, 10, 20, 20 min — never earlier, never an order to an author', async () => {
@@ -797,7 +818,7 @@ test('#655 the paused run re-runs the red checks with backoff 2, 5, 10, 20, 20 m
   }
   assert.ok(pausedOf(w.state), 'still paused: the run is alive');
   assert.equal(pausedOf(w.state)?.auto?.tries, waits.length);
-  assert.equal(w.wakes.length, 0);
+  assert.equal(w.wakes.length, 2, 'only the messages sent with the re-runs before the pause');
 });
 
 test('#655 a re-run still going (a pending check) is waited for, not re-run again', async () => {
@@ -822,11 +843,13 @@ test('#655 the first green re-run lifts the pause BY ITSELF and the wait is reco
   assert.equal(w.state.waited?.[0].check, 'build');
   assert.deepEqual(w.state.waited?.[0].prs, [1, 2]);
   parseState(JSON.parse(JSON.stringify(w.state))); // the record round-trips the state file
-  // B is still red on the SAME run the pause blamed: acknowledged, not a second pause, not told — it gets its one environment re-run
+  // B is still red on the SAME run the pause blamed: acknowledged, not a second pause, not told again — it gets its one environment re-run
   const before = w.reruns.length;
   const s = await w.pass();
   assert.equal(s.paused, false);
-  assert.equal(w.wakes.length, 0);
+  assert.equal(w.wakes.length, 3, 'the two sent with the re-runs, then A « the environment, ignore it »');
+  assert.equal(w.wakes[2].ws, 'ws-A');
+  assert.match(w.wakes[2].text, /was the environment/);
   assert.deepEqual(w.reruns.slice(before).map((x) => x.n), [2]);
 });
 
@@ -899,7 +922,7 @@ test('EARLY2 the rules are unchanged: a red that is flaky-listed, environment-ma
     w.script[1] = [green('unit'), green('lint')]; await w.pass();
     assert.deepEqual(w.state.tickets.A.ci?.flaky, ['unit']);
     w.script[1] = [red('unit', { jobId: 'unit-9' }), pend('e2e')]; await w.pass();
-    assert.equal(w.wakes.length, 0, 'flaky-listed: not told early');
+    assert.equal(w.wakes.length, 2, 'flaky-listed: nothing beyond the first red and its « ignore it »');
   }
   { // environment: the same check red on two PRs
     const w = two();
@@ -916,7 +939,7 @@ test('EARLY2 the rules are unchanged: a red that is flaky-listed, environment-ma
     assert.deepEqual(w.state.tickets.A.ci?.env.map((e) => e.name), ['build'], 'the pause marked it');
     w.script[1] = [red('build', { jobId: 'build-1+' }), pend('e2e')]; w.script[2] = [green('build')]; w.script[3] = [green('build')];
     await w.pass();
-    assert.equal(w.wakes.length, 0, 'an environment-marked red is not told early');
+    assert.equal(w.wakes.filter((x) => /^CI is red/.test(x.text)).length, 2, 'only the messages of the first re-runs: an environment-marked red is not told early');
   }
   { // carried: B's red comes from A, which is not merged and not green
     const w = world({ tickets: [{ id: 'A', pr: 1, head: sha('a') }, { id: 'B', pr: 2, head: sha('b'), deps: ['A'] }] });
@@ -929,7 +952,7 @@ test('EARLY2 the rules are unchanged: a red that is flaky-listed, environment-ma
     w.script[1] = [red('unit')]; await w.pass();
     assert.equal(w.reruns.length, 1);
     w.script[1] = [red('unit'), pend('e2e')]; await w.pass(); // still the OLD job id
-    assert.equal(w.wakes.length, 0, 'the old run\'s red is not a verdict');
+    assert.equal(w.wakes.length, 1, 'only the message sent with the re-run: the old run\'s red adds none');
   }
   { // nobody to tell
     const w = world({ tickets: [{ id: 'A', pr: 1, head: sha('a'), implementer: null }] });

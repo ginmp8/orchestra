@@ -516,6 +516,7 @@ export class DummyWorld {
       return;
     }
     if (/^Corrections for /.test(text)) { this.ev('corrections-batch', a.ticket, { ws, text }); if ((a.steps[a.idx]?.do === 'fix' || a.steps[a.idx]?.do === 'fixnc') && a.steps[a.idx].onOrder) { a.fixOrders = (a.fixOrders ?? 0) + 1; this.kick(a, a.steps[a.idx].turnMs ?? 1_000); } return; } // #606: ONE batch to the author (the dummy author's script says what it does next)
+    if (/^CI re-run on your pull request/.test(text)) { this.ev('ci-cleared', a.ticket, { ws, text }); return; } // #1151: the red sent with its re-run ended green
     if (/^CI is red on your pull request/.test(text)) { this.ev('ci-told', a.ticket, { ws, text }); return; } // #607: the author is told which check is red (the dummy author does not react: its script says what it does next)
     if (/^NOMINATE /.test(text)) { // #724: the loop's order to nominate now — the agent acts on it only when its script has a `nominate` step left
       this.ev('nominate-order', a.ticket, { ws, text: text.split('\n')[0] });

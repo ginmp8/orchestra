@@ -268,3 +268,11 @@ test('a crashed loop, which writes only the release line, stops the clock', (t) 
   const x = walk(t, [...candidate, line(20, 'end', { ticket: undefined, phase: 'release', step: 'finish', exit: 1 })]);
   assert.deepEqual([x.minutes.review, x.minutes.unknown], [10, 980]);
 });
+
+test('a red sent with its re-run is corrections only once the re-run confirms it (#1151)', (t) => {
+  const told = [...candidate, line(12, 'ci-rerun', { reason: 'red-first-time', pr: 1, checks: ['a', 'b'] }), line(12, 'order', { order: 'ci', reason: 'ci-red-rerunning', checks: ['a', 'b'] })];
+  const green = walk(t, [...told, line(20, 'flaky', { checks: ['a', 'b'] }), line(20, 'order', { order: 'ci-flaky', reason: 'ci-red-cleared', checks: ['a', 'b'] }), line(30, 'record', { head: 'h1', verdict: 'approve' }), merged(31)]);
+  assert.deepEqual([green.minutes.corrections, green.minutes['waiting-ci'], green.minutes.review, green.losses.ciRerunsRed], [0, 8, 12, 0]);
+  const red = walk(t, [...told, line(20, 'order', { order: 'ci-flaky', reason: 'ci-red-cleared', checks: ['a'] }), line(20, 'flaky', { checks: ['a'] }), line(20, 'skip', { reason: 'ci-red-already-told', head: 'h1', checks: ['b'] }), line(50, 'head', { head: 'h2' }), merged(51, 'h2')]);
+  assert.deepEqual([red.minutes['waiting-ci'], red.minutes.corrections, red.losses.ciRerunsRed, red.losses.ciRerunsRedMin], [8, 30, 1, 8]);
+});

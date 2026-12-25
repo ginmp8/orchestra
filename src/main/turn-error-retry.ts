@@ -14,8 +14,9 @@ export interface TurnErrorWiring {
   coordinatorOf: (wsId: string) => { id: string; runId: string } | null;
   accountOf: TurnErrorDeps['accountOf'];
   notify: TurnErrorDeps['notify'];
+  stopped: NonNullable<TurnErrorDeps['stopped']>;
 }
-const wiring: TurnErrorWiring = { resend: async () => { throw new Error('turn-error-retry: no resender wired'); }, coordinatorOf: () => null, accountOf: () => 'default', notify: () => {} };
+const wiring: TurnErrorWiring = { resend: async () => { throw new Error('turn-error-retry: no resender wired'); }, coordinatorOf: () => null, accountOf: () => 'default', notify: () => {}, stopped: () => {} };
 /** Wire the store/platform-backed collaborators (index.ts) and the resend (agent-sdk). Partial: unspecified ones keep their value. */
 export function configureTurnErrorRetry(w: Partial<TurnErrorWiring>): void { Object.assign(wiring, w); }
 
@@ -25,6 +26,7 @@ const host = createTurnErrorHost({
   clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
   resend: (id, text) => wiring.resend(id, text),
   accountOf: (id) => wiring.accountOf(id),
+  stopped: (id) => wiring.stopped(id),
   notify: (title, body) => { log.warn(`turn-error-retry: ${title}: ${body}`); wiring.notify(title, body); },
   escalate: (wsId, body) => {
     const co = wiring.coordinatorOf(wsId);

@@ -3,9 +3,8 @@
 // A `decision_gates` row (bus.ts, #119) with `recipient='human'` is a fleet
 // question routed to the app's USER. `orchestra gate open --to human "<q>"`
 // writes it; this module reads every OPEN human gate the fleet has, projects it
-// into a `HumanGateView` the renderer renders (surface A: an inline row in the
-// asking workspace; surface B: an aggregated "Asks" sidebar section), and
-// resolves one from the UI.
+// into a `HumanGateView` (the inline answer row in the asking workspace; its
+// sidebar row is a « T'attend » row, human-wait-sources.ts), and resolves one.
 //
 // ── WHY THIS MIRRORS inbox-tray.ts BUT KEYS ON THE DB, NOT A FILE ────────────
 // The inbox tray's source of truth is `~/.orchestra/inbox/<id>.txt`; a human
@@ -32,6 +31,7 @@ import type { ResilientWatcher } from '../shared/resilient-watch';
 import { platform } from './platform';
 import { store } from './store';
 import { isGateRunClosed } from './bus-run-close.ts';
+import { syncHumanWaits } from './human-wait-sources.ts';
 import {
   getBus,
   busPath,
@@ -83,15 +83,20 @@ function projectGate(db: BusDb, row: {
  *  bus is down (D1: `getBus()` may be null at any moment) — the coexistence-safe
  *  direction, matching every other bus read. */
 export function readHumanGates(): HumanGateView[] {
+  return readHumanGatesOrNull() ?? [];
+}
+
+/** The same read, null when the bus cannot be read: « no gate » and « unknown » differ for whoever closes rows on it (#1136). */
+export function readHumanGatesOrNull(): HumanGateView[] | null {
   const db = getBus();
-  if (!db) return [];
+  if (!db) return null;
   try {
     return openGatesForRecipientAllRuns(db, HUMAN_GATE_RECIPIENT)
       .map((g) => projectGate(db, g))
       .sort(byOpenedAtAsc);
   } catch (e) {
     log.warn('human-gates: read failed', e);
-    return [];
+    return null;
   }
 }
 
@@ -111,52 +116,20 @@ function snapshotKey(gates: HumanGateView[]): string {
   );
 }
 
-/** Recompute the fleet human-gate snapshot and broadcast it IF it changed. Also
- *  mirrors a per-workspace open-gate count onto each Workspace record (#88
- *  pattern), so the sidebar's surface B can badge a workspace whose pane has
- *  never been opened (its renderer has no per-pane cache). */
+/** Recompute the fleet human-gate snapshot and broadcast it IF it changed. */
 export function broadcastHumanGates(): void {
   const gates = readHumanGates();
   const key = snapshotKey(gates);
   if (key === lastBroadcast) return;
   lastBroadcast = key;
   platform.broadcast('human-gates:update', { gates } satisfies HumanGatesSnapshot);
-  void syncWorkspaceGateCounts(gates);
+  syncHumanWaits(); // #1136: a gate's « T'attend » row opens and leaves with the gate
 }
 
 /** Force the next broadcast even if the set is unchanged (used right after a
  *  resolve, and by tests). */
 export function invalidateHumanGatesBroadcast(): void {
   lastBroadcast = '\u0000never';
-}
-
-/** Bring every workspace's open-human-gate count in line with the snapshot.
- *  Only workspaces whose count MOVES are re-persisted (a full store flush per
- *  bus write would be far too costly — the watcher fires on every insert). The
- *  count is stored ABSENT rather than 0 for the common no-gate case. */
-export async function syncWorkspaceGateCounts(gates: HumanGateView[]): Promise<void> {
-  const counts = new Map<string, number>();
-  for (const g of gates) {
-    if (g.askedByWorkspaceId) {
-      counts.set(g.askedByWorkspaceId, (counts.get(g.askedByWorkspaceId) ?? 0) + 1);
-    }
-  }
-  for (const ws of store.workspaces) {
-    if (ws.archived) continue;
-    const next = counts.get(ws.id) ?? 0;
-    if ((ws.openHumanGateCount ?? 0) === next) continue;
-    const updated = { ...ws, openHumanGateCount: next > 0 ? next : undefined };
-    try {
-      await store.upsertWorkspace(updated);
-    } catch (e) {
-      log.warn(`human-gates: could not persist gate count for ${ws.id}`, e);
-      continue;
-    }
-    // Assigned explicitly (incl. to undefined): the renderer MERGES
-    // workspace:update, and a merge cannot unset an absent key, so a dropped key
-    // would leave a stale badge after the gate resolved.
-    platform.broadcast('workspace:update', updated);
-  }
 }
 
 // ── Resolve from the UI ──────────────────────────────────────────────────────
