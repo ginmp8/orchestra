@@ -658,6 +658,9 @@ input:focus, textarea:focus, select:focus {
 .linear-key-actions .spacer { flex: 1; }
 
 .sound-settings { max-height: min(80vh, 720px); display: flex; flex-direction: column; }
+/* Bot Slack has more fields than the box is tall: it scrolls as a whole (#1139). */
+.slack-bot-settings { overflow-y: auto; }
+.slack-bot-settings > * { flex-shrink: 0; }
 .sound-list {
   display: flex;
   flex-direction: column;

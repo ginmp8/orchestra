@@ -32,10 +32,16 @@ import { sessionKeys } from './session-identity-host';
 import { readLastDemandeIn, recordLastDemandeIn } from './slack-last-demande';
 import { createSlackEcouteViews, type SlackEcouteViews } from './slack-ecoute-views';
 import { createSlackQuestionBridge, type SlackQuestionBridge } from './slack-question';
+import { createWaitSender, type WaitSender } from './wait-send';
+import { focusSettling, onSeenChange } from './hostd-focus';
+import { getActiveWorkspaceId } from './hibernation-activity';
 import { createSlackWaits, type SlackWaits } from './slack-wait';
+import type { SentWait } from '../shared/slack-held';
 import { listHumanWaits, onHumanWaitsChange, settleHumanWait } from './human-waits';
 import { emptySession, foldEvents } from '../shared/agent-events';
-import { isBareApproval, SLACK_WAIT_TAIL } from '../shared/slack-wait';
+import { isBareApproval, shouldPostWait, SLACK_WAIT_TAIL } from '../shared/slack-wait';
+import { askWaitId, gateWaitId } from '../shared/human-waits-projection';
+import { readHumanGatesOrNull, resolveHumanGate } from './human-gates';
 import { getSlackTokens, setSlackToken, slackTokensSet, type SlackTokenKind } from './secrets';
 import { slackTokenVerdict } from '../shared/host-sidecars';
 import { dispatchSpawnRequest, unarchiveWorkspace } from './workspaces';
@@ -147,8 +153,56 @@ function getQuestions(): SlackQuestionBridge {
     answerPermission: sdkAnswerPermission,
     now: Date.now,
     log: (l) => log.info(l),
+    // #1139: a listening agent's question waits for the send rule; a fil lié asks at once.
+    hold: {
+      asksOwner: (id) => getRoutes().asksOwner(id),
+      hasThread: (id, requestId) => getRoutes().hasOwnerThread(id, requestId),
+      // « Rien à faire » on its row: nothing is left to tell.
+      stillParked: (id, requestId) => !dismissedAsks.has(askWaitId({ workspaceId: id, requestId })) && (sdkLiveAnswerables(id) ?? []).some((e) => e.requestId === requestId),
+      changed: () => getWaitSender().poke(),
+      openedAt: (id, requestId) => listHumanWaits().find((w) => w.id === askWaitId({ workspaceId: id, requestId }))?.openedAt,
+      gaveUp: (requestId) => waitSender?.forget(requestId),
+      now: () => Date.now(),
+    },
   });
   return questions;
+}
+
+/** Test seam: a rig looks more often than every 10 s. */
+let waitTiming: { tickMs?: number; startupGraceMs?: number } = {};
+export function setWaitSendTimingForTest(timing: { tickMs?: number; startupGraceMs?: number }): void {
+  waitTiming = timing;
+}
+/** #1139: the questions and permissions whose « T'attend » row the human cleared before they were sent. */
+const dismissedAsks = new Set<string>();
+
+/** #1139: the ONE sender of what waits for the owner: not while seen, after the delay, outside quiet hours, oldest first. */
+let waitSender: WaitSender | null = null;
+let unfollowSeen: (() => void) | null = null;
+function getWaitSender(): WaitSender {
+  if (waitSender) return waitSender;
+  const sender = createWaitSender({
+    // The daemon's one « seen » notion (#842): the attached client has the window focused ON this workspace.
+    isSeen: (id) => platform.isFocused() && getActiveWorkspaceId() === id,
+    unsure: focusSettling,
+    follow: () => listHumanWaits().map((w) => w.workspaceId),
+    settings,
+    now: () => Date.now(),
+    log: (l) => log.warn(l),
+    ...waitTiming,
+  });
+  waitSender = sender;
+  sender.addSource(() => getQuestions().heldPosts());
+  sender.addSource(() => getWaits().pending());
+  unfollowSeen = onSeenChange(() => sender.poke());
+  return sender;
+}
+
+function stopWaitSender(): void {
+  unfollowSeen?.();
+  unfollowSeen = null;
+  waitSender?.stop();
+  waitSender = null;
 }
 
 function settings(): SlackBotSettings {
@@ -171,7 +225,17 @@ let unwatchWaits: (() => void) | null = null;
 function getWaits(): SlackWaits {
   waits ??= createSlackWaits({
     waits: listHumanWaits,
-    answered: (id) => void settleHumanWait(id, 'answered'),
+    answered: (id, text) => {
+      // A gate is ruled on where it was opened (the same call as its row's answer); its row then leaves by itself.
+      const gate = readHumanGatesOrNull()?.find((g) => gateWaitId({ gateId: g.id }) === id);
+      if (gate) resolveHumanGate(gate.id, text);
+      else void settleHumanWait(id, 'answered');
+    },
+    mayPost: (id) => getWaitSender().allows(id),
+    owed: (again) => {
+      for (const id of again ?? []) waitSender?.forget(id);
+      waitSender?.poke();
+    },
     answeredInSlack: (id) => getQuestions().answeredHere(id),
     reused: (key) => getQuestions().supersede(key),
     settings,
@@ -179,6 +243,7 @@ function getWaits(): SlackWaits {
       const ws = store.getWorkspace(id);
       return ws ? { name: spaceLabel(ws), repo: store.repos.find((r) => r.path === ws.repoPath), startedFromSlack: ws.slackFilLie === true } : undefined;
     },
+    gateQuestion: (waitId) => readHumanGatesOrNull()?.find((g) => gateWaitId({ gateId: g.id }) === waitId)?.question,
     lastMessage: lastMessageOf,
     mobileBase,
     postRoot: (text) => getRoutes().postOwnerRoot(text),
@@ -193,7 +258,33 @@ function getWaits(): SlackWaits {
 
 /** #1138: after anything that decides which waits are posted or marked. */
 export function sweepSlackWaits(): void {
-  if (slackBotView().health.state === 'connected') getWaits().sweep();
+  if (slackBotView().health.state === 'connected') {
+    getWaits().sweep();
+    getQuestions().sweep();
+  } else waitSender?.poke(); // a wait that opens in front of the human is noted as seen even while Slack is down
+}
+
+/** #1139/#1140: every wait told to the owner and still open: the wait threads, then the questions asked in a thread (#1081, a fil lié). */
+export const sentSlackWaits = (): SentWait[] => {
+  const parked = (wsId: string, requestId: string): boolean => (sdkLiveAnswerables(wsId) ?? []).some((e) => e.requestId === requestId);
+  const questionWaits = getQuestions().sent(parked).map((q) => {
+    const ws = store.getWorkspace(q.wsId);
+    return { key: q.key, workspaceId: q.wsId, waitId: q.requestId, name: ws ? spaceLabel(ws) : q.wsId, line: q.line };
+  });
+  return [...getWaits().sent(), ...questionWaits];
+};
+
+/** A switch of the direct messages changed: what it held back is offered again, questions and permissions included. */
+export function slackSwitchesChanged(): void {
+  if (slackBotView().health.state === 'connected') replayLiveToSlack();
+  sweepSlackWaits();
+}
+
+/** #1139: may this workspace's questions and permissions be asked in the owner's direct messages? The gate of every wait message. */
+function mayAskOwner(workspaceId: string): boolean {
+  const ws = store.getWorkspace(workspaceId);
+  if (!ws || ws.slackFilLie === true) return false;
+  return shouldPostWait({ wait: { kind: 'permission', sure: true, line: '' }, settings: settings(), repo: store.repos.find((r) => r.path === ws.repoPath), hasFilLie: false });
 }
 
 function mobileBase(): string {
@@ -201,12 +292,15 @@ function mobileBase(): string {
   return am.tailnetHost ? `https://${am.tailnetHost}:${am.servePort}` : '';
 }
 
+/** A thread the bot opened for a wait, question and permission threads included. */
+const isWaitThread = (key: string): boolean => !!resolveFilLie(key)?.wait || !!resolveFilLie(key)?.question;
+
 /** #815: the thread as the Slack process reads it, and the owner id that labels the owner's own messages. */
 const contextDeps: SlackContextDeps = {
   ownerId: () => settings().slackUserId,
   readThread: async (key) => threadMessagesFrom(await askSlackProcess('read-thread', { key })),
   // #1138: a bare approval of a wait thread approves only when it is the demande itself — a refused one must not come back as context.
-  hidden: (key, m) => !!resolveFilLie(key)?.wait && m.user === settings().slackUserId && isBareApproval(m.text ?? ''),
+  hidden: (key, m) => isWaitThread(key) && m.user === settings().slackUserId && isBareApproval(m.text ?? ''),
 };
 
 /** #815: `orchestra slack read` (hooks socket) → this workspace's fil lié thread, through the Slack process. Off / not running ⇒ 'unavailable'. */
@@ -324,8 +418,8 @@ function getRoutes(): SlackRoutes {
     },
     onDemande: (at) => demandeListener?.(at),
     waitReply: (key, text, ts) => getWaits().reply(key, text, ts),
-    // #1140: the waits posted, then the questions asked in a thread (#1081, a fil lié) — all of them sent to the owner.
-    sentWaits: () => [...getWaits().sent(), ...getQuestions().sent((wsId, requestId) => (sdkLiveAnswerables(wsId) ?? []).some((e) => e.requestId === requestId)).map((q) => { const ws = store.getWorkspace(q.wsId); return { key: q.key, workspaceId: q.wsId, waitId: q.requestId, name: ws ? spaceLabel(ws) : q.wsId, line: q.line }; })],
+    mayAskOwner,
+    sentWaits: sentSlackWaits,
     answerFromSlack: (i) => (answerPort ? answerPort(i) : getQuestions().answerFromSlack(i)),
     turnInput: sdkLastTurnInput, // #1075: read while the `turn-end` is broadcast, before the next queued turn starts
     setDmCoverage: (c) => {
@@ -499,9 +593,13 @@ export function startSlackBotHost(): void {
   registerSlackEdit();
   registerSlackEcoute();
   quitting = false;
+  getWaitSender(); // dated at boot: what was already waiting then gets the app time to say what is in front of the human
   configureSlackHeld(path.join(slackDir(), 'held.json')); // #1140: before any end of a wait is noted, process or not
   unwatchWaits ??= onHumanWaitsChange((change) => {
-    if (change.type === 'settled') getWaits().ended(change.wait, change.how); // #1140: connected or not
+    if (change.type === 'settled') {
+      if (change.how === 'dismissed') dismissedAsks.add(change.wait.id);
+      getWaits().ended(change.wait, change.how); // #1140: connected or not
+    }
     sweepSlackWaits();
   });
   void reconcile();
@@ -509,6 +607,7 @@ export function startSlackBotHost(): void {
 
 export function stopSlackBotHost(): void {
   quitting = true;
+  stopWaitSender();
   stopChild();
   untap?.();
   untap = null;
@@ -538,7 +637,8 @@ export async function setSlackBotSettings(patch: Partial<SlackBotSettings>): Pro
   log.info(`settings changed — ${before.enabled ? 'ON' : 'OFF'}→${res.settings.enabled ? 'ON' : 'OFF'}`);
   if (before.slackUserId !== res.settings.slackUserId) stopChild(); // the process reads the owner per event, but a fresh start is the clean cut
   await reconcile();
-  sweepSlackWaits(); // #1138: the messages may just have been switched on
+  waitSender?.poke(); // #1139: a new delay or new quiet hours apply to what is already held
+  slackSwitchesChanged(); // the messages may just have been switched on
   return { ok: true, view: await slackBotSettingsView() };
 }
 
