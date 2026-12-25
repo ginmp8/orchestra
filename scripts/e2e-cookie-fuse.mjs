@@ -325,7 +325,7 @@ function appEnv(b, { port, inspect }) {
   const w = b.w;
   const sway = DESKTOPS[b.desktopKey ?? 'sway'];
   const env = { PATH: `${w['stub-bin']}:/usr/local/bin:/usr/bin:/bin`, HOME: w.home, XDG_RUNTIME_DIR: b.runDir, XDG_CONFIG_HOME: w.config, XDG_CACHE_HOME: w.cache, XDG_DATA_HOME: w.data,
-    XDG_SESSION_TYPE: 'wayland', WAYLAND_DISPLAY: RIG_WAYLAND, SWAYSOCK: process.env.SWAYSOCK, ELECTRON_OZONE_PLATFORM_HINT: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
+    XDG_SESSION_TYPE: 'wayland', WAYLAND_DISPLAY: RIG_WAYLAND, SWAYSOCK: process.env.SWAYSOCK, XDG_SESSION_TYPE: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
     ORCHESTRA_HOME: w.oh, ORCHESTRA_DEBUG_PORT: String(port), ORCHESTRA_SELF_TUNE_CMD: '/bin/true', CLAUDE_CONFIG_DIR: w['claude-config'], LANG: 'C.UTF-8', XDG_CURRENT_DESKTOP: sway.desktop };
   if (b.keyring !== 'basic') { env.ORCHESTRA_KEYRING = 'probe'; env.DBUS_SESSION_BUS_ADDRESS = b.address; }
   else env.DBUS_SESSION_BUS_ADDRESS = `unix:path=${path.join(RIG_DIR, 'no-session-bus')}`; // the contained rig's nonexistent address: the isolated instance forces --password-store=basic

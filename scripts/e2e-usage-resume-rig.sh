@@ -147,7 +147,7 @@ preflight() {
 HOME=$RIG_HOME
 XDG_RUNTIME_DIR=/run/user/1000
 WAYLAND_DISPLAY=$child_display
-ELECTRON_OZONE_PLATFORM_HINT=wayland
+XDG_SESSION_TYPE=wayland
 ORCHESTRA_HOME=$RIG_HOME/.orchestra
 PATH=/usr/bin:/bin
 EOF

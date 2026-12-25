@@ -54,7 +54,7 @@ fs.writeFileSync(path.join(storeDir, 'store.json'), JSON.stringify({ repos: [{ p
 const port = await new Promise((res, rej) => { const s = net.createServer(); s.on('error', rej); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
 const env = {
   PATH: '/usr/local/bin:/usr/bin:/bin', HOME: fakeHome, XDG_RUNTIME_DIR: privateRuntimeDir(), XDG_CONFIG_HOME: path.join(fakeHome, '.config'), XDG_CACHE_HOME: path.join(fakeHome, '.cache'),
-  WAYLAND_DISPLAY: RIG.wayland, SWAYSOCK: process.env.SWAYSOCK ?? '', LANG: 'C.UTF-8', ELECTRON_OZONE_PLATFORM_HINT: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
+  WAYLAND_DISPLAY: RIG.wayland, SWAYSOCK: process.env.SWAYSOCK ?? '', LANG: 'C.UTF-8', XDG_SESSION_TYPE: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
   ORCHESTRA_HOME: home, ORCHESTRA_DEBUG_PORT: String(port), ORCHESTRA_SELF_TUNE_CMD: '/bin/true', CLAUDE_CONFIG_DIR: configDir,
 };
 const electron = path.join(APP_DIR, 'node_modules/electron/dist/electron');

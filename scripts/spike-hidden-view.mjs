@@ -62,7 +62,7 @@ async function runOne(arm, iter) {
   const env = {
     PATH: '/usr/local/bin:/usr/bin:/bin', HOME: fakeHome, XDG_RUNTIME_DIR: SPIKE_XDG, DBUS_SESSION_BUS_ADDRESS: SPIKE_BUS,
     XDG_CONFIG_HOME: path.join(fakeHome, '.config'), XDG_CACHE_HOME: path.join(fakeHome, '.cache'),
-    WAYLAND_DISPLAY: RIG_WAYLAND, SWAYSOCK: process.env.SWAYSOCK, ELECTRON_OZONE_PLATFORM_HINT: 'wayland',
+    WAYLAND_DISPLAY: RIG_WAYLAND, SWAYSOCK: process.env.SWAYSOCK, XDG_SESSION_TYPE: 'wayland',
     SPIKE_ARM: arm, SPIKE_OUT: dir, SPIKE_WINDOW_S: String(WINDOW),
     SPIKE_ORDER: iter % 2 ? 'rev' : 'fwd', SPIKE_SWITCHES: /\+sw/.test(arm) ? SW : '',
     SPIKE_MUTANT: flag('--mutant', ''), SPIKE_P2_MS: flag('--p2-ms', '4000'), SPIKE_LEAK_SAMPLER: argv.includes('--leak-sampler') ? '1' : '0', // knobs are CLI flags: the rig's env -i strips anything exported outside

@@ -253,7 +253,7 @@ export async function launchApp(rig, { extraEnv = {}, hostRole = null } = {}) {
   const port = await new Promise((res) => { const s = net.createServer().listen(0, () => { const p = s.address().port; s.close(() => res(p)); }); });
   const baseEnv = {
     PATH: `${rig.H}/bin:/usr/local/bin:/usr/bin:/bin`, HOME: path.join(rig.H, 'home'), XDG_RUNTIME_DIR: privateRuntimeDir(), LANG: 'C.UTF-8',
-    WAYLAND_DISPLAY: WL, SWAYSOCK: process.env.SWAYSOCK ?? '', ELECTRON_OZONE_PLATFORM_HINT: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
+    WAYLAND_DISPLAY: WL, SWAYSOCK: process.env.SWAYSOCK ?? '', XDG_SESSION_TYPE: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
     ORCHESTRA_HOME: rig.H, CLAUDE_CONFIG_DIR: rig.cfg, ...extraEnv,
   };
   assertScratch('ORCHESTRA_HOME', baseEnv.ORCHESTRA_HOME); assertScratch('CLAUDE_CONFIG_DIR', baseEnv.CLAUDE_CONFIG_DIR); assertScratch('HOME', baseEnv.HOME);

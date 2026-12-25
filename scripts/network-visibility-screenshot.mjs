@@ -115,7 +115,7 @@ app.whenReady().then(async () => {
 `);
 const probeOut = path.join(tmp, 'shots.json');
 const childEnv = ['-i', `HOME=${tmp}`, 'PATH=/usr/bin:/bin', `XDG_RUNTIME_DIR=${process.env.XDG_RUNTIME_DIR || '/run/user/1000'}`,
-  `WAYLAND_DISPLAY=${rigWayland}`, 'ELECTRON_OZONE_PLATFORM_HINT=wayland', 'ELECTRON_DISABLE_SANDBOX=1',
+  `WAYLAND_DISPLAY=${rigWayland}`, 'XDG_SESSION_TYPE=wayland', 'ELECTRON_DISABLE_SANDBOX=1',
   `SHOT_DIR=${outDir}`, `PAGE_DIR=${tmp}`, `PROBE_OUT=${probeOut}`];
 const wd = childEnv.find((e) => e.startsWith('WAYLAND_DISPLAY='));
 if (wd !== `WAYLAND_DISPLAY=${rigWayland}` || childEnv.some((e) => e.startsWith('DISPLAY='))) { console.log('REFUSED: child env display mismatch'); process.exit(3); }

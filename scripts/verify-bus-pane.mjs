@@ -224,7 +224,7 @@ try {
       // screen even with a correct WAYLAND_DISPLAY.
       `XDG_RUNTIME_DIR=${process.env.XDG_RUNTIME_DIR || '/run/user/1000'}`,
       `WAYLAND_DISPLAY=${rigWayland}`,
-      'ELECTRON_OZONE_PLATFORM_HINT=wayland',
+      'XDG_SESSION_TYPE=wayland',
       `ORCHESTRA_HOME=${tmp}`,
       `PROBE_OUT=${outFile}`,
       'ELECTRON_DISABLE_SANDBOX=1',

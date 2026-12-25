@@ -116,7 +116,7 @@ async function inner() {
     seedRuns(rig, REPO, mode);
     const baseEnv = {
       PATH: `${rig.H}/bin:/usr/local/bin:/usr/bin:/bin`, HOME: path.join(rig.H, 'home'), XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR, LANG: 'C.UTF-8',
-      WAYLAND_DISPLAY: process.env.WAYLAND_DISPLAY, SWAYSOCK: process.env.SWAYSOCK ?? '', ELECTRON_OZONE_PLATFORM_HINT: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
+      WAYLAND_DISPLAY: process.env.WAYLAND_DISPLAY, SWAYSOCK: process.env.SWAYSOCK ?? '', XDG_SESSION_TYPE: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
       ORCHESTRA_HOME: rig.H, CLAUDE_CONFIG_DIR: rig.cfg,
     };
     // #460: a CLI `send` with no host must NOT start one — the `keeper` arm sends while no host runs and expects the NEXT rig daemon to deliver. CLI env ONLY: the daemon / keepers must not inherit it.

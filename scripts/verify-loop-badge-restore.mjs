@@ -200,7 +200,7 @@ const appEnv = { ...process.env };
 for (const k of ['APPIMAGE', 'APPDIR', 'OWD', 'ARGV0']) delete appEnv[k];
 Object.assign(appEnv, {
   WAYLAND_DISPLAY: wayland,
-  ELECTRON_OZONE_PLATFORM_HINT: 'wayland',
+  XDG_SESSION_TYPE: 'wayland',
   ORCHESTRA_OZONE: 'wayland',
   ORCHESTRA_OZONE_RELAUNCHED: '1',
   ORCHESTRA_HOME: HOME,

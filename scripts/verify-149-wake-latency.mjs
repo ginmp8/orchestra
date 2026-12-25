@@ -130,7 +130,7 @@ function bootApp(home, watcherOff) {
     PATH: '/usr/bin:/bin',
     XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR || `/run/user/${process.getuid()}`,
     WAYLAND_DISPLAY: myDisplay,
-    ELECTRON_OZONE_PLATFORM_HINT: 'wayland',
+    XDG_SESSION_TYPE: 'wayland',
     ORCHESTRA_HOME: path.join(home, '.orchestra'),
     ORCHESTRA_LOG_LEVEL: 'debug',
   };
@@ -195,7 +195,7 @@ function cliSend(busHome, i) {
       PATH: '/usr/bin:/bin',
       XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR || `/run/user/${process.getuid()}`,
       WAYLAND_DISPLAY: myDisplay,
-      ELECTRON_OZONE_PLATFORM_HINT: 'wayland',
+      XDG_SESSION_TYPE: 'wayland',
       ORCHESTRA_HOME: busHome,
       ORCHESTRA_RUN_ID: RUN_ID,
       ELECTRON_DISABLE_SECURITY_WARNINGS: '1',

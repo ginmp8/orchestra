@@ -184,7 +184,7 @@ async function main() {
   const childEnv = {
     ...minEnv(),
     WAYLAND_DISPLAY: myDisplay,
-    ELECTRON_OZONE_PLATFORM_HINT: 'wayland',
+    XDG_SESSION_TYPE: 'wayland',
     ORCHESTRA_HOME: ORCH_HOME,
   };
   // NEGATIVE ARM (self-test): force the human's display and an X11 leak; the
