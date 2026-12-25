@@ -549,11 +549,11 @@ try {
     for (const t of await byUrl(b, /popups-oauth\.html/)) { try { await evalIn(t, 'window.close()'); } catch {} }
     await softWait(async () => swayWindows(b.app.pid).length === baseWins.length, 8000, 'the hostile popup to close');
     clause('hostile', 'hostile-popup-closes-when-the-page-closes-it', swayWindows(b.app.pid).length === baseWins.length, `app windows ${JSON.stringify(winNames(b))}`);
-    // a `webContents` feature (Electron would hand our factory a string for the real guest) is refused: no window, no leak
-    const logBefore = refusals(world, 'unsafe-features');
+    // a `webContents` feature is dropped by Electron 45: the popup is a normal child window on the real guest handle
     await clickIn(page, '#goweb');
-    await sleep(1200);
-    clause('hostile', 'webcontents-feature-is-refused-without-a-window', (await val(() => evalIn(page, `document.getElementById('out').textContent`))) === 'no-window' && swayWindows(b.app.pid).length === baseWins.length && refusals(world, 'unsafe-features') - logBefore === 1 && (await pageTargets(b)).length === 1, `page says ${JSON.stringify(await val(() => evalIn(page, `document.getElementById('out').textContent`)))}; app windows ${JSON.stringify(winNames(b))}; page targets ${(await pageTargets(b)).length}; "(unsafe-features)" +${refusals(world, 'unsafe-features') - logBefore}`);
+    const webUp = await softWait(async () => swayWindows(b.app.pid).length === baseWins.length + 1, 10000, 'the webContents-feature popup window');
+    clause('hostile', 'webcontents-feature-cannot-replace-the-guest', webUp && (await val(() => evalIn(page, `document.getElementById('out').textContent`))) === 'opened' && (await pageTargets(b)).length === 2, `page says ${JSON.stringify(await val(() => evalIn(page, `document.getElementById('out').textContent`)))}; app windows ${JSON.stringify(winNames(b))}; page targets ${(await pageTargets(b)).length}`);
+    await closeAllPopupWindows(b);
   });
 
   // ────────────────────────────── extproto: a link click / redirect to an external protocol never reaches the OS (review F-b) ──────────────────────────────

@@ -86,18 +86,19 @@ const scenarios = {
         createWindow: (options) => {
           given.push({
             keys: Object.keys(options).sort(),
-            hasGuest: !!options.webContents,
+            hasGuest: !!options.webContents, guestType: typeof options.webContents,
             width: options.width, height: options.height, frame: options.frame, alwaysOnTop: options.alwaysOnTop, resizable: options.resizable, fullscreen: options.fullscreen, kiosk: options.kiosk, modal: options.modal, transparent: options.transparent, closable: options.closable,
             webPreferences: options.webPreferences,
           });
-          child = new BrowserWindow({ width: 500, height: 400, webContents: options.webContents, webPreferences: options.webPreferences });
+          // resizable:false as the product builds it (sway floats it, so a size read is the window's own)
+          child = new BrowserWindow({ width: 500, height: 400, resizable: false, webContents: options.webContents, webPreferences: options.webPreferences });
           return child.webContents;
         },
       };
     });
     w.webContents.on('did-create-window', () => { didCreate += 1; });
     await w.loadURL(base);
-    const opened = await w.webContents.executeJavaScript(`window.__p = window.open('/child', 'named', 'popup,width=4000,height=300,alwaysOnTop,frame=no,transparent,fullscreen,kiosk,modal,closable=no,resizable=no'); window.__p !== null`, true);
+    const opened = await w.webContents.executeJavaScript(`window.__p = window.open('/child', 'named', 'popup,webContents=x,width=4000,height=300,alwaysOnTop,frame=no,transparent,fullscreen,kiosk,modal,closable=no,resizable=no'); window.__p !== null`, true);
     await until(() => childUrlSeen);
     const opener = await until(async () => child && (await child.webContents.executeJavaScript('window.opener !== null').catch(() => false)));
     const factoryDidCreate = didCreate;

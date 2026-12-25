@@ -1,5 +1,5 @@
 // Popup routing (#396, ledger #405): the REAL browser-panel.ts + browser-popups.ts over a stubbed `electron` (the loader hook the tabs test uses), driven
-// through the window-open handler exactly as Electron 33 drives it: handler(details) -> response; for an `allow` with `createWindow`, Electron then calls the
+// through the window-open handler exactly as Electron 45 drives it: handler(details) -> response; for an `allow` with `createWindow`, Electron then calls the
 // factory with `{ webContents: <the real guest>, ...show/size defaults, ...the page's parsed features, ...our override }` (replicated by electronMerge) and
 // REQUIRES it to return that same guest. What each arm pins is named in its title; scripts/mutate-browser-popups.mjs reddens every one of them.
 
@@ -134,7 +134,7 @@ const clickOn = (wc: any) => wc.emitEvent('input-event', {}, { type: 'mouseDown'
 const tabsOf = (ws: string) => bp.listTabs(ws);
 const HOSTILE = 'width=4000,height=3000,x=0,y=0,alwaysOnTop,frame=no,transparent,fullscreen,kiosk,modal,closable=no,focusable=no';
 
-/** Run a window.open the way Electron 33 does: the handler, then — for an `allow` with a factory — the factory with Electron's merged options, whose return value MUST be the guest. */
+/** Run a window.open the way Electron 45 does: the handler, then — for an `allow` with a factory — the factory with Electron's merged options, whose return value MUST be the guest. */
 function open(wc: any, details: ReturnType<typeof named>) {
   const r = wc.openHandler(details);
   if (r.action !== 'allow') return { r, win: undefined as any, guest: undefined as any };
@@ -328,15 +328,6 @@ test('F1 — a HOSTILE features string cannot shape the window: nothing but the 
   assert.deepEqual([win.opts.width, win.opts.height], [1350, 855], '4000x3000 requested -> 90% of the 1500x950 app window');
   assert.equal(win.opts.show, false);
   assert.equal(win.opts.parent, mainWindow);
-});
-
-test('F1 — a `webContents` feature (Electron would hand the factory a STRING for the guest) is refused in the handler: no window, nothing to leak', () => {
-  const ws = newWs();
-  const wc = wcOf(bp.ensurePanel(ws).tabs[0]);
-  clickOn(wc);
-  assert.equal(wc.openHandler(named(`${base}/auth`, 'oauth', 'width=500,webContents=pwned')).action, 'deny');
-  assert.equal(g.__bpWins.length, 0);
-  assert.equal(g.__bpLog.filter((l: string) => l.includes('popup refused (unsafe-features)')).length, 1);
 });
 
 test('F1 — the factory refuses a guest it must not give a window (panel gone, or the last slot taken meanwhile): the guest is CLOSED and handed back, never left windowless', () => {
