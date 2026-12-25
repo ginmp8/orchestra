@@ -54,8 +54,8 @@ export function formatSlackWait(i: { line: string; lastMessage: string | undefin
   return [`:hourglass_flowing_sand: ${i.changed ? 'La demande a changé : ' : ''}*${line}*`, ...(tail ? [slackMrkdwnFrom(tail)] : []), `_Réponds dans ce fil._${link ? ` · ${link}` : ''}`].join('\n\n');
 }
 
-const APPROVAL_CORE = new Set(['ok', 'okay', 'okey', 'oki', 'k', 'oui', 'ouais', 'yes', 'yep', 'yeah', 'go', 'send', 'envoie', 'vasy', 'allez', 'approved', 'approve', 'lgtm', 'valide', 'valid', 'parfait', 'nickel', 'daccord', 'dac', 'cestbon', 'ship', 'sure', 'fonce', 'banco', 'approuve', 'proceed', '+1', 'confirme', 'confirmed']);
-const APPROVAL_FILLER = new Set(['it', 'ahead', 'merci', 'thanks', 'stp', 'please', 'svp', 'alors', 'then', 'tres', 'bien', 'super', 'for', 'me', 'je', 'cest', 'pour', 'moi', 'le', 'la', 'les', 'y']);
+const APPROVAL_CORE = new Set(['ok', 'okay', 'okey', 'oki', 'k', 'oui', 'ouais', 'yes', 'yep', 'yeah', 'go', 'send', 'envoie', 'vasy', 'allez', 'approved', 'approve', 'lgtm', 'valide', 'valid', 'parfait', 'nickel', 'daccord', 'dac', 'cestbon', 'ship', 'sure', 'fonce', 'banco', 'approuve', 'proceed', '+1', 'confirme', 'confirmed', 'entendu', 'carrement']);
+const APPROVAL_FILLER = new Set(['it', 'ahead', 'merci', 'thanks', 'stp', 'please', 'svp', 'alors', 'then', 'tres', 'bien', 'super', 'top', 'for', 'me', 'je', 'cest', 'pour', 'moi', 'le', 'la', 'les', 'y']);
 const APPROVAL_EMOJI = /^(?:\+1|thumbsup|white_check_mark|heavy_check_mark|ok_hand|rocket)$/;
 /** Says nothing either way: dropped, and no approval on its own. */
 const SMILE_EMOJI = /^(?:slightly_smiling_face|smile|smiley|blush|grinning|wink|pray|tada|raised_hands|clap|muscle|fire|heart)$/;
@@ -70,7 +70,8 @@ export function isBareApproval(text: string): boolean {
     .replace(/[’']/g, '')
     .replace(/\bvas[\s-]+y\b/g, 'vasy')
     .replace(/\bcest bon\b/g, 'cestbon')
-    .replace(/\bca marche\b/g, 'ok')
+    .replace(/\bca (?:marche|roule|me va)\b/g, 'ok')
+    .replace(/\bbien sur\b/g, 'oui')
     .replace(/\bdo it\b/g, 'go')
     .replace(/\bcest parti\b/g, 'ok')
     .replace(/\bfais[\s-]+le\b/g, 'go')

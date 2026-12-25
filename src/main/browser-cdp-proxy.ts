@@ -41,10 +41,10 @@ export interface CdpProxyLimits {
 }
 export const DEFAULT_CDP_PROXY_LIMITS: CdpProxyLimits = { maxConnections: 64, preAuthTimeoutMs: 10_000, headersTimeoutMs: 10_000, requestTimeoutMs: 30_000 };
 
-export async function startCdpProxy(panel: CdpPanelPort, opts: { trace?: CdpTrace; limits?: Partial<CdpProxyLimits> } = {}): Promise<CdpProxyServer> {
+export async function startCdpProxy(panel: CdpPanelPort, opts: { trace?: CdpTrace; limits?: Partial<CdpProxyLimits>; scrub?: <T>(m: T) => T } = {}): Promise<CdpProxyServer> {
   const limits: CdpProxyLimits = { ...DEFAULT_CDP_PROXY_LIMITS, ...opts.limits };
   const token = randomBytes(18).toString('base64url');
-  const core = new CdpProxyCore(panel, opts.trace ? { trace: opts.trace } : {});
+  const core = new CdpProxyCore(panel, { ...(opts.trace ? { trace: opts.trace } : {}), ...(opts.scrub ? { scrub: opts.scrub } : {}) });
   const wss = new WebSocketServer({ noServer: true });
   const sockets = new Set<WebSocket>();
   let boundPort = 0;

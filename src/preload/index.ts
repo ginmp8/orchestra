@@ -434,6 +434,11 @@ const api: OrchestraAPI = {
     ipcRenderer.on('browser:event', listener);
     return () => ipcRenderer.off('browser:event', listener);
   },
+  onBrowserSignIn: (cb) => {
+    const listener = (_e: unknown, notice: unknown) => cb(notice as never);
+    ipcRenderer.on('browser:signin', listener);
+    return () => ipcRenderer.off('browser:signin', listener);
+  },
   onRepoSyncState: (cb) => {
     const listener = (_e: unknown, s: unknown) => cb(s as never);
     ipcRenderer.on('repo:syncState', listener);
