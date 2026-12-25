@@ -47,7 +47,9 @@ const MUTANTS = {
     edits: [[new RegExp(`async function ${ID}\\((${ID}),${ID},${ID}\\)\\{var ${ID};const (${ID})=${ID}\\(\\1,${ID}\\),${ID}=${ID}\\(\\2\\);[^]{0,900}?if\\(${ID}\\.act==="direct"\\)\\{[^{}]*\\}`),
       (m, ws, tab, ...rest) => { const whole = rest[rest.length - 1]; const act = ACTIVATE_TAB.exec(whole)?.[1]; if (!act) throw new Error('activateTab not found in the chunk'); return `${m}try{${act}(${ws},${tab}.id)}catch{}`; }]] },
   'no-nav-lease-end': { file: 'main', arms: ['navigate'], why: 'removing a hidden view (a navigation under a lease) forgets the lease without flipping throttling back ON: the new document stays unthrottled (P7n must-FAIL)',
-    edits: [[new RegExp(`if\\((${ID})\\.isHeld\\((${ID})\\)\\)try\\{\\((${ID})=${ID}\\(${ID}\\)\\)==null\\|\\|\\3\\.setBackgroundThrottling\\(!0\\)\\}catch\\{\\}`), '']] },
+    edits: [[new RegExp(`if\\((${ID})\\.isHeld\\((${ID})\\)\\)try\\{\\((${ID})=${ID}\\(${ID}\\)\\)==null\\|\\|\\3\\.setBackgroundThrottling\\(!0\\)\\}catch\\{\\}`), ''],
+      // …and the re-apply once the new document is there, which would otherwise mask it
+      [new RegExp(`=\\(\\)=>\\{var (${ID});(${ID})\\.isHeld\\(${ID}\\(${ID}\\)\\)\\|\\|\\(\\1=${ID}\\(${ID}\\)\\)==null\\|\\|\\1\\.setBackgroundThrottling\\(!0\\)\\}`), '=()=>{}']] },
   'no-load-settle': { file: 'main', arms: ['navigate'], why: 'a surfaced tab does not wait for its still-loading document: it is hidden / removed while loading and the screenshot finds no frame (F3 must-FAIL)',
     edits: [[new RegExp(`for\\(;!${ID}\\.aborted&&Date\\.now\\(\\)-${ID}<${ID}&&${ID}\\(e\\)&&\\(\\(${ID}=${ID}\\.isLoading\\)!=null&&${ID}\\.call\\(${ID}\\)\\|\\|Date\\.now\\(\\)-e\\.stoppedAt<${ID}\\);\\)await`), 'for(;!1;)await']] },
   'no-still-loading-refusal': { file: 'main', arms: ['navigate'], why: 'a page that never finishes loading is not refused with the true cause: the capture falls through to a misleading "no frame" (F3 must-FAIL)',
