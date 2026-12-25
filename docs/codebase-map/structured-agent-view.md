@@ -744,9 +744,8 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   ruling + **Answer ↵**. It reads `store.humanGates` filtered to this workspace by
   `askedBy === workspaceId` (the gate's asker IS a ws id; `run_id` is the wave
   anchor, not the asker) and answers via `window.orchestra.resolveHumanGate(id,
-  ruling)`. The SIBLING surface is the sidebar "Asks" section (`AsksSection.tsx`,
-  aggregating the whole fleet) — both read the ONE `store.humanGates` slice, so an
-  answer in either flips both live; the bus DB row is the source of truth
+  ruling)`. The fleet-wide listing is « T'attend » (#1136), whose gate row opens this
+  workspace; the bus DB row is the source of truth
   (durable + backfill==live). Gate LIFECYCLE (resolved_by=human, re-wake the
   asker) is the #119/#158 machinery. Backend `src/main/human-gates.ts`; see
   `docs/codebase-map/bus.md` §"Human-directed gates" and `renderer-ipc-ui.md`.

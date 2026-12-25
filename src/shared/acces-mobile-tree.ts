@@ -15,14 +15,10 @@ export interface TreeRow {
 
 export interface PhoneTreeNode<R extends TreeRow = TreeRow> {
   row: R;
-  /** 0 for a root, +1 per level. A stand-in occupies its row's level. */
+  /** 0 for a root, +1 per level. */
   depth: number;
-  /** A row that is en attente but has live rows below it: it is listed in « En attente », and this node only holds their place
-   *  (a header line + its fold) — it is not an agent of the fold it sits in. */
-  standIn: boolean;
   kids: PhoneTreeNode<R>[];
-  /** The WHOLE subtree under this node (any depth): the rows a fold shows, a stand-in not counted — an en attente agent counts in
-   *  « En attente », never in a fold. */
+  /** The WHOLE subtree under this node (any depth): the rows a fold shows. */
   agents: number;
   running: number;
   unread: number;
@@ -30,14 +26,12 @@ export interface PhoneTreeNode<R extends TreeRow = TreeRow> {
 
 export interface PhoneTreeGroup<R extends TreeRow = TreeRow> {
   group: string;
-  /** Every row the section shows (roots + all their descendants, stand-ins excluded). */
+  /** Every row the section shows (roots + all their descendants). */
   count: number;
   roots: PhoneTreeNode<R>[];
 }
 
 export interface PhoneTree<R extends TreeRow = TreeRow> {
-  /** « En attente »: every waiting row, whatever its depth, in input order. */
-  waiting: R[];
   /** Repo sections in order of first appearance; a root's section is its own `group`. */
   groups: PhoneTreeGroup<R>[];
 }
@@ -46,7 +40,7 @@ export interface PhoneTree<R extends TreeRow = TreeRow> {
  *  - parent = `parentId` when that row exists (and is not the row itself); otherwise the row is a root;
  *  - CYCLE-SAFE: every row appears exactly once, whatever the chains — a row no root reaches (it sits in / below a cycle) becomes a
  *    root itself, in input order, its own parent link dropped;
- *  - an en attente row is lifted out of the tree (it is in `waiting`); if live rows hang below it, a STAND-IN keeps their place;
+ *  - an en attente row stays at its place: « T'attend » (#1141) lists what waits on top, the tree is where the workspaces are;
  *  - no recursion on the depth: a 20 000-deep chain is fine. */
 export function buildPhoneTree<R extends TreeRow>(rows: readonly R[]): PhoneTree<R> {
   var n = rows.length;
@@ -101,28 +95,24 @@ export function buildPhoneTree<R extends TreeRow>(rows: readonly R[]): PhoneTree
     var kids: PhoneTreeNode<R>[] = [];
     for (var m = 0; m < kidsOf[x].length; m++) {
       c = kidsOf[x][m];
-      // undefined for (a) en attente with nobody live below — only in « En attente » — and (b) the link a cycle broke: it leads to a
-      // row that comes EARLIER in `order` (a walk's start), hence is built LATER here
+      // undefined for the link a cycle broke: it leads to a row that comes EARLIER in `order` (a walk's start), hence is built LATER here
       var child = nodes[c];
       if (!child) continue;
       kids.push(child);
-      if (!child.standIn) { agents += 1; if (child.row.status === 'running') running += 1; if (child.row.unread) unread += 1; }
-      agents += child.agents; running += child.running; unread += child.unread;
+      agents += 1 + child.agents;
+      running += child.running + (child.row.status === 'running' ? 1 : 0);
+      unread += child.unread + (child.row.unread ? 1 : 0);
     }
-    var waiting = rows[x].status === 'waiting';
-    if (waiting && !kids.length) continue; // leaves nodes[x] undefined
-    nodes[x] = { row: rows[x], depth: depth[x], standIn: waiting, kids: kids, agents: agents, running: running, unread: unread };
+    nodes[x] = { row: rows[x], depth: depth[x], kids: kids, agents: agents, running: running, unread: unread };
   }
-  var out: PhoneTree<R> = { waiting: [], groups: [] };
-  for (i = 0; i < n; i++) if (rows[i].status === 'waiting') out.waiting.push(rows[i]);
+  var out: PhoneTree<R> = { groups: [] };
   var byGroup: Record<string, PhoneTreeGroup<R>> = Object.create(null);
   for (i = 0; i < roots.length; i++) {
-    var node = nodes[roots[i]];
-    if (!node) continue;
+    var node = nodes[roots[i]] as PhoneTreeNode<R>;
     var g = byGroup[node.row.group];
     if (!g) { g = byGroup[node.row.group] = { group: node.row.group, count: 0, roots: [] }; out.groups.push(g); }
     g.roots.push(node);
-    g.count += (node.standIn ? 0 : 1) + node.agents;
+    g.count += 1 + node.agents;
   }
   return out;
 }

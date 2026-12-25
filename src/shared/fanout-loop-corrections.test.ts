@@ -305,14 +305,72 @@ test('catching up after a restart: several unrecorded reviews → ONE batch (the
   assert.deepEqual(roundsOf(w, 'A').map((r) => r.n), [1, 2]);
   assert.equal(out.length, 1);
 });
-test('an unrecorded review on an OLD head (the author already pushed) is recorded, not sent', async () => {
+test('#1152: an unrecorded review on an OLD head (the author already pushed) is sent, marked as raised on that head; the newer head gets its review', async () => {
   const w = world();
   review(w, 'A', sha('1'), 't1', 'changes-requested', { b1: finding('BLOCKING', 'x') });
   push(w, 'A', sha('2'), 't2');
   const out = await runCorrections(w.ctx);
+  assert.equal(w.woken.length, 1);
+  assert.match(w.woken[0].text, /raised on 111111111111, an EARLIER head of your branch \(it is now at 222222222222\)/);
+  assert.deepEqual(roundsOf(w, 'A').map((r) => r.n), [1]);
+  assert.deepEqual(w.state.tickets.A.rounds![0].sent, { to: 'ws-A', findings: ['b1'] });
+  assert.deepEqual(out, [{ ticket: 'A', action: 'sent', to: 'ws-A', round: 1, findings: ['b1'], noted: [], replaced: false }, { ticket: 'A', action: 'reviewer-woken', head: sha('2'), reviewer: 'rv-A' }]);
+});
+/** round 1 (b1) sent on head 1, then a second review on head 2 that the author has already replaced by head 3 */
+async function secondOnOldHead(): Promise<World> {
+  const w = world();
+  review(w, 'A', sha('1'), 't1', 'changes-requested', { b1: finding('BLOCKING', 'x') });
+  await runCorrections(w.ctx);
+  push(w, 'A', sha('2'), 't2');
+  review(w, 'A', sha('2'), 't2', 'changes-requested', { b2: finding('MAJOR', 'y', { raisedOn: sha('2') }) });
+  push(w, 'A', sha('3'), 't3');
+  w.woken.length = 0;
+  return w;
+}
+const sentIds = (w: World): string[] => w.woken.flatMap((m) => [...m.text.matchAll(/^\d+\. (\S+) /gm)].map((x) => x[1]));
+test('#1152: what that author was already sent is left out — an author respawned since, or replaced, gets it all', async () => {
+  const same = await secondOnOldHead();
+  await runCorrections(same.ctx);
+  assert.deepEqual(sentIds(same), ['b2']);
+  const respawned = await secondOnOldHead();
+  respawned.state = { ...respawned.state, tickets: { ...respawned.state.tickets, A: { ...respawned.state.tickets.A, start: { at: '2026-11-25T11:00:00.000Z', kind: 'respawn', briefHash: 'h', briefs: 2 } } } };
+  await runCorrections(respawned.ctx);
+  assert.deepEqual(sentIds(respawned), ['b1', 'b2']);
+  const dead = await secondOnOldHead();
+  dead.live.delete('ws-A');
+  await runCorrections(dead.ctx);
+  assert.deepEqual([dead.woken[0].ws, sentIds(dead)], ['ws-A-r', ['b1', 'b2']]);
+});
+test('#1152: the resend to a replaced author is what counts as sent to it', async () => {
+  const w = world();
+  review(w, 'A', sha('1'), 't1', 'changes-requested', { b1: finding('BLOCKING', 'x') });
+  await runCorrections(w.ctx);
+  w.live.delete('ws-A');
+  await runCorrections(w.ctx); // same head, dead author: the batch again, to the fresh one
+  assert.deepEqual(w.state.tickets.A.rounds![0].sent, { to: 'ws-A-r', findings: ['b1'] });
+});
+test('#1152: a send blocked on a replaced head does not hold the newer head\'s review, and is retried', async () => {
+  const w = world();
+  review(w, 'A', sha('1'), 't1', 'changes-requested', { b1: finding('BLOCKING', 'x') });
+  push(w, 'A', sha('2'), 't2');
+  w.failWake = true;
+  const out = await runCorrections(w.ctx);
+  assert.deepEqual(out, [{ ticket: 'A', action: 'blocked', why: 'wake-failed' }, { ticket: 'A', action: 'reviewer-woken', head: sha('2'), reviewer: 'rv-A' }]);
+  assert.equal(roundsOf(w, 'A').length, 0);
+  w.failWake = false;
+  await runCorrections(w.ctx);
+  assert.equal(w.woken.length, 1);
+});
+test('#1152: a settled finding is not sent; with nothing left, the round is recorded and journaled with why', async () => {
+  const w = world();
+  const events: Array<Record<string, unknown>> = [];
+  w.ctx.deps.log = (_l, ev) => { events.push(ev); };
+  review(w, 'A', sha('1'), 't1', 'changes-requested', { b1: finding('BLOCKING', 'x', { settled: { how: 'fixed', at: T, ref: sha('2') } }) });
+  push(w, 'A', sha('2'), 't2');
+  await runCorrections(w.ctx);
   assert.equal(w.woken.length, 0);
   assert.deepEqual(roundsOf(w, 'A').map((r) => r.n), [1]);
-  assert.deepEqual(out, [{ ticket: 'A', action: 'reviewer-woken', head: sha('2'), reviewer: 'rv-A' }]);
+  assert.deepEqual(events.map((e) => [e.kind, e.reason, e.why]), [['skip', 'round-not-sent', 'settled']]);
 });
 test('a round is recorded under the review NUMBER, not its rank (review 2 approved, review 3 changes → n = 3)', async () => {
   const w = world();

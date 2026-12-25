@@ -5,15 +5,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { FanoutStateError, recordChecks, stateFile, switchesOf, updateState } from '../shared/fanout-state.ts';
-import { CHECKS_FILE, ChecksFileError, buildRecord, discoverChecks, outputTail, parseChecksFile, type CheckExec, type CheckResult, type CheckSpec } from '../shared/fanout-checks.ts';
+import { CHECKS_FILE, ChecksFileError, buildRecord, declaredRepoChecks, discoverChecks, outputTail, parseChecksConfig, recordCovers, type CheckExec, type CheckResult, type CheckSpec } from '../shared/fanout-checks.ts';
 import { homeOf, loadOrFail, parseArgs, runOf, type FanoutDeps, type RunResult } from './fanout-state.ts';
 
 export const CHECK_USAGE = `usage: orchestra fanout check <ticket> [--head <sha>] [--run <id>]
-         (#564, switch preNominationChecks=on) run the candidate's fast checks from a CLEAN worktree whose HEAD is the candidate (--head, else the ticket's recorded head), and record each
+         (#564, switch preNominationChecks=on; #1154, or a repo declaring \`repoChecks\`) run the candidate's fast checks from a CLEAN worktree whose HEAD is the candidate (--head, else the ticket's recorded head), and record each
          command's exit code and duration in the state, keyed by the git TREE of that head. The commands are DISCOVERED: each file the candidate changes vs origin/<target> maps to the nearest
          package.json with a \`lint\` script, run from that directory (pnpm / yarn / npm by the nearest lockfile; a monorepo has one per package). ${CHECKS_FILE} is an optional OVERRIDE that wins
          ({"checks":[{"run":"<shell command>","cwd":"<path in the repo, default .>","timeoutSec":<default 300>}]}; {"checks":[]} = explicit no-check). NO SILENT GREEN: changed files and nothing
          found (no lint script, no override) is recorded as "nothing found" and the nomination stays refused. The override must be COMMITTED (read from HEAD): \`git add -f .orchestra/pre-nomination-checks.json\`, as \`.orchestra/\` is gitignored in an Orchestra worktree. \`state set <ticket> --status nominated --head <sha>\` is REFUSED without a passing record for that tree (a coordinator with no checkout nominates on the record).
+         "repoChecks":{"run",…} in the same file (#1154) = the repo-wide checks: run here whatever the switch, and \`fanout nominate\` / \`fanout status <ticket> fixed\` are refused until this tree passed them.
          A command over its limit is a failure. A tree already recorded as passing (a rebase that kept the content) is not run again. No changed file / an explicit empty override = vacuous pass, recorded as such.
          Exit 0 = passing record · 2 = a command failed or timed out, or nothing found (recorded; the nomination stays refused) · 1 = refused (dirty worktree, HEAD is not the candidate, switch off, bad file).
          A worker (no run of its own) passes the coordinator's --run.`;
@@ -68,7 +69,6 @@ function check(args: string[], deps: FanoutDeps): RunResult {
   const r = runOf(p, deps, 'write');
   const file = stateFile(homeOf(deps.env), r.run);
   const state = loadOrFail(file);
-  if (switchesOf(state).preNominationChecks !== 'on') throw new FanoutStateError(`run ${state.run}: the switch preNominationChecks is off — nothing reads a check record (switch it on before the first spawn: orchestra fanout state set --switch preNominationChecks=on)`);
   const recorded = state.tickets[ticket]?.head ?? null;
   const want = p.vals['--head'] ?? recorded;
   if (!want) throw new FanoutStateError(`${ticket}: no candidate head — pass --head <sha> (or record one with state set ${ticket} --head <sha>)`);
@@ -86,21 +86,25 @@ function check(args: string[], deps: FanoutDeps): RunResult {
   const tr = git('rev-parse', '--verify', '-q', 'HEAD^{tree}');
   const tree = tr.stdout.trim();
   if (tr.code !== 0 || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(tree)) throw new FanoutStateError(`cannot read the git tree of HEAD in ${root}`);
-  const have = state.tickets[ticket]?.checks?.[tree];
-  if (have?.ok) return { code: 0, stdout: `${ticket}: tree ${tree.slice(0, 8)} already has a passing record (${have.vacuous ? 'vacuous — nothing to run' : `${have.results.length} command(s)`}, head ${have.head.slice(0, 8)}, ${have.at}) — nothing run\n`, stderr: r.note };
-  // D2': the override file wins (an explicit empty list = no check); else DISCOVER from the files the candidate changes vs the target branch
   // everything is read from the COMMITTED head (an untracked / ignored file passes the clean check but is not in the tree the record is keyed by)
   const blob = (rel: string): string | null => { const g = git('show', `HEAD:${rel}`); return g.code === 0 ? g.stdout : null; };
-  let specs: CheckSpec[];
+  const override = blob(CHECKS_FILE);
+  const switchOn = switchesOf(state).preNominationChecks === 'on';
+  const repoWide = declaredRepoChecks(override);
+  if (!switchOn && !repoWide) throw new FanoutStateError(`run ${state.run}: the switch preNominationChecks is off and ${CHECKS_FILE} declares no repoChecks — nothing reads a check record (switch it on before the first spawn: orchestra fanout state set --switch preNominationChecks=on)`);
+  const have = state.tickets[ticket]?.checks?.[tree];
+  if (have?.ok && (!repoWide || recordCovers(have, repoWide))) return { code: 0, stdout: `${ticket}: tree ${tree.slice(0, 8)} already has a passing record (${have.vacuous ? 'vacuous — nothing to run' : `${have.results.length} command(s)`}, head ${have.head.slice(0, 8)}, ${have.at}) — nothing run\n`, stderr: r.note };
+  // D2': the override file wins (an explicit empty list = no check); else DISCOVER from the files the candidate changes vs the target branch
+  const config = switchOn && override !== null ? parseChecksConfig(override) : null;
+  let specs: CheckSpec[] = [];
   let source: 'override' | 'discovered' = 'override';
   let changed = 0;
   let uncovered: string[] = [];
   let overrideChanged = false;
-  const override = blob(CHECKS_FILE);
-  if (override !== null) {
-    specs = parseChecksFile(override);
+  if (override !== null && (!switchOn || config!.checks !== null)) {
+    specs = config?.checks ?? [];
     try { overrideChanged = changedFiles(git, state.target).includes(CHECKS_FILE); } catch { /* no base to compare: the file alone decides */ }
-  } else {
+  } else if (switchOn) {
     source = 'discovered';
     const files = changedFiles(git, state.target);
     changed = files.length;
@@ -111,6 +115,7 @@ function check(args: string[], deps: FanoutDeps): RunResult {
     };
     ({ specs, uncovered } = discoverChecks(files, readPkg, (f) => blob(f) !== null));
   }
+  if (repoWide && !specs.some((s) => s.run === repoWide.run && s.cwd === repoWide.cwd)) specs = [...specs, repoWide];
   const nothingFound = source === 'discovered' && changed > 0 && specs.length === 0;
   const overrideNote = overrideChanged ? `note: this candidate ADDS / CHANGES / DELETES ${CHECKS_FILE} vs origin/${state.target} — the commands it is checked by are its own; the reviewer should read that diff\n` : '';
   const uncoveredNote = uncovered.length ? `note: ${uncovered.length} changed file(s) are under NO package with a lint script and were not linted: ${uncovered.slice(0, 5).join(', ')}${uncovered.length > 5 ? ', …' : ''}\n` : '';

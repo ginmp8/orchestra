@@ -10,8 +10,8 @@ import { formatGateAge, isGateOld } from '../../../shared/human-gates';
  *  attention, nothing is broken" register as the #64 inbox tray and the #145 wake
  *  rows, deliberately NOT a modal steal (the ticket's word: "a gentle badge, NOT
  *  a modal steal"). The user answers with a free-text ruling; answering resolves
- *  the SAME `decision_gates` row surface B reads, so both flip live (one gate,
- *  two views), records `resolved_by=human`, and re-wakes the asker with the
+ *  the SAME `decision_gates` row the sidebar's « T'attend » row comes from, so
+ *  both flip live, records `resolved_by=human`, and re-wakes the asker with the
  *  ruling — identical to an agent gate (#119/#158).
  *
  *  IDENTICAL live and backfilled: the gates come from `store.humanGates`, which
