@@ -81,6 +81,8 @@ interface StoreShape {
   /** « T'attend » (#1135): the open waits, apart from the workspace status; and whether turn ends are judged (absent ⇒ OFF). */
   humanWaits?: unknown[];
   waitJudgeEnabled?: boolean;
+  /** #1137: the judging model; absent = the default. */
+  waitJudgeModel?: unknown;
 }
 
 const DEFAULT: StoreShape = { repos: [], workspaces: [], accounts: [] };
@@ -493,6 +495,16 @@ class Store {
 
   async setModelDefaults(next: ModelDefaults): Promise<void> {
     this.data.modelDefaults = next;
+    await this.save();
+  }
+
+  /** #1137: the judging model, raw; callers read it through shared/wait-judge-model.ts. */
+  getWaitJudgeModel(): unknown {
+    return this.data.waitJudgeModel;
+  }
+
+  async setWaitJudgeModel(next: string): Promise<void> {
+    this.data.waitJudgeModel = next;
     await this.save();
   }
 

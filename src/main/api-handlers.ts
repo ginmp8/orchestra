@@ -173,6 +173,8 @@ import { setJudgingExcluded } from './wait-judge-host';
 import { cleanupReport, getCleanupDelayDays, setCleanupDelayDays } from './workspace-cleanup.ts';
 import { getVagueDelays, setVagueDelays } from './vague-delays-setting.ts';
 import { getCongeDelayHours, setCongeDelayHours } from './conge-delay-setting.ts';
+import { getWaitJudgeModel, setWaitJudgeModel } from './wait-judge-model-setting.ts';
+import { markMissedWait } from './wait-miss.ts';
 import { accesMobileView, regenerateAccesMobileToken, setAccesMobileSettings } from './acces-mobile-host.ts';
 import { setSlackBotSettings, setSlackBotToken, slackBotSettingsView, slackEcouteViews } from './slack-host.ts';
 import { markWorkspaceSeen } from './mark-seen.ts';
@@ -423,6 +425,9 @@ export const METHOD_IPC_CHANNELS: Record<keyof ApiHandlerTable, string> = {
   setBlocHtmlEnabled: 'settings:setBlocHtmlEnabled',
   vagueDelays: 'settings:vagueDelays',
   setVagueDelays: 'settings:setVagueDelays',
+  waitJudgeModel: 'settings:waitJudgeModel',
+  setWaitJudgeModel: 'settings:setWaitJudgeModel',
+  markMissedWait: 'wait:missed',
   congeDelayHours: 'settings:congeDelayHours',
   setCongeDelayHours: 'settings:setCongeDelayHours',
   memoryGuard: 'settings:memoryGuard',
@@ -1282,6 +1287,9 @@ export const apiHandlers: ApiHandlerTable = {
   // Vague endormie delays (#429): live settings — the sweep reads them at every pass, a write asks for a pass at once (no restart).
   vagueDelays: async () => getVagueDelays(),
   setVagueDelays: async (next) => setVagueDelays(next),
+  waitJudgeModel: async () => getWaitJudgeModel(),
+  setWaitJudgeModel: async (model) => setWaitJudgeModel(model),
+  markMissedWait: async (workspaceId) => markMissedWait(workspaceId),
   congeDelayHours: async () => getCongeDelayHours(),
   setCongeDelayHours: async (hours) => setCongeDelayHours(hours),
 
