@@ -75,8 +75,8 @@ export function ChromeSyncSettings() {
       )}
       <div className="cs-sites-title">Excluded sites</div>
       <div className="sound-hint">
-        An excluded site is not copied: the panel keeps its own sign-in there. Its subdomains are excluded too. Use it when
-        a site signs your Chrome out.
+        An excluded site is not copied: the panel keeps its own sign-in there. Its subdomains are excluded too, and so are
+        the cookies its parent domain shares with it. Use it when a site signs your Chrome out.
       </div>
       {view.excludedSites.length > 0 && (
         <ul className="bp-list" aria-label="Excluded sites">

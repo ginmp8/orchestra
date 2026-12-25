@@ -14,10 +14,11 @@ test('a typed or pasted site is stored as a host name', () => {
   assert.equal(site('https://app.example.com:8443/login?next=/'), 'app.example.com');
   assert.equal(site('bücher.example'), 'xn--bcher-kva.example');
   assert.equal(site('localhost'), 'localhost');
+  assert.equal(site('127.0.0.1'), '127.0.0.1');
 });
 
 test('what is no site is refused', () => {
-  for (const raw of ['com', 'two words.com', 'example.com/path', 'me@example.com', 'example.com:80', 'ftp://example.com', 'a..b', '-a.com', 'https://', '*']) {
+  for (const raw of ['com', 'two words.com', 'example.com/path', 'me@example.com', 'example.com:80', 'ftp://example.com', 'a..b', '-a.com', 'https://', '*', '123', '1.1', '0x7f.1']) {
     assert.equal(site(raw), 'refused:invalid', raw);
   }
   for (const raw of ['', '   ', undefined, 7]) assert.equal(site(raw), 'refused:empty', String(raw));
@@ -26,8 +27,13 @@ test('what is no site is refused', () => {
 test('a site covers itself and its subdomains, not its look-alikes or its parent', () => {
   for (const d of ['example.com', '.example.com', 'a.b.example.com', 'APP.Example.com']) assert.ok(siteCovers('example.com', d), d);
   for (const d of ['notexample.com', 'example.com.evil.test', 'example.org', 'com']) assert.ok(!siteCovers('example.com', d), d);
-  assert.ok(!siteCovers('app.example.com', '.example.com'), 'a cookie of the parent domain is not the subdomain’s');
   assert.ok(isSiteExcluded('.x.test', ['a.test', 'x.test']) && !isSiteExcluded('y.test', ['x.test']));
+});
+
+test('excluding a subdomain keeps out the parent-domain cookie it is sent, not the parent’s host-only one or a sibling’s', () => {
+  const out = (d: string) => isSiteExcluded(d, ['www.example.com']);
+  for (const d of ['.example.com', '.www.example.com', 'www.example.com', 'a.www.example.com']) assert.ok(out(d), d);
+  for (const d of ['example.com', 'app.example.com', '.app.example.com', '.ample.com', '.other.test']) assert.ok(!out(d), d);
 });
 
 test('adding a covered site is a duplicate; adding the wider one is not', () => {

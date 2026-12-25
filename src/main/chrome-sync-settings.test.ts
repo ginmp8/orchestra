@@ -164,4 +164,15 @@ test('an unreadable or corrupt settings file reads as OFF and says so; turning o
   a.setEnabled(true);
   assert.deepEqual([a.view().enabled, a.view().problem, a.passes.length], [true, null, 1]);
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.equal(fs.readFileSync(`${file}.bad`, 'utf8'), '{"enabled":', 'the unreadable content is kept');
+});
+
+test('a file that cannot be read is never written over', () => {
+  const file = tmpFile();
+  fs.mkdirSync(file, { recursive: true }); // EISDIR: a read that fails for another reason than absence
+  const a = app(file);
+  const r = a.setEnabled(true);
+  assert.ok(!r.ok && r.reason === 'failed');
+  assert.ok(fs.statSync(file).isDirectory());
+  assert.equal(a.passes.length, 0);
 });

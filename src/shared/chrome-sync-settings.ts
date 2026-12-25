@@ -34,6 +34,8 @@ export function normalizeSite(raw: unknown): SiteCheck {
     } catch {
       return invalid;
     }
+    // The URL parser reads a number as an IPv4 address (`123` → `0.0.0.123`): only a full address is one.
+    if (/^\d+(\.\d+){3}$/.test(host) && bare.replace(/\.$/, '') !== host) return invalid;
   }
   host = host.replace(/\.$/, '');
   const labels = host.split('.');
@@ -48,8 +50,11 @@ export function siteCovers(site: string, cookieDomain: string): boolean {
   return d === site || d.endsWith(`.${site}`);
 }
 
+/** Is this cookie left out of the synchro? The excluded site's own and its subdomains', AND a parent domain's cookie
+ *  (leading dot): the site is sent it, so copying it would replace the panel's sign-in there. */
 export function isSiteExcluded(cookieDomain: string, excludedSites: readonly string[]): boolean {
-  return excludedSites.some((s) => siteCovers(s, cookieDomain));
+  const d = cookieDomain.toLowerCase();
+  return excludedSites.some((s) => siteCovers(s, d) || (d.startsWith('.') && s.endsWith(d)));
 }
 
 /** A site to ADD: normalized, and neither listed already nor covered by a listed one. */

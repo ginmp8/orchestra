@@ -6,7 +6,7 @@ import { checkNewSite, parseChromeSyncSettings, type ChromeSyncSettings } from '
 import type { ChromeSyncResult, ChromeSyncView } from '../shared/types';
 
 const UNREADABLE =
-  'The Chrome sync settings file could not be read, so the sync is off and the excluded sites it held are not shown. Turning the sync on writes a new file.';
+  'The Chrome sync settings file could not be read, so the sync is off and the excluded sites it held are not shown. Turning the sync on writes a new file and keeps the old one beside it (chrome-sync.json.bad): add the excluded sites again.';
 
 export interface ChromeSyncSettingsStore {
   read(): ChromeSyncSettings & { problem: string | null };
@@ -31,6 +31,14 @@ export function createChromeSyncSettingsStore(file: () => string): ChromeSyncSet
     write({ enabled, excludedSites }) {
       const to = file();
       fs.mkdirSync(path.dirname(to), { recursive: true });
+      // Never write over sites we could not read: a failing read throws (nothing changes), a corrupt file is kept aside.
+      let old: string | null = null;
+      try {
+        old = fs.readFileSync(to, 'utf8');
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
+      }
+      if (old !== null && !parseChromeSyncSettings(old)) fs.renameSync(to, `${to}.bad`);
       fs.writeFileSync(`${to}.tmp`, JSON.stringify({ enabled, excludedSites }, null, 2), { mode: 0o600 });
       fs.renameSync(`${to}.tmp`, to);
     },
