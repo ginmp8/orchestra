@@ -227,6 +227,7 @@
  ],
  "excluded": {
   "scripts/cli-surface/cli-surface.test.mjs": "a rig: it boots hosts or real processes; its own test:* script runs it in CI",
+  "scripts/electron-upgrade/upgrade.rig.test.mjs": "a rig: it boots hosts or real processes; its own test:* script runs it in CI",
   "scripts/host-role/criteria.test.mjs": "a rig: it boots hosts or real processes; its own test:* script runs it in CI",
   "scripts/host-role/host-role.test.mjs": "a rig: it boots hosts or real processes; its own test:* script runs it in CI",
   "scripts/hostd-unit/hostd-unit.rig.test.ts": "a rig: it boots hosts or real processes; its own test:* script runs it in CI",
