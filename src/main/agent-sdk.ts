@@ -704,6 +704,11 @@ export function noteHumanAnswer(wsId: string, text: string): boolean {
   return true;
 }
 
+function stampTurnEnd(wsId: string): void {
+  const ws = store.getWorkspace(wsId);
+  if (ws) void store.upsertWorkspace({ ...ws, lastTurnEndAt: Date.now() });
+}
+
 /** Normalize an SDK message and broadcast every event it produces. The sidebar status dot is driven by
  *  this session's own spool hooks (`ORCHESTRA_WS_ID`, see buildSdkEnv) and the tailer, never from here. */
 function emitFrom(session: Session, msg: SdkMessage): AgentEvent[] {
@@ -1424,6 +1429,8 @@ async function consume(session: Session): Promise<void> {
         session.persistedSessionId = sid;
         void persistSessionId(session.wsId, sid);
       }
+      // #1137: every turn end, errored or interrupted included (one miss per turn); a built-in command is no turn.
+      if (msg.type === 'result' && !session.localTurn) stampTurnEnd(session.wsId);
       if (msg.type === 'result') {
         // #1135: a turn that ended on its own (no error, no turn limit, no Stop) — read BEFORE the gate opens for the next one.
         const end = msg as { subtype?: string; is_error?: boolean; result?: unknown };
