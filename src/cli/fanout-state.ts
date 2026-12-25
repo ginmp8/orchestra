@@ -77,6 +77,8 @@ export interface FanoutDeps {
   identity?: IdentityResolution | null;
   /** #724 — is the run led by the loop (its coordinator is a no-agent workspace, read off the store by index.ts)? Absent = no. `fanout nominate` refuses outside one; `fanout review --print` words the brief for the loop. */
   isLoopRun?: (run: string) => boolean;
+  /** #1154 — a workspace's worktree, off the store (index.ts): a code that announces a head is judged there, wherever it is typed. */
+  worktreeOf?: (id: string) => string | null;
   /** #823 — `fanout run` (live): the highest bus sequence of a message for the loop's own reader (index.ts opens the bus); with it new mail ends the loop's poll sleep. Absent = the plain `pollMs` sleep. */
   mailSeq?: () => number;
   /** #823 — epoch ms of the oldest message above a sequence (the mail → pass delay); absent = unknown */

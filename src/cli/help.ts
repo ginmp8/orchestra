@@ -212,10 +212,9 @@ Spawn a new worktree + agent, nested under the caller by default.
                     Each flag is resolved on its own: --model alone keeps the rôle's effort.
                     (rôle table + override file: <ORCHESTRA_HOME>/fleet-roles.json)
   --profile <id|name>
-                    start the child's browser panel signed in with the profil navigateur YOU
-                    hold (the human attaches it from your panel's URL bar). Any other profile
-                    is refused: the child is still created, in navigation éphémère, and a
-                    warning says so. Omitted = navigation éphémère.
+                    not needed: every child's browser panel already carries the profil principal
+                    (signed in). Any other profile is refused with a warning; the child is
+                    created either way.
   --account <id|label|default>
                     the child's Claude account ('orchestra account list' lists them); omitted = YOUR
                     account (not the default login), else the repo's. 'default' = the default login.

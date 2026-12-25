@@ -14,6 +14,7 @@ import { pauseRecordEvent, resumeTurnEvent } from './pause-resume-turn.ts';
 import { journalRecord } from './fanout-journal.ts';
 import { criteriaLines } from './fanout-criteria.ts';
 import { ciProvenOf } from './fanout-loop-ci-read.ts';
+import { ciAwaited } from './fanout-loop-ci-preread.ts';
 import { contractsOf, ownerCriteriaOf } from './fanout-contracts.ts';
 import { LOOP_BRIEF } from './fanout-implementer-brief.ts';
 import { implementerName, startRun, type StartResult } from './fanout-start.ts';
@@ -51,8 +52,8 @@ export interface Step { do: (typeof STEP_KINDS_IMPLEMENTER)[number] | (typeof ST
   /** `point` step (#691): the ticket the open point is about and its text; `approve` step: the open point numbers this approval lists as addressed */
   about?: string; text?: string; addressed?: number[];
   /** `approve` / `changes` step (#749, criteriaTests=on): what this reviewer finds for a numbered criterion — `none` (the ticket brought no test), `red` (its run on the head is red); every other criterion has a test that runs green */
-  /** #753: `ci` = it could not run the test and cites the CI job `test` of the head; `ci-false` = it cites a job (`e2e`) the head's CI does not have; `not-runnable` = neither it nor CI ran it; #773: `ci-red` = the head's CI job `test` ran it and it is RED, `path-filter` / `ci-pending` = it ran the test itself and says why (`green` = a local run, why `outside-ci`) */
-  tests?: Record<string, 'none' | 'red' | 'green' | 'ci' | 'ci-false' | 'ci-red' | 'path-filter' | 'ci-pending' | 'not-runnable'>;
+  /** #753: `ci` = it could not run the test and cites the CI job `test` of the head; `ci-false` = it cites a job (`e2e`) the head's CI does not have; `not-runnable` = neither it nor CI ran it; #773: `ci-red` = the head's CI job `test` ran it and it is RED, `path-filter` / `ci-pending` = it ran the test itself and says why (`green` = a local run, why `outside-ci`), #1153: `pending` = it records the criterion as not proven by CI yet, at once */
+  tests?: Record<string, 'none' | 'red' | 'green' | 'ci' | 'ci-false' | 'ci-red' | 'path-filter' | 'ci-pending' | 'not-runnable' | 'pending'>;
   /** `changes` step (#753): the reviewer reads every finding it raised before as FIXED (closes them) and raises its new one — no finding stands, so it is no disagreement */
   closes?: boolean;
   /** `changes` step (#1152): the author pushes a commit of its own while the reviewer reads, so the record lands on a REPLACED head */
@@ -504,6 +505,12 @@ export class DummyWorld {
       text = text.split('\n---\n').slice(1).join('\n---\n');
     }
     if (/^WHERE ARE YOU /.test(text)) { this.ev('ask-read', (rv ?? this.impls.get(ws))?.ticket, { ws }); text = text.split('\n---\n').slice(1).join('\n---\n'); } // #771: the ladder's ask — « where are you? » — precedes the order it re-dispatches (if any)
+    if (rv && /^CI READING /.test(text)) { // #1153: the loop's reading of the CI the reviewer was waiting for: it goes on with its next scripted step
+      rv.lastActive = this.t;
+      this.ev('ci-reading-read', rv.ticket, { ws, text });
+      this.armReview(rv);
+      return;
+    }
     if (rv) { // idle-rule: the loop's REMINDER to a silent reviewer: it reads it (its idle clock restarts) and goes on with its next scripted step
       rv.lastActive = this.t;
       this.ev('review-reminder', rv.ticket, { ws, text: text.split('\n')[0] });
@@ -609,6 +616,10 @@ export class DummyWorld {
     const head = reviewHeadOf(t);
     if (!head) return;
     const step = r.steps[r.idx] ?? { do: 'approve' as const };
+    // #1153: told that the CI is still running, a reviewer with no defect to record (an approve, or a verdict that rests on a CI result) records nothing and ends its turn: the loop's reading wakes it. `pending` (or a `path-filter` local run of its own) in the script = it records at once
+    const scripted = Object.values(step.tests ?? {});
+    const awaited = criteriaTestsOn(s) && ciAwaited(s, r.ticket, head);
+    if (awaited && !scripted.includes('pending') && !scripted.includes('path-filter') && (step.do === 'approve' || (step.do === 'changes' && scripted.some((w) => w === 'ci' || w === 'ci-red' || w === 'ci-false')))) { this.ev('review-waits-ci', r.ticket, { ws: r.ws, head }); return; }
     r.idx++;
     this.revCursor.set(r.ticket, r.idx);
     if (step.do === 'die') { this.revs.delete(r.ws); this.ev('review-died', r.ticket, { ws: r.ws }); return; }
@@ -617,7 +628,7 @@ export class DummyWorld {
     const findings = step.do === 'changes' || (step.do === 'approve' && step.findings?.length) ? Object.fromEntries((step.findings ?? (step.unmet || step.tests ? [] : ['F1'])).map((id) => [id, { severity: step.severity ?? (step.do === 'approve' ? 'MINOR' : 'BLOCKING'), evidence: 'argued', action: step.action ?? 'fix', ...(step.sentence !== undefined ? { text: 'src/x.ts:1 the scripted challenge of a choice', specSentence: step.sentence } : { text: 'src/x.ts:1 the scripted finding' }) /* #708 rank 5: a `fix` cites a file:line */, ...(step.severity === undefined || step.severity === 'BLOCKING' || step.severity === 'MAJOR' ? { report: { input: 'the scripted input', happens: 'the scripted failure', where: 'src/x.ts:1', proof: 'scripted' } } : {}) }])) : {};
     const nCriteria = criteriaLines(effectiveSpec(s, t).specText).length;
     const criteria = nCriteria ? Object.fromEntries(Array.from({ length: nCriteria }, (_, k) => [String(k + 1), 'met' as const])) : undefined; // the dummy reviewer finds every numbered criterion met (a scenario that needs `unmet` scripts findings instead)
-    const tests = criteriaTestsOn(s) && nCriteria ? Object.fromEntries(Array.from({ length: nCriteria }, (_, k) => { const w = step.tests?.[String(k + 1)] ?? (this.provenByLoop(s, r.ticket, head, k + 1) ? 'ci' as const : undefined); const ref = `src/${r.ticket}.test.ts::${dummyTestName(r.ticket, k + 1)}`; return [String(k + 1), w === 'none' ? { test: null } : w === 'not-runnable' ? { test: ref, source: 'not-runnable' as const } : w === 'ci' || w === 'ci-false' || w === 'ci-red' ? { test: ref, result: w === 'ci-red' ? 'red' as const : 'green' as const, source: 'ci' as const, ...(w === 'ci' && this.provenByLoop(s, r.ticket, head, k + 1) ? ((x) => ({ job: x.job, line: x.line }))(ciProvenOf(s, r.ticket, head).proven.find((y) => y.k === String(k + 1))!) : { job: w === 'ci-false' ? 'e2e' : 'test', line: `${w === 'ci-red' ? '✗' : '✓'} ${dummyTestName(r.ticket, k + 1)} (12 ms)` }) } : { test: ref, result: w === 'red' ? 'red' as const : 'green' as const, source: 'ran' as const, why: w === 'path-filter' || w === 'ci-pending' ? w : 'outside-ci' as const }]; })) : undefined; // #749: a dummy reviewer runs the test of every criterion (green unless its script says none / red)
+    const tests = criteriaTestsOn(s) && nCriteria ? Object.fromEntries(Array.from({ length: nCriteria }, (_, k) => { const w = step.tests?.[String(k + 1)] ?? (this.provenByLoop(s, r.ticket, head, k + 1) ? 'ci' as const : awaited ? 'pending' as const : undefined); const ref = `src/${r.ticket}.test.ts::${dummyTestName(r.ticket, k + 1)}`; return [String(k + 1), w === 'none' ? { test: null } : w === 'pending' ? { test: ref, source: 'pending' as const } : w === 'not-runnable' ? { test: ref, source: 'not-runnable' as const } : w === 'ci' || w === 'ci-false' || w === 'ci-red' ? { test: ref, result: w === 'ci-red' ? 'red' as const : 'green' as const, source: 'ci' as const, ...(w === 'ci' && this.provenByLoop(s, r.ticket, head, k + 1) ? ((x) => ({ job: x.job, line: x.line }))(ciProvenOf(s, r.ticket, head).proven.find((y) => y.k === String(k + 1))!) : { job: w === 'ci-false' ? 'e2e' : 'test', line: `${w === 'ci-red' ? '✗' : '✓'} ${dummyTestName(r.ticket, k + 1)} (12 ms)` }) } : { test: ref, result: w === 'red' ? 'red' as const : 'green' as const, source: 'ran' as const, why: w === 'path-filter' || w === 'ci-pending' ? w : 'outside-ci' as const }]; })) : undefined; // #749: a dummy reviewer runs the test of every criterion (green unless its script says none / red)
     const mine = contractsOf(s, r.ticket); // #680: a dummy reviewer answers every contract of its ticket (met, unless its script says unmet; a consumer's met carries an evidence line)
     const contracts = mine.length ? Object.fromEntries(mine.map((x) => [x.c.id, step.do === 'changes' && step.unmet?.includes(x.c.id) ? 'unmet' as const : step.equivalent?.includes(x.c.id) ? 'met-equivalent' as const : 'met' as const])) : undefined;
     const contractEvidence = mine.length ? Object.fromEntries(mine.filter((x) => (x.role === 'consumer' && contracts![x.c.id] === 'met') || contracts![x.c.id] === 'met-equivalent').map((x) => [x.c.id, `src/${r.ticket}.ts:1`])) : undefined;

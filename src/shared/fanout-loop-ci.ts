@@ -215,6 +215,8 @@ export async function stepCi(ctx: CiCtx): Promise<CiResult> {
       // a green closes the episode: what the author was told no longer counts against a later red on another head
       if (flaky.length > 0 || rc.rerun !== null || rc.seen.length > 0 || Object.keys(rc.tells).length > 0) state = ctx.update((s) => withCi(s, id, (x) => ({ ...x, flaky: uniq([...x.flaky, ...flaky]), rerun: null, seen: [], tells: {} }), deps.now())); // the re-run is judged once
       if (flaky.length > 0) { res.flaky.push(...flaky.map((n) => `${id}:${n}`)); deps.log(`ci: ${id} #${r.pr}: ${flaky.join(', ')} green on the re-run — flaky`, { kind: 'flaky', ticket: id, reason: 'green-on-rerun', pr: r.pr, checks: flaky }); }
+      const quiet = (rc.rerun?.names ?? []).filter((n) => !flaky.includes(n)); // blamed on the environment (or already listed): said too, or the audit keeps waiting for CI
+      if (quiet.length > 0) deps.log(`ci: ${id} #${r.pr}: ${quiet.join(', ')} green on the re-run`, { kind: 'skip', ticket: id, reason: 'ci-rerun-green', pr: r.pr, checks: quiet });
       const notice = rc.notice;
       if (notice) { // #1151: ONE message to ignore the red it was told about; an unreachable author is retried next pass
         const gone = Object.keys(notice.sigs).filter((n) => rc.flaky.includes(n) || flaky.includes(n)); // not listed flaky = the environment's, also on a retry (its mark is dropped by then)

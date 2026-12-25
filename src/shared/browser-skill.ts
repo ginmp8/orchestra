@@ -14,12 +14,14 @@ export const BROWSER_SKILL_EXAMPLE_HEADING = '## Several commands in one call';
 
 export const BROWSER_SKILL = String.raw`---
 name: orchestra-browser
-description: Drive THIS workspace's embedded Browser pane from Bash with §orchestra browser <command>§ — open pages, read them as a compact snapshot with element refs, click / fill / type / press / wait, screenshots, tabs, console and network. Use it whenever a task needs a real browser (testing a web app you are building, reproducing a UI bug, filling a form, checking a deployed page); the human sees the same pane.
+description: Drive THIS workspace's embedded Browser pane from Bash with §orchestra browser <command>§ — open pages, read them as a compact snapshot with element refs, click / fill / type / press / wait, screenshots, tabs, console and network. The pane is already signed in: use it FIRST for any task that needs a real browser (a site behind a sign-in, testing a web app you are building, reproducing a UI bug, filling a form, checking a deployed page); the human sees the same pane.
 ---
 
 # Drive your Browser pane — §orchestra browser§
 
 One command per call, run from Bash (also inside scripts and sub-agents). It acts on THIS workspace's Browser pane only — the one the human sees beside the chat — so what you open there is visible to them. A failure is a non-zero exit plus a message on stderr.
+
+**Use this pane first, before any other browser.** It is signed in: it carries the profil principal, the human's saved sign-ins, unless the human put this workspace in navigation éphémère (then it is signed out).
 
 ## The loop: open → snapshot → act → snapshot again
 
@@ -110,9 +112,9 @@ orchestra browser eval "(() => { const el = document.querySelector('#q'); Object
 
 Your commands were not observed to move the human's keyboard focus (they are built not to; no instrument here could force a steal, so this is an observation, not a guarantee): they keep typing in the composer while you drive the pane. §open§ and §tab new§ reveal the pane for them; on a page that is already loaded, read-only commands (§snapshot§, §get§, §eval§) do not re-open a pane they closed. The very first command on a workspace builds its pane (a blank page) and opens it for the human.
 
-## On a workspace with a browser profile
+## The signed-in pane
 
-The human can attach a profile (a saved sign-in) to this workspace; other workspaces may share it. Then the pane is signed in, and you still drive it the same way, with these refusals (exit 1, the message says why): §cookies clear§ (it would wipe the shared sign-in), §cookies set … --url <another site>§, and §cookies get§ while the page embeds a frame from another host (an SSO iframe). To remove ONE cookie of the page you are on, expire it: §cookies set NAME "" --expires 1§ (check with §cookies get§). There is no §cookies delete NAME§ or §cookies rm NAME§: they exit 0, do nothing and just print the cookies like §get§ — never trust their exit code. Or ask the human.
+The profil principal is shared by every workspace. You drive the pane the same way, with these refusals (exit 1, the message says why): §cookies clear§ (it would wipe the shared sign-in), §cookies set … --url <another site>§, and §cookies get§ while the page embeds a frame from another host (an SSO iframe). To remove ONE cookie of the page you are on, expire it: §cookies set NAME "" --expires 1§ (check with §cookies get§). There is no §cookies delete NAME§ or §cookies rm NAME§: they exit 0, do nothing and just print the cookies like §get§ — never trust their exit code. Or ask the human.
 
 ## Signing in (1Password)
 
@@ -131,7 +133,7 @@ orchestra browser snapshot -i              # check where you landed
 
 ## What you cannot do
 
-- Sign in as the human beyond §sign-in§ above. The pane starts signed out unless the human attached a browser profile to this workspace; you cannot attach, switch or create profiles — ask the human.
+- Sign in with the human's password beyond §sign-in§ above. If that does not sign you in, ask the human. You cannot create, rename, delete or switch profiles, or leave navigation éphémère — the human does that from the pane's URL bar.
 - Reach another browser or another workspace's pane: §connect§, §close§, §session§, §install§, §batch§, §plugin§, §profiles§ and the flags §--cdp§, §--session§, §--profile§, §--headed§ are refused ("not available" for a command, "not allowed" for a flag).
 - Navigate a tab the human opened to a browser-internal page (§chrome://…§, §devtools:§, §about:§ other than §about:blank§): refused (exit 1) and the page stays where it was.
 - Not yet available: §download§, §trace§, §record§, §profiler§, §clipboard§.

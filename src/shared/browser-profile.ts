@@ -1,5 +1,5 @@
-// Profils navigateur (#400, ADR 0010): the PURE rules — id/name validity, which partition a panel uses, what attach /
-// detach / delete mean, who may ask. No Electron, no store: `node --test` covers every branch
+// Profils navigateur (#400, ADR 0010; profil principal #1160, ADR 0019): the PURE rules — id/name validity, the profil
+// principal, which partition a panel uses, what attach / delete mean, who may ask. No Electron, no store: `node --test` covers every branch
 // (browser-profile.test.ts). The host wiring is main/browser-profiles.ts (service) + browser-profiles-host.ts (IPC).
 import type { BrowserProfile, BrowserProfileId } from './types.ts';
 
@@ -10,6 +10,43 @@ const PROFILE_ID_RE = /^bp-[0-9a-f]{12}$/;
 
 export function isBrowserProfileId(v: unknown): v is BrowserProfileId {
   return typeof v === 'string' && PROFILE_ID_RE.test(v);
+}
+
+/** The name of the profil principal (#1160). */
+export const MAIN_PROFILE_NAME = 'Principal';
+
+/** `Workspace.browserProfileId` of a workspace the human put in navigation éphémère. Not a minted id, so it can never reach a partition name. */
+export const EPHEMERAL_CHOICE: BrowserProfileId = 'ephemeral';
+
+/** The profil principal: the OLDEST profile on record (ties: the first listed). Undefined only before the host created it. */
+export function mainProfile(profiles: readonly BrowserProfile[]): BrowserProfile | undefined {
+  return profiles.reduce<BrowserProfile | undefined>((best, p) => (best && best.createdAt <= p.createdAt ? best : p), undefined);
+}
+
+/** At every host start: the oldest profile becomes the profil principal, renamed "Principal" (its id, so its sign-ins,
+ *  unchanged); none ⇒ one is created. `changed` false ⇒ nothing to write. */
+export function adoptMainProfile(
+  profiles: readonly BrowserProfile[],
+  deps: { mintId(): BrowserProfileId; now(): number },
+): { profiles: BrowserProfile[]; changed: boolean } {
+  const main = mainProfile(profiles);
+  if (!main) return { profiles: [{ id: deps.mintId(), name: MAIN_PROFILE_NAME, createdAt: deps.now() }], changed: true };
+  const taken = new Set(profiles.map((p) => p.name.toLowerCase()));
+  let changed = false;
+  const next = profiles.map((p) => {
+    if (p === main) {
+      if (p.name === MAIN_PROFILE_NAME) return p;
+      changed = true;
+      return { ...p, name: MAIN_PROFILE_NAME };
+    }
+    if (p.name.toLowerCase() !== MAIN_PROFILE_NAME.toLowerCase()) return p;
+    // another profile already called so: names stay unique
+    let n = 2;
+    while (taken.has(`${MAIN_PROFILE_NAME} (${n})`.toLowerCase())) n++;
+    changed = true;
+    return { ...p, name: `${MAIN_PROFILE_NAME} (${n})` };
+  });
+  return { profiles: next, changed };
 }
 
 /** The profiles list from whatever the store holds: malformed entries and repeated ids are dropped, names trimmed,
@@ -71,40 +108,40 @@ export function partitionFor(wsId: string, profileId: BrowserProfileId | undefin
   return profileId === undefined ? ephemeralPartition(wsId) : profilePartition(profileId);
 }
 
-/** The profile a workspace really carries: its recorded id when that profile still exists, else none (a dangling id
- *  — profile deleted, store edited — means navigation éphémère, never a persistent partition nobody lists). */
+/** The profile a workspace really carries: the profil principal, unless the human chose navigation éphémère (ADR 0019).
+ *  Any other recorded id (a profile attached before #1160, a deleted one) reads as the profil principal too. */
 export function effectiveProfileId(
   recorded: BrowserProfileId | undefined,
   profiles: readonly BrowserProfile[],
 ): BrowserProfileId | undefined {
-  return recorded !== undefined && profiles.some((p) => p.id === recorded) ? recorded : undefined;
+  return recorded === EPHEMERAL_CHOICE ? undefined : mainProfile(profiles)?.id;
 }
 
 export type AttachDecision =
-  | { ok: true; profileId: BrowserProfileId | undefined; changed: boolean }
+  /** `profileId` = what the panel runs on; `record` = what the workspace records (absent = no choice = the profil principal). */
+  | { ok: true; profileId: BrowserProfileId | undefined; record: BrowserProfileId | undefined; changed: boolean }
   | { ok: false; reason: 'unknown-profile'; message: string };
 
-/** Attach `target` to a workspace, or detach (`target === null` → navigation éphémère). Refuses a profile that does
- *  not exist; `changed` is false when the workspace already has that identity (nothing to rebuild). */
+/** The human's choice for a workspace: the profil principal (`target` = its id) or navigation éphémère (`target === null`).
+ *  No other profile can be carried. `changed` false = the panel already runs there. */
 export function decideAttach(input: {
   profiles: readonly BrowserProfile[];
   current: BrowserProfileId | undefined;
   target: BrowserProfileId | null;
 }): AttachDecision {
   const now = effectiveProfileId(input.current, input.profiles);
-  if (input.target === null) return { ok: true, profileId: undefined, changed: now !== undefined };
-  if (!input.profiles.some((p) => p.id === input.target)) {
-    return { ok: false, reason: 'unknown-profile', message: 'That browser profile no longer exists.' };
+  if (input.target === null) return { ok: true, profileId: undefined, record: EPHEMERAL_CHOICE, changed: now !== undefined };
+  if (input.target !== mainProfile(input.profiles)?.id) {
+    return { ok: false, reason: 'unknown-profile', message: 'Only the profil principal or navigation éphémère can be chosen.' };
   }
-  return { ok: true, profileId: input.target, changed: now !== input.target };
+  return { ok: true, profileId: input.target, record: undefined, changed: now !== input.target };
 }
 
 export type DeleteDecision =
-  | { ok: true; detach: string[] }
-  | { ok: false; reason: 'unknown-profile'; message: string };
+  | { ok: true; forget: string[] }
+  | { ok: false; reason: 'unknown-profile' | 'main-profile'; message: string };
 
-/** Deleting a profile: the workspaces that carry it (recorded id, whatever they are doing) go back to navigation
- *  éphémère first — the host rebuilds their tabs there and only then clears the partition's storage. */
+/** Deleting a profile: never the profil principal. `forget` = the workspaces whose record still names the deleted one. */
 export function decideDelete(input: {
   profiles: readonly BrowserProfile[];
   workspaces: ReadonlyArray<{ id: string; browserProfileId?: BrowserProfileId }>;
@@ -113,7 +150,10 @@ export function decideDelete(input: {
   if (!input.profiles.some((p) => p.id === input.profileId)) {
     return { ok: false, reason: 'unknown-profile', message: 'That browser profile no longer exists.' };
   }
-  return { ok: true, detach: input.workspaces.filter((w) => w.browserProfileId === input.profileId).map((w) => w.id) };
+  if (input.profileId === mainProfile(input.profiles)?.id) {
+    return { ok: false, reason: 'main-profile', message: 'The profil principal cannot be deleted.' };
+  }
+  return { ok: true, forget: input.workspaces.filter((w) => w.browserProfileId === input.profileId).map((w) => w.id) };
 }
 
 /** Who may attach, switch, create, rename or delete a profile: ONLY the app's own main window (its top frame). An
@@ -127,14 +167,14 @@ export function isHumanProfileCaller(c: {
   return typeof c.senderId === 'number' && typeof c.mainId === 'number' && c.senderId === c.mainId && c.senderIsMainFrame;
 }
 
-/** The warning shown WHILE creating a profile, ALWAYS (ADR 0010, review F1 of #400): Chromium encrypts cookies at rest only when Electron's
+/** The warning Settings > Browser ALWAYS shows (ADR 0010, review F1 of #400): Chromium encrypts cookies at rest only when Electron's
  *  `EnableCookieEncryption` fuse is on, and it is OFF in the shipped build (the repo flips no fuse; measured: the profile's Cookies DB holds `value` in
  *  clear and an empty `encrypted_value`, whatever the keyring says). So every profile's sign-ins sit readable on disk for anything running as the user,
- *  and the human must create one knowingly — independent of #389's keyring state, which governs `secrets.json`, not the cookie jar. */
+ *  and the human must sign in knowingly — independent of #389's keyring state, which governs `secrets.json`, not the cookie jar. */
 export const PROFILE_AT_REST_WARNING =
-  'Cookies and sign-ins of a profile are stored UNENCRYPTED on disk on this build (readable by anything running as you). Create profiles only for accounts you accept that for.';
+  'Cookies and sign-ins of a profile are stored UNENCRYPTED on disk on this build (readable by anything running as you). Sign in only to accounts you accept that for.';
 
-/** CDP methods an AGENT may not call while its workspace holds a profil navigateur (OPS ruling 2026-10-26, #400; names from #395's seam review).
+/** CDP methods an AGENT may not call while its workspace carries a profil navigateur (OPS ruling 2026-10-26, #400; names from #395's seam review).
  *  The profile is SHARED — by other workspaces and across every site it holds a sign-in for — so these reach further than the agent's own page:
  *  - CLEARS of the partition or of a whole origin/storage key (`Network.clearBrowserCookies`, `Storage.clearCookies`, `Storage.clearDataForOrigin`,
  *    `Storage.clearDataForStorageKey` — whatever `storageTypes` says: "all" or "cookies" is a sign-out for every workspace on the profile);
@@ -223,7 +263,7 @@ export function isPageSite(pageUrl: string | undefined, target: string): boolean
 
 const REFUSAL_CLEAR =
   'refused: this workspace\'s browser carries a profil navigateur shared with other workspaces and sites — clearing it would sign them all out. ' +
-  'Delete the one cookie you mean (by name) or ask the human to delete or detach the profile.';
+  'Delete the one cookie you mean (by name) or ask the human.';
 const REFUSAL_READ =
   'refused: this workspace\'s browser carries a profil navigateur — reading every site\'s cookies would expose sign-ins beyond this page. ' +
   'Read the cookies of the page you are on instead.';
