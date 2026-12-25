@@ -79,7 +79,6 @@ export function createSlackWaits(ports: SlackWaitPorts): SlackWaits {
       if (t.wait.settled || openWait(t.workspaceId, t.wait.openedAt)) continue;
       const [, channel, root] = t.key.split(':');
       setFilLieWaitSettled(t.key, 'orchestra');
-      noteWaitSettledElsewhere(t.workspaceId); // #1140
       ports.markAnswered({ key: t.key, channel, ts: t.wait.messageTs ?? root, text: t.wait.text });
     }
   }

@@ -577,7 +577,7 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
           const gate = ownerGate(body);
           if (!gate.ok) return gate;
           recordRemoteEmploi(deps.featureHome, 'slack', '/slack/start', body.failed === true ? 'failed' : 'refused');
-          if (body.failed !== true && typeof body.key === 'string') reopenHeldStart(body.key); // #1140
+          if (typeof body.key === 'string') reopenHeldStart(body.key); // #1140: no start was asked, so nothing exists
           return { ok: true };
         }
         case '/slack/hold': {

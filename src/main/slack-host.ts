@@ -396,7 +396,6 @@ function startChild(): void {
     return;
   }
   configureFilLie(path.join(slackDir(), 'fil-lie.json'));
-  configureSlackHeld(path.join(slackDir(), 'held.json')); // #1140
   // Allowlisted env: nothing of main's environment (no API key, no token) reaches the network-facing process.
   const env: NodeJS.ProcessEnv = { ELECTRON_RUN_AS_NODE: '1', PATH: process.env.PATH ?? '/usr/bin:/bin' };
   const startedAt = Date.now();
@@ -497,6 +496,7 @@ export function startSlackBotHost(): void {
   registerSlackEdit();
   registerSlackEcoute();
   quitting = false;
+  configureSlackHeld(path.join(slackDir(), 'held.json')); // #1140: before any end of a wait is noted, process or not
   unwatchWaits ??= onHumanWaitsChange((change) => {
     if (change.type === 'settled') getWaits().ended(change.wait, change.how); // #1140: connected or not
     sweepSlackWaits();
