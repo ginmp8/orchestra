@@ -2,9 +2,8 @@
 //
 // A `decision_gates` row (src/main/bus.ts, #119) whose `recipient` is the HUMAN
 // is a fleet question routed to the app's user rather than to another agent. It
-// surfaces in the app UI as a first-class ask — an inline row in the asking
-// workspace (surface A) and an aggregated "Asks" section in the sidebar (surface
-// B) — both reading the SAME row, both resolving it through one IPC. The gate
+// surfaces in the app UI as a first-class ask — an inline answer row in the
+// asking workspace, and a row of the sidebar's « T'attend » list that opens it. The gate
 // lifecycle (open → nudge → resolved, resolved_by=human, re-wake the asker) is
 // the EXISTING agent-gate machinery (#119/#158); this module only names the
 // recipient handle and the wire shape the renderer renders, so CLI, main and
@@ -20,7 +19,7 @@
  */
 export const HUMAN_GATE_RECIPIENT = 'human';
 
-/** True iff a gate's recipient is the human (surface A/B render it; agents ignore it). */
+/** True iff a gate's recipient is the human (the app renders it; agents ignore it). */
 export function isHumanGateRecipient(recipient: string | null | undefined): boolean {
   return recipient === HUMAN_GATE_RECIPIENT;
 }
@@ -28,8 +27,8 @@ export function isHumanGateRecipient(recipient: string | null | undefined): bool
 /**
  * The wire shape the renderer renders for one open human gate. A projection of
  * a `BusDecisionGate` (src/main/bus.ts) plus the two things the DB row cannot
- * carry but the UI needs: the workspace the asker maps to (for surface A
- * placement + surface B deep-link) and a human-readable asker label.
+ * carry but the UI needs: the workspace the asker maps to (for the inline
+ * row's placement and the list row's workspace) and a human-readable asker label.
  *
  * DELIBERATELY carries only OPEN gates — a resolved gate leaves the list, so the
  * renderer never has to reason about resolution state. Answering removes the row
@@ -88,8 +87,7 @@ export function formatGateAge(ageMs: number): string {
 
 /**
  * Whether a gate has aged enough to nudge harder (a stronger badge tint). Kept
- * pure + centralized so surface A's inline row and surface B's tray agree on the
- * threshold. 15 min matches the fleet's own ~15-min liveness cadence.
+ * pure + centralized beside the other gate rules. 15 min matches the fleet's own ~15-min liveness cadence.
  */
 export const GATE_OLD_AFTER_MS = 15 * 60_000;
 
