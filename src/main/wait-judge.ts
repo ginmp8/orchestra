@@ -11,8 +11,10 @@ import { applyAccountEnv } from './agent-sdk';
 import { resolveClaudeBinary } from './claude-binary';
 import { childEnv } from '../shared/child-env.ts';
 import { launcherOf } from '../shared/conge.ts';
-import { JUDGE_CONCURRENCY, JUDGE_MODEL, JUDGE_TIMEOUT_MS, buildJudgeInput, judgeArgs, parseJudgeOutput, type JudgeVerdict } from '../shared/wait-judge.ts';
+import { JUDGE_CONCURRENCY, JUDGE_TIMEOUT_MS, buildJudgeInput, judgeArgs, parseJudgeOutput, type JudgeVerdict } from '../shared/wait-judge.ts';
 import type { Workspace } from '../shared/types';
+import { noteVerdict, recordJudgeCall } from './wait-figures';
+import { getWaitJudgeModel } from './wait-judge-model-setting';
 
 export interface TurnToJudge {
   workspaceId: string;
@@ -26,8 +28,6 @@ export interface TurnToJudge {
 
 export type JudgeOutcome = JudgeVerdict | { failure: string } | null;
 
-/** The model judging, read at each call. */
-export const judgeModel = (): string => JUDGE_MODEL;
 
 /** May this workspace's turns be judged NOW: judging on, a live local agent with no live parent, not excluded. */
 export function judgeable(workspaceId: string): Workspace | undefined {
@@ -57,7 +57,7 @@ async function slot<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-async function callModel(ws: Workspace, input: string): Promise<JudgeVerdict> {
+async function callModel(ws: Workspace, input: string, model: string): Promise<JudgeVerdict> {
   const env = childEnv();
   for (const k of Object.keys(env)) if (k.startsWith('ORCHESTRA_') || k === 'CLAUDECODE' || k === 'CLAUDE_CONFIG_DIR') delete env[k];
   const { withheld } = await applyAccountEnv(env, ws);
@@ -67,7 +67,7 @@ async function callModel(ws: Workspace, input: string): Promise<JudgeVerdict> {
   const cwd = path.join(orchestraHome(), 'wait-judge'); // never the worktree: nothing of the repo is loaded
   await mkdir(cwd, { recursive: true });
   return await new Promise<JudgeVerdict>((resolve, reject) => {
-    const child = spawn(bin, judgeArgs(judgeModel()), { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
+    const child = spawn(bin, judgeArgs(model), { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
     let stdout = '';
     let stderr = '';
     let done = false;
@@ -117,10 +117,16 @@ export async function judgeTurnEnd(turn: TurnToJudge): Promise<JudgeOutcome> {
   return await slot(async () => {
     const ws = current(); // checked when the call starts, not when it was queued
     if (!ws) return null;
+    const model = getWaitJudgeModel(); // #1137: the human's choice, read at each call
+    const turnAt = ws.lastTurnEndAt;
     try {
-      const verdict = await callModel(ws, buildJudgeInput(turn));
-      return current() ? verdict : null;
+      const verdict = await callModel(ws, buildJudgeInput(turn), model);
+      recordJudgeCall(model, verdict);
+      if (!current()) return null;
+      noteVerdict(ws.id, turnAt, model, verdict.verdict === 'attend');
+      return verdict;
     } catch (e) {
+      recordJudgeCall(model, null);
       const failure = (e instanceof Error ? e.message : String(e)).replace(/\s+/g, ' ');
       log.warn(`wait-judge: turn end of ${ws.branch} (${ws.id}) not judged: ${failure}`);
       return { failure };

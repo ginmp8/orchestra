@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { WaitJudgeModelSelect } from './WaitJudgeModelSelect';
 
 /** The « T'attend » judging switch (#1135): OFF by default. A workspace is excluded from it on its own row, before or after turning it on. */
 export function WaitJudgeSettings({ onClose }: { onClose: () => void }) {
@@ -29,7 +30,7 @@ export function WaitJudgeSettings({ onClose }: { onClose: () => void }) {
       <div className="modal sound-settings wait-judge-settings">
         <h2>T’attend</h2>
         <div className="sound-hint">
-          When the turn of an agent with no parent ends, a small model (Haiku) reads your last message and the agent’s, on that agent’s own Claude account,
+          When the turn of an agent with no parent ends, a small model (chosen below) reads your last message and the agent’s, on that agent’s own Claude account,
           and lists the workspace under « T’attend » if the agent cannot go on without you. To keep a private workspace from being read, exclude it from its
           row (hover, then the eye button) — before turning this on.
         </div>
@@ -51,6 +52,7 @@ export function WaitJudgeSettings({ onClose }: { onClose: () => void }) {
             </span>
           </button>
         </div>
+        <WaitJudgeModelSelect />
         <div className="modal-actions">
           <button className="btn" onClick={onClose}>
             Done

@@ -69,7 +69,20 @@ function mechanismLines(row: JudgedRow): string[] {
   });
 }
 
-function featureLines(row: JudgedRow): string[] {
+/** #1137: the judge's own count, so the model is changed on figures. */
+function judgeLines(row: JudgedRow): string[] {
+  if (!row.judge) return [];
+  return ['  judge:', ...REPORT_WINDOWS.flatMap((w) => {
+    const f = row.judge![w];
+    const models = Object.entries(f.models).sort(([a], [b]) => a.localeCompare(b))
+      .map(([m, x]) => `         ${m}: ${x.judged} judged, ${x.opened} opened, ${x.unsure} unsure, ${x.missed} missed, ${x.nothingToDo} « rien à faire », ${x.failed} failed`);
+    return [`    ${`${w}d`.padStart(3)}: ${f.judged} turn(s) judged, ${f.opened} wait(s) opened, ${f.unsure} unsure, ${f.missed} missed, ${f.nothingToDo} « rien à faire », ${f.failed} failed call(s), ${f.missedNotModel} missed not on the model (turn not judged, or it had listed it)`, ...models];
+  })];
+}
+
+const featureLines = (row: JudgedRow): string[] => [...baseFeatureLines(row), ...judgeLines(row)];
+
+function baseFeatureLines(row: JudgedRow): string[] {
   if (row.figures && (row.figures[90].firings > 0 || (row.countedSince && !used(row)))) return [`${row.name} [${row.id}] — ${since(row)}`, ...mechanismLines(row), verdictLine(row)];
   if (!used(row)) return [`${row.name} [${row.id}] — 0 ok, 0 refused, 0 failed (7/30/90d), never used, ${since(row)}`, verdictLine(row)];
   return [`${row.name} [${row.id}] — ${since(row)}, last use ${row.lastUse ?? 'never'}`, ...windowLines(row.windows, '  '), verdictLine(row)];

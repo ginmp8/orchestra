@@ -562,31 +562,21 @@ Workspace list with orchestrator nesting, drag-reorder, archive, delete.
   render and click. Backend `src/main/inbox-tray.ts`, parser
   `src/shared/inbox-blocks.ts`. NOT the SDK `crossSessionInbound: 'hold'`
   channel (issue #42, heap-only upstream).
-- **Human-directed decision gates — the "Asks" surfaces (issue #161).** A bus
-  `decision_gates` row with `recipient='human'` is a fleet question routed to the
-  user. It renders in TWO places, both reading the ONE `store.humanGates` slice
-  (a flat fleet-wide list, replaced wholesale on the `human-gates:update` push —
-  a snapshot, never merged), so answering in either flips the other live:
-  - **Surface A** — `AskRow.tsx` (`src/renderer/components/agent/`), an amber
-    inline ask row docked above the composer in StructuredView (above InboxTray),
-    filtered to the asking workspace by `askedBy === workspaceId`. Free-text
-    ruling + Answer, visible aging badge, no modal.
-  - **Surface B** — `AsksSection.tsx` (`src/renderer/components/`), a sidebar
-    section aggregating EVERY open human gate, each row deep-linking to its
-    asking workspace via `setActive`; vanishes when empty (Tickets-section idiom),
-    slotted above Tickets in `Sidebar.tsx`.
-  Channels: `bus:humanGates` (read, in `BUS_PANE_IPC_CHANNELS`), `bus:resolveHumanGate`
-  (write, registered in `index.ts` beside `bus:setSwitches` — the pane registrar
-  refuses writes), plus the `human-gates:update` push (`platform.broadcast`, from
-  `src/main/human-gates.ts`'s bus-directory watcher + every resolve). Since #330 the
-  app also pushes `watchers:update` (the degraded-watcher set, edge-triggered; pull
-  `watchers:status`) — see `watchers.md`; the warning is the sidebar-footer `WatchersStrip` (D-Q8 A, `watchers.md`). The bus DB
-  row is the source of truth (durable + backfill==live); per-workspace
-  `Workspace.openHumanGateCount` is mirrored for the sidebar (#88 pattern). Pure
-  helpers + wire shape in `src/shared/human-gates.ts`. Backend
-  `src/main/human-gates.ts`; see `docs/codebase-map/bus.md` §"Human-directed
-  gates". The gate LIFECYCLE (resolved_by=human, re-wake) is the #119/#158
-  agent-gate machinery, unchanged.
+- **Human-directed decision gates (issue #161).** A bus `decision_gates` row with
+  `recipient='human'` is a fleet question routed to the user. It is listed in
+  « T'attend » (a `gate` row, `human-waits.md` § The other kinds) and answered
+  in the asking workspace: `AskRow.tsx` (`src/renderer/components/agent/`), an
+  amber inline row above the composer, reading `store.humanGates` (replaced
+  wholesale on the `human-gates:update` push). The « Asks » sidebar section is
+  gone (#1136). Channels: `bus:humanGates` (read, in `BUS_PANE_IPC_CHANNELS`),
+  `bus:resolveHumanGate` (write, registered in `index.ts` beside
+  `bus:setSwitches` — the pane registrar refuses writes). Since #330 the app also
+  pushes `watchers:update` (see `watchers.md`). Pure helpers + wire shape in
+  `src/shared/human-gates.ts`; backend `src/main/human-gates.ts`, `bus.md`
+  §"Human-directed gates".
+- **A wait's glyph (#1136).** `Workspace.openHumanWaitCount` > 0 shows the
+  workspace as En attente in its usual row, asleep or not (`withWaitGlyph`,
+  `renderer/sidebar-tree.ts`, applied once in `Sidebar.tsx`).
 
 - **Fleet Pause UI — option A (issue #257, wave F ledger #281; D-pick pending, A built as the reversible default).** The human pauses / resumes / releases a fleet from the app; data layer + wire shapes in `docs/codebase-map/pause-trap.md` §UI. Renderer: store slice `pauseOverview` (`store.ts`, filled at load and replaced wholesale on the `pause:update` push; actions `pausePause|pauseResume|pauseRelease` take the reply's overview). **The building blocks are separate from the layout** so another option swaps the composition only: `src/renderer/components/pause/PauseBlocks.tsx` (badge, glyph, bar, refusal block `PauseExplain` (a worker refusal carries ONE navigation LINK to its orchestrator — `gotoWorkspace`; the only button is the release follow-up), action button, `useNowTick` — a clock mounted ONLY while a douce waits), `pause-actions.ts` (click handlers over the store + the ONE floating-panel store; "Libérer tout" sends `'all'` — the acting row's own run; the second gesture « Libérer aussi ces N » sends explicit ids), `src/shared/pause-ui-view.ts` (pure words/tones/countdown/headline/Bilan texts/selectors) and `src/renderer/pause-ui.css` (own sheet). **Option A layout**: `PauseRow.tsx` (status-glyph swap — only while the agent is HELD, `pauseHoldsGlyph` = en pause / bloqué; finit… / libéré / repris keep the activity glyph, the badge carries the state, badge on the name line, the orchestrator's note line + thin bar, dim, the hover buttons ⏸ / ■ / ▶ — each renders nothing while the fleet is not under a pause), `PauseMenu.tsx` (`PauseMenuHost`, portalled beside the sidebar: the douce / dure choice or a refusal explained; Esc / outside click close; an explanation carrying « Libérer aussi ces N » closes when its Reprise epoch changes), `BusPauseSection.tsx` (header card + Bilan table + Libérer per member on the Bus page, injected by `App.tsx` as `BusPane`'s `pauseSlot` so `BusPane.tsx` stays store-free for the render smokes). `Sidebar.tsx`: BOTH row render paths (pinned spawn trees, repo sections) carry the same five parts (`pause-ui-wiring.test.ts` pins the pairing) + one `<PauseMenuHost />`. Every element has a `data-pause-*` hook (the G3 drive never reads text to find things). Gates: `node scripts/pause-ui-render-smoke.mjs` (SSR over a seeded store, 52 checks; in `test:render` (dropped, #265)), `node scripts/pause-ui/mutate-unit.mjs` (189 in-place clause mutants: data layer, explainers, view helpers, components, wiring, coalescer, rev stamping, unreadable strip, missing-Bilan), `scripts/pause-ui/e2e-pause-ui.sh <app-dir|--packaged bin> --arms ipc,ui` (built app, contained sway, trusted hover/click, decoded screenshots, `--expect-red` on a build without the feature; the in-flight douce is state-injected — an idle fleet is confirmed within a sweep, the F2 canary drives the waiting phase for real). Known limits: a nested OPS row covered by an outer Reprise has no release control of its own (its ▶ explains, the carrier's Bus card releases); the Bilan shows the trap's report, not a live view; the sidebar's remedy for a refused row is text (hover the named row's ⏸ yourself).
 
