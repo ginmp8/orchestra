@@ -322,6 +322,7 @@ function getRoutes(): SlackRoutes {
     },
     onDemande: (at) => demandeListener?.(at),
     waitReply: (key, text, ts) => getWaits().reply(key, text, ts),
+    sentWaits: () => getWaits().sent(), // #1140
     answerFromSlack: (i) => (answerPort ? answerPort(i) : getQuestions().answerFromSlack(i)),
     turnInput: sdkLastTurnInput, // #1075: read while the `turn-end` is broadcast, before the next queued turn starts
     setDmCoverage: (c) => {
@@ -496,7 +497,10 @@ export function startSlackBotHost(): void {
   registerSlackEdit();
   registerSlackEcoute();
   quitting = false;
-  unwatchWaits ??= onHumanWaitsChange(sweepSlackWaits);
+  unwatchWaits ??= onHumanWaitsChange((change) => {
+    if (change.type === 'settled') getWaits().ended(change.wait, change.how); // #1140: connected or not
+    sweepSlackWaits();
+  });
   void reconcile();
 }
 

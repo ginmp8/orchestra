@@ -21,7 +21,7 @@ import type { RpcHandlers } from '../shared/acces-mobile-rpc.ts';
 import { countRemote, recordRemoteEmploi } from './feature-remote.ts';
 import { createSlackEcouteCatchup } from './slack-ecoute-catchup.ts';
 import { formatSlackHeldChoices, formatSlackHeldHint, parseSlackHeldChoice, slackWaitLabel, SLACK_HELD_DONE_NOTE, SLACK_HELD_GONE_NOTE, SLACK_HELD_NOT_PASSED_NOTE, type SentWait } from '../shared/slack-held.ts';
-import { heldMessage, noteWaitAnsweredInSlack, reopenHeldStart, setHeldMessage } from './slack-held.ts';
+import { heldMessage, reopenHeldStart, setHeldMessage } from './slack-held.ts';
 
 const SLACK_TS = /^\d{1,12}\.\d{1,9}$/;
 export const SLACK_PROMPT_MAX = 32_000;
@@ -101,8 +101,6 @@ export interface SlackRoutesDeps {
   workspaceName?: (workspaceId: string) => string | undefined;
   /** #1140: the waits sent to the owner and still open, oldest first — while there is one, a message outside a thread is held. */
   sentWaits?: () => SentWait[];
-  /** #1140: `key` is the thread of a sent wait (open or settled): an answer there keeps the workspace's next wait in it. */
-  isWaitThread?: (key: string) => boolean;
   info?: (line: string) => void;
   now?: () => number;
 }
@@ -606,10 +604,6 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
           const fl = resolveFilLie(c.key);
           if (!fl) return refuse('not linked');
           let stale = false;
-          // #1140: an answer in a sent wait's thread keeps that workspace's next wait there.
-          const answeredInWaitThread = (): void => {
-            if (deps.isWaitThread?.(c.key)) noteWaitAnsweredInSlack(fl.workspaceId, c.key);
-          };
           // #817: « last demande » moves only when the message was answered or sent — thread chatter that ran nothing is not a demande.
           if (deps.answerFromSlack) {
             let r: { handled: boolean; outcome?: string };
@@ -621,7 +615,6 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
             }
             stale = r.outcome === 'stale';
             if (r.handled) {
-              if (r.outcome === 'answered') answeredInWaitThread();
               // An unreadable reply or a late one to a settled question changes nothing: refused.
               recordRemoteEmploi(deps.featureHome, 'slack', '/slack/answer', r.outcome === 'unclear' || r.outcome === 'already-answered' ? 'refused' : 'ok');
               deps.onDemande?.(now());
@@ -633,10 +626,7 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
             return { ok: true, handled: false };
           }
           const sent = await countRemote(deps.featureHome, 'slack', '/slack/send', () => sendInto({ ...body, prompt: c.prompt }, false));
-          if (sent.ok) {
-            answeredInWaitThread();
-            deps.onDemande?.(now());
-          }
+          if (sent.ok) deps.onDemande?.(now());
           return { ...sent, handled: false };
         }
         case '/slack/ecoute':

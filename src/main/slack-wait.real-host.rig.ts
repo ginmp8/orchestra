@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const HERE = fileURLToPath(import.meta.url);
@@ -577,5 +577,238 @@ if (DAEMON) {
     await replies(p, 'order it please');
     await until(() => notesIn(p).some((t) => /n’existe plus/.test(t)), 'told');
     assert.equal(store.workspaces.length, count - 1, 'no workspace started in its place');
+  });
+
+  // ---------- #1140: the same thread for the next wait, and a message written outside a thread while a wait is open ----------
+
+  /** A clean start: the messages on (subtest 1 turns them on; these run without it), no wait open. */
+  const clearWaits = async (): Promise<void> => {
+    await cliOk('settings', 'set', 'slack.wait-messages', 'true');
+    for (const w of waits.listHumanWaits()) await waits.settleHumanWait(w.id, 'dismissed');
+    await sleep(300);
+  };
+  const roots = (ws: Ws): ReturnType<typeof fake.posts> => waitPosts(ws).filter((p) => !p.thread_ts);
+  /** A turn started by anything but this helper ends on a new message the judge reads as `line`. */
+  function nextTurnWaits(ws: Ws, line: string, o: { sure?: boolean; message?: string } = {}): { opened(): Promise<void> } {
+    const message = `${o.message ?? MESSAGE}\n(tour ${++verdictN})`;
+    const verdict = path.join(VERDICTS, `${verdictN}.json`);
+    fs.writeFileSync(verdict, JSON.stringify({ match: message, out: { verdict: 'attend', sure: o.sure !== false, line } }));
+    says.set(ws.id, message);
+    holding.delete(ws.id);
+    return { opened: () => until(() => !fs.existsSync(verdict) && waits.wordsWaitOf(ws.id)?.line === line, `the next wait « ${line} »`) };
+  }
+  /** The owner's direct message OUTSIDE a thread. */
+  const writes = async (text: string): Promise<{ ts: string }> => {
+    const ts = nextTs();
+    await fake.deliver(fake.dm({ user: OWNER, channel: DM, text, ts }));
+    return { ts };
+  };
+  const choicesUnder = async (held: { ts: string }): Promise<string> => {
+    await until(() => notesIn(held).some((t) => /Nouvelle demande/.test(t)), 'the numbered choices');
+    return notesIn(held).find((t) => /Nouvelle demande/.test(t))!;
+  };
+  /** A registered repo a workspace can really be started in: a git repository and a Compte. */
+  async function startableRepo(): Promise<void> {
+    if (store.getSlackBotSettings().defaultRepo) return;
+    const dir = repoDir('startable');
+    fs.mkdirSync(dir, { recursive: true });
+    const git = (...args: string[]): void => void execFileSync('git', args, { cwd: dir, stdio: 'ignore' });
+    git('init', '-q', '-b', 'main');
+    git('-c', 'user.name=Rig', '-c', 'user.email=rig@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'init');
+    const config = path.join(root, 'account-config');
+    fs.mkdirSync(config, { recursive: true });
+    await store.setAccounts([{ id: 'acc-1', label: 'Rig account', configDir: config }]);
+    await store.addRepo({ path: dir, name: 'startable', defaultBranch: 'main', accountId: 'acc-1' } as never);
+    await store.setSlackBotSettings({ ...store.getSlackBotSettings(), defaultRepo: dir });
+  }
+  const startedWith = (text: string): Turn[] => turns.filter((t) => !t.ws.startsWith('ws-w-') && t.text.includes(text));
+  /** A second daemon process on the same home, this one's host stopped meanwhile. */
+  async function inRestartedDaemon(run: (got: Turn[]) => Promise<void>): Promise<void> {
+    host.stopSlackBotHost();
+    hooks.stopHooksServer();
+    await until(() => fake.connections() === 0, 'the old daemon’s process gone');
+    const got: Turn[] = [];
+    let ready = false;
+    let buffer = '';
+    let err = '';
+    const daemon: ChildProcess = spawn(process.execPath, ['--experimental-strip-types', '--no-warnings', '--import', './scripts/.r2-register.mjs', HERE], { cwd: ROOT, env: { ...process.env, RIG_ROLE: 'daemon', NODE_TEST_CONTEXT: undefined }, stdio: ['pipe', 'pipe', 'pipe'] });
+    daemon.stderr!.on('data', (c) => { err += c; });
+    daemon.stdout!.on('data', (c) => {
+      buffer += c;
+      const lines = buffer.split('\n');
+      buffer = lines.pop()!;
+      for (const line of lines) {
+        const at = line.indexOf('RIG ');
+        if (at < 0) continue;
+        const msg = JSON.parse(line.slice(at + 4)) as { ready?: true; turn?: Turn };
+        if (msg.ready) ready = true;
+        if (msg.turn) got.push(msg.turn);
+      }
+    });
+    try {
+      await until(() => ready && fake.connections() === 1, `the restarted daemon\n${err.slice(-2000)}`, 40_000);
+      await run(got);
+    } finally {
+      daemon.stdin!.end();
+      await new Promise((r) => daemon.once('exit', r));
+      await startHost();
+      await until(() => fake.connections() === 1 && connectedNow(), 'connected again', 30_000);
+    }
+  }
+
+  test('21. after an answer in the thread, the agent’s reply and its next wait are posted there', async () => {
+    await clearWaits();
+    const ws = await workspace('One conversation');
+    await endsWaiting(ws, 'Choisir la variante');
+    const p = await waitPost(ws);
+    let next = nextTurnWaits(ws, 'Valider le texte', { message: 'Variant A is applied.\nShall I publish the text?' });
+    await replies(p, 'take variant A');
+    await next.opened();
+    await until(() => notesIn(p).some((t) => /Variant A is applied\./.test(t) && !t.startsWith(`*${ws.name}* — `)), 'the agent’s reply in the thread');
+    await until(() => notesIn(p).some((t) => t.startsWith(`*${ws.name}* — `) && /Valider le texte/.test(t)), 'the next wait in the same thread');
+    assert.equal(roots(ws).length, 1, 'no second thread');
+    // And again: the approval written after the follow-up answers it, and the third wait stays there too.
+    next = nextTurnWaits(ws, 'Choisir l’image', { message: 'Published.\nWhich picture?' });
+    await replies(p, 'ok');
+    await next.opened();
+    await until(() => notesIn(p).some((t) => t.startsWith(`*${ws.name}* — `) && /Choisir l’image/.test(t)), 'the third wait in the thread');
+    assert.equal(roots(ws).length, 1);
+    assert.equal(marks(p).length, 0, 'nothing reads as answered in Orchestra');
+  });
+
+  test('22. after an answer in Orchestra, the next wait opens a new thread', async () => {
+    await clearWaits();
+    const ws = await workspace('Back to the desk');
+    await endsWaiting(ws, 'Valider le plan');
+    const p = await waitPost(ws);
+    const second = nextTurnWaits(ws, 'Choisir la date', { message: 'Plan noted.\nWhich date?' });
+    await replies(p, 'the plan is fine');
+    await second.opened();
+    await until(() => waitPosts(ws).some((x) => x.thread_ts === p.ts && x.ts), 'the next wait in the thread');
+    const follow = waitPosts(ws).find((x) => x.thread_ts === p.ts && x.ts)!;
+    await sleep(200);
+    await composer(ws, 'the 12th');
+    await until(() => marks(follow).length === 1, 'the follow-up message reads answered in Orchestra');
+    assert.equal(marks(p).length, 0, 'the root, answered in Slack, is untouched');
+    await endsWaiting(ws, 'Signer le devis');
+    await until(() => roots(ws).filter((x) => x.ts).length === 2, 'the next wait opens a new thread');
+    // The same when the wait answered in Orchestra was never sent (the model was not sure of it).
+    const other = await workspace('Unsent one');
+    await endsWaiting(other, 'Choisir le titre');
+    const q = await waitPost(other);
+    const unsure = nextTurnWaits(other, 'Confirmer le format', { sure: false, message: 'Title set.\nMaybe confirm the format.' });
+    await replies(q, 'the second title');
+    await unsure.opened();
+    await composer(other, 'PDF');
+    await until(() => !isOpen(other), 'answered in Orchestra');
+    await endsWaiting(other, 'Valider l’envoi');
+    await until(() => roots(other).filter((x) => x.ts).length === 2, 'a new thread');
+    assert.equal(waitPosts(other).filter((x) => x.thread_ts === q.ts).length, 0);
+  });
+
+  test('23. a message outside a thread while a sent wait is open starts no workspace: the bot asks with numbered choices', async () => {
+    await clearWaits();
+    const a = await workspace('Invoice export');
+    const b = await workspace('Newsletter');
+    await endsWaiting(a, 'Valider l’export');
+    await waitPost(a);
+    await endsWaiting(b, 'Choisir un sujet');
+    await waitPost(b);
+    await startableRepo();
+    const [count, ran] = [store.workspaces.length, turns.length];
+    const held = await writes('send the short version');
+    const asked = await choicesUnder(held);
+    assert.match(asked, /^1\. \*Invoice export\* — Valider l’export$/m);
+    assert.match(asked, /^2\. \*Newsletter\* — Choisir un sujet$/m);
+    assert.match(asked, /^3\. Nouvelle demande$/m);
+    await sleep(900);
+    assert.deepEqual([store.workspaces.length, turns.length], [count, ran], 'nothing started, nothing delivered');
+  });
+
+  test('24. the picked wait receives the original message; « nouvelle demande » starts the workspace with it', async () => {
+    await clearWaits();
+    await startableRepo();
+    const a = await workspace('Stock report');
+    const b = await workspace('Price list');
+    await endsWaiting(a, 'Valider le rapport');
+    await waitPost(a);
+    await endsWaiting(b, 'Donner le taux');
+    const pb = await waitPost(b);
+    const before = [turnsOf(a).length, turnsOf(b).length];
+    says.set(b.id, 'Rate applied, list rebuilt.');
+    const held = await writes('the rate is 4 percent');
+    await choicesUnder(held);
+    await replies(held, '2');
+    await until(() => turnsOf(b).some((t) => t.text.endsWith('the rate is 4 percent')), 'the original message at the picked agent');
+    await until(() => !isOpen(b), 'its wait ended');
+    await until(() => notesIn(pb).some((t) => /Rate applied/.test(t)), 'the answer in the wait’s thread');
+    assert.deepEqual([turnsOf(a).length, turnsOf(b).length], [before[0], before[1] + 1]);
+    assert.ok(isOpen(a));
+    const count = store.workspaces.length;
+    const other = await writes('prepare the quarterly figures');
+    await choicesUnder(other);
+    await replies(other, 'nouvelle demande');
+    await until(() => startedWith('prepare the quarterly figures').length === 1, 'a workspace started with the message', 40_000);
+    assert.equal(store.workspaces.length, count + 1);
+    assert.equal(turnsOf(a).length, before[0], 'delivered to no wait');
+    assert.ok(isOpen(a));
+  });
+
+  test('25. with no sent wait open, a message outside a thread starts a workspace as today', async () => {
+    await clearWaits();
+    await startableRepo();
+    const unsure = await workspace('Not sent');
+    await endsWaiting(unsure, 'Confirmer peut-être', { sure: false });
+    await sleep(500);
+    assert.ok(isOpen(unsure), 'a wait is listed, but none was sent');
+    const count = store.workspaces.length;
+    const m = await writes('summarise the open points');
+    await until(() => startedWith('summarise the open points').length === 1, 'the start', 40_000);
+    assert.equal(store.workspaces.length, count + 1);
+    assert.ok(!notesIn(m).some((t) => /Nouvelle demande/.test(t)), 'no question asked');
+  });
+
+  test('26. an unreadable choice gets a hint; the held message survives a restart', async () => {
+    await clearWaits();
+    const ws = await workspace('Held over restart');
+    await endsWaiting(ws, 'Choisir le fournisseur');
+    await waitPost(ws);
+    await sleep(300);
+    const before = turnsOf(ws).length;
+    const held = await writes('take the second supplier');
+    await choicesUnder(held);
+    await replies(held, 'the first one I think');
+    await until(() => notesIn(held).some((t) => /numéro de 1 à 2/.test(t)), 'the hint');
+    assert.equal(turnsOf(ws).length, before);
+    await inRestartedDaemon(async (got) => {
+      await replies(held, '1');
+      await until(() => got.some((t) => t.ws === ws.id && t.text.endsWith('take the second supplier')), 'the held message, after the restart');
+    });
+  });
+
+  test('27. must fail: a stray « ok » reaching an agent without a choice; a held message both delivered and started', async () => {
+    await clearWaits();
+    await startableRepo();
+    const ws = await workspace('Delete old data');
+    await endsWaiting(ws, 'Valider la suppression');
+    await waitPost(ws);
+    const [before, count] = [turnsOf(ws).length, store.workspaces.length];
+    const stray = await writes('ok');
+    await choicesUnder(stray);
+    await replies(stray, 'ok');
+    await until(() => notesIn(stray).some((t) => /numéro de 1 à 2/.test(t)), '« ok » is no choice');
+    await sleep(600);
+    assert.equal(turnsOf(ws).length, before, 'the « ok » reached no agent');
+    assert.ok(isOpen(ws));
+    assert.equal(store.workspaces.length, count, 'and started nothing');
+    // Two choices at once, one for each way: the message goes one way.
+    const twice = await writes('keep only this year');
+    await choicesUnder(twice);
+    await Promise.all([replies(twice, '1'), replies(twice, 'nouvelle demande')]);
+    await until(() => turnsOf(ws).length > before || startedWith('keep only this year').length > 0, 'one way taken', 40_000);
+    await sleep(4000);
+    const delivered = turnsOf(ws).filter((t) => t.text.endsWith('keep only this year')).length;
+    const started = store.workspaces.length - count;
+    assert.equal(delivered + started, 1, `delivered ${delivered}, started ${started}`);
   });
 }

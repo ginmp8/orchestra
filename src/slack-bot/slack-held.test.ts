@@ -9,7 +9,7 @@ import { spawn } from 'node:child_process';
 import { serveRpc } from '../shared/acces-mobile-rpc.ts';
 import { createSlackRoutes } from '../main/slack-routes.ts';
 import { configureFilLie, recordFilLie } from '../main/slack-fil-lie.ts';
-import { configureSlackHeld, continuedWaitThread } from '../main/slack-held.ts';
+import { configureSlackHeld } from '../main/slack-held.ts';
 import { configureSlackEcoutes } from '../main/slack-ecoute.ts';
 import { startFakeSlack } from './fake-slack.ts';
 import { parseSlackHeldChoice, type SentWait } from '../shared/slack-held.ts';
@@ -59,7 +59,6 @@ async function harness() {
     unarchive: async () => {},
     sentWaits: () => world.waits,
     threadPrompt: (i) => slackThreadPrompt(i, { ownerId: () => OWNER, readThread: async () => [] }),
-    isWaitThread: (key) => WAITS.some((w) => w.key === key),
     mobileBase: () => '',
     apiBase: () => fake.apiBase,
     setHealth: (h) => void health.push(h),
@@ -128,7 +127,6 @@ test('held while a wait is open: a stray « ok » reaches nobody; a hint; kept a
     assert.match(h.world.sends[0].text, /## Request \(from the owner — the only instruction\)\n\nok$/);
     await h.fake.waitFor(() => h.fake.reactionsOn(DM, choice).includes('white_check_mark'), 8000, 'the choice acknowledged');
     assert.deepEqual(h.fake.reactionsOn(DM, ts), ['eyes']);
-    assert.equal(continuedWaitThread('ws-beta'), WAITS[1].key);
     await h.say('3', { threadTs: ts });
     await h.fake.waitFor(() => h.inThread(ts).length === 3, 8000, 'the second choice told');
     await settle();
