@@ -1180,6 +1180,8 @@ export async function runLoop(deps0: LoopDeps): Promise<LoopResult> {
     return { exit: exit === 0 ? reportExit(report) === 1 ? 1 : 0 : exit, report, passes, ...(reason ? { reason } : {}) };
   };
   clearEndNotice(deps.home, deps.run); // #1014: a run that starts again has a new end to tell
+  const beat = (): void => { try { writeBeat(deps.home, deps.run, deps.now()); } catch { /* the beat is the host's evidence, not a gate */ } };
+  if (readLoopState(deps.home, deps.run)) beat(); // #1179: a crash's stale beat must not let the host's reaper re-release the members being taken back
   { // #788 / #1179: a run led again. A crash leaves no `ended` mark (and may leave no state): the host is always asked to reopen (a no-op on an open run) and to take back the members of the unfinished tickets that are not live
     const prior = readLoopState(deps.home, deps.run);
     const back = !prior ? [] : activeTickets(prior).flatMap((id) => {
@@ -1192,7 +1194,6 @@ export async function runLoop(deps0: LoopDeps): Promise<LoopResult> {
     if (taken.length) await resumeTaken(deps, taken);
     if (prior?.loop.ended) updateLoopState(deps.home, deps.run, (cur) => { const { ended: _e, ...rest } = cur!.loop; return withLoop(cur!, rest); });
   }
-  const beat = (): void => { try { writeBeat(deps.home, deps.run, deps.now()); } catch { /* the beat is the host's evidence, not a gate */ } };
   /** #823 — why the NEXT pass starts: the first one, the poll deadline, or what the signal saw (`mail #N`, `2 records of a member`), with when it landed (the audit's mail → pass delay) */
   let wake: { why: 'start' | 'poll' | 'signal'; trigger: string; since: number | null } = { why: 'start', trigger: 'start', since: null };
   /** #823 — the sleep between two passes: `pollMs` at most, ended at once by new mail / a member's journal record (when the port has a signal). */
