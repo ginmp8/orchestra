@@ -176,7 +176,7 @@ import { getCongeDelayHours, setCongeDelayHours } from './conge-delay-setting.ts
 import { getWaitJudgeModel, setWaitJudgeModel } from './wait-judge-model-setting.ts';
 import { markMissedWait } from './wait-miss.ts';
 import { accesMobileView, regenerateAccesMobileToken, setAccesMobileSettings } from './acces-mobile-host.ts';
-import { setSlackBotSettings, setSlackBotToken, slackBotSettingsView, slackEcouteViews, sweepSlackWaits } from './slack-host.ts';
+import { setSlackBotSettings, setSlackBotToken, slackBotSettingsView, slackEcouteViews, slackSwitchesChanged } from './slack-host.ts';
 import { markWorkspaceSeen } from './mark-seen.ts';
 import { normalizeEffortDefaults, EFFORT_LEVELS } from '../shared/effort-defaults.ts';
 import { sandboxPausedMessage } from '../shared/sandbox-pause.ts';
@@ -662,7 +662,7 @@ export const apiHandlers: ApiHandlerTable = {
     if (typeof on !== 'boolean') throw new Error('on must be true or false');
     await store.updateRepo(repoPath, { slackWaitMessages: on ? undefined : false });
     platform.broadcast('repos:update', store.repos);
-    sweepSlackWaits(); // a wait held back by this switch is posted now
+    slackSwitchesChanged(); // a wait held back by this switch is posted now
     return store.repos.find((r) => r.path === repoPath)!;
   },
 

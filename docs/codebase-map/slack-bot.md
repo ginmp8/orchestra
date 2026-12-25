@@ -48,7 +48,8 @@ One rule for every automatic message to the owner: nothing while the workspace i
 | `src/main/slack-host.ts` `getWaitSender` | the ONE sender; `setWaitSendTimingForTest` = the rigs' tick |
 
 - **Every kind of wait** goes through the one sender: words, stops, gates and a thread's « La demande a changé » (`slack-wait.ts` `pending()`), formal questions and permissions (`slack-question.ts` `hold` port). Answered in Orchestra, cleared by « rien à faire » or gone with its turn meanwhile ⇒ never posted.
-- **Questions and permissions:** a new try after a refused post is held too. A request offered again keeps the age of its first raise (in memory). A request raised again that already has its thread is linked at once. A **fil lié** asks in its thread at once, rule or not.
+- **Switched on again** (`slackSwitchesChanged`, global or repo switch): parked questions and permissions are offered again (`replayLiveToSlack`), waits through `sweep`.
+- **Questions and permissions:** their age is their row's `openedAt` (persisted); MCP elicitations and CLI user dialogs are not sent (no thread answer can answer them). A new try after a refused post is held too. A request raised again that already has its thread is linked at once. A **fil lié** asks in its thread at once, rule or not.
 - **Settings:** Settings > Bot Slack (delay, quiet hours), `orchestra settings set slack.wait-delay-min | slack.quiet-start | slack.quiet-end`.
 - **Tests:** `src/shared/wait-send-rule.test.ts`, `src/main/wait-send.test.ts`, criteria `src/main/slack-wait-send-criteria.test.ts` (rig `slack-wait-send.real-host.rig.ts`: judge, wait store, gate CLI, host → Slack process → fake Slack → session; only `query` and the judge's `claude` faked, `Date.now` moved — a gate is dated by the bus's own clock). A rig that asserts an immediate owner message must set `quietStart` = `quietEnd`, else it fails at night.
 

@@ -122,3 +122,17 @@ test('a question too long to edit is told answered in its thread instead', async
   assert.ok(l.notes.some((n) => n.includes('Répondu dans Orchestra')), l.notes.join('\n'));
   configureFilLie(null);
 });
+
+test('a held question keeps the age of its « T\'attend » row, also after a restart (#1139)', () => {
+  const bridge = createSlackQuestionBridge({
+    filLieKeyOf: () => undefined,
+    openOwnerThread: () => new Promise(() => {}),
+    postInThread: async () => {},
+    ownerAllows: () => true,
+    answer: () => ({ ok: true }),
+    now: Date.now,
+    hold: { asksOwner: () => true, hasThread: () => false, stillParked: () => true, changed: () => {}, gaveUp: () => {}, openedAt: () => 1234, now: () => 9999 },
+  });
+  bridge.onAgentEvent(WS, question('req-age'));
+  assert.deepEqual(bridge.heldPosts().map((p) => p.openedAt), [1234]);
+});

@@ -158,6 +158,7 @@ function getQuestions(): SlackQuestionBridge {
       // « Rien à faire » on its row: nothing is left to tell.
       stillParked: (id, requestId) => !dismissedAsks.has(askWaitId({ workspaceId: id, requestId })) && (sdkLiveAnswerables(id) ?? []).some((e) => e.requestId === requestId),
       changed: () => getWaitSender().poke(),
+      openedAt: (id, requestId) => listHumanWaits().find((w) => w.id === askWaitId({ workspaceId: id, requestId }))?.openedAt,
       gaveUp: (requestId) => waitSender?.forget(requestId),
       now: () => Date.now(),
     },
@@ -253,6 +254,12 @@ function getWaits(): SlackWaits {
 export function sweepSlackWaits(): void {
   if (slackBotView().health.state === 'connected') getWaits().sweep();
   else waitSender?.poke(); // a wait that opens in front of the human is noted as seen even while Slack is down
+}
+
+/** A switch of the direct messages changed: what it held back is offered again, questions and permissions included. */
+export function slackSwitchesChanged(): void {
+  if (slackBotView().health.state === 'connected') replayLiveToSlack();
+  sweepSlackWaits();
 }
 
 /** #1139: may this workspace's questions and permissions be asked in the owner's direct messages? The gate of every wait message. */
@@ -605,7 +612,7 @@ export async function setSlackBotSettings(patch: Partial<SlackBotSettings>): Pro
   if (before.slackUserId !== res.settings.slackUserId) stopChild(); // the process reads the owner per event, but a fresh start is the clean cut
   await reconcile();
   waitSender?.poke(); // #1139: a new delay or new quiet hours apply to what is already held
-  sweepSlackWaits(); // #1138: the messages may just have been switched on
+  slackSwitchesChanged(); // the messages may just have been switched on
   return { ok: true, view: await slackBotSettingsView() };
 }
 

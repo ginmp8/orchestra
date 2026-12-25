@@ -52,6 +52,8 @@ export interface SlackQuestionPorts {
     /** The request is still parked in its session (a turn interrupted takes its question with it). */
     stillParked(wsId: string, requestId: string): boolean;
     changed(): void;
+    /** When its « T'attend » row opened (persisted: a restarted daemon keeps the age). */
+    openedAt?(wsId: string, requestId: string): number | undefined;
     /** A post given up on: the same request may be held and sent again. */
     gaveUp(requestId: string): void;
     now(): number;
@@ -195,7 +197,7 @@ export function createSlackQuestionBridge(ports: SlackQuestionPorts) {
     };
     /** When this request was first raised here: a re-offer keeps its age (its delay, its place in « oldest first »). */
     const openedAt = (): number => {
-      const at = raisedAt.get(requestId) ?? ports.hold!.now();
+      const at = ports.hold!.openedAt?.(wsId, requestId) ?? raisedAt.get(requestId) ?? ports.hold!.now();
       raisedAt.set(requestId, at);
       return at;
     };

@@ -537,9 +537,12 @@ test('7. the messages are on by default; the delay and the quiet hours are setti
   await gate(gated, 'Merge it?');
   await quiet();
   assert.equal(mine(off).length + mine(gated).length, 0);
+  // Switched on again with the connection up: what still waits goes, the question included.
+  await setByCli('slack.wait-messages', 'true');
+  await sentOnce(off);
+  await sentOnce(gated);
   answerHere(off, q.requestId);
   await settleAll(gated);
-  await setByCli('slack.wait-messages', 'true');
 });
 
 test('8. must fail: a message for a workspace the human is looking at, two messages for one wait, a message at 03:00', async () => {
