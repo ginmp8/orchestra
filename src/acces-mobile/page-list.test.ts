@@ -14,29 +14,20 @@ test('list (#372): a row is titled with displayName — the desktop name never r
   assert.ok(!page.list.textContent.includes('orchestra · fix-foo') && !page.list.textContent.includes('scratch · idea'), 'no prefixed name anywhere in the list');
 });
 
-test('list (#372): an En attente row keeps its repo chip; a row under its repo section has none', async () => {
+test('list (#372): a row under its repo section has no repo chip, a waiting one included', async () => {
   const page = await drawList([
     row('w', { name: 'orchestra · ask-me', displayName: 'ask-me', status: 'waiting', preview: { kind: 'question', text: 'Quel choix ?' } }),
     row('n', { name: 'orchestra · plain', displayName: 'plain' }),
   ]);
-  assert.deepEqual(page.headings(), ['En attente', 'orchestra']);
+  assert.deepEqual(page.headings(), ['orchestra']);
   assert.equal(page.title(page.row('w')!), 'ask-me');
-  assert.equal(page.chip(page.row('w')!, 'repo'), 'orchestra', 'the waiting row names its repo (it left its repo section)');
-  assert.equal(page.chip(page.row('n')!, 'repo'), undefined, 'a row inside its repo section does not repeat the repo');
+  assert.equal(page.chip(page.row('w')!, 'repo'), undefined);
+  assert.equal(page.chip(page.row('n')!, 'repo'), undefined);
 });
 
 test('list (#372): a row from a build without displayName still renders its name (never an empty title)', async () => {
   const page = await drawList([row('a', { name: 'orchestra · fix-foo', displayName: undefined })]);
   assert.equal(page.title(page.row('a')!), 'orchestra · fix-foo');
-});
-
-test('list (#372): a coordinator that is itself en attente keeps a header line in its repo group, titled with displayName', async () => {
-  const page = await drawList([
-    row('c', { name: 'orchestrator · vague-i', displayName: 'vague-i', status: 'waiting', group: 'Orchestrators', preview: { kind: 'question', text: 'Quoi ?' } }),
-    row('k', { name: 'orchestrator · kid', displayName: 'kid', parentId: 'c', group: 'Orchestrators' }),
-  ]);
-  const owner = first(page.list, (e) => e.tag === 'li' && e.has('fold-owner'));
-  assert.equal(owner?.textContent, 'vague-i (en attente, plus haut)');
 });
 
 test('conversation header (#372): the title is the row\'s displayName; the line under it keeps « repo · branch »', () => {
@@ -90,33 +81,16 @@ test('tree (#373): open / closed survives a list refresh (the live stream redraw
   assert.equal(page.fold('root')!.textContent, '▾5 agents3 en cours1 non lu', 'and the counts follow the new data');
 });
 
-test('tree (#373): an en attente row at depth 2 is lifted into « En attente »; its descendants stay reachable under a stand-in at its place', async () => {
-  const rows: Row[] = [
-    row('root', { group: 'Orchestrators' }),
-    row('sub', { parentId: 'root' }),
-    row('ask', { parentId: 'sub', status: 'waiting', group: 'orchestra', preview: { kind: 'question', text: 'Quoi ?' } }),
-    row('g1', { parentId: 'ask' }),
-    row('sib', { parentId: 'sub' }),
-  ];
-  const page = await drawList(rows);
-  assert.deepEqual(page.headings(), ['En attente', 'Orchestrators']);
-  assert.equal(page.chip(page.row('ask')!, 'repo'), 'orchestra', 'the waiting row is up in En attente with its repo chip');
-  page.fold('root')!.click(); page.fold('sub')!.click();
-  assert.deepEqual(page.rows().map((l) => l.dataset.id), ['ask', 'root', 'sub', 'sib'], 'ask appears ONCE (En attente), never inside the fold');
-  const stand = first(page.list, (e) => e.has('stand'))!;
-  assert.equal(stand.textContent, 'ask (en attente, plus haut)');
-  assert.deepEqual(depthOf(stand as never), ['2', '2'], 'the stand-in holds ask\'s level');
-  assert.equal(page.fold('ask')!.textContent, '▸1 agent', 'its descendants have their own fold');
-  page.fold('ask')!.click();
-  assert.deepEqual(page.rows().map((l) => l.dataset.id), ['ask', 'root', 'sub', 'g1', 'sib'], 'g1 is reachable, one level under the stand-in');
-  assert.equal(page.fold('sub')!.textContent, '▾2 agents', 'sub folds sib + g1 — ask is counted in En attente only');
-  assert.equal(page.headings().length, 2);
-});
-
-test('tree (#373): « À traiter » shows only what waits on the human, no folds', async () => {
-  const page = await drawList([row('root', { group: 'O' }), row('k', { parentId: 'root' }), row('w', { parentId: 'k', status: 'waiting' })]);
+test('tree (#373/#1141): an en attente row stays at its place in the tree; « À traiter » lists the « T\'attend » rows only, no folds', async () => {
+  const rows: Row[] = [row('root', { group: 'O' }), row('k', { parentId: 'root' }), row('w', { parentId: 'k', status: 'waiting' })];
+  const page = await drawList(rows, { waits: [{ id: 'q1', workspaceId: 'w', name: 'w', line: 'Choisir une option', sure: true, openedAt: Date.now() }] });
+  assert.deepEqual(page.headings(), ['T’attend', 'O']);
+  page.fold('root')!.click(); page.fold('k')!.click();
+  assert.deepEqual(page.rows().map((l) => l.dataset.id), ['root', 'k', 'w'], 'at its place, two levels down');
   page.needsMe();
-  assert.deepEqual(page.rows().map((l) => l.dataset.id), ['w']);
+  assert.deepEqual(page.headings(), ['T’attend']);
+  assert.deepEqual(page.waitRows().map((l) => l.dataset.ws), ['w']);
+  assert.deepEqual(page.rows(), []);
   assert.equal(page.fold('root'), undefined);
 });
 

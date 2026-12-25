@@ -41,9 +41,8 @@ test('tree layout (#373): one 16 px step per level, clamped at 8 — a very deep
   assert.equal(indentAt(40).ind, 148, '… and so does the 40th');
 });
 
-test('tree layout (#373): a child row, a fold line and a stand-in are indented with their coordinator', () => {
+test('tree layout (#373): a child row and a fold line are indented with their coordinator', () => {
   assert.equal(decl('.v1 .row.child')['padding-left'], 'var(--ind)', 'a nested row');
-  assert.equal(decl('.v1 .fold-owner.stand')['padding-left'], 'var(--ind)', 'a stand-in line');
   const fold = /^8px 20px 8px calc\(var\(--ind,\s*(\d+)px\) \+ (\d+)px\)$/.exec(decl('.v1 .fold')['padding'] ?? '');
   assert.ok(fold, `the fold line's left padding follows --ind: « ${decl('.v1 .fold')['padding']} »`);
   assert.equal(Number(fold![1]), 20, 'a fold outside the tree (no --ind) sits at the root indent');
@@ -55,7 +54,7 @@ test('tree layout (#373): a child row, a fold line and a stand-in are indented w
 });
 
 test('tree layout (#373): a hairline rail at EVERY ancestor\'s glyph centre, one per level, none past the clamp', () => {
-  const sels = ['.v1 .row.child', '.v1 .fold[data-depth]', '.v1 .fold-owner.stand'];
+  const sels = ['.v1 .row.child', '.v1 .fold[data-depth]'];
   const first = decl(sels[0]);
   for (const s of sels) assert.deepEqual([decl(s)['background-image'], decl(s)['background-size'], decl(s)['background-position']], [first['background-image'], first['background-size'], first['background-position']], `${s} draws the same rail`);
   const grad = /^repeating-linear-gradient\(to right,\s*transparent 0 (\d+)px,\s*var\(--hair2\) \1px (\d+)px\)$/.exec(first['background-image'] ?? '');
@@ -70,11 +69,10 @@ test('tree layout (#373): a hairline rail at EVERY ancestor\'s glyph centre, one
   assert.equal(Number(size![1]), period, 'one period per level');
   assert.equal(period, indentAt(1).ind - indentAt(0).ind, 'the rail period IS the indentation step');
   const glyph = px(/^(\d+px) /.exec(decl('.v1 .row')['grid-template-columns'] ?? '')?.[1]);
-  // the ROOT glyph sits at the row's own left padding — the base the rail and --ind are both measured from — and the stand-in's glyph column is as wide as a row's
+  // the ROOT glyph sits at the row's own left padding — the base the rail and --ind are both measured from
   const left = (v: string | undefined): number => px(/^\d+px (\d+px)(?: |$)/.exec(v ?? '')?.[1]);
   assert.equal(left(decl('.v1 .row')['padding']), indentAt(0).ind, 'a root row\'s left padding = the base of --ind');
   assert.equal(left(decl('.v1 .row.small')['padding']), indentAt(0).ind, 'so is a small (compact) row\'s');
-  assert.equal(px(decl('.v1 .so-g')['width']), glyph, 'the stand-in\'s glyph column is as wide as a row\'s');
   for (const depth of [1, 2, 3, 8, 12]) {
     const { d } = indentAt(depth);
     const rails = Array.from({ length: d }, (_, k) => Number(pos![1]) + k * period + lineAt); // x of the k-th hairline of the rail

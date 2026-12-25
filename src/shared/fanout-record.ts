@@ -230,6 +230,7 @@ export function recordReview(state: FanoutState, ticketId: string, a: RecordArgs
   }
   // #749 (criteriaTests=on) — a test per numbered criterion: the mapping and the reviewer's run on THIS head. A criterion with no test, or a red one, is a BLOCKING finding made below; an approve answers every criterion and cannot stand on one
   const tests = a.input.tests;
+  const pending = Object.entries(tests ?? {}).filter(([, x]) => x.source === 'pending').map(([k]) => k).sort((x, y) => Number(x) - Number(y)); // #1153
   if (tests !== undefined && !criteriaTestsOn(state)) recordRefuse('criteria-tests-off', `"tests" is a criteriaTests rule and run ${state.run} has criteriaTests=off: drop it from the --json`);
   if (criteriaTestsOn(state)) {
     for (const k of Object.keys(tests ?? {})) if (Number(k) > criteria.length) recordRefuse('criteria-tests-unknown', `"tests" names ${k}, but the ticket text has ${criteria.length} numbered criteri${criteria.length === 1 ? 'on' : 'a'}${criteria.length ? ` (1..${criteria.length})` : ''}`);
@@ -237,6 +238,7 @@ export function recordReview(state: FanoutState, ticketId: string, a: RecordArgs
       const missing = criteria.map((_, k) => String(k + 1)).filter((k) => tests?.[k] === undefined);
       if (missing.length) recordRefuse('criteria-tests-missing', `approve without the test of criterion ${missing.join(', ')} of ${criteria.length}: add "tests":{${criteria.map((_, k) => `"${k + 1}":{"test":"<path>::<name>","result":"green|red"}`).join(',')}} to the --json — the test the implementer named for each criterion, RUN by you on this head ({"test":null} when it brought none: that is a BLOCKING finding)`);
     }
+    if (a.verdict === 'approve' && pending.length) recordRefuse('criteria-tests-pending', `approve with criterion ${pending.join(', ')} still pending on CI (${pending.map((k) => `${k}: ${(criteria[Number(k) - 1] ?? '').slice(0, 120)}`).join(' | ')}): an approval needs every criterion proven, by CI first — wait for the CI reading of this head, or record changes-requested with the defect you found`);
     for (const [k, t] of Object.entries(tests ?? {})) {
       const gap = t.test === null ? null : testAbsentGap(t.test, a.textOnHead);
       if (gap) recordRefuse('criteria-tests-absent', `"tests" ${k}: ${gap} — name a test that is ON the head you ran it on (${head.slice(0, 12)})`);
@@ -353,6 +355,7 @@ export function recordReview(state: FanoutState, ticketId: string, a: RecordArgs
   const c = countsThrough(nt, entry.n);
   const heldIds = [...new Set([...c.open.filter((id) => nt.findings[id].severity !== 'MINOR'), ...blockingMinors(out, ticketId).filter((id) => c.open.includes(id))])];
   if (a.verdict === 'approve' && heldIds.length) recordRefuse('approve-open-finding', `approve with ${heldIds.length} open finding(s) that block the merge (${heldIds.map((id) => `${id} ${nt.findings[id].severity}`).join(', ')}) — record changes-requested, or close them with "fixed" if you read their fix on this head (policy: minorPolicy=${switchesOf(state).minorPolicy})`);
+  if (a.verdict === 'changes-requested' && pending.length && !c.open.some((id) => nt.findings[id].action === 'fix')) recordRefuse('criteria-tests-pending-no-fix', `criterion ${pending.join(', ')} is marked pending on CI and no open finding says "action":"fix": a verdict recorded before CI ends carries at least one defect to fix — add it, or wait for CI and record the tests as proven`);
   if (a.verdict === 'changes-requested' && heldIds.length === 0) recordRefuse('changes-no-finding', 'changes-requested with no open BLOCKING / MAJOR finding (nor a blocking MINOR under this run\'s minorPolicy): list the finding that stops the merge in "findings", or record approve' + (unfounded.length ? ` (${unfounded.join(', ')} ${unfounded.length === 1 ? 'was' : 'were'} argued with no file:line, so recorded as a MINOR "later" that holds nothing: measure it or cite its file:line)` : ''));
   return a.input.addressed?.length ? settleAddressed(out, ticketId, a.input.addressed, { head, tree: a.tree, verdict: a.verdict, by: a.callerId!, now: a.now }) : out; // #676: the approved head addresses these open points
 }

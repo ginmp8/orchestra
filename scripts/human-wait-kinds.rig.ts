@@ -426,3 +426,20 @@ test('11. an MCP question parked when the daemon restarts keeps its row, and lea
   await end(ws, 'ok');
   assert.deepEqual(hostClients.parkedRequestIds(ws.id), [], 'the turn is over: nothing is parked');
 });
+
+test('12. an answer sent from the phone ends the wait in words, and its end is told to subscribers (#1141)', async () => {
+  const ws = await workspace();
+  await turn(ws);
+  await end(ws, 'ok');
+  await until(() => rows(ws).length === 1, 'the judged wait');
+  assert.deepEqual(kinds(ws), ['words']);
+  const ends: string[] = [];
+  const off = waits.onHumanWaitsChange((c) => { if (c.type === 'settled' && c.wait.workspaceId === ws.id) ends.push(c.how); }); // what marks the Slack message
+  try {
+    assert.deepEqual(await mobileRpcHandlers.call('/mobile/send', { id: ws.id, text: 'Oui, vas-y' }), { ok: true });
+    assert.deepEqual(rows(ws), [], 'gone from the list every surface reads');
+    assert.deepEqual(ends, ['answered']);
+  } finally {
+    off();
+  }
+});

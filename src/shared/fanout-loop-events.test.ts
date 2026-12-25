@@ -66,7 +66,7 @@ test('A4 record event: findings with severity/action, the rule-3 downgrade, the 
 });
 
 // ── B. the enumeration ───────────────────────────────────────────────────────────────────────────────────────────
-const LOOP_SOURCES = ['fanout-loop.ts', 'fanout-loop-deferred.ts', 'fanout-loop-reread.ts', 'fanout-loop-carry.ts', 'fanout-loop-ladder.ts', 'fanout-loop-containers.ts', 'fanout-loop-ci-missing.ts', 'fanout-loop-ci-claims.ts', 'fanout-loop-ci.ts', 'fanout-loop-corrections.ts', 'fanout-loop-idle.ts', 'fanout-loop-deliver.ts', 'fanout-loop-pause.ts', 'fanout-loop-points.ts', 'fanout-loop-empty.ts', 'fanout-loop-contract-point.ts', 'fanout-relaunch.ts', 'fanout-journal.ts', '../cli/fanout-open-point.ts', '../cli/fanout-choice.ts', 'fanout-member.ts'];
+const LOOP_SOURCES = ['fanout-loop.ts', 'fanout-loop-deferred.ts', 'fanout-loop-reread.ts', 'fanout-loop-carry.ts', 'fanout-loop-ladder.ts', 'fanout-loop-containers.ts', 'fanout-loop-ci-missing.ts', 'fanout-loop-ci-claims.ts', 'fanout-loop-ci-preread.ts', 'fanout-loop-ci.ts', 'fanout-loop-corrections.ts', 'fanout-loop-idle.ts', 'fanout-loop-deliver.ts', 'fanout-loop-pause.ts', 'fanout-loop-points.ts', 'fanout-loop-empty.ts', 'fanout-loop-contract-point.ts', 'fanout-relaunch.ts', 'fanout-journal.ts', '../cli/fanout-open-point.ts', '../cli/fanout-choice.ts', 'fanout-member.ts'];
 const sourceOf = (f: string): ts.SourceFile => ts.createSourceFile(f, fs.readFileSync(path.join(here, f), 'utf8'), ts.ScriptTarget.Latest, true);
 const BUILDER_KIND: Record<string, string> = { idleEvent: 'idle', ownerCriteriaEvent: 'criteria', recordEvent: 'record', criteriaMapEvent: 'criteria-map', criteriaRunEvent: 'criteria-run', settledPointEvents: 'point-settle', cascadeEvents: 'park', outcomeEvent: 'wake-outcome', owedAgent: 'wake|replace' };
 const kindsOfExpr = (e: ts.Expression): string[] | null => {
@@ -225,10 +225,11 @@ const EFFECT_SITES: Record<string, number> = {
   'fanout-loop-containers.ts#stepContainers:fleet.wake': 1, // #753 rule 2: the ask to stop a waiting member's containers (journaled `containers` asked)
   'fanout-loop-ladder.ts#frozenCi:forge.redeliver': 1, // #823: a CI frozen for its deadline is re-delivered by the ladder (the same close + reopen); journaled `ladder` redeliver / redeliver-failed
   'fanout-loop-ci-missing.ts#stepCiMissing:forge.redeliver': 1, // #775: a head whose CI never dispatched is re-delivered (close + reopen, no new sha); journaled `ci-missing` redeliver / redeliver-failed
+  'fanout-loop-ci-preread.ts#stepCiPreRead:fleet.wake': 1, // #1153: the loop's CI reading to the reviewer that waits to approve (journaled `criteria-ci` ci-reading)
   'fanout-loop-ci-claims.ts#gateCiClaims:parkTicket': 1, // #753 rule 1: a CI claim the forge never bears out, after the reviewer was told REREAD_MAX times (journaled `park`)
   'fanout-loop-ci-claims.ts#gateCiClaims:fleet.wake': 1, // #753 rule 1: the reviewer told to record again when the forge does not bear its CI claim out (journaled `criteria-ci` reread-asked)
   'fanout-loop-ci.ts#stepCi:forge.rerun': 2,
-  'fanout-loop-ci.ts#stepCi:fleet.wake': 2,
+  'fanout-loop-ci.ts#stepCi:fleet.wake': 5,
   'fanout-loop-ci.ts#stepCi:parkTicket': 1,
   'fanout-loop-ci.ts#stepPauseWatch:forge.rerun': 1,
   'fanout-loop-ci.ts#stepStartCheck:forge.openPr': 1,

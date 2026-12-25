@@ -109,6 +109,7 @@ import { checkSpawnName } from '../shared/naming-policy.ts';
 import { parseSlackReadArgs } from '../shared/slack-thread-prompt.ts';
 import { parseSlackChannelLink, slackChannelLinkOf } from '../shared/slack-ecoute-channel.ts';
 import { browserChildEnv, mapBrowserFailure, prepareBrowserCommand, redactEndpoint } from '../shared/browser-cli.ts';
+import { SIGNIN_EXIT, type SignInOutcome } from '../shared/signin.ts';
 import {
   annotateTabListJson,
   annotateTabListText,
@@ -793,6 +794,7 @@ interface OfflineRecord {
   ownsRun?: unknown;
   noAgent?: unknown;
   conge?: { outcome?: unknown };
+  worktreePath?: unknown;
 }
 
 /** #724 — the workspace tree with the no-agent mark of #612 (a fanout loop's coordinator), read off the store file; `get` is undefined for an unknown id and on any read failure (a member then reads as outside a fanout run: nothing is refused on a guess). */
@@ -2178,6 +2180,21 @@ async function main(rawArgv: string[]): Promise<void> {
       if (!plan.ok) fail(plan.error);
       const id = selfWorkspaceId();
       if (!id) fail('not inside an Orchestra workspace ($ORCHESTRA_WS_ID is not set)');
+      if (plan.signIn) {
+        // #1163: the connexion assistée. The app fills the page; this command never sees a secret. It waits for the human's approval.
+        const signRes = await request(
+          '/browser',
+          { id, key: process.env.ORCHESTRA_SESSION_KEY ?? '', op: 'sign-in', ...(plan.signIn.item !== undefined ? { item: plan.signIn.item } : {}) },
+          { timeoutMs: 300_000 },
+        );
+        const outcome = signRes.signIn as SignInOutcome | undefined;
+        if (!signRes.ok || !outcome) fail(`orchestra browser sign-in: ${signRes.error ?? 'this Orchestra app does not serve sign-in (an older build) — update the app'}`);
+        const exit = SIGNIN_EXIT[outcome.status] ?? 1;
+        if (plan.signIn.json) process.stdout.write(`${JSON.stringify(outcome)}\n`);
+        else if (exit === 0) process.stdout.write(`${outcome.message}\n`);
+        else process.stderr.write(`orchestra browser sign-in: ${outcome.message}\n`);
+        exitWith(exit);
+      }
       const shotRoot = process.env.ORCHESTRA_AGENT_TMPDIR;
       const res = await request(
         '/browser',
@@ -2916,6 +2933,7 @@ async function main(rawArgv: string[]): Promise<void> {
         } catch { fanoutDeps.spawned = null; }
       }
       fanoutDeps.isLoopRun = (run) => isLoopRun(run, offlineFanoutLookup()); // #724
+      fanoutDeps.worktreeOf = (id) => { const w = readOfflineRecords(appStoreFile()).find((x) => x.id === id)?.worktreePath; return typeof w === 'string' && fs.existsSync(w) ? w : null; }; // #1154
       if ((args[0] === 'nominate' || args[0] === 'status') && !args.includes('--help') && !args.includes('-h')) { // #724 — the member verbs: write the fact + ping the loop (the host vouches for the caller; a keyed session it cannot vouch writes nothing)
         await settleHostIdentity();
         fanoutDeps.identity = hostIdentity;

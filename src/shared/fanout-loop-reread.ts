@@ -2,6 +2,7 @@
 //  1. RE-READ: an implementer that reports `fixed` while its head is UNCHANGED (what it fixed is in the PR body / title / a link, not in the code) starts a new review round of the SAME head: the same reviewer is told to read the
 //     PR again and record again (`rereadOpen` lets it, fanout-record.ts). The new verdict goes through the ordinary corrections, so the round limit (the same open findings on the same tree twice) and `REREAD_MAX` still apply.
 //  2. WATCH — now the ONE ladder of #771 (`fanout-loop-ladder.ts`): every state has an actor and a deadline; the first rung (ask + re-dispatch what the turn names) is this rule's `escalate` event.
+import { ciAwaited } from './fanout-loop-ci-preread.ts';
 import type { LoopCtx } from './fanout-loop.ts';
 import type { LoopState } from './fanout-loop-side.ts';
 import { withLoop } from './fanout-loop-side.ts';
@@ -58,6 +59,7 @@ export async function stepRereads(ctx: LoopCtx): Promise<void> {
         ctx.did(`reviewer ${r.id} re-reads ${id} at ${t.head.slice(0, 12)} (${rv} is gone)`, { kind: 'replace', role: 'reviewer', ticket: id, actor: r.id, reason: 'died', via: 'reread', was: rv, head: head12(t.head) });
         return;
       }
+      if (ciAwaited(ctx.st(), id, t.head)) return; // #1153: it waits for the loop's CI reading to approve
       const brief = [...(t.review?.briefs ?? [])].reverse().find((b) => b.kind === 'reread');
       const v = await owedAgent(ctx, { key, ws: rv, ticket: id, role: 'reviewer', head: t.head, what: `a NEW verdict on ${t.head.slice(0, 12)} (re-read)`, wake: (p) => deps.fleet.wake(rv, withPreface(p, brief?.text ?? '')), replace: async () => { await deps.fleet.replaceReviewer?.(id); } });
       if (v === 'stalled' || v === 'replaced') return;

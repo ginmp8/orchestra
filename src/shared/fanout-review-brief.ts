@@ -87,7 +87,7 @@ export const SWITCH_SENTENCES: Readonly<Record<string, string>> = {
   'minorPolicy=refuse': 'minorPolicy=refuse: a MINOR-only follow-up is refused — report a MINOR only when it breaks the ticket.',
   'minorPolicy=spec': 'minorPolicy=spec: a MINOR that breaks a sentence of the ticket carries `specSentence` — a LITERAL substring of the ticket text (no trim, no case-fold); a process sentence ("write the list in the PR") is `kind: process`.',
   'minorPolicy=demonstrated': 'minorPolicy=demonstrated: for every finding about product behaviour give `input` (the concrete situation), `observed` (what the code does, with a product `file:line`) and `expected` (what the ticket asks, or why the result is wrong for the user) — or say plainly that you cannot; never invent an input you did not trace.',
-  'criteriaTests=on': 'criteriaTests=on: every numbered acceptance criterion has an executable test from the implementer; you run each on the head you review and record the criterion → test mapping (section "Tests of the acceptance criteria").',
+  'criteriaTests=on': 'criteriaTests=on: every numbered acceptance criterion has an executable test from the implementer; you prove each on the head you review (CI first) and record the criterion → test mapping (section "Tests of the acceptance criteria").',
   'preNominationChecks=on': 'preNominationChecks=on: the candidate carries a passing `orchestra fanout check` record for its tree; do not repeat what it covers, attack what it cannot.',
 };
 

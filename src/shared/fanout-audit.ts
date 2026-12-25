@@ -3,14 +3,19 @@
 import type { LoopEvent } from './fanout-loop-events.ts';
 import type { AfterEnd } from './fanout-after-end.ts';
 import { NO_REPORT_LINE, NO_REPORT_WORDING } from './junit.ts';
+import { renderRunStages, renderTicketStages, stagesSummary, ticketStages, type StagesSummary } from './fanout-audit-stages.ts';
+import { commandSummary, renderCommandTotals, renderTicketCommands, type CommandSummary } from './fanout-audit-commands.ts';
+import type { CommandRecord } from './fanout-commands.ts';
 
 export interface AuditTicket { id: string; title: string | null; status: string | null }
-export interface AuditInput { run: string; file: string; events: LoopEvent[]; bad: number; tickets: AuditTicket[]; /** loop.json's counter of the journal writes that failed (the journal cannot count its own gaps); absent = no loop.json / none */ journalFailed?: { count: number; reported?: number; last: string; at: string } | null; /** #788 rule 4 — what the members did after the run's release (computed by the verb from loop.json `ended` + the transcripts); absent = the run was not released (an older loop, or it never ended) */ afterEnd?: AfterEnd | null }
+export interface AuditInput { run: string; file: string; events: LoopEvent[]; bad: number; tickets: AuditTicket[]; /** loop.json's counter of the journal writes that failed (the journal cannot count its own gaps); absent = no loop.json / none */ journalFailed?: { count: number; reported?: number; last: string; at: string } | null; /** #788 rule 4 — what the members did after the run's release (computed by the verb from loop.json `ended` + the transcripts); absent = the run was not released (an older loop, or it never ended) */ afterEnd?: AfterEnd | null; /** #1155 — the clock an unmerged ticket's stages run to (absent = the journal's last line) */ now?: string; /** #1155 — the whole journal, when `events` is one ticket's: its stages read the others (merges, points) */ stageEvents?: LoopEvent[]; /** #1156 — the run's commands.jsonl; null = the run has none (« not measured »); absent = the caller did not read it, nothing is said */ commands?: CommandRecord[] | null }
 export interface PauseSpan { by: string; from: string; to: string | null; ms: number | null; actor?: string }
 export interface AuditSummary {
+  /** #1155 — where each ticket's time went and what was lost (fanout-audit-stages.ts, the overlap rule there) */
+  stages: StagesSummary;
   events: number; repeats: number; badLines: number; passes: number; from: string | null; to: string | null; exit: number | null; endReason: string | null;
   tickets: { total: number; merged: number; parked: number; other: number };
-  orders: { total: number; byType: Record<string, number>; /** #856 — the SYNC orders the loop sent on ITS OWN reading of a CONFLICTING PR (reason `conflicting`); absent = none (a delivery's `merge-conflict` order is in `byType.sync` only) */ conflicting?: number };
+  orders: { total: number; byType: Record<string, number>; /** #1152 — corrections batches of a review on a head the author had already replaced (reason `replaced-head`); absent = none */ replacedHead?: number; /** #856 — the SYNC orders the loop sent on ITS OWN reading of a CONFLICTING PR (reason `conflicting`); absent = none (a delivery's `merge-conflict` order is in `byType.sync` only) */ conflicting?: number };
   wakes: { total: number; byRole: Record<string, number> };
   idle: { total: number; byAction: Record<string, number> };
   /** #731 — what each wake / order PRODUCED (no-turn | running | ended-without-action), and the decisions taken on it: the one explicit re-order, the escalation (its last rung) */
@@ -40,9 +45,9 @@ export interface AuditSummary {
   downgrades: { total: number; items: string[] };
   asToday: { answers: number; met: number; unmet: number };
   /** #749 (criteriaTests=on) — present ONLY when the journal holds a `criteria-map`: the numbered criteria asked a test, those that had one, the reviewer's runs (green / red), and the approvals recorded with a criterion lacking its test (the rule makes it 0: anything else is a break) */
-  criteriaTests?: { reviews: number; criteria: number; withTest: number; green: number; red: number; approvalsMissingTest: number };
+  criteriaTests?: { reviews: number; criteria: number; withTest: number; green: number; red: number; approvalsMissingTest: number; /** #1153 — criteria a verdict marked pending on CI (neither green nor missing); present only when one was */ pending?: number };
   /** #753 rule 1 — where each criterion's proof came from, present ONLY when a `criteria-map` carries `sources` (a reviewer that cites CI) or the loop checked a CI claim: `ran` (the reviewer ran it), `ci` (a named test passed in a CI job of the head), `notRunnable` (neither: a BLOCKING finding), and the loop's own check of the `ci` claims through the forge (`ciVerified` / `ciRefused`) */
-  criteriaSources?: { ran: number; ci: number; notRunnable: number; ciVerified: number; ciRefused: number; /** #773 — why each `ran` was a local run (path-filter | ci-pending | outside-ci; `unstated` = recorded without a reason); sums to `ran` */ ranWhy: Record<string, number>; /** #794 — what the LOOP read in the CI log of the head (present ONLY when a `criteria-ci` `read` / `no-run` is journaled): reviews read, criteria it proved itself from the log (`loopCi`), local runs its read agreed with (`reviewerRan`), claims its read refused (`disagreements`, by `claim>read`), approvals held for a head with no run */ loopRead?: { reviews: number; loopCi: number; reviewerRan: number; disagreements: number; disagreementsBy: Record<string, number>; noRun: number; /** #929 — criterion reads that found NO JUnit report (« this CI publishes no readable test results »), counted per `read` / `pre-read` event */ noReport: number; /** #929 — run-start probes that found NO JUnit artifact on the target branch's latest CI runs (`no-report-at-start`, once per run) */ noReportAtStart: number; /** #794 round 2 — BEFORE the review order: heads whose CI log the loop read (`preReads`), criteria it proved by CI then (`preProven`) and left to the reviewer (`preLeft`), review orders that waited for an unfinished CI (`waits`) and the waits that ran out (`waitExpired`) */ preReads: number; preProven: number; preLeft: number; waits: number; waitExpired: number } };
+  criteriaSources?: { ran: number; ci: number; notRunnable: number; ciVerified: number; ciRefused: number; /** #773 — why each `ran` was a local run (path-filter | ci-pending | outside-ci; `unstated` = recorded without a reason); sums to `ran` */ ranWhy: Record<string, number>; /** #794 — what the LOOP read in the CI log of the head (present ONLY when a `criteria-ci` `read` / `no-run` is journaled): reviews read, criteria it proved itself from the log (`loopCi`), local runs its read agreed with (`reviewerRan`), claims its read refused (`disagreements`, by `claim>read`), approvals held for a head with no run */ loopRead?: { reviews: number; loopCi: number; reviewerRan: number; disagreements: number; disagreementsBy: Record<string, number>; noRun: number; /** #929 — criterion reads that found NO JUnit report (« this CI publishes no readable test results »), counted per `read` / `pre-read` event */ noReport: number; /** #929 — run-start probes that found NO JUnit artifact on the target branch's latest CI runs (`no-report-at-start`, once per run) */ noReportAtStart: number; /** #794 round 2 — BEFORE the review order: heads whose CI log the loop read (`preReads`), criteria it proved by CI then (`preProven`) and left to the reviewer (`preLeft`), review orders sent while the CI still ran (`waits`, #1153), CI readings sent to the reviewer that waited (`readings`) and the waits that ran out (`waitExpired`) */ preReads: number; preProven: number; preLeft: number; waits: number; readings: number; waitExpired: number } };
   /** #753 rule 2 — containers held by WAITING members: the asks the loop sent (the second ask of a member counts again), the containers counted at those asks, the members seen with none after an ask (`freed`), the ones still holding them a settle time later (`stillHeld`), by wait class */
   containers: { asked: number; held: number; freed: number; stillHeld: number; byWait: Record<string, number> };
   /** #753 rule 3 — tickets parked `disagreement`: the same finding open through 3 reviews of one head, no new head, no « fixed » */
@@ -78,8 +83,12 @@ export interface AuditSummary {
   closedPrs?: { events: number; closed: number; failed: number; reaped: number };
   /** #1014 — the Avis de fin de boucle (`end-notice`): how many were journaled, by outcome (`sent` to the launcher / `no-recipient` / `failed`), and who got it. Present ONLY when the journal holds one. */
   endNotice?: { total: number; sent: number; noRecipient: number; failed: number; to: string | null };
+  /** #1152 — review rounds recorded with nothing sent to the author, by why (`skip` / `round-not-sent`). Present ONLY when the journal holds one. */
+  unsentRounds?: { total: number; byWhy: Record<string, number> };
   /** #788 rule 4 — tokens and turns of each member AFTER the release (must be 0); present ONLY when the run was released and the verb could read it */
   afterEnd?: AfterEnd;
+  /** #1156 — what the members' shell commands cost, per ticket and stage */
+  commands?: CommandSummary;
 }
 
 const inc = (o: Record<string, number>, k: string, by = 1): void => { o[k] = (o[k] ?? 0) + by; };
@@ -90,7 +99,9 @@ const sortedObj = (o: Record<string, number>): Record<string, number> => Object.
 
 export function summarize(i: AuditInput): AuditSummary {
   const evs = i.events.filter((e) => e.repeat === undefined);
+  const ids = [...new Set([...i.tickets.map((t) => t.id), ...i.events.map((e) => e.ticket).filter((t): t is string => typeof t === 'string')])];
   const s: AuditSummary = {
+    stages: stagesSummary(i.stageEvents ?? i.events, ids, new Set(i.tickets.filter((t) => t.status === 'merged').map((t) => t.id)), i.now),
     events: evs.length, repeats: i.events.length - evs.length, badLines: i.bad, passes: 0, from: i.events[0]?.ts ?? null, to: i.events.at(-1)?.ts ?? null, exit: null, endReason: null,
     tickets: { total: i.tickets.length, merged: 0, parked: 0, other: 0 },
     orders: { total: 0, byType: {} }, wakes: { total: 0, byRole: {} }, idle: { total: 0, byAction: {} }, wakeOutcomes: { total: 0, byOutcome: {} }, reorders: { total: 0, byRole: {}, byOrder: {} }, escalations: { total: 0, byRole: {} }, stalls: { rereads: 0, escalations: 0, redispatched: 0 }, ladder: { total: 0, byStep: {}, byState: {}, byActor: {} }, deliveries: { total: 0, byPath: {}, failed: 0, fallbacks: 0 }, deliveryWaits: { total: 0, byRole: {} }, receipts: { total: 0, unackedWaits: 0, escalated: 0 }, working: { total: 0, by: {} },
@@ -113,7 +124,7 @@ export function summarize(i: AuditInput): AuditSummary {
   for (const e of evs) {
     if (typeof e.pass === 'number') s.passes = Math.max(s.passes, e.pass);
     switch (e.kind) {
-      case 'order': s.orders.total++; inc(s.orders.byType, str(e.order) || '?'); if (e.order === 'sync' && e.reason === 'conflicting') s.orders.conflicting = (s.orders.conflicting ?? 0) + 1; break;
+      case 'order': s.orders.total++; inc(s.orders.byType, str(e.order) || '?'); if (e.order === 'corrections' && e.reason === 'replaced-head') s.orders.replacedHead = (s.orders.replacedHead ?? 0) + 1; if (e.order === 'sync' && e.reason === 'conflicting') s.orders.conflicting = (s.orders.conflicting ?? 0) + 1; break;
       case 'wake': s.wakes.total++; inc(s.wakes.byRole, str(e.role) || '?'); break;
       case 'wake-outcome': s.wakeOutcomes.total++; inc(s.wakeOutcomes.byOutcome, str(e.outcome) || '?'); break;
       case 'reorder': s.reorders.total++; inc(s.reorders.byRole, str(e.role) || '?'); if (e.order) inc(s.reorders.byOrder, str(e.order)); break;
@@ -153,6 +164,7 @@ export function summarize(i: AuditInput): AuditSummary {
       case 'criteria-map': {
         const c = (s.criteriaTests ??= { reviews: 0, criteria: 0, withTest: 0, green: 0, red: 0, approvalsMissingTest: 0 });
         c.reviews++; c.criteria += Number(e.criteriaCount) || 0; c.withTest += Number(e.withTest) || 0;
+        if (Number(e.pending) > 0) c.pending = (c.pending ?? 0) + Number(e.pending);
         if (e.ran !== undefined || e.ci !== undefined || e.notRunnable !== undefined) { const x = (s.criteriaSources ??= { ran: 0, ci: 0, notRunnable: 0, ciVerified: 0, ciRefused: 0, ranWhy: {} }); x.ran += Number(e.ran) || 0; x.ci += Number(e.ci) || 0; x.notRunnable += Number(e.notRunnable) || 0; for (const w of Array.isArray(e.ranWhy) ? e.ranWhy.map(String) : Number(e.ran) > 0 ? [`unstated=${Number(e.ran)}`] : []) { const [why, n] = w.split('='); x.ranWhy[why] = (x.ranWhy[why] ?? 0) + (Number(n) || 0); } }
         if (e.verdict === 'approve' && (Number(e.none) || 0) > 0) c.approvalsMissingTest++;
         break;
@@ -160,7 +172,7 @@ export function summarize(i: AuditInput): AuditSummary {
       case 'criteria-run': { const c = (s.criteriaTests ??= { reviews: 0, criteria: 0, withTest: 0, green: 0, red: 0, approvalsMissingTest: 0 }); c.green += Number(e.green) || 0; c.red += Number(e.red) || 0; break; }
       case 'containers': { const r = str(e.reason); if (r === 'asked') { s.containers.asked++; s.containers.held += Number(e.held) || 0; inc(s.containers.byWait, str(e.wait) || '?'); } else if (r === 'freed') s.containers.freed++; else if (r === 'still-held') s.containers.stillHeld++; break; }
       case 'criteria-ci': { const c = (s.criteriaSources ??= { ran: 0, ci: 0, notRunnable: 0, ciVerified: 0, ciRefused: 0, ranWhy: {} }); if (e.reason === 'verified') c.ciVerified++; else if (e.reason === 'refused') c.ciRefused++;
-        else if (e.reason === 'read' || e.reason === 'no-run' || e.reason === 'no-report-at-start' || e.reason === 'pre-read' || e.reason === 'ci-wait' || e.reason === 'wait-expired') { const l = (c.loopRead ??= { reviews: 0, loopCi: 0, reviewerRan: 0, disagreements: 0, disagreementsBy: {}, noRun: 0, noReport: 0, noReportAtStart: 0, preReads: 0, preProven: 0, preLeft: 0, waits: 0, waitExpired: 0 }); if (e.reason === 'no-run') l.noRun++; else if (e.reason === 'no-report-at-start') l.noReportAtStart++; else if (e.reason === 'pre-read') { l.noReport += list(e.reads).filter((x) => x.endsWith('=no-report')).length; l.preReads++; l.preProven += Number(e.proven) || 0; l.preLeft += Number(e.left) || 0; } else if (e.reason === 'ci-wait') l.waits++; else if (e.reason === 'wait-expired') l.waitExpired++; else { l.noReport += list(e.reads).filter((x) => x.endsWith('=no-report')).length; l.reviews++; l.loopCi += Number(e.loopCi) || 0; l.reviewerRan += Number(e.reviewerRan) || 0; for (const d of list(e.disagree)) { l.disagreements++; inc(l.disagreementsBy, d.slice(d.indexOf('=') + 1)); } } }
+        else if (e.reason === 'read' || e.reason === 'no-run' || e.reason === 'no-report-at-start' || e.reason === 'pre-read' || e.reason === 'ci-wait' || e.reason === 'ci-reading' || e.reason === 'wait-expired') { const l = (c.loopRead ??= { reviews: 0, loopCi: 0, reviewerRan: 0, disagreements: 0, disagreementsBy: {}, noRun: 0, noReport: 0, noReportAtStart: 0, preReads: 0, preProven: 0, preLeft: 0, waits: 0, readings: 0, waitExpired: 0 }); if (e.reason === 'no-run') l.noRun++; else if (e.reason === 'no-report-at-start') l.noReportAtStart++; else if (e.reason === 'pre-read') { l.noReport += list(e.reads).filter((x) => x.endsWith('=no-report')).length; l.preReads++; l.preProven += Number(e.proven) || 0; l.preLeft += Number(e.left) || 0; } else if (e.reason === 'ci-wait') l.waits++; else if (e.reason === 'ci-reading') l.readings++; else if (e.reason === 'wait-expired') l.waitExpired++; else { l.noReport += list(e.reads).filter((x) => x.endsWith('=no-report')).length; l.reviews++; l.loopCi += Number(e.loopCi) || 0; l.reviewerRan += Number(e.reviewerRan) || 0; for (const d of list(e.disagree)) { l.disagreements++; inc(l.disagreementsBy, d.slice(d.indexOf('=') + 1)); } } }
         break; }
       case 'contract-point': { const r = str(e.reason); if (r === 'opened') s.contracts.points.opened++; else if (r === 'asked') s.contracts.points.asked++; else if (r === 'amended') s.contracts.points.amended++; else if (r === 'confirmed') s.contracts.points.confirmed++; else if (r === 'merged-party-point') s.contracts.points.mergedParties++; break; }
       case 'choice': s.choices.total++; if (e.reason === 'listed-from-ask') s.choices.answeredByLoop++; break;
@@ -189,7 +201,7 @@ export function summarize(i: AuditInput): AuditSummary {
       case 'flaky': s.flaky++; break;
       case 'stall-wait-start': s.waits.started++; break;
       case 'stall-wait-end': s.waits.ended++; break;
-      case 'skip': if (e.reason === 'wait-expired') s.waits.expired++; break;
+      case 'skip': if (e.reason === 'wait-expired') s.waits.expired++; else if (e.reason === 'round-not-sent') { const u = (s.unsentRounds ??= { total: 0, byWhy: {} }); u.total++; inc(u.byWhy, str(e.why) || '?'); } break;
       case 'error': if (e.reason === 'journal-write-failed') s.journalWriteFailed.saidInJournal += typeof e.lost === 'number' ? e.lost : 0; break;
       case 'end': if (e.phase === 'exit') { s.exit = typeof e.exit === 'number' ? e.exit : null; s.endReason = str(e.reason) || null; } else if (e.phase === 'release') { const r = (s.release ??= { events: 0, members: 0, archived: 0, left: 0, failed: 0, reaped: 0, kept: 0 }); r.events++; if (str(e.reason).startsWith('loop-dead')) r.reaped++; r.members += typeof e.members === 'number' ? e.members : 0; r.archived += list(e.released).length; r.left += list(e.left).length; if (str(e.reason).startsWith('release-failed')) r.failed++; } else if (e.phase === 'close-prs') { const c = (s.closedPrs ??= { events: 0, closed: 0, failed: 0, reaped: 0 }); c.events++; c.closed += list(e.closed).length; c.failed += list(e.failed).length; if (str(e.step) === 'reaper') c.reaped++; } else if (e.phase === 'kept') { const r = (s.release ??= { events: 0, members: 0, archived: 0, left: 0, failed: 0, reaped: 0, kept: 0 }); r.kept++; } break;
       default: break;
@@ -203,9 +215,11 @@ export function summarize(i: AuditInput): AuditSummary {
   s.replacements.byRole = sortedObj(s.replacements.byRole); s.replacements.byReason = sortedObj(s.replacements.byReason); s.replacements.byRoleReason = sortedObj(s.replacements.byRoleReason); s.refusals.byReason = sortedObj(s.refusals.byReason); s.subagentModels.byModel = sortedObj(s.subagentModels.byModel);
   s.containers.byWait = sortedObj(s.containers.byWait); s.records.findings = sortedObj(s.records.findings); s.records.actions = sortedObj(s.records.actions); s.pauses.ms = sortedObj(s.pauses.ms);
   if (s.hostPauses) s.hostPauses.byMotive = sortedObj(s.hostPauses.byMotive);
+  if (s.unsentRounds) s.unsentRounds.byWhy = sortedObj(s.unsentRounds.byWhy);
   if (s.resumeTurns) s.resumeTurns.byOutcome = sortedObj(s.resumeTurns.byOutcome);
   if (i.afterEnd) s.afterEnd = i.afterEnd;
   if (s.idleReads) s.idleReads.byReason = sortedObj(s.idleReads.byReason);
+  if (i.commands !== undefined) s.commands = commandSummary(i.commands, ids, (ticket) => ticketStages(i.stageEvents ?? i.events, ticket, i.now)); // #1155 owns the stage split
   return s;
 }
 
@@ -282,7 +296,7 @@ export function describe(e: LoopEvent): string {
     case 'start-check': return `${str(e.reason)}`;
     case 'stall-wait-start': return `${str(e.wait)} (bound ${str(e.boundMin)} min)`;
     case 'stall-wait-end': return `${str(e.wait)} after ${str(e.waitedMin)} min`;
-    case 'skip': return `${str(e.reason)}${e.turn ? ` · turn: ${str(e.turn)}` : ''}${e.upstream ? ` (upstream ${str(e.upstream)})` : ''}`;
+    case 'skip': return `${str(e.reason)}${e.why ? ` — ${str(e.why)} (review ${str(e.review)}) ${head} [${list(e.findings).join(', ')}]` : ''}${e.turn ? ` · turn: ${str(e.turn)}` : ''}${e.upstream ? ` (upstream ${str(e.upstream)})` : ''}`;
     case 'error': return `ERROR ${str(e.reason)}${e.error ? `: ${str(e.error)}` : ''}`;
     case 'diverge': return `${str(e.reason)}`;
     case 'state': return `${str(e.status)} ${head} — ${str(e.why)} · turn: ${str(e.turn)}`;
@@ -297,7 +311,7 @@ const QUIET = new Set(['skip', 'state', 'mail', 'pass', 'stall-wait-start', 'sta
 
 const COLS = (e: LoopEvent): string => `${typeof e.pass === 'number' ? String(e.pass).padStart(4) : '   -'}  ${clock(e.ts)}  ${e.kind.padEnd(15)} `;
 export function renderTimeline(events: LoopEvent[], ticket: string, all: boolean): string[] {
-  const mine = events.filter((e) => e.ticket === ticket && (all || !QUIET.has(e.kind) || (e.kind === 'skip' && e.reason === 'wait-expired')));
+  const mine = events.filter((e) => e.ticket === ticket && (all || !QUIET.has(e.kind) || (e.kind === 'skip' && (e.reason === 'wait-expired' || e.reason === 'round-not-sent'))));
   return mine.map((e) => `${COLS(e)}${describe(e)}${e.repeat ? ` (said again ×${str(e.repeat)})` : ''}`);
 }
 
@@ -314,10 +328,13 @@ export function renderSummary(s: AuditSummary, title: string, ticketScope = fals
   if (!ticketScope && s.endNotice) L.push(`  end notice    ${s.endNotice.sent ? `sent to ${s.endNotice.to ?? '?'}${s.endNotice.sent > 1 ? ` (${s.endNotice.sent} times: relaunched)` : ''}` : s.endNotice.noRecipient ? 'no launcher to tell' : 'NOT sent (the bus refused it)'}${s.endNotice.failed && s.endNotice.sent ? `, ${s.endNotice.failed} attempt(s) failed` : ''}`);
   if (!ticketScope && s.closedPrs) L.push(`  closed PRs    ${s.closedPrs.closed} open PR(s) closed at the end, branches kept${s.closedPrs.failed ? `, ${s.closedPrs.failed} COULD NOT be closed` : ''}${s.closedPrs.reaped ? ` (${s.closedPrs.reaped} run(s) by the host's reaper)` : ''}`);
   if (!ticketScope && s.afterEnd) L.push(`  after the end ${s.afterEnd.tokens} token(s), ${s.afterEnd.turns} turn(s) of ${s.afterEnd.members} member(s) after ${s.afterEnd.at} (the rule: 0)${s.afterEnd.stillLive.length ? `; STILL LIVE: ${s.afterEnd.stillLive.join(', ')}` : ''}${s.afterEnd.unmeasured.length ? `; unmeasured (no transcript read): ${s.afterEnd.unmeasured.join(', ')}` : ''}${Object.entries(s.afterEnd.byMember).filter(([, v]) => v.tokens + v.turns > 0).map(([ws, v]) => `\n                ${ws}: ${v.tokens} token(s), ${v.turns} turn(s)`).join('')}`);
+  if (!ticketScope) L.push(...renderRunStages(s.stages));
   L.push(`  tickets       ${s.tickets.total}: merged ${s.tickets.merged}, parked ${s.tickets.parked}, other ${s.tickets.other}`);
   L.push(`  merges        ${s.merges}   reopened PRs ${s.reopens}   adopted ${s.adopts}`);
   L.push(`  starts        first ${s.starts.first}, respawn after a release ${s.starts.respawn}`);
   L.push(`  orders        ${s.orders.total}: ${fmtCounts(s.orders.byType)}`);
+  if (s.orders.replacedHead) L.push(`  replaced head ${s.orders.replacedHead} corrections batch(es) of a review on a head the author had already replaced`);
+  if (s.unsentRounds) L.push(`  unsent rounds ${s.unsentRounds.total} review round(s) recorded with nothing sent: ${fmtCounts(s.unsentRounds.byWhy)}`);
   if (s.orders.conflicting) L.push(`  conflicting   ${s.orders.conflicting} SYNC order(s) sent for a PR the forge read CONFLICTING (two readings)`);
   L.push(`  wakes         ${s.wakes.total}: ${fmtCounts(s.wakes.byRole)}   (idle readings ${s.idle.total}: ${fmtCounts(s.idle.byAction)})`);
   L.push(`  wake outcomes ${s.wakeOutcomes.total}: ${fmtCounts(s.wakeOutcomes.byOutcome)}   re-orders ${s.reorders.total}: ${fmtCounts(s.reorders.byRole)}   escalations ${s.escalations.total}: ${fmtCounts(s.escalations.byRole)}`);
@@ -333,13 +350,14 @@ export function renderSummary(s: AuditSummary, title: string, ticketScope = fals
   L.push(`  reviews       ${s.records.total} recorded (approve ${s.records.approve}, changes ${s.records.changesRequested}); findings ${fmtCounts(s.records.findings)}; actions ${fmtCounts(s.records.actions)}`);
   L.push(`  downgrades    ${s.downgrades.total}${s.downgrades.items.length ? `: ${s.downgrades.items.join(' ')}` : ''}   (rule 3: an argued fix with no file:line recorded as a MINOR later)`);
   L.push(`  as-today      ${s.asToday.answers} answers: met ${s.asToday.met}, unmet ${s.asToday.unmet}`);
-  if (s.criteriaTests) L.push(`  criteria tests ${s.criteriaTests.withTest}/${s.criteriaTests.criteria} criteria with a test over ${s.criteriaTests.reviews} review(s); runs green ${s.criteriaTests.green}, red ${s.criteriaTests.red}; approvals with a missing test ${s.criteriaTests.approvalsMissingTest} (must be 0)${s.criteriaSources ? `; proofs: ran ${s.criteriaSources.ran}${Object.keys(s.criteriaSources.ranWhy).length ? ` (why: ${fmtCounts(s.criteriaSources.ranWhy)})` : ''}, ci ${s.criteriaSources.ci}, not runnable ${s.criteriaSources.notRunnable}; CI claims the loop checked: ${s.criteriaSources.ciVerified} verified, ${s.criteriaSources.ciRefused} refused` : ''}`);
-  if (s.criteriaSources?.loopRead) { const l = s.criteriaSources.loopRead; L.push(`  loop CI read  ${l.reviews} review(s) read in the JUnit reports of the CI by the loop: proved by the loop ${l.loopCi}, local runs it agreed with ${l.reviewerRan}, reviewer claims it refused ${l.disagreements}${Object.keys(l.disagreementsBy).length ? ` (${fmtCounts(l.disagreementsBy)})` : ''}; approvals held for a head with no CI run ${l.noRun}${l.noReportAtStart ? `; at the start the target's CI published no report (${NO_REPORT_LINE})` : ''}${l.noReport ? `; ${l.noReport} criterion read(s) found no report — ${NO_REPORT_WORDING}` : ''}${l.preReads || l.waits || l.waitExpired ? `; BEFORE the review: ${l.preReads} head(s) read (proved by CI ${l.preProven}, left to the reviewer ${l.preLeft}), review orders that waited for CI ${l.waits}, waits that ran out ${l.waitExpired}` : ''}`); }
+  if (s.criteriaTests) L.push(`  criteria tests ${s.criteriaTests.withTest}/${s.criteriaTests.criteria} criteria with a test over ${s.criteriaTests.reviews} review(s); runs green ${s.criteriaTests.green}, red ${s.criteriaTests.red}${s.criteriaTests.pending ? `, pending on CI ${s.criteriaTests.pending}` : ''}; approvals with a missing test ${s.criteriaTests.approvalsMissingTest} (must be 0)${s.criteriaSources ? `; proofs: ran ${s.criteriaSources.ran}${Object.keys(s.criteriaSources.ranWhy).length ? ` (why: ${fmtCounts(s.criteriaSources.ranWhy)})` : ''}, ci ${s.criteriaSources.ci}, not runnable ${s.criteriaSources.notRunnable}; CI claims the loop checked: ${s.criteriaSources.ciVerified} verified, ${s.criteriaSources.ciRefused} refused` : ''}`);
+  if (s.criteriaSources?.loopRead) { const l = s.criteriaSources.loopRead; L.push(`  loop CI read  ${l.reviews} review(s) read in the JUnit reports of the CI by the loop: proved by the loop ${l.loopCi}, local runs it agreed with ${l.reviewerRan}, reviewer claims it refused ${l.disagreements}${Object.keys(l.disagreementsBy).length ? ` (${fmtCounts(l.disagreementsBy)})` : ''}; approvals held for a head with no CI run ${l.noRun}${l.noReportAtStart ? `; at the start the target's CI published no report (${NO_REPORT_LINE})` : ''}${l.noReport ? `; ${l.noReport} criterion read(s) found no report — ${NO_REPORT_WORDING}` : ''}${l.preReads || l.waits || l.waitExpired ? `; BEFORE the review: ${l.preReads} head(s) read (proved by CI ${l.preProven}, left to the reviewer ${l.preLeft}), review orders sent while CI still ran ${l.waits}, CI readings sent to a waiting reviewer ${l.readings}, waits that ran out ${l.waitExpired}` : ''}`); }
   if (s.contracts.answers || s.contracts.points.opened) L.push(`  contracts     ${s.contracts.answers} answers: met ${s.contracts.met}, met-equivalent ${s.contracts.metEquivalent}, unmet ${s.contracts.unmet}; contract points opened ${s.contracts.points.opened}, plan step asked ${s.contracts.points.asked}, amended ${s.contracts.points.amended}, confirmed ${s.contracts.points.confirmed}, escalated (ticket parked) ${s.contracts.points.escalated}, points for merged parties ${s.contracts.points.mergedParties}`);
   L.push(`  containers    held by waiting members: ${s.containers.asked} ask(s) (${s.containers.held} container(s) counted at them${Object.keys(s.containers.byWait).length ? `; by wait ${fmtCounts(s.containers.byWait)}` : ''}), freed ${s.containers.freed}, still held after the settle time ${s.containers.stillHeld}`);
   L.push(`  disagreements ${s.disagreements.parked} parked${s.disagreements.tickets.length ? ` (${s.disagreements.tickets.join(', ')})` : ''}   (the same finding open through 3 reviews of one head: no new head, no « fixed »)`);
   L.push(`  choices       ${s.choices.total} (listed from an agent's question by the loop: ${s.choices.answeredByLoop})`);
   L.push(`  open points   opened ${s.points.opened}, settled ${s.points.settled}, decided ${s.points.decided}, follow-up tickets ${s.points.followUps}`);
+  if (s.commands) L.push(renderCommandTotals(s.commands));
   L.push(`  ci            re-runs ${s.ciReruns}, flaky ${s.flaky}`);
   if (s.ciMissing) L.push(`  ci-missing    ${s.ciMissing.detected} head(s) with no Actions run${s.ciMissing.tickets.length ? ` (${s.ciMissing.tickets.join(', ')})` : ''}; re-deliveries ${s.ciMissing.redeliveries}${Object.keys(s.ciMissing.byVia).length ? ` (${fmtCounts(s.ciMissing.byVia)})` : ''}, refused by the forge ${s.ciMissing.failed}; recovered ${s.ciMissing.recovered}${Object.keys(s.ciMissing.recoveredBy).length ? ` (${fmtCounts(s.ciMissing.recoveredBy)})` : ''}, unrecovered ${s.ciMissing.unrecovered}   (external pauses: see pauses)`);
   L.push(`  pauses        ${s.pauses.total}: ${fmtCounts(s.pauses.byWho)}`);
@@ -373,13 +391,17 @@ export function renderAudit(i: AuditInput, o: { ticket?: string; all?: boolean }
     const rows = renderTimeline(i.events, id, !!o.all);
     if (!rows.length) L.push('  (no event)');
     for (const r of rows) L.push(`  ${r}`);
+    const split = s.stages.tickets[id];
+    if (split) for (const r of renderTicketStages(split)) L.push(`  ${r}`);
+    const cost = s.commands?.tickets[id];
+    if (cost) for (const r of renderTicketCommands(cost)) L.push(`  ${r}`);
     L.push('');
   }
   if (!o.ticket) {
     const runLevel = i.events.filter((e) => e.ticket === undefined && !QUIET.has(e.kind) && e.kind !== 'stall-wait-start' && e.kind !== 'stall-wait-end');
     if (runLevel.length) { L.push('RUN EVENTS'); for (const e of runLevel) L.push(`  ${COLS(e)}${describe(e)}`); L.push(''); }
   }
-  if (o.ticket) L.push(...renderSummary(summarize({ ...i, events: i.events.filter((e) => e.ticket === o.ticket), tickets: i.tickets.filter((t) => t.id === o.ticket) }), `TICKET SUMMARY — ${o.ticket} (its events only)`, true), '');
+  if (o.ticket) L.push(...renderSummary(summarize({ ...i, stageEvents: i.events, events: i.events.filter((e) => e.ticket === o.ticket), tickets: i.tickets.filter((t) => t.id === o.ticket) }), `TICKET SUMMARY — ${o.ticket} (its events only)`, true), '');
   L.push(...renderSummary(s, `RUN SUMMARY — ${i.run}${o.ticket ? ' (the whole run, whatever --ticket says)' : ''}`));
   return `${L.join('\n')}\n`;
 }
@@ -391,6 +413,6 @@ export function auditJson(i: AuditInput, o: { ticket?: string }): AuditView & { 
     run: i.run, summary: s,
     tickets: ids.map((id) => ({ id, title: i.tickets.find((t) => t.id === id)?.title ?? null, status: i.tickets.find((t) => t.id === id)?.status ?? null, events: i.events.filter((e) => e.ticket === id).length })),
     timeline: Object.fromEntries(ids.map((id) => [id, i.events.filter((e) => e.ticket === id)])),
-    ...(o.ticket ? { ticketSummary: summarize({ ...i, events: i.events.filter((e) => e.ticket === o.ticket), tickets: i.tickets.filter((t) => t.id === o.ticket) }) } : {}),
+    ...(o.ticket ? { ticketSummary: summarize({ ...i, stageEvents: i.events, events: i.events.filter((e) => e.ticket === o.ticket), tickets: i.tickets.filter((t) => t.id === o.ticket) }) } : {}),
   };
 }

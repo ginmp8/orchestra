@@ -13,7 +13,7 @@ import { renderSummary, summarize } from './fanout-audit.ts';
 import { readLoopState } from './fanout-loop-side.ts';
 import { BRIEF_WORDS_FORBIDDEN, LOOP_REVIEWER_TESTS_RULE, parseCriterionTests, renderReviewerTestsSection } from './fanout-criteria-tests.ts';
 import { ciProvenOf, criteriaTestsOfBody, judgeRead, readClaimsOf, readTestFile, renderProvenSection, renderReadRefusal, NO_REPORT_WORDING, type CiReadItem, type CiTestLog } from './fanout-loop-ci-read.ts';
-import { ciPreHeld } from './fanout-loop-ci-preread.ts';
+import { ciAwaited } from './fanout-loop-ci-preread.ts';
 import { readState, stateFile, updateState } from './fanout-state.ts';
 import { dispatchReview } from './fanout-review-host.ts';
 import { renderBriefOf } from './fanout-review.ts';
@@ -148,15 +148,15 @@ test('R1-R4 dummy fleet: CI holds the file → ci by the loop (a claimed outside
   assert.deepEqual([reads('T2')[0].reviewerRan, reads('T2')[0].reads], [1, ['1=absent']]);
   assert.deepEqual(reads('T3')[0].reads, ['1=job-skipped'], 'T3: the filter kept the suite off');
   const noRun = ev.find((e) => e.kind === 'criteria-ci' && e.ticket === 'T4' && e.reason === 'ci-wait')!, redeliver = ev.find((e) => e.kind === 'ci-missing' && e.ticket === 'T4' && e.reason === 'redeliver')!, refused4 = ev.find((e) => e.kind === 'criteria-ci' && e.ticket === 'T4' && e.reason === 'refused')!;
-  assert.ok(noRun.ts < redeliver.ts && redeliver.ts < refused4.ts, 'T4: no Actions run — the review order waits, the head is re-delivered BEFORE any reviewer is briefed; the run it brings holds the file, so « outside-ci » is then refused');
+  assert.ok(noRun.ts < redeliver.ts && redeliver.ts < refused4.ts, 'T4: no Actions run — the head is re-delivered before the reviewer records; the run it brings holds the file, so « outside-ci » is then refused');
   assert.equal(ev.filter((e) => e.kind === 'criteria-ci' && e.ticket === 'T4' && e.reason === 'no-run').length, 0, 'the gate never sees a head with no run: no order went out for it');
   assert.deepEqual(reads('T5').map((e) => e.reads), [['1=absent']], 'T5: ci-pending agreed while CI ran; counted once, when the read was final');
   assert.deepEqual(ci('T6'), ['read', 'refused', 'reread-asked', 'read'], 'T6: a cited ci the log does not hold is refused; the reviewer\'s local run then stands');
   const ci1 = ev.filter((e) => e.kind === 'criteria-map' && e.ticket === 'T1');
   assert.deepEqual(ci1.map((e) => [e.ci, e.ran]), [[0, 1], [1, 0]], 'the second record of T1 is a ci proof, no local run');
   const sum = summarize({ events: ev, tickets: [], bad: 0, run: 'x' } as never);
-  assert.deepEqual(sum.criteriaSources!.loopRead, { reviews: 9, loopCi: 2, reviewerRan: 4, disagreements: 3, disagreementsBy: { 'ran:outside-ci>ci': 2, 'ci>absent': 1 }, noRun: 0, noReport: 0, noReportAtStart: 0, preReads: 6, preProven: 2, preLeft: 4, waits: 7, waitExpired: 0 });
-  assert.match(renderSummary(sum, 'S').join('\n'), /loop CI read  9 review\(s\) read in the JUnit reports of the CI by the loop: proved by the loop 2, local runs it agreed with 4, reviewer claims it refused 3 \(ran:outside-ci>ci 2, ci>absent 1\); approvals held for a head with no CI run 0; BEFORE the review: 6 head\(s\) read \(proved by CI 2, left to the reviewer 4\), review orders that waited for CI 7, waits that ran out 0/);
+  assert.deepEqual(sum.criteriaSources!.loopRead, { reviews: 9, loopCi: 2, reviewerRan: 4, disagreements: 3, disagreementsBy: { 'ran:outside-ci>ci': 2, 'ci>absent': 1 }, noRun: 0, noReport: 0, noReportAtStart: 0, preReads: 6, preProven: 2, preLeft: 4, waits: 7, readings: 6, waitExpired: 0 });
+  assert.match(renderSummary(sum, 'S').join('\n'), /loop CI read  9 review\(s\) read in the JUnit reports of the CI by the loop: proved by the loop 2, local runs it agreed with 4, reviewer claims it refused 3 \(ran:outside-ci>ci 2, ci>absent 1\); approvals held for a head with no CI run 0; BEFORE the review: 6 head\(s\) read \(proved by CI 2, left to the reviewer 4\), review orders sent while CI still ran 7, CI readings sent to a waiting reviewer 6, waits that ran out 0/);
   const st = readLoopState(home, 'criteria-tests-ci-read')!;
   assert.equal(st.loop.ciReads!.T1.reads['src/T1.test.ts'].read, 'ci', 'the loop kept its own read of the file (conclusive reads only)');
   assert.equal(st.loop.ciReads!.T1.reads['src/T1.test.ts'].jobId, 'art-1-0');
@@ -331,15 +331,17 @@ test('P1 the brief hands the reviewer what the loop proved — the exact record 
   assert.ok(!BRIEF_WORDS_FORBIDDEN.test(t));
 });
 
-test('P2 the hold: a review order for a head waits only while the loop\'s read of its CI says `wait` — for THAT head', () => {
-  const s = { loop: { ciPre: { T1: { head: 'a'.repeat(40), since: 'x', state: 'wait', criteria: {} }, T2: { head: 'a'.repeat(40), since: 'x', state: 'ready', criteria: {} } } } } as never;
-  assert.equal(ciPreHeld(s, 'T1', 'a'.repeat(40)), true);
-  assert.equal(ciPreHeld(s, 'T1', 'b'.repeat(40)), false, 'a new head is another read');
-  assert.equal(ciPreHeld(s, 'T2', 'a'.repeat(40)), false);
-  assert.equal(ciPreHeld(s, 'T3', 'a'.repeat(40)), false);
+test('P2 the awaited reading (#1153): a reviewer owes no record only while the loop\'s read of its head says `wait` — for THAT head, and until a verdict is recorded on it', () => {
+  const pre = (state: string) => ({ head: 'a'.repeat(40), since: 'x', state, criteria: {} });
+  const s = { tickets: { T1: {}, T2: {}, T4: { reviews: [{ head: 'a'.repeat(40) }] } }, loop: { ciPre: { T1: pre('wait'), T2: pre('ready'), T4: pre('wait') } } } as never;
+  assert.equal(ciAwaited(s, 'T1', 'a'.repeat(40)), true);
+  assert.equal(ciAwaited(s, 'T1', 'b'.repeat(40)), false, 'a new head is another read');
+  assert.equal(ciAwaited(s, 'T2', 'a'.repeat(40)), false);
+  assert.equal(ciAwaited(s, 'T3', 'a'.repeat(40)), false);
+  assert.equal(ciAwaited(s, 'T4', 'a'.repeat(40)), false, 'a recorded verdict ends the wait');
 });
 
-test('P1-P2 dummy fleet: CI of the head read BEFORE the review — a green CI = every criterion proven in the brief, ONE record `ci`, 0 local run · a suite that lacks the file = the brief lists what is left · a CI still running = no review order until it is read (the fix head too)', async () => {
+test('P1-P2 dummy fleet: CI of the head read BEFORE the review — a green CI = every criterion proven in the brief, ONE record `ci`, 0 local run · a suite that lacks the file = the brief lists what is left · a CI still running = the order goes out at once, the reading follows (the fix head too)', async () => {
   const home = tmp();
   const r = await runDummyLoop({ home, scenario: load('criteria-tests-ci-preread'), options: { ...OPTS, criteriaTests: true } });
   assert.equal(r.result.exit, 0, `${r.result.reason ?? ''} ${JSON.stringify(r.result.report.parked)}`);
@@ -347,7 +349,7 @@ test('P1-P2 dummy fleet: CI of the head read BEFORE the review — a green CI = 
   assert.deepEqual(r.violations, []);
   const ev = journal(home, 'criteria-tests-ci-preread');
   const at = (t: string, kind: string, reason: string | null, n = 0) => ev.filter((e) => e.ticket === t && e.kind === kind && (reason === null || e.reason === reason))[n];
-  for (const t of ['T1', 'T2', 'T3']) assert.ok(at(t, 'criteria-ci', 'ci-wait').ts < at(t, 'criteria-ci', 'pre-read').ts && at(t, 'criteria-ci', 'pre-read').ts <= at(t, 'review-brief', null).ts, `${t}: the CI is read BEFORE the reviewer is briefed, and the order waited for it`);
+  for (const t of ['T1', 'T2', 'T3']) assert.ok(at(t, 'review-brief', null).ts < at(t, 'criteria-ci', 'pre-read').ts && at(t, 'criteria-ci', 'pre-read').ts <= at(t, 'criteria-ci', 'ci-reading').ts && at(t, 'criteria-ci', 'ci-reading').ts <= at(t, 'criteria-map', null).ts, `${t}: #1153 — the order leaves before the CI ends, the reading follows it, the record follows the reading`);
   assert.deepEqual([at('T1', 'criteria-ci', 'pre-read').proven, at('T1', 'criteria-ci', 'pre-read').left], [2, 0]);
   const map1 = at('T1', 'criteria-map', null);
   assert.deepEqual([map1.ci, map1.ran, map1.ranWhy], [2, 0, undefined], 'T1: both criteria proven by CI, NO local run');
@@ -365,7 +367,7 @@ test('P1-P2 dummy fleet: CI of the head read BEFORE the review — a green CI = 
   const heads3 = ev.filter((e) => e.ticket === 'T3' && e.kind === 'review-brief');
   const pre3 = ev.filter((e) => e.ticket === 'T3' && e.kind === 'criteria-ci' && e.reason === 'pre-read');
   assert.equal(heads3.length, 2, 'T3: a brief on the first head and one on the fix head');
-  assert.ok(pre3[1].ts <= heads3[1].ts && ev.filter((e) => e.ticket === 'T3' && e.reason === 'ci-wait')[1].ts < heads3[1].ts, 'T3: the reviewer is woken on the fix head only once ITS CI is read');
+  assert.ok(heads3[1].ts < pre3[1].ts, 'T3: the reviewer is woken on the fix head before ITS CI is read');
   const sum = summarize({ events: ev, tickets: [], bad: 0, run: 'x' } as never);
   assert.deepEqual([sum.criteriaSources!.loopRead!.preReads, sum.criteriaSources!.loopRead!.preProven, sum.criteriaSources!.loopRead!.preLeft, sum.criteriaSources!.loopRead!.waits, sum.criteriaSources!.loopRead!.waitExpired], [4, 4, 1, 4, 0]);
 });
@@ -441,7 +443,7 @@ test('R6 (#929) controls: a target CI that publishes a report, an unreadable one
   }
 });
 
-test('P2 the wait is bounded (`ciWaitMs`, --ci-wait-min): a CI that does not finish does not hold the review for ever — the reviewer is briefed, it runs what the CI does not prove, and the gate waits for the CI before it judges the run', async () => {
+test('P2 the wait is bounded (`ciWaitMs`, --ci-wait-min): a CI that does not finish does not hold the reviewer for ever — after the bound it is told to run what the CI does not prove, and the gate waits for the CI before it judges the run', async () => {
   const home = tmp();
   const sc = load('criteria-tests-ci-preread');
   sc.run = 'criteria-tests-ci-preread-slow';
@@ -452,9 +454,11 @@ test('P2 the wait is bounded (`ciWaitMs`, --ci-wait-min): a CI that does not fin
   const exp = ev.find((e) => e.kind === 'criteria-ci' && e.ticket === 'T1' && e.reason === 'wait-expired')!;
   assert.ok(exp, 'the wait ran out');
   assert.ok(Number(exp.waitedMin) >= 5 && Number(exp.waitedMin) < 8, `after the bound (${exp.waitedMin})`);
-  assert.ok(ev.find((e) => e.kind === 'criteria-ci' && e.ticket === 'T1' && e.reason === 'ci-wait')!.ts < exp.ts && exp.ts <= ev.find((e) => e.kind === 'review-brief' && e.ticket === 'T1')!.ts, 'wait, then the bound, then the brief');
+  const reading = ev.find((e) => e.kind === 'criteria-ci' && e.ticket === 'T1' && e.reason === 'ci-reading')!;
+  assert.ok(ev.find((e) => e.kind === 'review-brief' && e.ticket === 'T1')!.ts < exp.ts && reading.ts <= exp.ts, 'the brief first, then the bound, and the waiting reviewer is told');
+  assert.match(r.world.events.find((e) => e.ev === 'ci-reading-read' && e.ticket === 'T1')!.text as string, /still not readable after 5 min: the loop stops waiting/);
   assert.equal(ev.filter((e) => e.kind === 'criteria-ci' && e.ticket === 'T1' && e.reason === 'pre-read').length, 0, 'nothing was read before the bound');
-  assert.equal(summarize({ events: ev, tickets: [], bad: 0, run: 'x' } as never).criteriaSources!.loopRead!.waitExpired, 4);
+  assert.equal(summarize({ events: ev, tickets: [], bad: 0, run: 'x' } as never).criteriaSources!.loopRead!.waitExpired, 3, 'T1, T2 and the fix head of T3 — T3\'s first verdict (a defect) was recorded at once, so nothing was awaited there');
 });
 
 test('P2 control: `ciWaitMs` 0 (--ci-wait-min 0) and a port that cannot read a PR body leave the review order as it was — no wait, no pre-read', async () => {
@@ -476,14 +480,14 @@ test('P2 `orchestra fanout run --ci-wait-min`: a whole number of minutes (0 = no
   const bad = await runFanoutRun(['--ci-wait-min', 'soon', '--scenario', scen], deps);
   assert.equal(bad.code, 2);
   assert.match(bad.stderr, /--ci-wait-min must be a whole number of minutes/);
-  for (const w of ['--ci-wait-min <n>', 'BEFORE its reviewer is briefed', 'already proven']) assert.ok(RUN_USAGE.includes(w), w);
+  for (const w of ['--ci-wait-min <n>', 'The review order never waits', 'already proven']) assert.ok(RUN_USAGE.includes(w), w);
   const home = tmp();
   const ok = await runFanoutRun(['--criteria-tests', '--ci-wait-min', '0', '--scenario', scen], { ...deps, env: { ORCHESTRA_HOME: home, ORCHESTRA_FANOUT_DUMMY: '1' } });
   assert.equal(journal(home, 'criteria-tests-ci-preread').filter((e) => e.kind === 'criteria-ci' && e.reason === 'ci-wait').length, 0, 'the flag\'s 0 is no wait');
   const home2 = tmp();
   const on = await runFanoutRun(['--criteria-tests', '--ci-wait-min', '7', '--scenario', scen], { ...deps, env: { ORCHESTRA_HOME: home2, ORCHESTRA_FANOUT_DUMMY: '1' } });
   assert.equal(on.code, 0, on.stderr);
-  assert.ok(journal(home2, 'criteria-tests-ci-preread').some((e) => e.kind === 'criteria-ci' && e.reason === 'ci-wait'), 'with a wait the order waits for the CI');
+  assert.ok(journal(home2, 'criteria-tests-ci-preread').some((e) => e.kind === 'criteria-ci' && e.reason === 'ci-wait'), 'with a wait the loop awaits the CI reading');
 });
 
 test('P1 the HOST path: `fanout review` gives the spawned reviewer\'s brief what the loop proved (read from the loop\'s sidecar), and the same host call with the switch off or nothing read adds nothing', async () => {

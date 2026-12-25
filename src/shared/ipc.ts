@@ -44,6 +44,7 @@ import type {
   AgentSkillInfo,
   BrowserBounds,
   BrowserPanelState,
+  BrowserSignInNotice,
   BrowserProfile,
   BrowserProfileId,
   BrowserProfileResult,
@@ -889,6 +890,8 @@ export interface OrchestraAPI {
    *  agent-driven): URL, title, loading, and back/forward availability. Drives
    *  the panel's URL bar / tab / nav buttons. Keyed by workspace id. */
   onBrowserEvent: (cb: (wsId: string, state: BrowserPanelState) => void) => () => void;
+  /** #1163: an agent asks to sign in from 1Password — told before the approval is asked, and when the request ends. */
+  onBrowserSignIn: (cb: (notice: BrowserSignInNotice) => void) => () => void;
   /** Fires whenever a repo's base-branch sync state changes (started a
    *  fetch, finished a fetch, ahead/behind count moved). One event per
    *  state transition, keyed by repoPath. */
