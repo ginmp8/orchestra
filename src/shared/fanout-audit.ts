@@ -3,10 +3,12 @@
 import type { LoopEvent } from './fanout-loop-events.ts';
 import type { AfterEnd } from './fanout-after-end.ts';
 import { NO_REPORT_LINE, NO_REPORT_WORDING } from './junit.ts';
-import { renderRunStages, renderTicketStages, stagesSummary, type StagesSummary } from './fanout-audit-stages.ts';
+import { renderRunStages, renderTicketStages, stagesSummary, ticketStages, type StagesSummary } from './fanout-audit-stages.ts';
+import { commandSummary, renderCommandTotals, renderTicketCommands, type CommandSummary } from './fanout-audit-commands.ts';
+import type { CommandRecord } from './fanout-commands.ts';
 
 export interface AuditTicket { id: string; title: string | null; status: string | null }
-export interface AuditInput { run: string; file: string; events: LoopEvent[]; bad: number; tickets: AuditTicket[]; /** loop.json's counter of the journal writes that failed (the journal cannot count its own gaps); absent = no loop.json / none */ journalFailed?: { count: number; reported?: number; last: string; at: string } | null; /** #788 rule 4 — what the members did after the run's release (computed by the verb from loop.json `ended` + the transcripts); absent = the run was not released (an older loop, or it never ended) */ afterEnd?: AfterEnd | null; /** #1155 — the clock an unmerged ticket's stages run to (absent = the journal's last line) */ now?: string; /** #1155 — the whole journal, when `events` is one ticket's: its stages read the others (merges, points) */ stageEvents?: LoopEvent[] }
+export interface AuditInput { run: string; file: string; events: LoopEvent[]; bad: number; tickets: AuditTicket[]; /** loop.json's counter of the journal writes that failed (the journal cannot count its own gaps); absent = no loop.json / none */ journalFailed?: { count: number; reported?: number; last: string; at: string } | null; /** #788 rule 4 — what the members did after the run's release (computed by the verb from loop.json `ended` + the transcripts); absent = the run was not released (an older loop, or it never ended) */ afterEnd?: AfterEnd | null; /** #1155 — the clock an unmerged ticket's stages run to (absent = the journal's last line) */ now?: string; /** #1155 — the whole journal, when `events` is one ticket's: its stages read the others (merges, points) */ stageEvents?: LoopEvent[]; /** #1156 — the run's commands.jsonl; null = the run has none (« not measured »); absent = the caller did not read it, nothing is said */ commands?: CommandRecord[] | null }
 export interface PauseSpan { by: string; from: string; to: string | null; ms: number | null; actor?: string }
 export interface AuditSummary {
   /** #1155 — where each ticket's time went and what was lost (fanout-audit-stages.ts, the overlap rule there) */
@@ -85,6 +87,8 @@ export interface AuditSummary {
   unsentRounds?: { total: number; byWhy: Record<string, number> };
   /** #788 rule 4 — tokens and turns of each member AFTER the release (must be 0); present ONLY when the run was released and the verb could read it */
   afterEnd?: AfterEnd;
+  /** #1156 — what the members' shell commands cost, per ticket and stage */
+  commands?: CommandSummary;
 }
 
 const inc = (o: Record<string, number>, k: string, by = 1): void => { o[k] = (o[k] ?? 0) + by; };
@@ -214,6 +218,7 @@ export function summarize(i: AuditInput): AuditSummary {
   if (s.resumeTurns) s.resumeTurns.byOutcome = sortedObj(s.resumeTurns.byOutcome);
   if (i.afterEnd) s.afterEnd = i.afterEnd;
   if (s.idleReads) s.idleReads.byReason = sortedObj(s.idleReads.byReason);
+  if (i.commands !== undefined) s.commands = commandSummary(i.commands, ids, (ticket) => ticketStages(i.stageEvents ?? i.events, ticket, i.now)); // #1155 owns the stage split
   return s;
 }
 
@@ -351,6 +356,7 @@ export function renderSummary(s: AuditSummary, title: string, ticketScope = fals
   L.push(`  disagreements ${s.disagreements.parked} parked${s.disagreements.tickets.length ? ` (${s.disagreements.tickets.join(', ')})` : ''}   (the same finding open through 3 reviews of one head: no new head, no « fixed »)`);
   L.push(`  choices       ${s.choices.total} (listed from an agent's question by the loop: ${s.choices.answeredByLoop})`);
   L.push(`  open points   opened ${s.points.opened}, settled ${s.points.settled}, decided ${s.points.decided}, follow-up tickets ${s.points.followUps}`);
+  if (s.commands) L.push(renderCommandTotals(s.commands));
   L.push(`  ci            re-runs ${s.ciReruns}, flaky ${s.flaky}`);
   if (s.ciMissing) L.push(`  ci-missing    ${s.ciMissing.detected} head(s) with no Actions run${s.ciMissing.tickets.length ? ` (${s.ciMissing.tickets.join(', ')})` : ''}; re-deliveries ${s.ciMissing.redeliveries}${Object.keys(s.ciMissing.byVia).length ? ` (${fmtCounts(s.ciMissing.byVia)})` : ''}, refused by the forge ${s.ciMissing.failed}; recovered ${s.ciMissing.recovered}${Object.keys(s.ciMissing.recoveredBy).length ? ` (${fmtCounts(s.ciMissing.recoveredBy)})` : ''}, unrecovered ${s.ciMissing.unrecovered}   (external pauses: see pauses)`);
   L.push(`  pauses        ${s.pauses.total}: ${fmtCounts(s.pauses.byWho)}`);
@@ -386,6 +392,8 @@ export function renderAudit(i: AuditInput, o: { ticket?: string; all?: boolean }
     for (const r of rows) L.push(`  ${r}`);
     const split = s.stages.tickets[id];
     if (split) for (const r of renderTicketStages(split)) L.push(`  ${r}`);
+    const cost = s.commands?.tickets[id];
+    if (cost) for (const r of renderTicketCommands(cost)) L.push(`  ${r}`);
     L.push('');
   }
   if (!o.ticket) {

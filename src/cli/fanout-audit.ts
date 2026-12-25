@@ -5,6 +5,7 @@ import { FanoutStateError, readState, stateFile } from '../shared/fanout-state.t
 import { readLoopState } from '../shared/fanout-loop-side.ts';
 import { eventsFile, readEvents } from '../shared/fanout-loop-events.ts';
 import { auditJson, renderAudit, type AuditInput } from '../shared/fanout-audit.ts';
+import { commandsFile, readCommands } from '../shared/fanout-commands.ts';
 import { afterEndOf } from '../shared/fanout-after-end.ts';
 import { homeOf, parseArgs, type FanoutDeps, type RunResult } from './fanout-state.ts';
 
@@ -16,6 +17,7 @@ export const AUDIT_USAGE = `usage: orchestra fanout audit <run> [--ticket <id>] 
   Each ticket ends with where its time went (#1155), from the journal alone: minutes writing / in review / waiting for CI / in corrections / waiting on another ticket / merging, from its first start to its merge (or to now). One minute counts once:
   before the first candidate it is writing; then in corrections > waiting on another ticket > waiting for CI > merging > in review. A stage the journal cannot tell reads \`unknown\`, never 0. Its losses: CI re-runs that ended red, findings recorded and not sent,
   minutes blocked by another ticket and by which. The run summary has the totals and names the ticket that blocked the others longest.
+  (#1156) per ticket and stage, the minutes the members' shell commands spent in tests and checks and waiting, and the longest of each class (<fanout dir>/<run>/commands.jsonl, written by the host: class, duration, exit state — never the command). A run or ticket with no record reads « not measured ».
   A count never reads prose: it counts events; a line the log said again (\`repeat\`) is counted once. \`journal-write-failed\` = the events the loop could not write (counted in loop.json: the journal cannot count its own gaps).
   Exit 1 when the run has no journal (a loop older than the journal never wrote one) or it cannot be read.`;
 
@@ -37,7 +39,7 @@ export function runAudit(args: string[], deps: FanoutDeps): RunResult {
     let afterEnd: AuditInput['afterEnd'] = null;
     try { const ended = readLoopState(home, run)?.loop.ended; if (ended) afterEnd = afterEndOf(ended); } catch { /* the after-end count is evidence: never a gate on the audit */ }
     const tickets = Object.entries(st?.tickets ?? {}).map(([id, t]) => ({ id, title: titleOf(t.spec), status: t.status }));
-    const input: AuditInput = { run, file, events, bad, journalFailed, afterEnd, now: deps.now(), tickets: st?.plan?.tickets?.length ? orderBy(tickets, st.plan.tickets) : tickets };
+    const input: AuditInput = { run, file, events, bad, journalFailed, afterEnd, commands: recordedCommands(home, run), now: deps.now(), tickets: st?.plan?.tickets?.length ? orderBy(tickets, st.plan.tickets) : tickets };
     const ticket = p.vals['--ticket'];
     const warn = bad ? `warning: ${bad} unreadable line(s) in ${file} (a torn write after a kill?) — counted, not read\n` : '';
     if (p.bools.has('--json')) return { code: 0, stdout: `${JSON.stringify(auditJson(input, ticket ? { ticket } : {}))}\n`, stderr: warn };
@@ -47,5 +49,7 @@ export function runAudit(args: string[], deps: FanoutDeps): RunResult {
     throw e;
   }
 }
+/** #1156 — the run's command records; none readable = « not measured », never a gate on the audit. */
+const recordedCommands = (home: string, run: string): AuditInput['commands'] => { try { return readCommands(commandsFile(home, run)); } catch { return null; } };
 const titleOf = (spec: unknown): string | null => (typeof spec === 'string' && spec.trim() ? spec.trim().split('\n')[0].slice(0, 100) : null);
 const orderBy = <T extends { id: string }>(rows: T[], order: string[]): T[] => [...rows].sort((a, b) => (order.indexOf(a.id) + 1 || 999) - (order.indexOf(b.id) + 1 || 999));
