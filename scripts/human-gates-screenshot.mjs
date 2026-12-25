@@ -1,19 +1,9 @@
-// #161 — a SCREENSHOT of the human-gate ask surfaces (A: inline ask row,
-// B: sidebar "Asks" section), rendered by a real browser engine inside a
-// headless sway. The pixel half of the acceptance: a gate opened to the human
-// RENDERS in the app (pixel-asserted, not DOM-only — DOM text ≠ painted glyphs,
-// measured font-race in this repo), and resolving it RETRACTS the row from BOTH
-// surfaces (the cross-surface flip, visible in pixels).
+// #161 — a SCREENSHOT of the human-gate answer row (AskRow, inline in the asking workspace), rendered by a real browser engine inside a
+// headless sway. A gate opened to the human RENDERS (pixel-asserted, not DOM-only — DOM text ≠ painted glyphs, measured font-race in this
+// repo), and resolving it RETRACTS the row. The sidebar row of a gate is a « T'attend » row (#1136), driven with that list.
 //
-// The DB lifecycle (resolved_by=human, re-wake, durable, backfill==live) is
-// proven deterministically in src/main/human-gates.test.ts; this proves the two
-// surfaces reach the SCREEN and that both read one gate set (open→resolved is a
-// visible retract in each). Two captures per surface:
-//   • OPEN   — the gate present (AskRow row + AsksSection card visible), and
-//   • RESOLVED — the SAME set with the gate answered/removed (both empty).
-// Each open frame is asserted non-glyph-less (distinct colours + text-dense PNG)
-// and carrying its text; open vs resolved must DIFFER in pixels (the retract is
-// visible, not just a DOM change).
+// The DB lifecycle (resolved_by=human, re-wake, durable, backfill==live) is proven deterministically in src/main/human-gates.test.ts.
+// Each open frame is asserted non-glyph-less (distinct colours + text-dense PNG) and carrying its text; open vs resolved must DIFFER in pixels.
 //
 // DISPLAY DISCIPLINE: refuses unless handed a marker-verified headless-sway
 // display in RIG_WAYLAND, and refuses if X11 DISPLAY is set. No test window may
@@ -67,7 +57,6 @@ fs.writeFileSync(
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { AskRow } from ${JSON.stringify(path.join(repoRoot, 'src/renderer/components/agent/AskRow.tsx'))};
-import { AsksSection } from ${JSON.stringify(path.join(repoRoot, 'src/renderer/components/AsksSection.tsx'))};
 
 const OPENED_AT = Date.now() - 22 * 60_000; // aged 22m → the "old" tint
 const GATES = [
@@ -78,18 +67,14 @@ const GATES = [
 ];
 const resolved = new URLSearchParams(location.search).get('state') === 'resolved';
 // RESOLVED state = the gate answered → it leaves the open set (surfaces retract),
-// exactly as store.humanGates drops it after a resolve. Surface A here shows the
+// exactly as store.humanGates drops it after a resolve. The row here shows the
 // asking workspace's own gate (id 303); the empty state renders nothing.
 const gatesNow = resolved ? [] : GATES;
 const surfaceAGates = gatesNow.filter((g) => g.askedBy === 'ws-canary');
 
 createRoot(document.getElementById('root')).render(
   React.createElement('div', { 'data-shot-root': '1' },
-    // Surface B — the sidebar "Asks" section (fleet-wide aggregate).
-    React.createElement('div', { className: 'asks-harness-col' },
-      React.createElement(AsksSection, { gates: gatesNow, onOpen: () => {} }),
-    ),
-    // Surface A — the inline ask row, inside a real .av-view composer frame.
+    // The inline ask row, inside a real .av-view composer frame.
     React.createElement('div', { className: 'av-view active' },
       React.createElement('div', { className: 'av-composer', style: { padding: 12 } },
         React.createElement(AskRow, { gates: surfaceAGates, onResolve: () => {} }),
@@ -113,10 +98,8 @@ await build({
   logLevel: 'silent',
 });
 
-// The REAL stylesheets: styles.css carries the global tokens + the sidebar
-// .ask-card* rules (surface B); the agent-view sheets carry --av-* + the av-ask*
-// rules (surface A). A screenshot against default styles would prove the DOM, not
-// the design.
+// The REAL stylesheets: styles.css carries the global tokens; the agent-view sheets carry --av-* + the av-ask* rules. A screenshot
+// against default styles would prove the DOM, not the design.
 const cssFiles = [
   'src/renderer/styles.css',
   'src/renderer/agent-view-theme.css',
@@ -137,14 +120,8 @@ fs.writeFileSync(
 ${links.join('\n')}
 <style>html,body{margin:0;background:#0a0b0d;}
   #root{display:flex;gap:20px;align-items:flex-start;padding:16px;background:#0a0b0d;}
-  /* Surface B (the Asks section) on the left at the sidebar's real width; surface
-     A (av-view) on the right. The harness col supplies the sidebar background so
-     the .repo-section/.ask-card rules render in context, WITHOUT pulling in the
-     app's global .sidebar grid-positioning rules (which are for the real App grid,
-     not this standalone harness). */
-  #root > .asks-harness-col{flex:none;width:260px;background:var(--bg-2);border:1px solid var(--border);border-radius:10px;padding-top:8px;min-height:220px;}
   /* The app's global .av-view is position:absolute;inset:0 (it fills its pane in
-     the real App). In this standalone two-column harness that would overlay the
+     the real App). In this standalone harness that would overlay the
      whole page, so pin it back into flow. */
   #root > .av-view{flex:none;position:relative!important;inset:auto!important;width:580px;background:var(--av-surface);border-radius:10px;}</style>
 </head><body><div id="root"></div><script src="./page.js"></script></body></html>`,
@@ -234,7 +211,7 @@ const check = (label, ok, detail = '') => {
   }
 };
 
-console.log('\n#161 — screenshot of the human-gate ask surfaces under headless sway:');
+console.log('\n#161 — screenshot of the human-gate answer row under headless sway:');
 if (!fs.existsSync(probeOut)) {
   console.log(`  FAIL the capture produced no output (electron rc=${rc})`);
   process.exit(1);
@@ -249,18 +226,16 @@ check('two captures were produced', shots.length === 2, `got ${shots.length}`);
 const open = shots.find((s) => s.state === 'open');
 const resolved = shots.find((s) => s.state === 'resolved');
 
-// DOM half — both surfaces present their text in the OPEN capture.
+// DOM half — the row presents its text in the OPEN capture.
 // The eyebrow is CSS text-transform:uppercase, and Chromium innerText reflects
 // the rendered case — so match case-insensitively ("FLEET ASKS YOU").
-check('surface A: "Fleet asks you" is on screen', /fleet asks you/i.test(open.text));
-check('surface A: the question is on screen', open.text.includes('303-refusal arm crosses the escalation floor'));
-check('surface A: the asker + gate id are on screen', open.text.includes('threshold-ruling-158') && open.text.includes('#303'));
-check('surface A: the aging badge is on screen', /waited\s+\d+m/.test(open.text));
-check('surface B: the "Asks" section is on screen', /asks/i.test(open.text));
-check('surface B: aggregates BOTH fleet gates', open.text.includes('threshold-ruling-158') && open.text.includes('slimpay-attach'));
-// The cross-surface retract, DOM half: RESOLVED drops the gate text from both.
-check('resolved: surface A retracted (no "Fleet asks you")', !/fleet asks you/i.test(resolved.text));
-check('resolved: surface B retracted (no gate question)', !resolved.text.includes('303-refusal arm crosses'));
+check('"Fleet asks you" is on screen', /fleet asks you/i.test(open.text));
+check('the question is on screen', open.text.includes('303-refusal arm crosses the escalation floor'));
+check('the asker + gate id are on screen', open.text.includes('threshold-ruling-158') && open.text.includes('#303'));
+check('the aging badge is on screen', /waited\s+\d+m/.test(open.text));
+// The retract, DOM half: RESOLVED drops the gate text.
+check('resolved: the row retracted (no "Fleet asks you")', !/fleet asks you/i.test(resolved.text));
+check('resolved: no gate question left', !resolved.text.includes('303-refusal arm crosses'));
 check('open and resolved DIFFER in DOM text (the retract)', open.text !== resolved.text);
 
 // PIXEL half — decode the pixels. A glyph-less/blank frame is the classic

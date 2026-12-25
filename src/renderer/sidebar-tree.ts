@@ -33,6 +33,11 @@ export function isFolded(id: string, activeId: string | null, parentOf: ParentOf
   return toggled.has(id) ? open : !open;
 }
 
+/** A workspace with a wait (#1136) shows the En attente glyph in its row, whatever else it is doing or last did — asleep included. */
+export function withWaitGlyph<W extends Pick<Workspace, 'status' | 'hibernatedAt' | 'openHumanWaitCount'>>(w: W): W {
+  return w.openHumanWaitCount ? { ...w, status: 'waiting', hibernatedAt: undefined } : w;
+}
+
 /** Orca's card precedence: question > error > working. Anything else does not roll up. */
 const ROLLUP_RANK: Partial<Record<WorkspaceStatus, number>> = { waiting: 3, error: 2, running: 1 };
 export type RollupStatus = 'waiting' | 'error' | 'running';

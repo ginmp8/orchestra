@@ -163,8 +163,8 @@ export interface OrchestraAPI {
   setBusSwitches: (next: Partial<BusSwitches>) => Promise<BusSwitches>;
 
   // ---- Human-directed decision gates (#161). A gate whose recipient is the
-  //      HUMAN surfaces in the app as a first-class ask (surface A: an inline
-  //      row in the asking workspace; surface B: the sidebar "Asks" section).
+  //      HUMAN surfaces in the app as a first-class ask: an inline row in the
+  //      asking workspace, and a « T'attend » row that opens it.
   /** Every OPEN human-directed gate, fleet-wide, oldest first. A READ (in
    *  BUS_PANE_IPC_CHANNELS); the initial paint. Live updates ride
    *  {@link onHumanGatesUpdate}. Empty when the bus is down (D1). */

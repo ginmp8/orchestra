@@ -135,10 +135,8 @@ interface State {
   /** OPEN human-directed decision gates (#161), fleet-wide, oldest first. The
    *  bus DB row is the source of truth; this is a cache replaced WHOLESALE on
    *  every `human-gates:update` push (never merged — a snapshot cannot drift the
-   *  way a delta can, and it makes surface A and surface B read one slice so an
-   *  answer in either flips both live). A flat list, not a per-workspace map:
-   *  surface B (the sidebar "Asks" section) aggregates the whole fleet, and
-   *  surface A filters it by `askedBy === workspaceId`. */
+   *  way a delta can). The asking workspace's inline row filters it by
+   *  `askedBy === workspaceId`. */
   humanGates: HumanGateView[];
   /** « T'attend » (#1135): the open waits; replaced wholesale on every `human-waits:update` push. */
   humanWaits: HumanWait[];
@@ -345,10 +343,8 @@ export const useStore = create<State>((set, get) => ({
     void window.orchestra.setActiveWorkspace(id ?? null).catch(() => {});
     if (id) {
       const ws = get().workspaces.find((w) => w.id === id);
-      // Also fire for `autoUnread` alone: a finished-but-unseen workspace sits
-      // at `idle` (not `waiting`), so gating on the status would leave its bell
-      // lit forever — the row would be permanently unread despite being open.
-      if (ws && (ws.status === 'waiting' || ws.autoUnread)) {
+      // Opening clears the unread bell only: a wait ends on an answer, never on reading (#1136).
+      if (ws?.autoUnread) {
         void window.orchestra.markSeen(id).catch(() => {});
       }
       // Coming back to a manually-tagged workspace is the "read" moment —
@@ -971,9 +967,7 @@ window.orchestra.onInboxUpdate((wsId, count) => {
 // The set of OPEN human-directed decision gates changed (#161) — a gate opened
 // via `orchestra gate open --to human`, or one was resolved (in the UI or by an
 // agent). Main rebuilds the whole set from the bus DB and pushes it, so replace
-// wholesale — surface A (asking workspace's inline row) and surface B (sidebar
-// "Asks" section) both read this one slice, which is what makes an answer in
-// either surface flip the other live. backfill==live: the same DB read backs a
+// wholesale. backfill==live: the same DB read backs a
 // fresh render and one after a restart.
 window.orchestra.onHumanGatesUpdate((gates) => {
   useStore.setState({ humanGates: gates });
