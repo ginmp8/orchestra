@@ -179,7 +179,7 @@ export function walkTicket(events: readonly LoopEvent[], ticket: string, now?: s
         case 'flaky': toGreen(list(e.checks)); break;
         case 'ci-missing': if (e.reason === 'detected') ciMissing = true; else if (e.reason === 'recovered' || e.reason === 'unrecovered') ciMissing = false; break;
         case 'park':
-          if (e.reason === 'ci-same-failure-twice') toRed((p) => list(e.checks).some((c) => p.checks.includes(c)), e.ts);
+          if (e.reason === 'ci-same-failure-twice') { toRed((p) => list(e.checks).some((c) => p.checks.includes(c)), e.ts); rerunning = false; }
           if (e.reason === 'upstream-parked') parkedUp = s(e.upstream) || null;
           if (e.reason !== 'upstream-parked' || !parkedUp) parked = true;
           break;
