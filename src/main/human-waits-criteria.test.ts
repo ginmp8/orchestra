@@ -20,9 +20,9 @@ const passed = (name: string): void => {
 };
 
 for (const [n, subtests, what] of [
-  [1, ['1'], 'a turn that ends on a question, a validation request or a human-only action opens one row with the line, the workspace and the age'],
+  [1, ['1', '7d'], 'a turn that ends on a question, a validation request or a human-only action opens one row with the line, the workspace and the age'],
   [2, ['2'], 'a « terminé » verdict opens nothing; an unsure « attend » is kept as not sure'],
-  [4, ['4'], 'the wait stays after reading, and goes after the human’s answer or « rien à faire »'],
+  [4, ['4', '4b', '7c'], 'the wait stays after reading, and goes after the human’s answer or « rien à faire »'],
   [5, ['5'], 'the waits survive a host restart, and a workspace in wait can still hibernate'],
   [6, ['6'], 'a turn the human did not start is judged with the open line: « terminé » closes, « attend » keeps the age'],
   [7, ['7 / 13', '7b'], 'a verdict arriving after the human wrote again, or after a newer turn began, is dropped'],

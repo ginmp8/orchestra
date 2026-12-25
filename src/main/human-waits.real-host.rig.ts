@@ -73,6 +73,7 @@ const judgeHost = await import('./wait-judge-host.ts');
 const waits = await import('./human-waits.ts');
 const { sweepHibernation } = await import('./hibernation.ts');
 const workspaces = await import('./workspaces.ts');
+const { registerSessionKey } = await import('./session-identity-host.ts');
 
 // ---------- the fake SDK: the CLI side of a session ----------
 const turns: Array<{ ws: string; text: string }> = [];
@@ -81,13 +82,18 @@ const says = new Map<string, string[]>();
 const cwdToWs = new Map<string, string>();
 const running = new Map<string, () => void>();
 const holding = new Set<string>();
+/** Workspaces whose background sub-agent is still talking after the turn's result. */
+const chatty = new Set<string>();
 sdk.__setQueryFactoryForTests((({ prompt, options }: { prompt: AsyncIterable<{ message?: { content?: unknown } }>; options?: { cwd?: string } }) => {
   const ws = cwdToWs.get(options?.cwd ?? '') ?? '?';
   const out: unknown[] = [];
   let notify: (() => void) | null = null;
   const push = (m: unknown): void => { out.push(m); notify?.(); notify = null; };
   let closed = false;
-  const result = (): void => push({ type: 'result', subtype: 'success', session_id: `s-${ws}`, is_error: false, num_turns: 1, duration_ms: 1, total_cost_usd: 0, result: says.get(ws)?.shift() ?? 'done' });
+  const result = (): void => {
+    push({ type: 'result', subtype: 'success', session_id: `s-${ws}`, is_error: false, num_turns: 1, duration_ms: 1, total_cost_usd: 0, result: says.get(ws)?.shift() ?? 'done' });
+    if (chatty.has(ws)) setTimeout(() => push({ type: 'assistant', session_id: `s-${ws}`, uuid: `sub-${Date.now()}`, parent_tool_use_id: 'toolu_background', message: { id: 'm-sub', role: 'assistant', content: [{ type: 'text', text: 'still searching' }] } }), 100);
+  };
   push({ type: 'system', subtype: 'init', session_id: `s-${ws}`, tools: [], slash_commands: [] });
   void (async () => {
     for await (const m of prompt) {
@@ -152,11 +158,11 @@ async function humanTurn(ws: string, reply: string, ask = 'go on'): Promise<void
   await sleep(250); // the verdict is applied
 }
 
-const cli = (argv: string[]): Promise<{ code: number; out: string; err: string }> =>
+const cli = (argv: string[], as: Record<string, string> = {}): Promise<{ code: number; out: string; err: string }> =>
   new Promise((resolve) => {
     const child = spawn(process.execPath, ['--experimental-strip-types', '--no-warnings', '--import', './scripts/.r2-register.mjs', '--input-type=module', '-e', "const { runCli } = await import('./src/cli/index.ts'); await runCli(process.argv.slice(1));", '--', ...argv], {
       cwd: ROOT,
-      env: { PATH: process.env.PATH, HOME: root, ORCHESTRA_HOME: process.env.ORCHESTRA_HOME, XDG_RUNTIME_DIR: root, ORCHESTRA_SOCK: hooks.getHookSocketPath()!, ORCHESTRA_NO_AUTOSTART: '1' },
+      env: { PATH: process.env.PATH, HOME: root, ORCHESTRA_HOME: process.env.ORCHESTRA_HOME, XDG_RUNTIME_DIR: root, ORCHESTRA_SOCK: hooks.getHookSocketPath()!, ORCHESTRA_NO_AUTOSTART: '1', ...as },
     });
     let out = '';
     let err = '';
@@ -301,6 +307,55 @@ if (PHASE === 'restart') {
     release('late');
     await sleep(800);
     assert.equal(wordsOf(ws), undefined, 'the late verdict did not reopen it');
+  });
+
+  test('7c. « rien à faire » while a verdict is being computed: the late verdict does not reopen the row', async () => {
+    const ws = await workspace('Relecture');
+    await humanTurn(ws, 'Which draft? [[ATTEND:Choisir le brouillon]]');
+    await until(() => !!wordsOf(ws), 'the wait');
+    const before = calls().length;
+    agentSays(ws, 'Still waiting. [[GATE:dismissed]] [[ATTEND:Choisir le brouillon final]]');
+    await machine(ws, 'a reminder');
+    await until(() => calls().length > before, 'the slow judgement started');
+    const off = await cli(['wait', 'settle', wordsOf(ws)!.id]);
+    assert.equal(off.code, 0, off.err || off.out);
+    release('dismissed');
+    await sleep(800);
+    assert.equal(wordsOf(ws), undefined);
+  });
+
+  test('7d. a background sub-agent still talking after the turn does not drop its verdict', async () => {
+    const ws = await workspace('Recherche');
+    chatty.add(ws);
+    const before = calls().length;
+    agentSays(ws, 'Which source? [[GATE:chatty]] [[ATTEND:Choisir la source]]');
+    await human(ws, 'look it up');
+    await until(() => calls().length > before, 'the slow judgement started');
+    await sleep(400); // the sub-agent's message arrives
+    release('chatty');
+    await until(() => wordsOf(ws)?.line === 'Choisir la source', 'the wait');
+    chatty.delete(ws);
+  });
+
+  test('4b. an agent’s `orchestra agent send` is not the human’s answer: it ends no wait and is never given to the judge as the human’s words', async () => {
+    const ws = await workspace('Budget');
+    const peer = await workspace('Voisin', { judgingExcluded: true });
+    await humanTurn(ws, 'Which ceiling? [[ATTEND:Fixer le plafond]]', 'plan the budget');
+    await until(() => !!wordsOf(ws), 'the wait');
+    const opened = wordsOf(ws)!;
+    registerSessionKey(peer, 'peer-key');
+    agentSays(ws, 'Noted, I still need the ceiling. [[ATTEND:Fixer le plafond]]');
+    const before = calls().length;
+    const sent = await cli(['agent', 'send', ws, 'marker-peer-words'], { ORCHESTRA_WS_ID: peer, ORCHESTRA_SESSION_KEY: 'peer-key' });
+    assert.equal(sent.code, 0, sent.err || sent.out);
+    await until(() => calls().length > before, 'the turn judged');
+    await sleep(250);
+    assert.equal(wordsOf(ws)?.openedAt, opened.openedAt, 'still open, same age');
+    assert.ok(!calls().at(-1)!.input.includes('marker-peer-words'));
+    // the human's own shell (no identity) is the human
+    agentSays(ws, '[[DONE]]');
+    assert.equal((await cli(['agent', 'send', ws, 'ten thousand'])).code, 0);
+    await until(() => !wordsOf(ws), 'answered');
   });
 
   test('7b. a verdict that arrives after a newer turn began is dropped', async () => {
