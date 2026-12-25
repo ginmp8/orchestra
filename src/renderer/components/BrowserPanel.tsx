@@ -3,6 +3,7 @@ import { reportGesture } from '../usage-gestures';
 import { shouldSyncUrlBar } from '../../shared/browser-url-bar';
 import type { BrowserPanelState, BrowserProfile, BrowserTabResult } from '../../shared/types';
 import { tabLabel } from '../../shared/browser-tab-state';
+import { effectiveProfileId, mainProfile } from '../../shared/browser-profile';
 import { useStore } from '../store';
 
 // The renderer half of the embedded browser panel. The actual web content is a
@@ -295,8 +296,10 @@ export function BrowserPanel({ workspaceId, isActive }: Props) {
 
   // Until main has pushed a state WITH tabs (first paint), show what the workspace records; afterwards what the panel really runs on.
   const recordedProfile = useStore((s) => s.workspaces.find((w) => w.id === workspaceId)?.browserProfileId);
-  const profileId = state.tabs.length > 0 ? state.profileId : recordedProfile;
+  const profileId = state.tabs.length > 0 ? state.profileId : effectiveProfileId(recordedProfile, profiles);
   const profileName = profileId ? (profiles.find((p) => p.id === profileId)?.name ?? 'Profile') : 'Ephemeral';
+  // #1160: the two choices — the profil principal, or navigation éphémère.
+  const principal = mainProfile(profiles);
 
   const runTabOp = async (op: () => Promise<BrowserTabResult>) => {
     if (designArmed) {
@@ -435,8 +438,8 @@ export function BrowserPanel({ workspaceId, isActive }: Props) {
           className="browser-profile-btn"
           title={
             profileId
-              ? `Browser profile “${profileName}” — all tabs of this workspace use it. Click to switch or detach.`
-              : 'Ephemeral browsing — nothing is kept. Click to attach a browser profile (a persistent sign-in).'
+              ? `Profile “${profileName}” — signed in, shared by every workspace. Click to browse ephemerally.`
+              : `Ephemeral browsing — signed out, nothing is kept. Click to return to the “${principal?.name ?? 'Principal'}” profile.`
           }
           aria-label={`Browser profile: ${profileName}`}
           aria-expanded={profileBarOpen}
@@ -481,6 +484,18 @@ export function BrowserPanel({ workspaceId, isActive }: Props) {
       {profileBarOpen && (
         <div className="browser-profile-bar" role="radiogroup" aria-label="Browser profile" data-browser-profile-bar>
           <span className="bp-bar-title">Browser profile</span>
+          {principal && (
+            <button
+              className="browser-profile-choice"
+              role="radio"
+              aria-checked={profileId === principal.id}
+              disabled={profileBusy}
+              data-profile-choice={principal.id}
+              onClick={() => void chooseProfile(principal.id)}
+            >
+              {principal.name}
+            </button>
+          )}
           <button
             className="browser-profile-choice"
             role="radio"
@@ -491,21 +506,8 @@ export function BrowserPanel({ workspaceId, isActive }: Props) {
           >
             Ephemeral
           </button>
-          {profiles.map((p) => (
-            <button
-              key={p.id}
-              className="browser-profile-choice"
-              role="radio"
-              aria-checked={profileId === p.id}
-              disabled={profileBusy}
-              data-profile-choice={p.id}
-              onClick={() => void chooseProfile(p.id)}
-            >
-              {p.name}
-            </button>
-          ))}
           <button className="browser-profile-manage" onClick={() => setBrowserSettingsOpen(true)}>
-            {profiles.length === 0 ? 'Create a profile…' : 'Manage profiles…'}
+            Manage profiles…
           </button>
         </div>
       )}

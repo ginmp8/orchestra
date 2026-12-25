@@ -11,9 +11,8 @@ import { promisify } from 'node:util';
 import { platform, orchestraHome } from './platform';
 import { store } from './store';
 import { hasSessionKey, forgetSessionKey, sessionKeys } from './session-identity-host.ts';
-import { decideSpawnProfile, type SpawnProfileDecision } from '../shared/spawn-profile.ts';
+import { decideSpawnProfile } from '../shared/spawn-profile.ts';
 import { effectiveProfileId } from '../shared/browser-profile.ts';
-import { deletingProfiles } from './spawn-profile-gate.ts';
 import { allowKeeperLaunch, forbidKeeperLaunch, keeperSocketPath, killKeeper, killKeeperIf, killKeeperTree, readTrackedKeeperPid, snapshotKeeperTree } from './keeper-client';
 import { dockerApiForMember } from './docker-api';
 import { cleanupDockerApi, removeWorkspaceContainers } from './docker-cleanup';
@@ -176,7 +175,7 @@ import { forgetWorkspaceProbes } from './activity';
 import { clearHibernated } from './hibernation.ts';
 import { forgetHibernationActivity } from './hibernation-activity.ts';
 import { destroyPanel as destroyBrowserPanel } from './browser-panel';
-import type { Account, AgentImage, BrowserProfileId, CreateWorkspaceInput, RepoEntry, Workspace, WorkspaceStatus } from '../shared/types';
+import type { Account, AgentImage, CreateWorkspaceInput, RepoEntry, Workspace, WorkspaceStatus } from '../shared/types';
 import { isScratchLike } from '../shared/types';
 import { coordinates, coordinatorOf, coordinatorRoleOf, coordinatorSentinelWanted, isCoordinatorKind, isTopLevel, memberRunOf, roleOf, runIdOf, type RolePosition, COORDINATOR_HOOK_GATE, COORDINATOR_SENTINEL_FILE } from '../shared/run-position';
 import { isAgentSpawned } from '../shared/conge.ts';
@@ -367,10 +366,6 @@ export async function createWorkspace(
   /** #382: `namedBy` = the id of the agent that NAMED this workspace at `orchestra spawn --name` (→ `namedByParent`). Absent → today's record.
    *  `exactName` = the agent route: when the requested name and all its suffixes are taken, REFUSE instead of falling back to a random branch. */
   naming?: { spaceName?: string; ticket?: string; namedBy?: string; exactName?: boolean; /** #587 PR B: a respawn on the ticket's branch — the requested name IS the existing branch (no suffix pick). Set only by `fanout start`. */ reuseBranch?: boolean; /** #612: a no-agent workspace — `orchestra workspace spawn --no-agent --run-command`. Main-side only (never a renderer field). */ noAgent?: { runCommand: string }; /** #850: a Slack demande's workspace (a fil lié) — carries the `orchestra slack reply` session notice from its first start. */ slackFilLie?: boolean },
-  /** #401: asks the agent spawn route which profil navigateur this workspace inherits. Called SYNCHRONOUSLY at the record build — after the worktree
-   *  exists (the slow part), with no `await` before the first upsert — so a human detach / switch of the parent meanwhile is honoured. Deliberately not
-   *  a {@link CreateWorkspaceInput} field: that type crosses the renderer IPC. */
-  profileAtCreation?: () => BrowserProfileId | undefined,
 ): Promise<Workspace> {
   await ensureRoot();
   // REJECT a falsy repoPath before anything touches git. This is the durable
@@ -452,7 +447,6 @@ export async function createWorkspace(
   const port = store.allocatePort();
   const setupScript = store.getRepoScripts(input.repoPath).setup;
   const newEffort = input.effort ?? effortForNewWorkspace(store.getEffortDefaults(), defaultKind);
-  const inheritedProfile = profileAtCreation?.(); // sync, last read before the record is built and upserted (no await between)
 
   const ws: Workspace = {
     id,
@@ -489,7 +483,6 @@ export async function createWorkspace(
     ...(newEffort ? { sdkEffort: newEffort } : {}),
     ...(naming?.noAgent ? { noAgent: true, runCommand: naming.noAgent.runCommand } : {}), // #612
     ...(naming?.slackFilLie ? { slackFilLie: true } : {}), // #850
-    ...(inheritedProfile ? { browserProfileId: inheritedProfile } : {}),
   };
   await store.upsertWorkspace(ws);
   platform.broadcast('workspace:update', ws);
@@ -1565,8 +1558,8 @@ export interface SpawnResult {
   held?: { since: number };
   /** #375: with `ok:false` + `id` (the child was KEPT, stopped): the start failure's own message, without the CLI `restart` advice in `error`. */
   startError?: string;
-  /** #401: present only when the caller passed `--profile`: `applied` = the child's record carries the profile; otherwise the child is in
-   *  navigation éphémère and `message` says why. */
+  /** #401/#1160: present only when the caller passed `--profile`: `applied` = it names the profil principal, which every child carries;
+   *  otherwise `message` says why. */
   profile?: { applied: boolean; message: string };
   /** #435: present when the spawn task was recorded as the spawner's dispatch to the child (run + bus sequence). Absent: no spawner / `--detached` / sandbox. */
   dispatch?: { runId: string; seq: number };
@@ -1625,10 +1618,8 @@ export async function dispatchSpawnRequest(
     origin?: PauseOrigin;
     /** Images / PDFs the human attached to the task on the phone: they ride the agent's FIRST message (not kept for a Restart). */
     images?: AgentImage[];
-    /** #401: `orchestra spawn --profile` (a profile id or name) + the caller's `ORCHESTRA_SESSION_KEY`. Sent ONLY by the agent route (hooks `/spawn`);
-     *  the human paths and the sandbox wire pass neither, so their child is always ephemeral. What the caller HOLDS is read here from its record. */
+    /** #401/#1160: `orchestra spawn --profile` (a profile id or name). Changes nothing on the child: it only gets an answer. */
     profile?: string;
-    key?: string;
     /** #480: `orchestra spawn --account` (id / label / `default`). Absent → the child takes the CALLER's (`from`) account — see `resolveChildAccount`. */
     account?: string;
     /** #587 PR B: respawn ON the existing branch `branch` (see createWorkspace). Set only by `fanout start` (in-process: hooks-server /spawn never passes it). */
@@ -1682,21 +1673,7 @@ export async function dispatchSpawnRequest(
       error:
         'no repo: pass an explicit repoPath (this session owns no checkout to inherit — a repo ASSOCIATION only groups it in the sidebar and is deliberately not inherited; `orchestra workspace adopt-repo` gives a coordinator a real checkout)',
     };
-  // #401: the profile pass is decided at the RECORD BUILD (`createWorkspace` calls this thunk synchronously, after the slow worktree add), from the LIVE
-  // records: the caller's `browserProfileId` and the profile list are read here, never taken from the CLI, and the caller must be the live session of `from`
-  // (ADR 0008). Honoured ⇒ written on the NEW record only (no attach path for agents). No `--profile` ⇒ no thunk: creation is byte-identical.
-  let profileDecision: SpawnProfileDecision = { kind: 'none' };
-  const decideProfile = (): BrowserProfileId | undefined => {
-    profileDecision = decideSpawnProfile({
-      requested: input.profile,
-      detached: input.detached === true,
-      caller: input.from ? store.getWorkspace(input.from) : undefined,
-      callerVouched: !!input.from && !!input.key && sessionKeys().verify(input.from, input.key) === 'ok',
-      profiles: store.getBrowserProfiles(),
-      deleting: deletingProfiles(), // a delete in flight scanned its carriers already — never hand its profile on meanwhile (#400 service)
-    });
-    return profileDecision.kind === 'honoured' ? profileDecision.profileId : undefined;
-  };
+  const profileDecision = decideSpawnProfile({ requested: input.profile, profiles: store.getBrowserProfiles() });
   const profileReport = (): Pick<SpawnResult, 'profile'> =>
     profileDecision.kind === 'none' ? {} : { profile: { applied: profileDecision.kind === 'honoured', message: profileDecision.message } };
   let created: { id: string; branch: string } | undefined;
@@ -1727,7 +1704,7 @@ export async function dispatchSpawnRequest(
       branch: input.branch,
       ...(input.account ? { account: input.account } : {}),
       ...(input.from ? { accountFrom: input.from } : {}), // #480: also for --detached (it skips only the parent nesting)
-    }, input.defaultKind, { namedBy: input.namedBy, exactName: input.exactName, ...(input.spaceName ? { spaceName: input.spaceName } : {}), ...(input.ticket ? { ticket: input.ticket } : {}), ...(input.noAgent ? { noAgent: { runCommand: input.noAgent.runCommand.trim() } } : {}), ...(input.reuseBranch ? { reuseBranch: true } : {}), ...(input.slackFilLie ? { slackFilLie: true } : {}) }, input.profile !== undefined ? decideProfile : undefined);
+    }, input.defaultKind, { namedBy: input.namedBy, exactName: input.exactName, ...(input.spaceName ? { spaceName: input.spaceName } : {}), ...(input.ticket ? { ticket: input.ticket } : {}), ...(input.noAgent ? { noAgent: { runCommand: input.noAgent.runCommand.trim() } } : {}), ...(input.reuseBranch ? { reuseBranch: true } : {}), ...(input.slackFilLie ? { slackFilLie: true } : {}) });
     created = { id: ws.id, branch: ws.branch };
     if (input.noAgent) {
       // #612: no agent, so no dispatch and no start funnel — the HOST starts the command (detached, vouched). A start that fails removes the workspace again: a refusal creates nothing.
@@ -3788,10 +3765,8 @@ Optional flags:
   Short versioned forms like \`opus-4-8\` are rejected — override with a full
   wire id. Do NOT downgrade implementation workers on your own
   initiative to economize — that trade-off is the user's call, not yours.
-- \`--profile <id|name>\` — start the child's browser panel signed in with the
-  profil navigateur YOU hold (the human attaches one from your panel's URL bar;
-  see \`orchestra workspace whoami\`). A profile you do not hold is refused with a warning
-  and the child is still created, in navigation éphémère. Omitted = ephemeral.
+- \`--profile <id|name>\` — not needed: every child's browser panel already carries the
+  profil principal (signed in). Any other profile is refused with a warning.
 - \`--detached\` — create the workspace with NO parent, so it appears as its own
   top-level section grouped under its repo instead of nesting under you.
   Default to nesting (no flag). Pass \`--detached\` only when the user's request
