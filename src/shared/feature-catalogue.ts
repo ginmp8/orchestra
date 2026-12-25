@@ -159,7 +159,7 @@ export const FEATURE_CATALOGUE: readonly Feature[] = [
       frontend: 'accountLoginStop accountLoginOpenUrl',
     }),
   feature(42, 'mobile-access', 'Accès mobile',
-    { host: 'setAccesMobile regenerateAccesMobileToken', cli: 'settings acces-mobile, settings set-acces-mobile, settings regenerate-acces-mobile-token', phone: '/mobile/relaunch' },
+    { host: 'setAccesMobile regenerateAccesMobileToken', cli: 'settings acces-mobile, settings set-acces-mobile, settings regenerate-acces-mobile-token', phone: '/mobile/relaunch /mobile/wait-done' },
     { host: 'accesMobile', phone: '/mobile/workspaces /mobile/stream /mobile/refused' }),
   feature(43, 'slack-bot', 'Bot Slack',
     { host: 'setSlackBot setSlackBotToken', cli: 'slack read, slack reply, slack edit, settings slack-bot, settings set-slack-bot, settings set-slack-bot-token' },
