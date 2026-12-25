@@ -2223,6 +2223,15 @@ export interface BrowserTabInfo {
   openedBy: BrowserTabOpener;
 }
 
+/** #1163 — a connexion assistée waiting on the human: who asks, for which site. Pushed on `browser:signin`; `pending:false` ends it. */
+export interface BrowserSignInNotice {
+  id: number;
+  wsId: string;
+  wsName: string;
+  site: string;
+  pending: boolean;
+}
+
 /** The live navigation state of one workspace's browser panel, pushed to the
  *  renderer over `browser:event` so the URL bar / title / nav buttons reflect
  *  BOTH manual and agent-driven navigation. The url / title / loading / nav /

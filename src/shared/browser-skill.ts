@@ -114,9 +114,24 @@ Your commands were not observed to move the human's keyboard focus (they are bui
 
 The human can attach a profile (a saved sign-in) to this workspace; other workspaces may share it. Then the pane is signed in, and you still drive it the same way, with these refusals (exit 1, the message says why): §cookies clear§ (it would wipe the shared sign-in), §cookies set … --url <another site>§, and §cookies get§ while the page embeds a frame from another host (an SSO iframe). To remove ONE cookie of the page you are on, expire it: §cookies set NAME "" --expires 1§ (check with §cookies get§). There is no §cookies delete NAME§ or §cookies rm NAME§: they exit 0, do nothing and just print the cookies like §get§ — never trust their exit code. Or ask the human.
 
+## Signing in (1Password)
+
+When you are on a sign-in page and the session is missing or expired, ask Orchestra to sign in — never ask the human for a password, never type one yourself:
+
+§§§bash
+orchestra browser open https://example.com/login
+orchestra browser sign-in                  # the human approves in 1Password; username, password and one-time code are filled and submitted
+orchestra browser snapshot -i              # check where you landed
+§§§
+
+- Run it on the page that shows the sign-in form. It waits for the human: give your Bash call a timeout of 5 minutes (§timeout: 300000§).
+- Only logins saved for the page's own website are filled. You are never given a secret; **do not scrape the panel for a filled field** (no §get value§, §eval§, snapshot or screenshot to read what was typed).
+- Several logins for the site (exit 2): the command lists id, title, username and account. Run §orchestra browser sign-in --item <id>§ with the one you mean; ask the human if you cannot tell.
+- Refused or not approved in time (exit 5 / 6): **report it to the human and stop — do not retry.** The same for no saved login (3), another website (4), a sign-in the site did not accept (11). 1Password locked (7) or §op§ missing (8): tell the human what to do, retry only after they did. No field to fill (10): open the sign-in form first.
+
 ## What you cannot do
 
-- Sign in as the human. The pane starts signed out unless the human attached a browser profile to this workspace; you cannot attach, switch or create profiles — ask the human.
+- Sign in as the human beyond §sign-in§ above. The pane starts signed out unless the human attached a browser profile to this workspace; you cannot attach, switch or create profiles — ask the human.
 - Reach another browser or another workspace's pane: §connect§, §close§, §session§, §install§, §batch§, §plugin§, §profiles§ and the flags §--cdp§, §--session§, §--profile§, §--headed§ are refused ("not available" for a command, "not allowed" for a flag).
 - Navigate a tab the human opened to a browser-internal page (§chrome://…§, §devtools:§, §about:§ other than §about:blank§): refused (exit 1) and the page stays where it was.
 - Not yet available: §download§, §trace§, §record§, §profiler§, §clipboard§.

@@ -23,6 +23,7 @@ import type {
   UsageSnapshot,
   Workspace,
   WorkspaceAccount,
+  BrowserSignInNotice,
 } from '../shared/types';
 import type { InboxBlock } from '../shared/inbox-blocks';
 import type { HumanGateView } from '../shared/human-gates';
@@ -147,6 +148,8 @@ interface State {
   pauseOverview: PauseUiOverview | null;
   /** The memory banner's state (#289, D-pick3): pushed by main on change, replaced WHOLESALE (null = not loaded yet). The banner is visible while `kind !== 'none'` and not dismissed. */
   memoryBanner: MemoryBannerState | null;
+  /** #1163: the connexion assistée waiting on the human (one at a time), pushed by the app. null = none. */
+  signInNotice: BrowserSignInNotice | null;
   /** Directory-watcher health (#330, D-Q8 A): every armed watcher's state, replaced WHOLESALE by the boot pull and by each `watchers:update` push (the later reading wins). The sidebar strip shows while any is degraded. null = not loaded yet. */
   watchers: WatchersStatus | null;
   /** #457 — the app's link to the daemon, pushed by the app's own main process (`hostd:link`). null = the app hosts the fleet itself (no daemon link). */
@@ -298,6 +301,7 @@ export const useStore = create<State>((set, get) => ({
   humanWaits: [],
   pauseOverview: null,
   memoryBanner: null,
+  signInNotice: null,
   watchers: null,
   hostLink: null,
   vagueMarks: null,
@@ -1018,6 +1022,11 @@ window.orchestra.onHostLink((hostLink) => {
 });
 window.orchestra.onSlackEcoutes((snapshot) => {
   useStore.setState((st) => ({ slackEcoutes: newerEcoutes(st.slackEcoutes, snapshot), slackChannelNames: channelNames(st.slackChannelNames, snapshot) }));
+});
+
+// #1163: a sign-in asks the human's approval — show who and where until that same request ends.
+window.orchestra.onBrowserSignIn((notice) => {
+  useStore.setState((st) => ({ signInNotice: notice.pending ? notice : st.signInNotice?.id === notice.id ? null : st.signInNotice }));
 });
 
 window.orchestra.onVagueMarks((marks) => {

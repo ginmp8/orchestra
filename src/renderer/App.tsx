@@ -11,6 +11,7 @@ import { StructuredView } from './components/StructuredView';
 import { SetupBanner } from './components/SetupBanner';
 import { PromptQueueBanner } from './components/PromptQueueBanner';
 import { MemoryBanner } from './components/MemoryBanner';
+import { SignInBanner } from './components/SignInBanner';
 import { HostLinkBanner } from './components/HostLinkBanner';
 import { AppUpdateBanner } from './components/AppUpdateBanner';
 import { SandboxControlBar } from './components/SandboxControlBar';
@@ -559,6 +560,7 @@ export function App() {
         {/* #289: the memory banner also shows with no active workspace (the Welcome screen). */}
         {loaded && !active && <HostLinkBanner />}
         {loaded && !active && <MemoryBanner />}
+        {loaded && !active && <SignInBanner />}
         {loaded && !active && <AppUpdateBanner />}
         {loaded && !active && (
           <div className="empty">
@@ -775,6 +777,7 @@ export function App() {
             {/* Memory banner (#289, D-pick3): GLOBAL — the same one on every workspace — above the pane row like the banners around it. */}
             <HostLinkBanner />
             <MemoryBanner />
+            <SignInBanner />
             <AppUpdateBanner />
             <SetupBanner key={`setup-${active.id}`} workspace={active} />
             {/* Same above-the-row placement as SetupBanner, same reason: the
