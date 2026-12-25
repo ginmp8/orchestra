@@ -62,7 +62,7 @@ app.whenReady().then(async () => {
   }
   result.loadMs = Date.now() - t0; result.loadFail = loadFail;
   // ---- the arm's own state assertion (a run whose arm was not really built is invalid, never a "result") ----
-  // Electron 33 has no View.getVisible(), and with backgroundThrottling:false document.visibilityState stays 'visible' on a hidden view (#402 finding 8),
+  // Electron 33 had no View.getVisible() (45 has it), and with backgroundThrottling:false document.visibilityState stays 'visible' on a hidden view (#402 finding 8),
   // so the proof of "hidden" is the SCREEN: the compositor output must show the human's tab (magenta) and none of the hidden pages (blue) —
   // a hide that did not take would leave the last-added view painting on top. A0 additionally reads the pages' own 'hidden' state.
   const kids = win.contentView.children.length;

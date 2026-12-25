@@ -246,9 +246,10 @@ reads them transiently to query usage.
   crafted URL can't smuggle Chromium switches into argv).
   *Why a real browser:* Electron cannot run a Manifest V3 extension's service
   worker (measured on Electron 33 vs 1Password 8.12 — `chrome.action` /
-  `offscreen` / `privacy` / `windows` are all missing, the worker throws at
-  startup and never registers), so password managers are inert inside a
-  `BrowserWindow`. Isolation was only ever a cookie-jar requirement, and a
+  `offscreen` / `privacy` / `windows` all missing, the worker threw at
+  startup; on 45.8.2 `action` and `offscreen` exist, `privacy` and `windows`
+  are still missing, 1Password itself not re-tried), so password managers stay
+  treated as inert inside a `BrowserWindow`. Isolation was only ever a cookie-jar requirement, and a
   dedicated user-data-dir satisfies it while keeping the user's real extensions.
   The `BrowserWindow` on a persistent session partition
   (`persist:claude-login-<id>`, UA stripped of Electron/Orchestra tokens so

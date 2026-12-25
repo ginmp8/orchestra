@@ -156,7 +156,7 @@ async function waitForLogLine(applog, re, timeoutMs) {
   return null;
 }
 
-// A lone cross-process send via the built CLI under real Electron (abi130), with
+// A lone cross-process send via the built CLI under real Electron (abi150), with
 // ORCHESTRA_HOME pinned to the app's home so it writes the SAME bus.
 // #442 stale-rig sweep: since #441 there is no row-less `default` run — a broadcast needs a run that EXISTS and $ORCHESTRA_RUN_ID naming it.
 // The run row is started once per app home (bus.ts openBus + startRun, system node, WAL-concurrent with the app); the watcher still fires on

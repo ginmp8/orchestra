@@ -16,7 +16,7 @@ const COLORS = { red: [220, 30, 30], green: [20, 200, 80], blue: [40, 90, 240], 
 
 const { decodePng, share } = require('./e2e-browser-tabs-png.cjs');
 
-// #406: an inactive tab stays attached + hidden, so "children" no longer means "composited". Electron 33 has no View.getVisible(): record every setVisible (same notion as `attached` in verify-browser-panel-dead-view.mjs).
+// #406: an inactive tab stays attached + hidden, so "children" no longer means "composited". View.getVisible() does not exist on Electron 33 (45 has it): record every setVisible (same notion as `attached` in verify-browser-panel-dead-view.mjs).
 const origSetVisible = View.prototype.setVisible;
 View.prototype.setVisible = function (v) { this.__visible = !!v; return origSetVisible.call(this, v); };
 

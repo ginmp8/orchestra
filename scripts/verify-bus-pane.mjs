@@ -72,7 +72,7 @@ const { build } = loadEsbuild();
 // Bundle the REAL pane module (plus the bits the probe needs to seed a bus) into
 // CJS that Electron's main process can require. `electron`, `better-sqlite3` and
 // `node-pty` stay external so the probe uses the RUNTIME's own copies — that is
-// the point of running under Electron at all (ABI 130, not node's 127).
+// the point of running under Electron at all (ABI 150, not node's 127).
 const entry = path.join(tmp, 'entry.ts');
 fs.writeFileSync(
   entry,

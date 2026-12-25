@@ -117,20 +117,20 @@ ABI** and returns a plausible false pass. Measured on this repo:
 
 ```
 node   -e "require('better-sqlite3')"                   → prints OK
-node   -e "new (require('better-sqlite3'))(':memory:')"  → NODE_MODULE_VERSION 130 … requires 127
-ELECTRON_RUN_AS_NODE=1 electron -e "…new Database…"      → abi 130, construct OK
+node   -e "new (require('better-sqlite3'))(':memory:')"  → NODE_MODULE_VERSION 150 … requires 127
+ELECTRON_RUN_AS_NODE=1 electron -e "…new Database…"      → abi 150, construct OK
 ```
 
 **Every ABI check in this repo constructs a DB** — the boot gate (`initBus()`,
 `:452`), `scripts/build-bus-abi.mjs`, and the afterPack hook.
 
-**Two builds exist in a tree that ships one.** node is ABI 127, Electron 33.4.11
-is ABI 130, and the binaries are mutually unusable. The AppImage ships **only**
-the ABI-130 build — main and the packaged CLI both use it, because
-`ELECTRON_RUN_AS_NODE` is *also* 130 (spike condition 5). The ABI-127 copy in
+**Two builds exist in a tree that ships one.** node is ABI 127, Electron 45.8.2
+is ABI 150 (33.4.11 was 130), and the binaries are mutually unusable. The AppImage ships **only**
+the Electron-ABI build — main and the packaged CLI both use it, because
+`ELECTRON_RUN_AS_NODE` is *also* 150 (spike condition 5). The ABI-127 copy in
 `build/bus-abi/` (gitignored) is a **dev/test artifact**: `pnpm run test` runs on
-system node, and Electron-as-node cannot host the suite instead — it bundles node
-20.18.3, which has no `--experimental-strip-types`. Without it the bus unit tests
+system node. Electron 33's node (20.18.3) had no `--experimental-strip-types`;
+45.8.2 bundles 24.24.0, but the suite stays on system node. Without it the bus unit tests
 could not construct a real database at all.
 
 `pnpm run build:bus-abi` produces both and asserts a 4-arm matrix (each runtime
@@ -1172,9 +1172,9 @@ concurrency + its must-FAIL `busy_timeout=0` control · T115.2 ack-replay across
 real SIGKILL · T115.3 app-down · T115.4 check-does-not-ack · T115.5 the ABI
 matrix with its positive control · T115.6 `ask` does not block. T115.1 is the one
 exception: its writers run the shipped `open()`+`send()` under plain node (ABI
-127) rather than real Electron, because Electron 33 rejects
-`--experimental-strip-types` and one process per `runCli()` cannot contend (see
-`ORCHESTRA_BUS_BUSY_TIMEOUT_MS` above); the packaged ABI-130 runtime is proven
+127) rather than real Electron (Electron 33 rejected
+`--experimental-strip-types`; 45 runs Node 24, the arm was not moved) and one process per `runCli()` cannot contend (see
+`ORCHESTRA_BUS_BUSY_TIMEOUT_MS` above); the packaged Electron-ABI runtime is proven
 directly by T115.5a/b/c instead.
 
 Each arm gets its **own** `ORCHESTRA_HOME` (`freshHome`). They shared one at

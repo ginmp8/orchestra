@@ -3,7 +3,7 @@
 // A tab the human cannot see is ATTACHED to the window and `setVisible(false)`'d (not removed), and stays THROTTLED while idle — today's cost
 // profile. An agent action on it takes a LEASE: `backgroundThrottling` goes off right before the action and back on after the last one (a short
 // linger), so the agent can screenshot / click / type on a background tab or a background workspace without bringing it to the front.
-// Measured on bare Electron 33 under sway (scripts/probe-hidden-drive-*, docs/codebase-map/browser-panel.md § Hidden-view drive):
+// Measured on bare Electron 33 under sway (scripts/probe-hidden-drive-*, browser-panel.md § Hidden-view drive); on 45.8.2 the product path is re-run by e2e-browser-hidden-drive.sh:
 //   · the flip is NECESSARY (flip-less: stale / no frame, 0/3) and SUFFICIENT for click+type (land ≤ 100 ms) and for a frame-subscription capture of a view
 //     that was composited after its current document loaded (fresh in ~35 ms);
 //   · `Page.captureScreenshot` on a hidden view is flaky even with the flip (1–2 of 3 runs): hidden captures come from the frame subscription instead;
