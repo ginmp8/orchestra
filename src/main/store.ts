@@ -352,7 +352,6 @@ class Store {
     // Drop empty fields so we don't persist junk like {setup: ''}.
     const cleaned: RepoScripts = {};
     if (scripts.setup && scripts.setup.trim()) cleaned.setup = scripts.setup;
-    if (scripts.run && scripts.run.trim()) cleaned.run = scripts.run;
     if (scripts.archive && scripts.archive.trim()) cleaned.archive = scripts.archive;
     if (Object.keys(cleaned).length === 0) {
       delete repo.scripts;

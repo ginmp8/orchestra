@@ -13,13 +13,13 @@ const root = path.resolve(import.meta.dirname, '../..');
 const ts = createRequire(import.meta.url)('typescript') as typeof import('typescript');
 
 /** The ticket's list, verbatim: repo (add, remove, list, reorder, sync base, branches, default branch, setup scripts get / set, retry setup, setup log, sync states),
- *  review (diff stats, worktree sizes, review diff, staged diff, apply review patch, send review to an agent, find / fix CI checks, branches of a workspace, switch branch),
+ *  review (diff stats, worktree sizes, find / fix CI checks, branches of a workspace, switch branch),
  *  ticket (list, refresh, remove, spawn from a ticket). */
 const REPO = ['addRepo', 'removeRepo', 'listRepos', 'reorderRepos', 'syncRepoBase', 'listRepoBranches', 'setRepoDefaultBranch', 'getRepoScripts', 'setRepoScripts', 'retrySetup', 'readSetupLog', 'listRepoSyncStates', 'setRepoSlackWaitMessages'];
-const REVIEW = ['getDiffStats', 'getWorktreeSizes', 'getReviewDiff', 'getStagedDiff', 'applyReviewPatch', 'sendReviewToAgent', 'findChecks', 'fixChecks', 'listBranches', 'switchBranch'];
+const REVIEW = ['getDiffStats', 'getWorktreeSizes', 'findChecks', 'fixChecks', 'listBranches', 'switchBranch'];
 const TICKET = ['listTickets', 'refreshTickets', 'removeTicket', 'spawnFromTicket'];
 const MINE = [...REPO, ...REVIEW, ...TICKET];
-const WRITES = ['setRepoSlackWaitMessages', 'addRepo', 'removeRepo', 'reorderRepos', 'syncRepoBase', 'setRepoDefaultBranch', 'setRepoScripts', 'retrySetup', 'applyReviewPatch', 'sendReviewToAgent', 'fixChecks', 'switchBranch', 'refreshTickets', 'removeTicket', 'spawnFromTicket'];
+const WRITES = ['setRepoSlackWaitMessages', 'addRepo', 'removeRepo', 'reorderRepos', 'syncRepoBase', 'setRepoDefaultBranch', 'setRepoScripts', 'retrySetup', 'fixChecks', 'switchBranch', 'refreshTickets', 'removeTicket', 'spawnFromTicket'];
 
 function apiParams(): Map<string, string[]> {
   const sf = ts.createSourceFile('ipc.ts', fs.readFileSync(path.join(root, 'src/shared/ipc.ts'), 'utf8'), ts.ScriptTarget.Latest, true);
@@ -53,8 +53,8 @@ test('#900 C1 — each repo / review / ticket verb is ONE registry entry on a ho
   for (const m of MINE) assert.equal(CLI_REGISTRY.filter((e) => e.method === m).length, 1, `${m} registered exactly once`);
 });
 
-/** The two OBJECT parameters the registry's arg types cannot carry: their flags are folded back by src/main/call-tools-overrides.ts (own test). */
-const FOLDED: Record<string, string[]> = { setRepoScripts: ['repoPath', 'setup', 'run', 'archive'], applyReviewPatch: ['target', 'mode', 'patch', 'paths'] };
+/** The OBJECT parameter the registry's arg types cannot carry: its flags are folded back by src/main/call-tools-overrides.ts (own test). */
+const FOLDED: Record<string, string[]> = { setRepoScripts: ['repoPath', 'setup', 'archive'] };
 
 test("#900 C1 — every row's args + target match the real OrchestraAPI member's parameters (a wrong order = a call the host handler mis-reads)", () => {
   const params = apiParams();
@@ -73,7 +73,7 @@ test("#900 C1 — every row's args + target match the real OrchestraAPI member's
     // optional flags carry the default the route fills in (null = "not given")
     for (const a of e.args.filter((x) => !x.required)) assert.notEqual(a.default, undefined, `${e.verb} --${a.name} has a default`);
   }
-  for (const [m, target] of [['getDiffStats', true], ['getReviewDiff', true], ['switchBranch', true], ['retrySetup', true], ['readSetupLog', true], ['addRepo', false], ['spawnFromTicket', false], ['getWorktreeSizes', false]] as const) {
+  for (const [m, target] of [['getDiffStats', true], ['switchBranch', true], ['retrySetup', true], ['readSetupLog', true], ['addRepo', false], ['spawnFromTicket', false], ['getWorktreeSizes', false]] as const) {
     assert.equal(TOOLS_REGISTRY_ENTRIES.find((e) => e.method === m)!.targetRequired, target, `${m} targetRequired`);
   }
 });

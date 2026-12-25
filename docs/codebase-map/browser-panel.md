@@ -90,12 +90,12 @@ pattern.
   so the native view tracks it; subscribes to `onBrowserEvent` for URL/title
   updates (both manual and agent-driven). Shows/hides the native view as it
   becomes active/inactive and on unmount.
-- **`src/renderer/App.tsx`** — the panel is a third flex child of `.pane-row`
-  (mirroring the nvim pane): **per-workspace** open state (`browserOpenIds:
+- **`src/renderer/App.tsx`** — the panel is a third flex child of `.pane-row`:
+  **per-workspace** open state (`browserOpenIds:
   Set<wsId>` — a single boolean here was the "opening the browser opens it for
   every workspace" bug: switching workspaces kept the pane open and silently
   created a native `WebContentsView` per workspace visited), `browserWidth`, a
-  toolbar toggle beside the file-pane toggle, a `.pane-resizer`, and inline
+  toolbar toggle, a `.pane-resizer`, and inline
   `flex: 0 0 ${browserWidth}px`. The set of open panes is `browserOpenIds`
   (`store.ts`), written ONLY by the human — the toolbar toggle and the sidebar
   row's mark (§ « An agent is browsing »). No agent command writes it (#1165). Its
@@ -562,7 +562,7 @@ created. The HUMAN can put one workspace in **navigation éphémère** from the 
   `cookies set --url <other>` → `Network.setCookies` (refused). **What it does NOT stop (accepted, stated plainly):** the agent can navigate to another site of the profile and
   use that sign-in there (the point of a profile), and in-page script / `network requests|har` Cookie headers show what the page itself sends — it bounds what CDP can LIFT
   from the jar, not what a page can do. Ephemeral workspaces are never refused. **Agent-visible friction (by design, the refusal text says so):** on a profile workspace `cookies get` is refused while the page embeds a frame from another host (an SSO / IdP iframe) and works again on a page without one; `cookies clear` is always refused — delete the one cookie by name or ask the human.
-- **Settings > Browser — `BrowserSettings.tsx`** (globe icon in the sidebar header, `store.browserSettingsOpen`): the principal row (how many
+- **Settings > Browser — `BrowserSettings.tsx`** (⚙ Settings, group Connections, `store.browserSettingsOpen`): the principal row (how many
   workspaces carry it; no rename / delete), older unused profiles with rename / delete, "Ephemeral browsing: N workspaces", and the ALWAYS-on
   `[data-profile-warning="at-rest"]` notice + a "not encrypted on disk" tag per row (ADR 0010: warn, never refuse — see At rest below). No create form.
 - **URL bar — `BrowserPanel.tsx`**: a chip (`[data-browser-profile-chip]`, `data-profile-id`) beside the URL form shows "Principal" or

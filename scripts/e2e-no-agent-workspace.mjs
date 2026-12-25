@@ -78,8 +78,7 @@ const world = (() => {
   const base = { baseBranch: 'main', createdAt: Date.now(), agent: 'claude', status: 'idle', accountId: 'acc-rig', branchManuallySet: true };
   const mk = (tag, extra = {}) => { const wt = path.join(d, 'wt', tag); fs.mkdirSync(path.dirname(wt), { recursive: true }); gitIn(repo, ['worktree', 'add', '-q', '-b', tag, wt], fakeHome); return { ...base, id: `ws-${tag}`, name: `rig · ${tag}`, repoPath: repo, worktreePath: wt, branch: tag, ...extra }; };
   const workspaces = [mk('lead', { ownsRun: true }), mk('sender'), mk('normal', { parentId: 'ws-lead', lastTask: 'CONTROL-AGENT idle' })];
-  const runScript = 'env > "$ORCHESTRA_HOME/runenv-$ORCHESTRA_BRANCH.txt"; echo $$ > "$ORCHESTRA_HOME/runpid-$ORCHESTRA_BRANCH.txt"; exec sleep 3000';
-  return { d, fakeHome, ohome, cfg, repo, accounts, workspaces, repos: [{ path: repo, name: 'rig-repo', defaultBranch: 'main', accountId: 'acc-rig', scripts: { run: runScript } }] };
+  return { d, fakeHome, ohome, cfg, repo, accounts, workspaces, repos: [{ path: repo, name: 'rig-repo', defaultBranch: 'main', accountId: 'acc-rig' }] };
 })();
 const storeDir = path.join(world.ohome, 'userData', 'orchestra'); fs.mkdirSync(storeDir, { recursive: true });
 fs.writeFileSync(path.join(storeDir, 'store.json'), JSON.stringify({ repos: world.repos, workspaces: world.workspaces, accounts: world.accounts, busSwitches: { wake: true, askGate: true, liveness: true, fencing: true, capability: true, receipts: true, pause: true, dockerRelay: false, memoryCap: false } }, null, 2)); // the wake mechanism must be ON or the control agent is only "counted, not fired"
@@ -221,10 +220,6 @@ try {
   for (const [label, body, want] of forged) { const r = await post('/identity', body); clause(`c1/forged/${label}`, r.ok === false && (want === null || r.code === want), JSON.stringify(r).slice(0, 140)); }
   const who = await job('owner', ['workspace', 'whoami']);
   clause('c1/whoami-as-the-command', who.code === 0 && who.stdout.includes(O.id) && /role\s+\S+/.test(who.stdout), who.stdout.split('\n').filter((l) => /^(id|role|run)\b/.test(l)).join(' | '));
-  // CONTROL (the unfixed arm): the Run-script PTY of a NORMAL workspace has no identity — what a command had before #612
-  await cdp.eval(`window.orchestra.runScriptStart('ws-lead', 80, 24)`);
-  const penv = await waitFor(() => { try { return fs.readFileSync(path.join(world.ohome, 'runenv-lead.txt'), 'utf8'); } catch { return null; } }, 20000, 'Run-script env dump');
-  clause('c1/control/run-script-pty-has-no-identity', !/^ORCHESTRA_(SOCK|WS_ID|SESSION_KEY)=/m.test(penv) && /^ORCHESTRA_BRANCH=lead$/m.test(penv), 'PTY env: ORCHESTRA_BRANCH present; no SOCK / WS_ID / SESSION_KEY');
 
   // ── C2: no agent ──
   if (!SOAK_SEC) {
@@ -296,8 +291,7 @@ try {
 
   // ── C3: quit / kill the app; the command lives on and is vouched again ──
   const cmdPid = rec('owner').pid;
-  const ptyPid = Number(fs.readFileSync(path.join(world.ohome, 'runpid-lead.txt'), 'utf8').trim());
-  clause('c3/pre/pty-and-command-alive', alive(ptyPid) && alive(cmdPid), `Run-script PTY child ${ptyPid} alive, command ${cmdPid} alive`);
+  clause('c3/pre/command-alive', alive(cmdPid), `command ${cmdPid} alive`);
   const lotsBefore = SOAK_SEC ? [] : readSeqs('owner').length;
   const downTs = [];
   async function bounce(sig, downMailBodies, group = false) {
@@ -312,7 +306,6 @@ try {
   const bn = await bounce(sig, ['DOWN-1 while the app is closed', 'DOWN-2 while the app is closed'], true); // SIGTERM, then SIGKILL of whatever is left in the app's SESSION (the one the command was spawned under): a command that is not setsid'd dies here
   clause('c3/term/app-exited', !alive(app.pid), `${sig}: app gone after ${bn.took} ms`);
   clause('c3/term/command-survives', alive(cmdPid) && cmdAlive('owner'), `command pid ${cmdPid} (same start time ${rec('owner').startTicks}) alive after SIGTERM + a SIGKILL sweep of the app's session`);
-  clause('c3/term/control-pty-child-dies', !alive(ptyPid), `Run-script PTY child ${ptyPid}: ${alive(ptyPid) ? 'ALIVE (control failed)' : 'dead — the old Run-script copy does not survive the app'}`);
   clause('c3/term/mail-while-down-accepted', bn.mails.every((m) => m.code === 0), `store-less send while the app is down: rc ${bn.mails.map((m) => m.code)}`);
   await sleep(4000);
   const downIdent = jsonl(path.join(na.owner.out, 'ident.jsonl')).filter((e) => e.t > bn.quitAt + 1500).slice(-3);

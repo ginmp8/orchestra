@@ -111,10 +111,10 @@ test('#323-fu m2: the « not applied » note travels FI-1 limitApplied → Scope
   assert.ok(/tabIndex=\{0\} role="note" aria-label=\{`\$\{formatBytes\(row\.memBytes\)\} — \$\{CAP_NOT_APPLIED_TIP\}`\}/.test(v), 'keyboard + assistive tech reach the same explanation (a title alone is mouse-only)');
 });
 
-test('#323-fu m5: the window points at the REAL place of the switch — « Fleet bus mechanisms » (the header bus button) — and never at the read-only Bus page', () => {
+test('#323-fu m5: the window points at the REAL place of the switch — « Fleet bus mechanisms » (the settings menu) — and never at the read-only Bus page', () => {
   const w = codeOf('src/renderer/components/MemoryGuardSettings.tsx');
-  assert.ok(/set it in « Fleet bus mechanisms » \(the bus button in the header\), not here\./.test(w));
+  assert.ok(/set it in « Fleet bus mechanisms » \(⚙ Settings, group Fleet\), not here\./.test(w));
   assert.ok(!/Bus page/.test(w), 'no pointer to the read-only pane');
   assert.ok(/<h2>Fleet bus mechanisms<\/h2>/.test(codeOf('src/renderer/components/BusSwitchSettings.tsx')), 'that name exists where the switch is edited');
-  assert.ok(/title="Fleet bus mechanisms — one switch per mechanism, frozen per run"/.test(codeOf('src/renderer/components/Sidebar.tsx')), 'and the header button carries it');
+  assert.ok(/\{ name: 'Fleet', items: \[[^\]]*\{ id: 'bus', label: 'Fleet bus mechanisms' \}/.test(codeOf('src/renderer/settings-menu.ts')), 'and the settings menu carries it, in the group it names');
 });

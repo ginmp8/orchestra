@@ -2463,7 +2463,7 @@ before landing. Dev-gated: `voiceAvailable()` requires `ORCHESTRA_VOICE_DIR`
   the Haiku stage (`ROUTER_PROMPT` / `EDIT_PROMPT` `{vocab}`) — parakeet never
   sees it, so it fixes SPELLING, not recognition.
 - `VoiceDictionarySettings.tsx` — textarea modal editing that global list
-  (`.voice-dict-input`), opened from the Sidebar header mic button; mirrors
+  (`.voice-dict-input`), opened from ⚙ Settings, group General; mirrors
   `SoundSettings` (localStorage pref, persist-on-keystroke,
   no Cancel). `parseVoiceDictionary` splits on comma/newline/semicolon, trims,
   drops case-insensitive dupes, preserves casing.

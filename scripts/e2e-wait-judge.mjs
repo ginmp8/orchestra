@@ -6,6 +6,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { contain, launch, sleep, waitFor, md5 } from './lib/bloc-rig.mjs';
 import { startFakeApi } from './session-budget/fake-anthropic-api.mjs';
+import { openSettingsMenu } from './lib/settings-menu.mjs';
 
 const argv = process.argv.slice(2);
 const appDir = fs.realpathSync(argv[0]);
@@ -97,7 +98,7 @@ const report = () => JSON.parse(execFileSync(process.execPath, [path.join(appDir
   { encoding: 'utf8', env: { PATH: '/usr/bin:/bin', HOME: h.world.fakeHome, ORCHESTRA_HOME: h.world.ohome, ORCHESTRA_NO_AUTOSTART: '1' } })).features[0].judge['7'];
 
 try {
-  await click('[data-wait-judge-open]');
+  await click(await openSettingsMenu(cdp, 'waits'));
   await waitFor(() => cdp.eval(`document.querySelector('[data-wait-judge-switch]')?.disabled === false`), 15000, 'the switch');
   await click('[data-wait-judge-switch]');
   await waitFor(() => cdp.eval(`document.querySelector('[data-wait-judge-switch]')?.getAttribute('aria-checked') === 'true'`), 15000, 'judging on');

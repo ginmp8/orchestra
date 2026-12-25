@@ -229,7 +229,7 @@ endpoint}` = agent lives in an always-on container, see
   `workspaces.ts:403` / `:407` (both wrap `createScratchLikeWorkspace`, `:361`).
 
 ### Agent TMPDIR on disk (`src/main/agent-tmpdir.ts`, pure `src/shared/agent-tmpdir.ts`)
-Every LOCAL agent session (`buildSdkEnv` in `agent-sdk.ts`; the Run / nvim / login terminals of `pty.ts` do not) gets
+Every LOCAL agent session (`buildSdkEnv` in `agent-sdk.ts`; the login terminal of `pty.ts` does not) gets
 `TMPDIR=/var/tmp/orch-<uid>-<6 hex of ORCHESTRA_HOME>/<12 hex of ws id>` + the marker `ORCHESTRA_AGENT_TMPDIR`
 (read by `tmp-guard.sh`, hooks-cli-socket.md). Why: `/tmp` is a tmpfs (RAM); the real CLI passes TMPDIR to Bash,
 and `os.tmpdir()`/`mktemp`/its own `claude-<uid>` dir follow it (measured, claude 2.1.291). Path ≤ 60 bytes
@@ -249,7 +249,7 @@ rigs that strip `ORCHESTRA_*` set `off` (else one root per scratch home). Linux 
 - **There is no agent-PTY launcher (#233).** The launcher (heavy-resume gate and its persisted flag, the
   `claude --continue` guard, the SessionStart ready-file sentinel, task typing + submit retries, the sandbox
   `CLAUDE_CONFIG_DIR` strip) and its IPC channels (start, repaint, stopped, agent stop, clipboard image save)
-  were deleted; the Run script, nvim and account login are the only PTYs
+  were deleted; the account login is the only PTY
   (`pty.ts`), and every agent is an SDK session (`agent-sdk.ts` `ensureSessionInner`: hook install, account-config
   sync, `buildSdkEnv`, `query()`).
 - **`startWorkspaceAgentHeadless(id)`** — `workspaces.ts` (used by spawn **and by
@@ -306,7 +306,7 @@ rigs that strip `ORCHESTRA_*` set `off` (else one root per scratch home). Linux 
   session cannot start it returns `false` (#227) — there is no raw-PTY wake any
   more**; every caller's existing fallback applies: `dispatchMessageRequest` → inbox,
   the prompt queue → `requeue()`, the usage-limit nudge → re-mark, and
-  `git:fixChecks` / `git:sendReview` (`api-handlers.ts`) → throw `AGENT_WAKE_FAILED`
+  `git:fixChecks` (`api-handlers.ts`) → throws `AGENT_WAKE_FAILED`
   instead of answering "requested" (#232: the old "type it into a live PTY" branch of
   those two handlers, of `dispatchMessageRequest` and of the prompt-queue flush is gone —
   none of them reads `isRunning` of an agent any more; a refused/unstartable wake is the
@@ -404,7 +404,7 @@ A workspace with NO agent session by design: a shell command owns a fan-out run 
 - Tests: `src/main/conge.test.ts` (built CLI + a real host process, `scripts/testkit/conge-host.ts`), `src/shared/conge.test.ts`; mutants `pnpm run test:conge-mutants`.
 
 ### Archive / unarchive / delete
-- **`archiveWorkspace`** `:534` (soft: stop the Run/nvim PTYs + the SDK session, keep the worktree),
+- **`archiveWorkspace`** `:534` (soft: stop the SDK session, keep the worktree),
   **`unarchiveWorkspace`** `:559`, **`deleteWorkspace`** `:450` (hard: runs the
   per-repo archive script best-effort, clears the leftover pre-#233 `logs/<id>.log` + inbox, `removeWorktree`,
   removes record, broadcasts `workspace:removed`). Directory removal is
@@ -678,8 +678,8 @@ governed by the flags of the **innermost** run of its two parties).
   (statement-exact allow-list + `former-branch.ts`), a caller identity compared with a `parentId`, and ANY authority-field read inside the
   rename surfaces (the `/rename` route, the sandbox rpc, the adoption, the sidebar handler, `dispatchRenameRequest`, `renameWorkspaceBranch`).
 - **`switchWorkspaceBranch(id, branch, window)`** `:3412` — `git switch`, stop
-  the SDK session (`sdkStopIfLive`, lazy restart on the next send) and the nvim PTY, set
-  `hasInput:false` + `branchManuallySet`, emit `pty:restart` for NVIM only (#232: no agent `pty:restart`
+  the SDK session (`sdkStopIfLive`, lazy restart on the next send), set
+  `hasInput:false` + `branchManuallySet`, (#232: no agent `pty:restart`
   and no "pending coordinator replacement" mark — the SDK restart bumps the generation itself).
 
 ### One-shot migration of parent-given names (#385, spec #380)

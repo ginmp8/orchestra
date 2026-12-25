@@ -19,11 +19,11 @@ Bootstrap order matters; several steps run *before* the window:
 - **Strip process-local env** `:96` — `stripProcessLocalEnv(process.env)`
   (`src/shared/child-env.ts`) deletes `APPIMAGE`/`APPDIR`/`ARGV0`/`OWD`/
   `ORCHESTRA_OZONE_RELAUNCHED` once the ozone step (their last legitimate
-  consumer) is done. Every child — the Run/nvim/login PTYs, per-repo run/setup/archive
+  consumer) is done. Every child — the login PTY, per-repo setup/archive
   scripts, the SDK subprocess — inherits `process.env` wholesale, and an
   inherited `APPIMAGE` tells a child Electron "you are the packaged app": a
   workspace running `pnpm dev` on Orchestra itself re-exec'd the INSTALLED
-  AppImage and exited, so the Run tab silently launched the shipped binary
+  AppImage and exited, so the command silently launched the shipped binary
   instead of the worktree. One choke point covers every present and future
   spawn site. `ORCHESTRA_OZONE` is deliberately KEPT (the user's platform
   choice should apply to a dev build too); `src/main/app-image.ts` captures
@@ -69,8 +69,8 @@ Bootstrap order matters; several steps run *before* the window:
   most-recently-used workspaces keep a `StructuredView` (the Agent view) mounted;
   older ones unmount and cold-boot on reopen. Since #230 no agent xterm is
   mounted at all and #231 deleted the component (`Terminal.tsx`, its CSS, the
-  Unicode11 addon), so the cap now bounds DOM/scroll state; the only WebGL
-  context left is the Run terminal's.
+  Unicode11 addon), so the cap now bounds DOM/scroll state; no
+  WebGL context is left.
 - **Single-instance lock** `:1011` — second instance `app.exit(0)`; primary
   focuses. Dev `ORCHESTRA_HOME` gets a separate lock so dev+packaged coexist.
 - **IPC wrapper** `handle()` `:228` — logs every handler failure with its channel
@@ -78,7 +78,7 @@ Bootstrap order matters; several steps run *before* the window:
 
 IPC handlers: the request/response BODIES live in the shared table
 `src/main/api-handlers.ts` (keyed by `OrchestraAPI` member name — repos,
-workspaces CRUD, sandbox, PTY (`ptyWrite` / `ptyResize` only — the Run, nvim and login terminals; the
+workspaces CRUD, sandbox, PTY (`ptyWrite` / `ptyResize` only — the login terminal; the
 agent-PTY channels (start, repaint, stopped, agent stop, clipboard image save) and their handlers and
 preload wrappers were deleted with the launcher, #233), git (stats poll piggybacks merge+branch refresh), scripts, linear, accounts, usage, deps).
 index.ts wires the table to its historical channels in one loop over
@@ -169,14 +169,14 @@ i.e. **sized from its items' content**. A grid item without `min-height: 0` has
 an automatic minimum size of its content's height, so a pane taller than the
 window grew the ROW past 100vh — `.app` itself kept `height: 100vh` and merely
 overflowed, invisibly, because `#root` is `overflow: hidden`. `.pane-row`/`.pane`
-then faithfully divided up an already-oversized box and `.diff-scroll` ended with
+then faithfully divided up an already-oversized box and the (since removed) Diff pane's scroller ended with
 `clientHeight === scrollHeight`. Measured in the real app: `.main` 3789px in a
 971px viewport, diff unscrollable; with the fix, 971px and it scrolls.
 
 This hid for a long time because **the workspace panes (`.av-view`, and the then-mounted
 `.terminal-pane`, deleted in #231) are
-`position: absolute; inset: 0`** and contribute ZERO intrinsic height — DiffPane
-(`.pane.diff-pane`, in normal flow) was the first pane whose content is
+`position: absolute; inset: 0`** and contribute ZERO intrinsic height — the Diff pane
+(in normal flow, since removed) was the first pane whose content is
 arbitrarily tall. Note `overflow: hidden` on `.pane` does NOT fix this: overflow
 does not change a box's intrinsic contribution to grid track sizing.
 
@@ -186,33 +186,29 @@ GLOBAL shortcut: **Ctrl/Cmd+J toggles the Jump Palette**
 on empty query via `openHistory`, ranking in the pure `shared/jump-rank.ts`).
 The capture-phase window listener deliberately ignores plain Ctrl+J while focus
 is inside an xterm (the terminal owns `^J` = LF); Ctrl+Shift+J works from
-anywhere, terminals included. Persists sidebar/nvim
+anywhere, terminals included. Persists sidebar/browser
 widths to localStorage; resizes via rAF. `startVisiblePoll` runs a fn on an
 interval but **stops when the document is hidden** (re-fires on visible) — this
-is what pauses git/gh/du/Linear polling when minimized. Toolbar is grouped by
-function: the base→feature branch chip (with `BranchPicker`) on the left, then
-a **views group** (`.toolbar-views`: **Agent · Run · Diff** tabs, Agent first — the
-first tab is the Agent view (`view === 'structured'`, identifier kept per ADR 0007) —
-+ the nvim pane-toggle), a hairline `.toolbar-sep`, and an **actions group**
-(`.toolbar-actions`: restart-agent, run play/stop, and the `PR #N` link as the
+is what pauses git/gh/du/Linear polling when minimized. The toolbar holds
+the base→feature branch chip (with `BranchPicker`) on the left and one **actions group**
+(`.toolbar-actions`: the browser-pane toggle, restart-agent, and the `PR #N` link as the
 rightmost button — rendered ONLY when the workspace has an open PR; there is no
-"Open PR" create button and no unpushed-commits primed state, #229).
-**Tab availability by kind** (`isScratch = isScratchLike(active)`, true for
-BOTH scratch and orchestrator): the **Agent** tab shows for EVERY kind —
-the SDK path is kind-agnostic (agent-sdk.ts appends the
-`ORCHESTRATOR_BRIEF` for orchestrators), so scratch and orchestrator sessions get
-the Agent view too. Only the **git-only** surfaces are gated off for
-scratch-like: the **Run** and **Diff** tabs, the run button, the PR link. The
-force-view effect (`App.tsx`) redirects `view === 'run'` / `'diff'` to the Agent view
-on a scratch-like session (not from `structured`, which is always valid) — it used to
-fall back to the terminal, which started an agent PTY next to the SDK session (#230).
-`store.view` is `'structured' | 'run' | 'diff'` and starts as `'structured'`; the
+"Open PR" create button and no unpushed-commits primed state, #229). There is no tab bar: the
+Agent view is the only view of a workspace, for every kind (Run, Diff and the nvim file pane were
+removed because nobody used them). The PR link and branch chip are gated off for scratch-like sessions. The
 removed "Default agent view" setting's `localStorage` key (`orchestra:defaultAgentView`)
 is never read. Each `StructuredView` for the **12 most-recently-used** workspaces is
-kept mounted (preserves the structured scroll offset across switches), capped by the
+kept mounted (preserves the scroll offset across switches), capped by the
 LRU `computeMountedIds` / `MAX_MOUNTED_PANES`; older panes unmount and cold-boot on
-reopen. StructuredView panes mount for every mounted workspace regardless of kind; Run
-and Diff mount only when selected.
+reopen. StructuredView panes mount for every mounted workspace regardless of kind.
+
+## SettingsMenu.tsx — the one gear of the sidebar header
+Every setting is one line of a menu opened by the ⚙ button (`[data-settings-open]`), grouped General / Agents / Connections / Fleet,
+each line (`[data-setting="<id>"]`) with its current value; a click opens that setting's own dialog (`SettingsDialog`, one map id → dialog).
+What is listed and in which group: `src/renderer/settings-menu.ts` (`SETTINGS_GROUPS`, test `settings-menu.test.ts`). Host values are read each time the menu
+opens (`HOST_VALUES`); a failed read leaves the value blank, never a guess. Arrow keys move, Escape / outside click close; the menu is a portal on `body`.
+A new setting = one entry in `SETTINGS_GROUPS` + one in `SettingsDialog` (the type refuses a missing one). Rigs open a dialog through
+`openSettingsMenu(cdp, id)` (`scripts/lib/settings-menu.mjs`). It replaced 14 icon buttons (prototype branch `prototype/reglages`, variant B).
 
 ## Sidebar.tsx (~2700 lines — the big one)
 Workspace list with orchestrator nesting, drag-reorder, archive, delete.
@@ -253,7 +249,7 @@ Workspace list with orchestrator nesting, drag-reorder, archive, delete.
   question > error > running (`rollupStatus`); the tooltip says where it comes from ("— 2 spawned agents running").
   Its own unseen-done bell wins. Children (depth > 0) render `size="sm"`, never the unseen-done bell (root-only, see
   `notify-scope.ts` in activity-pty-terminal.md), and grey when they never ran a turn (`neverRan`).
-- **Header**: title + three quiet icon buttons (help / sound / accounts) and a
+- **Header**: title + two quiet icon buttons (help / ⚙ settings, see § SettingsMenu) and a
   single accent-tinted **“+ New” menu** (`.new-menu`) holding the three session
   kinds (repo workspace / scratch / orchestrator) — replaces the old trio of
   labeled header buttons; closes on outside click or Escape. Section headers
@@ -444,14 +440,14 @@ Workspace list with orchestrator nesting, drag-reorder, archive, delete.
 
 ## Other components
 - **Vague endormie mark** (#429, spec #426, prototype variant A on branch `prototype/vague-endormie`; detection + the human step's timing are `bus.md` § « Vague endormie ») — the app, never a conversation, tells the human that a vague is asleep: on the COORDINATOR's own row (so a vague folded in the sidebar still shows it) `VagueRowBadge` draws the « ☾ endormie » pill on the name line and `VagueRowNote` the sub-line « depuis HH:MM · N tâche(s) en attente » (local time) + a **Relancer** button (`window.orchestra.relanceVague(runId)`; drawn only when `mark.canRelance` — never for a coordinator without a parent, whose conversation is the human's; its click is `stopPropagation`ed so it does not select the row; the host's answer shows inline: Relancé / Démarrage en cours… / Mémoire basse / Échec). The vague's other rows get `vague-dim` (opacity .5, `vagueDimClass` in the SAME two `.ws-item` render paths as `pauseDimClass`); the coordinator row stays full strength. State = store slice `vagueMarks` (`{rev, marks[]}`: boot pull `vague:marks`, push `vague:update`, replaced wholesale, later `rev` wins) — so the mark survives an app restart and a renderer reload; it disappears as soon as a member's turn starts (a click on the sleeping workspace does not end it). Components `VagueMark.tsx`, styles `vague-endormie.css` (own sheet, imported by `main.tsx`). **Settings:** the `☾` header button opens `VagueEndormieSettings.tsx` — « Déclarée endormie après » (default 10 min) and « Vous prévenir après » (15 min), whole minutes 1…1440, committed on blur / Enter, refused inline otherwise, applied at once (read per sweep pass, no restart); IPC `settings:vagueDelays` / `settings:setVagueDelays`. Rig: `pnpm run test:vague-human` (`scripts/e2e-vague-human.{sh,mjs}`: real Settings dialog, real sweep, restart, resume through the spool, a must-FAIL copy; DOM + yellow-pixel probe + screenshots).
-- **BlocHtmlSettings.tsx** (#418) — the Bloc HTML switch (ADR 0011): one `role="switch"` row in a modal behind the `</>` icon of the sidebar header
-  (`[data-bloc-html-open]`; the switch is `[data-bloc-html-switch]`, `data-live-state=ON|OFF`). Persisted by `setBlocHtmlEnabled` → `settings:setBlocHtmlEnabled`
+- **BlocHtmlSettings.tsx** (#418) — the Bloc HTML switch (ADR 0011): one `role="switch"` row in a modal opened from ⚙ Settings, group Agents
+  (`[data-setting="bloc-html"]`; the switch is `[data-bloc-html-switch]`, `data-live-state=ON|OFF`). Persisted by `setBlocHtmlEnabled` → `settings:setBlocHtmlEnabled`
   → `src/main/bloc-html-setting.ts` → `store.blocHtmlEnabled` (absent ⇒ ON, only a literal `false` is OFF: `shared/bloc-html-setting.ts`). The renderer keeps the
   host's echo in `store.blocHtmlEnabled` (false until the boot read `blocHtmlEnabled` answers, and when it fails — no model HTML renders on a guess), so every bloc on
   screen flips to a code block at once, no restart. Main/server seam FI-2: `isBlocHtmlEnabled()` (`src/main/bloc-html-setting.ts`; a throwing read answers OFF).
   The instruction half is in `hooks-cli-socket.md` (`bloc-html-instruction.sh`). Built-app drive: `pnpm run test:bloc-html-setting` (`scripts/e2e-bloc-html-setting.{sh,mjs}`): dialog default/persist/restart, a replayed reply flipped ON→OFF→ON in one page (frame ↔ code block, same pid), and the must-FAIL copy whose hook ignores the setting.
 - **BrowserSettings.tsx** (#400) — Settings > Browser: the profils navigateur (create / rename / delete + the ALWAYS-on "stored unencrypted on disk" warning —
-  a constant (`PROFILE_AT_REST_WARNING`), no keyring state involved), a modal behind the globe icon of the sidebar header (`[data-bp-open]`). Open state = `store.browserSettingsOpen` /
+  a constant (`PROFILE_AT_REST_WARNING`), no keyring state involved), a modal opened from ⚙ Settings, group Connections (`[data-setting="browser"]`). Open state = `store.browserSettingsOpen` /
   `setBrowserSettingsOpen` (not Sidebar-local: the browser panel's "Manage profiles…" opens it too). Mounted by `Sidebar.tsx`. See
   `browser-panel.md` § Profils navigateur.
 - **SecretsNotice.tsx** (#389) — `useSecretsState()` (one `getSecretsState()` per mount; `null` until it
@@ -459,32 +455,7 @@ Workspace list with orchestrator nesting, drag-reorder, archive, delete.
   row rendered ONLY when the platform cannot encrypt (text from `shared/secrets-state.ts`
   `secretsNotice`). Mounted in `LinearSettings` (which no longer claims "stored encrypted" unless the state
   says so) and `AccountsSettings`.
-- **DiffPane.tsx — the Diff review pane.** Replaces the removed Monaco-based
-  `DiffView.tsx` (Monaco was the heaviest thing the agent view mounted and drove
-  the GPU-crash black screen). **Do not reintroduce Monaco here**: this renders
-  plain DOM from raw patch text parsed by `src/shared/diff-hunks.ts`.
-  - Tab lives in App.tsx's `toolbar-views`, gated `!isScratch` exactly like Run
-    (scratch/orchestrator are repo-less); the same effect drops `view` back to
-    `terminal` when switching to such a session. Mounted only while selected —
-    unlike the terminals, it holds no scrollback and refetches on activation.
-  - Two scopes toggled in the pane header: **Uncommitted** (`getRawDiff`) and
-    **vs base** (`getBranchDiff`, three-dot). Fetches on activation/scope change
-    only — never polled, since a diff reflowing under the reader mid-review is
-    worse than a stale one; Refresh is the explicit resync.
-  - **Selective staging** (uncommitted scope only): per-hunk + tri-state
-    per-file checkboxes → `buildPatch` → `applyReviewPatch`. Hunk ids derive
-    from header offsets, so a refetch prunes any selection that no longer
-    resolves rather than carrying stale ids into a patch build.
-  - **Line annotations**: gutter click opens a markdown box (Cmd/Ctrl+Enter
-    saves, Esc cancels); one "Send to agent" composes them via
-    `composeRevisionPrompt` into a single file:line-anchored revision prompt.
-    State is component-local, so it resets on tab-away (V1 scope).
-  - Virtualizes above 600 rows at a fixed 18px row height — `ROW_H` **must**
-    match `.diff-line`'s CSS height. Word wrap makes rows variable-height, which
-    fixed-height windowing cannot position, so wrap disables virtualization.
-  - Change size also still shows as `+N −M` sidebar badges (separate
-    `getDiffStats` poll). The older `getDiff` (content pairs, `git:diff`)
-    remains an `ExtraApiMethods` entry with no renderer caller.
+- **No diff pane**: removed (never used), as Monaco's `DiffView.tsx` before it. Change size still shows from the `getDiffStats` poll.
 - **BranchPicker.tsx** — toolbar branch-switch dropdown, fetches `listBranches`,
   current branch first. Its searchable list is the exported
   `BranchPopoverPanel`, reused by every branch-choosing surface.
@@ -494,8 +465,6 @@ Workspace list with orchestrator nesting, drag-reorder, archive, delete.
   workspace from a chosen base branch (`createWorkspace({repoPath, baseBranch})`;
   plain click keeps the repo's default). Branches come from
   `repos:listBranches` (by repo path, unlike `git:listBranches` by ws id).
-- **NvimView.tsx** — same xterm pattern for a `<wsId>:nvim` PTY (`nvim .`),
-  resizable pane.
 - **Dialog.tsx** — Zustand-backed modal: `dialog.alert/confirm/error/success`
   (Promise<boolean>) plus `dialog.prompt` (single-line text input →
   Promise<string|null>; used for the sandbox endpoint), tone
@@ -601,7 +570,7 @@ The APP process counts; the daemon counts nothing it forwards (one act = one cou
 
 - `src/shared/window-usage.ts` — the rules: `instrumentIpc` wraps `ipcMain.handle`, so every later registration (table, registrars, daemon forwarders) is counted when the catalogue says `act`; outcome from the result (`outcomeOfResult`) or the throw (`outcomeOfThrow`: the daemon's `failed` on a forwarded error, else `thrownIsRefusal`); `WINDOW_GESTURES` / `WINDOW_ABANDONS` = the only names a window report may carry.
 - `src/main/window-usage-host.ts` binds catalogue + store; installed first thing in `registerFrontend()` (`src/main/index.ts`).
-- Gestures with no counted call: `reportGesture` (`src/renderer/usage-gestures.ts`, batched 2 s) from `store.ts` (pages, diff), `App.tsx` (jump palette, browser, file pane), `BrowserPanel.tsx` (design mode). A gesture whose call is `act` is ignored.
+- Gestures with no counted call: `reportGesture` (`src/renderer/usage-gestures.ts`, batched 2 s) from `store.ts` (pages), `App.tsx` (jump palette, browser), `BrowserPanel.tsx` (design mode). A gesture whose call is `act` is ignored.
 - One click, several calls (Merge all, plan approval, account Save / Login, repo Save with unchanged fields, a CLI-asked login terminal): `followUp(member)` before the extra call — its success is not an emploi.
 - Abandons: dictation = stopped with no text reaching the composer (`voice.ts` `VoiceSession.take`); Rewind = popover closed without confirm (`RewindControl.tsx`); queued prompt = a removal call that removed something, plus `droppedPrompts` returned by Interrupt / Clear (the human's queued prompts only).
 - **Trap:** a member the window also calls by itself must be `background` in the catalogue, or an idle window counts emplois.

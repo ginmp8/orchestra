@@ -1,7 +1,7 @@
 /** Guard: the flex/grid height chain from `.app` down to `.pane` must stay
  *  height-constrained, or scrollable panes silently stop scrolling.
  *
- *  THE BUG THIS EXISTS FOR (shipped, user-visible): the Diff pane could not be
+ *  THE BUG THIS EXISTS FOR (shipped, user-visible): the Diff pane (since removed) could not be
  *  scrolled at all. Nothing threw, no console error, the diff rendered — it just
  *  had no scrollbar and everything past the first screenful was clipped away.
  *
@@ -19,7 +19,7 @@
  *
  *  It stayed hidden for so long because the terminal and structured-agent panes
  *  are `position: absolute; inset: 0` and contribute ZERO intrinsic height. The
- *  Diff pane is the first pane rendered in normal flow with arbitrarily tall
+ *  Diff pane was the first pane rendered in normal flow with arbitrarily tall
  *  content, so it was the first to inflate the row.
  *
  *  Measured in Chrome (same engine as Electron) with the real rule set, 2000
@@ -60,13 +60,12 @@ function ruleBody(css: string, selector: string): string {
 }
 
 /** Declaration-boundary anchored, so `min-height` cannot be matched by a probe
- *  for `height` (the substring is right there — the same trap that
- *  diff-row-height.test.ts documents for `line-height`). */
+ *  for `height` (the substring is right there). */
 function hasDecl(body: string, prop: string, value: string): boolean {
   return new RegExp(String.raw`(?:^|[;{])\s*${prop}:\s*${value}\s*(?:;|$)`, 'm').test(body);
 }
 
-test('.main declares min-height: 0 — without it the Diff pane cannot scroll', () => {
+test('.main declares min-height: 0 — without it a tall pane cannot scroll', () => {
   const body = ruleBody(readFileSync(CSS, 'utf8'), '.main');
   assert.ok(
     hasDecl(body, 'min-height', '0'),
@@ -74,7 +73,7 @@ test('.main declares min-height: 0 — without it the Diff pane cannot scroll', 
       `It is a grid item of \`.app\`; without this its automatic minimum size is ` +
       `its CONTENT's height, so a tall in-flow pane inflates the grid row past ` +
       `100vh and every scroll container inside it gets clientHeight === ` +
-      `scrollHeight. Symptom: the Diff pane renders but will not scroll.\n` +
+      `scrollHeight. Symptom: a tall pane renders but will not scroll.\n` +
       `\`.sidebar\` (the sibling grid item) carries the same declaration for the ` +
       `same reason — it is not redundant on either.`,
   );

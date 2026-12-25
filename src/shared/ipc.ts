@@ -409,7 +409,7 @@ export interface OrchestraAPI {
     id: string,
   ) => Promise<{ released: number; remaining: number; error?: string }>;
 
-  // Terminal (pty) — the Run script, nvim and account-login terminals (no agent PTY since #233)
+  // Terminal (pty) — the account-login terminal (no agent PTY since #233)
   ptyWrite: (id: string, data: string) => Promise<void>;
   ptyResize: (id: string, cols: number, rows: number) => Promise<void>;
   /** Restart the agent session while keeping the conversation (the toolbar Restart): resumes the SDK
@@ -666,10 +666,8 @@ export interface OrchestraAPI {
    *  deliberately holds no CDP event subscription (one debugger, one attach). */
   browserDesignPoll: (wsId: string) => Promise<DesignPick | { cancelled: true } | null>;
 
-  nvimStart: (id: string, cols: number, rows: number) => Promise<void>;
   onPtyData: (cb: (id: string, data: string) => void) => () => void;
   onPtyExit: (cb: (id: string, code: number) => void) => () => void;
-  onPtyRestart: (cb: (id: string) => void) => () => void;
 
   // Sandbox cross-machine ownership (one driver, other machines read-only).
   /** Latest ownership state for a sandbox-hosted workspace's endpoint, or null
@@ -699,29 +697,6 @@ export interface OrchestraAPI {
   /** Hand the branch's failing CI run to the workspace's agent to fix — live
    * SDK turn / live PTY / wake, whichever applies. */
   fixChecks: (id: string) => Promise<{ status: 'requested' }>;
-  /** Raw unified-diff text for the review pane.
-   *  - `uncommitted`: working tree + index vs HEAD, plus untracked files.
-   *  - `base`: the THREE-DOT committed diff `merge-base(base, branch)..branch`,
-   *    i.e. what this branch changed, excluding base progress since the cut.
-   *  Returns '' for a clean tree / unresolvable base — never throws for those. */
-  getReviewDiff: (id: string, scope: 'uncommitted' | 'base') => Promise<string>;
-  /** Raw `git diff --cached` text — what is currently STAGED. The uncommitted
-   *  scope's diff merges index and working tree, so this is the only signal
-   *  telling the pane which hunks Unstage can actually reverse. */
-  getStagedDiff: (id: string) => Promise<string>;
-  /** Stage or unstage an exact subset of hunks by applying a rebuilt patch to
-   *  the index (`git apply --cached [--reverse]`). `paths` whole-file stages or
-   *  unstages instead, for binaries and pure renames that carry no hunks.
-   *  Rejects with git's own message when the patch no longer matches — that is
-   *  the signal the diff went stale and the pane must refetch. */
-  applyReviewPatch: (
-    id: string,
-    input: { patch?: string; paths?: string[]; mode: 'stage' | 'unstage' },
-  ) => Promise<{ status: 'applied' }>;
-  /** Deliver a composed review (file:line-anchored comments) to the workspace's
-   *  agent as one revision turn — live SDK turn, live PTY type-in, or wake,
-   *  whichever applies. Same delivery seam as `fixChecks`. */
-  sendReviewToAgent: (id: string, prompt: string) => Promise<{ status: 'requested' }>;
   /** Pinned Linear tickets — the sidebar's Tickets section. */
   listTickets: () => Promise<PinnedTicket[]>;
   /** The two default models new workspaces are pinned to (GLOSSARY.md "Default model"). */
@@ -807,19 +782,13 @@ export interface OrchestraAPI {
   listBranches: (id: string) => Promise<string[]>;
   switchBranch: (id: string, branch: string) => Promise<Workspace>;
 
-  // Repo scripts (setup / run / archive)
+  // Repo scripts (setup / archive)
   getRepoScripts: (repoPath: string) => Promise<RepoScripts>;
   setRepoScripts: (repoPath: string, scripts: RepoScripts) => Promise<RepoEntry>;
   retrySetup: (id: string) => Promise<void>;
   /** Returns the captured stdout+stderr of the most recent setup-script run
    * for this workspace, or `''` if none has run. */
   readSetupLog: (id: string) => Promise<string>;
-  /** Spawn the run-script PTY (`<id>:run`). Idempotent: if already running,
-   * just nudges a resize. Throws when no run script is configured. */
-  runScriptStart: (id: string, cols: number, rows: number) => Promise<void>;
-  runScriptStop: (id: string) => Promise<void>;
-  runScriptScrollback: (id: string) => Promise<string>;
-  runScriptStatus: (id: string) => Promise<boolean>;
   /** #612 — what the pane of a no-agent workspace shows: its command, the tail of its log (Chromium noise counted, not shown) and, when it owns a fan-out run, the run's tickets read from its journal. Files only; null = not a no-agent workspace. */
   noAgentPane: (id: string, phaseOnly?: boolean) => Promise<NoAgentPaneData | null>; // #977: `phaseOnly` = the sidebar row's poll (the Boucle's phase, no log read)
 

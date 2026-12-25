@@ -230,7 +230,7 @@ Session env that makes it all work (set in `buildSdkEnv`, `agent-sdk.ts` — the
 agent launch path): `ORCHESTRA_WS_ID`, `ORCHESTRA_WS_ID_IDENTITY`, `ORCHESTRA_SOCK`, `ORCHESTRA_EVENTS_DIR`,
 `ORCHESTRA_WORKTREE`, `ORCHESTRA_BRANCH`, `ORCHESTRA_BRANCH_AUTO`, `ORCHESTRA_KIND`, `ORCHESTRA_RUN_ID`;
 PATH is prepended with `~/.orchestra/bin` so bare `orchestra` resolves. (`pty.ts` sets none of these any
-more: the Run / nvim / login terminals are not agents.)
+more: the login terminal is not an agent.)
 
 ## The `orchestra` CLI (src/cli/index.ts, ~349 lines)
 Standalone Node HTTP client (no npm deps) that POSTs to the socket. **Bus identity (#379/ADR 0008):**

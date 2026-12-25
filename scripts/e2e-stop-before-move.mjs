@@ -7,7 +7,7 @@
 //   adopt_live    ★ must-FAIL on master (its `stopPty(id)` stops a PTY that no longer exists): a live orchestrator adopts a repo →
 //                   ok, the session is NOT live afterwards, the copy of the agent's file in the new checkout equals the source's
 //                   FINAL content (no write after the snapshot), and the heartbeat stays frozen for 400 ms after the return
-//   adopt_idle    — control: no session → the same adopt works (the rig can adopt; the `:run`/`:nvim` PTY stops still happen)
+//   adopt_idle    — control: no session → the same adopt works (the rig can adopt)
 //   import_live   ★ must-FAIL on master: a live worktree agent is imported to a "sandbox" → when the POST /import lands the session
 //                   is dead, and the payload's copy of the agent's file equals the file's final content (nothing written after staging)
 //   import_idle   — control: no session → the import POST lands (the rig can import)

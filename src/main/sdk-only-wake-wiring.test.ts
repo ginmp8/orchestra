@@ -1,4 +1,4 @@
-// #232 (wave "Agent view only", #219) — source pins: wake, messages, the prompt queue, review/fix-checks, account
+// #232 (wave "Agent view only", #219) — source pins: wake, messages, the prompt queue, fix-checks, account
 // migration, peers, the branch switch, hibernation and the restart dispatcher reason about SDK sessions ONLY.
 // These files import Electron and cannot load under `node --test`, so each pin reads the shipped source.
 // The BEHAVIOUR is proven in the built app by scripts/e2e-agent-view-removal.mjs (no agent PTY can exist after #233);
@@ -31,25 +31,18 @@ function body(src: string, decl: string): string {
 const code = (src: string) => src.split('\n').filter((l) => !l.trim().startsWith('//') && !l.trim().startsWith('*')).join('\n');
 const LIVE_AGENT_PTY = /\bisRunning\(|\bwritePty\(|\bstopPty\(/;
 
-test('CONTROL: the sources are the real files and the Run/nvim/Veille PTY probes still exist (the absence pins below are not vacuous)', () => {
+test('CONTROL: the sources are the real files and the login terminal still exists (the absence pins below are not vacuous)', () => {
   assert.ok(ws.length > 100_000 && api.length > 30_000 && hib.length > 5_000 && pq.length > 5_000 && rw.length > 2_000);
-  assert.match(code(hib), /hasLiveRunPty: isRunning\(`\$\{ws\.id\}:run`\)( \|\| appTerminalLive\(`\$\{ws\.id\}:run`\))?,/, 'hibernation keeps the RUN-terminal signal');
-  assert.match(body(ws, 'export async function switchWorkspaceBranch('), /stopPty\(nvimId\);/, 'the branch switch still recycles the nvim PTY');
-  assert.match(api, /ptyWrite: async \(id, data\) => writePty\(id, data\),/, 'control: the shared Run/nvim/login writer stays');
+  assert.match(api, /ptyWrite: async \(id, data\) => writePty\(id, data\),/, 'control: the writer of the login terminal stays');
   assert.doesNotMatch(code(api), /ptyStart|stopAgent|ptyRepaint|saveClipboardImage/, '#233: the agent-PTY launcher handlers are gone');
-  // #233: the PTY manager serves Run / nvim / login only; the SDK session owns the spool and the exit floor (control: reconcileExited is still called, unconditionally)
+  // #233: the PTY manager serves the account login only; the SDK session owns the spool and the exit floor (control: reconcileExited is still called, unconditionally)
   const pty = code(read('pty.ts')), sdk = code(read('agent-sdk.ts'));
   assert.doesNotMatch(pty, /workspaceId|getPtyPid|getPtySize|lastSizes|stripEnv|reconcileExited/, 'pty.ts carries no per-workspace agent env, size/pid getters or status reconciliation');
-  assert.match(pty, /export function repaintPty\(/, 'control: the nvim/login remount repaint stays');
+  assert.match(pty, /export function repaintPty\(/, 'control: the login remount repaint stays');
   assert.doesNotMatch(sdk, /from '\.\/pty'|isPtyRunning|driveStatus/, 'agent-sdk.ts reads no PTY and has no PTY-coexist status drive');
   assert.match(sdk, /sessions\.delete\(session\.wsId\);[\s\S]{0,900}\n\s+reconcileExited\(session\.wsId\);/, 'control: the exit floor still reconciles a dead session\'s dot, unconditionally');
   assert.doesNotMatch(ws, /startAgentPty|startPty\(|HOOK_SESSION_START_READY_CMD|submitTaskWhenReady|heavyResume/, 'workspaces.ts has no launcher, ready-file hook, task typing or heavy-resume gate');
   assert.match(ws, /removeHookCommand\(sessionStartList, isRetiredReadyCmd\)/, 'control: an installed worktree\'s retired readiness hook is evicted');
-  // #233 KEEP: the Run terminal keeps its WebGL renderer (the try/catch falls back to the DOM renderer, so no functional test could see it vanish)
-  const runTerm = fs.readFileSync(path.join(here, '..', 'renderer', 'components', 'RunTerminal.tsx'), 'utf8');
-  assert.match(runTerm, /import \{ WebglAddon \} from '@xterm\/addon-webgl';/, 'RunTerminal imports the WebGL addon');
-  assert.match(code(runTerm), /webgl = new WebglAddon\(\);/, 'RunTerminal instantiates the WebGL addon (a removal would silently fall back to the DOM renderer)');
-  assert.match(code(runTerm), /term\.loadAddon\(webgl\);/, 'RunTerminal LOADS the WebGL addon into the terminal (instantiating it alone renders nothing)');
   // refreeze: the live-child gate asks the SDK session only (the PTY probe parameter is gone), for the whole mission AND for the one-switch route
   assert.match(ws, /anyChildLive\(tree\.map\(\(w\) => w\.id\), sdkSessionLive\)/, 'refreeze --only asks sdkSessionLive');
   assert.match(ws, /anyChildLive\(children\.map\(\(w\) => w\.id\), sdkSessionLive\)/, 'refreeze (mission) asks sdkSessionLive');
@@ -80,8 +73,8 @@ test('prompt queue: the flush delivers through the wake path only; the insurance
   assert.doesNotMatch(code(pq), /from '\.\/pty'/, 'the module no longer imports the PTY layer at all');
 });
 
-test('fix checks / send review: a failed wake throws, with no PTY branch', () => {
-  for (const name of ['fixChecks', 'sendReviewToAgent']) {
+test('fix checks: a failed wake throws, with no PTY branch', () => {
+  for (const name of ['fixChecks']) {
     const at = api.indexOf(`  ${name}: async (`);
     const h = code(api.slice(at, api.indexOf('\n  },\n', at)));
     assert.match(h, /if \(!\(await wakeAgentWithPrompt\(id, prompt, \{ origin: 'human' \}\)\)\) throw new Error\(AGENT_WAKE_FAILED\);/, name);
@@ -128,11 +121,10 @@ test('peers: the `running` flag is DROPPED (derived from a PTY probe; nothing pr
   assert.doesNotMatch(cli.slice(cliInfoAt, cli.indexOf('\n}\n', cliInfoAt)), /\brunning\b/);
 });
 
-test('branch switch: only the nvim PTY is recycled; the agent session is stopped (lazy restart), no agent pty:restart', () => {
+test('branch switch: the agent session is stopped (lazy restart), no pty:restart', () => {
   const b = code(body(ws, 'export async function switchWorkspaceBranch('));
-  assert.doesNotMatch(b, /isRunning\(id\)|stopPty\(id\)|restartAgent|broadcast\('pty:restart', id\)/);
+  assert.doesNotMatch(b, /isRunning\(|stopPty\(|restartAgent|pty:restart/);
   assert.match(b, /await sdkStopIfLive\(id\);/, 'control: the SDK stop stays');
-  assert.match(b, /if \(restartNvim\) platform\.broadcast\('pty:restart', nvimId\);/, 'control: nvim still restarts');
 });
 
 test('promote / attach / detach: the reparent reconcile asks the SDK session only and has no live-PTY deferral', () => {
@@ -144,16 +136,15 @@ test('promote / attach / detach: the reparent reconcile asks the SDK session onl
   assert.match(r, /live: sdkLive \|\| detachedKeyed,/);
 });
 
-test('hibernation: the sweep asks the SDK session for the agent and the Run PTY for the guard — no agent PTY signal, no stopPty/getPtyPid', () => {
+test('hibernation: the sweep asks the SDK session only — no PTY signal, no stopPty/getPtyPid', () => {
   const h = code(hib);
   assert.doesNotMatch(h, /hasLivePty|livePtyNow|stopPty|getPtyPid/);
-  assert.match(h, /import \{ isRunning \} from '\.\/pty';/, 'only the run-script probe is imported');
+  assert.doesNotMatch(h, /from '\.\/pty'/, 'the sweep reads no terminal');
   assert.match(h, /const liveSdkNow = sdkSessionLive\(ws\.id\);\n\s*if \(!liveSdkNow\) continue;/);
   assert.match(h, /await sdkStopIfLive\(ws\.id, \{ hibernate: true \}\)/, 'control: the SDK stop stays');
   const shared = code(fs.readFileSync(path.join(here, '..', 'shared', 'hibernation.ts'), 'utf8'));
   assert.doesNotMatch(shared, /hasLivePty/);
   assert.match(shared, /if \(!hasLiveSdk\) return false;/);
-  assert.match(shared, /if \(hasLiveRunPty\) return false;/, 'control: a live Run terminal still blocks the Veille');
 });
 
 test('wake roster / admission: a sleeping member = no live SDK session', () => {

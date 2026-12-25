@@ -1264,21 +1264,6 @@ export const MUTANTS = [
   ]
  },
  {
-  "id": "288-run-pty-guard-removed",
-  "from": "review G10 c/6049635249 R3",
-  "ticket": "#288",
-  "clause": "a member with a live run-script PTY is spared",
-  "arm": "n2_fast_veille",
-  "check": "a_member_with_a_live_run_script_pty_is_spared",
-  "edits": [
-   {
-    "file": "src/shared/hibernation.ts",
-    "find": "  if (hasLiveRunPty) return false;",
-    "to": ""
-   }
-  ]
- },
- {
   "id": "288-no-live-session-guard-removed",
   "from": "review G10 c/6049635249 R14",
   "ticket": "#288",

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createClientTerminals, type TerminalDeps } from './hostd-terminals.ts';
 
-// #457 review round 1 — (2) an attached app's store never writes; (3) Run script / nvim / account login run IN THE APP against the daemon's records.
+// #457 review round 1 — (2) an attached app's store never writes; (3) the account login runs IN THE APP against the daemon's records.
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const E2E_HOME = path.join(os.homedir(), '.cache', `e2e-client-store-readonly-unit-${process.pid}`);
 test.after(() => fs.rmSync(E2E_HOME, { recursive: true, force: true }));
@@ -46,8 +46,6 @@ function deps(over: Partial<TerminalDeps> = {}) {
   const d: TerminalDeps = {
     call: async (m, a) => {
       calls.push([m, a]);
-      if (m === 'listWorkspaces') return [{ id: 'w1', repoPath: '/repo', worktreePath: '/wt/w1', branch: 'b', port: 4100 }, { id: 'na', noAgent: true, repoPath: '/repo', worktreePath: '/wt/na', branch: 'n' }];
-      if (m === 'getRepoScripts') return { run: 'pnpm dev' };
       if (m === 'listAccounts') return [{ id: 'a1', label: 'Perso', configDir: '/cfg/a1' }];
       return undefined;
     },
@@ -56,8 +54,6 @@ function deps(over: Partial<TerminalDeps> = {}) {
     stopPty: (id) => void (running.delete(id), log.push(`stop ${id}`)),
     repaintPty: (id) => void log.push(`repaint ${id}`),
     resizePty: (id, c, r) => void log.push(`resize ${id} ${c}x${r}`),
-    readScrollback: (id) => `scroll:${id}`,
-    buildScriptEnv: (ws) => ({ ORCHESTRA_WORKSPACE_PATH: ws.worktreePath, ORCHESTRA_PORT: String(ws.port) }),
     loginShellArgv: (s) => ({ command: 'sh', args: ['-ilc', s] }),
     accountConfigDir: (a) => a.configDir as string,
     armLoginWatch: (_a, cb) => void (log.push('arm'), (d as { fire?: () => void }).fire = cb),
@@ -75,47 +71,6 @@ function deps(over: Partial<TerminalDeps> = {}) {
   };
   return { d, started, calls, log, running };
 }
-
-test('pty-stubs — Run script runs in the app: cwd = the daemon\'s worktree, the repo\'s run script, the workspace env', async () => {
-  const { d, started, calls } = deps();
-  const t = createClientTerminals(d);
-  await t.runScriptStart('w1', 100, 30);
-  assert.equal(started.length, 1, 'a PTY is started (no stub rejection)');
-  assert.equal(started[0].id, 'w1:run');
-  assert.equal(started[0].cwd, '/wt/w1');
-  assert.deepEqual(started[0].args, ['-ilc', 'pnpm dev']);
-  assert.deepEqual(started[0].extraEnv, { ORCHESTRA_WORKSPACE_PATH: '/wt/w1', ORCHESTRA_PORT: '4100' });
-  assert.deepEqual(calls.map((c) => c[0]), ['listWorkspaces', 'getRepoScripts'], 'records come from the daemon');
-  assert.equal(await t.runScriptStatus('w1'), true);
-  assert.equal(await t.runScriptScrollback('w1'), 'scroll:w1:run');
-  await t.runScriptStop('w1');
-  assert.equal(await t.runScriptStatus('w1'), false);
-});
-
-test('pty-stubs — a second Run click on a running script nudges a resize and starts nothing; unknown workspace / no script / no-agent refuse', async () => {
-  const a = deps();
-  const t = createClientTerminals(a.d);
-  await t.runScriptStart('w1', 100, 30);
-  await t.runScriptStart('w1', 100, 30);
-  assert.equal(a.started.length, 1);
-  assert.ok(a.log.some((l) => l.startsWith('resize w1:run')));
-  await assert.rejects(t.runScriptStart('zz', 80, 24), /workspace not found/);
-  await assert.rejects(t.runScriptStart('na', 80, 24), /no-agent workspace runs its command on the daemon/);
-  const b = deps({ call: async (m) => (m === 'listWorkspaces' ? [{ id: 'w1', repoPath: '/r', worktreePath: '/wt' }] : {}) });
-  await assert.rejects(createClientTerminals(b.d).runScriptStart('w1', 80, 24), /no run script configured/);
-});
-
-test('pty-stubs — nvim runs in the app on the daemon\'s worktree', async () => {
-  const { d, started, log } = deps();
-  const t = createClientTerminals(d);
-  await t.nvimStart('w1', 90, 20);
-  assert.equal(started[0].id, 'w1:nvim');
-  assert.equal(started[0].cwd, '/wt/w1');
-  assert.equal(started[0].command, 'nvim');
-  await t.nvimStart('w1', 90, 20);
-  assert.equal(started.length, 1);
-  assert.ok(log.includes('repaint w1:nvim'));
-});
 
 test('pty-stubs — account login runs in the app: the account\'s config dir, the shim, the daemon\'s hook socket; the login watch refreshes the daemon', async () => {
   const { d, started, calls, log } = deps();

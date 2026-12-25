@@ -1372,7 +1372,7 @@ function Composer({
   //
   // The browser pane's element picker queues picks in the STORE (not straight
   // into this component), which is what makes a pick survive a composer that
-  // isn't mounted: the user can pick while on the Run or Diff tab or on another
+  // isn't mounted: the user can pick while on another
   // workspace, and the pick waits until this composer mounts and drains it.
   //
   // Draining is one atomic store action (`takeDesignPicks` reads + clears in a

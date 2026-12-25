@@ -20,7 +20,7 @@
 //   toggle_off       ★ the global toggle OFF (guard state `held`, nothing HELD) → no fast Veille
 //   guard_turn       ★ a turn in flight (status running) spares the member while held
 //   guard_pending_prompt ★ an undelivered prompt spares it         guard_loop ★ a /loop spares it           guard_bg_task ★ a live background task spares it
-//   guard_active_pane ★ the active pane spares it                  guard_run_pty ★ a live `<ws>:run` PTY spares it   guard_waiting ★ status `waiting` spares it
+//   guard_active_pane ★ the active pane spares it   guard_waiting ★ status `waiting` spares it
 //   no_coordinator   ★ a session without a coordinator is not affected (while its fleet sibling goes)
 //   edge_sweep       ★ must-FAIL on master  the real sweeper started (periodic cadence set to 1 h): the guard sample that HOLDS Admission sweeps NOW, not at the next tick
 //   boot_held        ★ must-FAIL on master  the sweeper started while Admission is ALREADY held → one sweep at boot (subscribe first, then reconcile)
@@ -42,7 +42,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(process.env.RIG_REPO ?? path.join(HERE, '..'));
 const ARM = process.argv[2] ?? '';
-const ARMS = ['open_waits', 'held_veille', 'held_mixed', 'reopen_waits', 'toggle_off', 'guard_turn', 'guard_pending_prompt', 'guard_loop', 'guard_bg_task', 'guard_active_pane', 'guard_run_pty', 'guard_waiting', 'no_coordinator', 'edge_sweep', 'boot_held', 'reopen_mid_pass', 'late_idler', 'samples_quiet', 'overlap_probe', 'overlap_same_tick', 'toggle_off_census', 'reopen_census', 'overlap_post_verdict'];
+const ARMS = ['open_waits', 'held_veille', 'held_mixed', 'reopen_waits', 'toggle_off', 'guard_turn', 'guard_pending_prompt', 'guard_loop', 'guard_bg_task', 'guard_active_pane', 'guard_waiting', 'no_coordinator', 'edge_sweep', 'boot_held', 'reopen_mid_pass', 'late_idler', 'samples_quiet', 'overlap_probe', 'overlap_same_tick', 'toggle_off_census', 'reopen_census', 'overlap_post_verdict'];
 const GIB = 1024 ** 3;
 const MIN = 60_000;
 
@@ -113,7 +113,6 @@ const sdk = await import(`${REPO}/src/main/agent-sdk.ts`);
 const delivery = await import(`${REPO}/src/main/sdk-delivery.ts`);
 const hib = await import(`${REPO}/src/main/hibernation.ts`);
 const act = await import(`${REPO}/src/main/activity.ts`);
-const pty = await import(`${REPO}/src/main/pty.ts`);
 const hn = await import(`${REPO}/src/main/hibernation-activity.ts`);
 const guardMod = await import(`${REPO}/src/main/memory-guard.ts`);
 const guardShared = await import(`${REPO}/src/shared/memory-guard.ts`);
@@ -190,7 +189,7 @@ const logText = () => { try { return fs.readFileSync(logger.getLogFile(), 'utf8'
 const veilleLines = (id) => logText().split('\n').filter((l) => l.includes(`hibernating `) && l.includes(`(${id})`));
 // Would the member be eligible if it had been idle forever, with Admission OPEN? True ⇒ only recency (or the guard under test) stands between it and Veille.
 const eligibleIfOld = (id, over = {}) => shouldHibernate(wsOf(id), {
-  now: Date.now(), lastActivityAt: 0, isActive: false, hasLiveSdk: true, hasLiveRunPty: false,
+  now: Date.now(), lastActivityAt: 0, isActive: false, hasLiveSdk: true,
   hasLiveBackgroundTask: false, thresholdMs: resolveHibernateAfterMs(undefined), monotonicIdleMs: Number.MAX_SAFE_INTEGER, admissionHeld: false, liveReliquats: 0, reliquatDelayMs: 30 * MIN, ...over,
 });
 
@@ -215,7 +214,7 @@ async function mkMember(id, { parentId = 'ws-ops' } = {}) {
 const skew = (min) => { skewMs = min * MIN; };
 const state = (id) => ({ live: live(id), hibernatedAt: wsOf(id)?.hibernatedAt ?? null, sid: wsOf(id)?.sdkSessionId ?? null });
 const sweep = async () => (await hib.sweepHibernation()).slice().sort();
-cleanup = () => { try { hib.stopHibernationSweeper(); } catch { /* */ } try { pty.stopPty('ws-a:run'); } catch { /* */ } };
+cleanup = () => { try { hib.stopHibernationSweeper(); } catch { /* */ } };
 
 // A guard arm: A is guarded, B is the clean control; both are fleet members idle 1 min; Admission opens → held. Open sweep spares both (recency); held sweep takes B only.
 async function guardArm(prepare, { aParent = 'ws-ops', proof } = {}) {   // aParent: null = no coordinator (undefined would take the default)
@@ -344,11 +343,6 @@ if (ARM === 'guard_bg_task') {
 }
 if (ARM === 'guard_active_pane') {
   await guardArm(async () => { hib.setActiveWorkspace('ws-a'); }, { proof: async () => hib.getActiveWorkspaceId() === 'ws-a' });
-}
-if (ARM === 'guard_run_pty') {
-  await guardArm(async () => {
-    await pty.startPty({ id: 'ws-a:run', cwd: tmpHome, command: 'sleep', args: ['120'], cols: 80, rows: 24 });
-  }, { proof: async () => pty.isRunning('ws-a:run') });
 }
 if (ARM === 'no_coordinator') {
   await guardArm(async () => {}, { aParent: null });                  // A has NO coordinator (top-level), B does: only B goes

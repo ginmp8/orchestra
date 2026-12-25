@@ -10,6 +10,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn, execFileSync } from 'node:child_process';
 import { privateRuntimeDir } from './lib/rig-runtime.mjs';
+import { SETTINGS_GEAR, openSettingsMenu, settingItem } from './lib/settings-menu.mjs';
 
 const APP_DIR = fs.realpathSync(process.argv[2] ?? '');
 const RIG = { wayland: process.env.RIG_WAYLAND ?? '', swaysock: process.env.SWAYSOCK ?? '', base: process.env.ORCHESTRA_HOME ?? '', liveCfg: process.env.CLAUDE_CONFIG_DIR ?? '' };
@@ -357,6 +358,31 @@ async function main() {
     }
     clause('rows/in-viewport', s2.rows.filter((r) => !r.folded).every((r) => r.top >= 0) && s2.frame.right <= s2.innerWidth, '');
 
+    // S — the ⚙ menu: every setting listed with its value, inside the window; each line opens its own dialog (trusted clicks).
+    const at = (sel) => app.cdp.eval(`(() => { const b = document.querySelector(${JSON.stringify(sel)})?.getBoundingClientRect(); return b ? { x: b.x + b.width / 2, y: b.y + b.height / 2 } : null; })()`);
+    const menuState = () => app.cdp.eval(`(() => { const m = document.querySelector('.settings-menu'); if (!m) return null; const b = m.getBoundingClientRect();
+      return { fits: b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight, items: [...m.querySelectorAll('[data-setting]')].map((e) => ({ id: e.dataset.setting, value: e.querySelector('small').textContent })) }; })()`);
+    const pressEscape = async () => { for (const type of ['rawKeyDown', 'keyUp']) await app.cdp.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }); await sleep(200); };
+    const closedBefore = await menuState();
+    const gear = await at(SETTINGS_GEAR); await click(app, gear.x, gear.y);
+    const menu = await waitFor('every setting has its value', async () => { const m = await menuState(); return m?.items.length && m.items.every((i) => i.value) ? m : null; }, 10000).catch(menuState);
+    SHOTS.push(['settings-menu', await shot(app, 'settings-menu')]);
+    clause('settings/gear-opens-the-menu-inside-the-window', closedBefore === null && !!menu?.fits, `before=${JSON.stringify(closedBefore)} fits=${menu?.fits}`);
+    clause('settings/fourteen-lines-each-with-a-value', menu?.items.length === 14 && menu.items.every((i) => i.value), menu?.items.map((i) => `${i.id}=${i.value || '∅'}`).join(' · '));
+    await pressEscape();
+    clause('settings/escape-closes-the-menu', (await menuState()) === null);
+    const titles = {};
+    for (const { id } of menu?.items ?? []) {
+      const g = await at(SETTINGS_GEAR); await click(app, g.x, g.y);
+      const line = await at(settingItem(id)); if (line) await click(app, line.x, line.y);
+      titles[id] = await waitFor(`dialog of ${id}`, () => app.cdp.eval(`document.querySelector('.modal-backdrop h2, .modal-backdrop h3')?.textContent ?? null`), 4000).catch(() => null);
+      if ((await menuState()) !== null) titles[id] = null; // the menu must close behind the dialog
+      for (let i = 0; i < 3 && (await app.cdp.eval(`!!document.querySelector('.modal-backdrop')`)); i++) {
+        await pressEscape();
+        await app.cdp.eval(`[...document.querySelectorAll('.modal-backdrop .modal-actions button')].at(-1)?.click()`); await sleep(200);
+      }
+    }
+    clause('settings/each-line-opens-its-own-dialog', Object.keys(titles).length === 14 && Object.values(titles).every(Boolean) && new Set(Object.values(titles)).size === 14, JSON.stringify(titles));
     // D — the "Aa" window: trusted click, trusted ArrowLeft on the text-size slider, effect on rows, persistence.
     const dens = (k) => app.cdp.eval(`(() => { const rows = [...document.querySelectorAll('.ws-item:not(.ws-folded)')].filter((x) => x.querySelector('.ws-name'));
       const tall = rows.find((x) => x.querySelector('.ws-chevron')) ?? rows[0]; const leaf = rows.find((x) => !x.querySelector('.ws-chevron') && !x.querySelector('.ws-hidden-count')) ?? rows[0];
@@ -364,7 +390,8 @@ async function main() {
       const sl = document.querySelector('input[data-density="font"]'); return { font: getComputedStyle(n).fontSize, rowH: Math.round(r.height), tallH: Math.round(rt.height), slider: sl ? sl.value : null,
       dialog: (() => { const d = document.querySelector('.density-settings'); if (!d) return null; const b = d.getBoundingClientRect(); const sb = document.querySelector('aside.sidebar').getBoundingClientRect();
         return { inViewport: b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight, besideSidebar: b.left >= sb.right, backdropFilter: getComputedStyle(d.parentElement).backdropFilter }; })() }; })()`);
-    const btn = await app.cdp.eval(`(() => { const b = document.querySelector('[data-density-open]').getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
+    const densityItem = await openSettingsMenu(app.cdp, 'appearance');
+    const btn = await app.cdp.eval(`(() => { const b = document.querySelector('${densityItem}').getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
     const d0 = await dens();
     await click(app, btn.x, btn.y); await sleep(300);
     const d1 = await dens();

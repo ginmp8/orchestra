@@ -2,7 +2,7 @@
 //
 // Every mounted workspace keeps a StructuredView (the Agent view) alive so its
 // scroll position survives tab switches. The cap dates from when every pane was a
-// WebGL-backed xterm (only the Run terminal still holds a context): Chromium
+// WebGL-backed xterm (none holds a context now): Chromium
 // force-loses WebGL contexts past ~16 per page while the shared GPU process
 // buckles well before dozens are live — the observed failure was the entire
 // content area going black until the user restarted Orchestra.

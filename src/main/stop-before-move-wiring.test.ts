@@ -30,11 +30,8 @@ const before = (s: string, a: string, b: string, msg: string) => {
   assert.ok(i < j, msg);
 };
 
-test('CONTROL: the sources are the real files and the Run/nvim terminals are still stopped by every move', () => {
+test('CONTROL: the sources are the real files', () => {
   assert.ok(ws.length > 100_000 && imp.length > 10_000);
-  for (const [name, src] of [['adopt', body(ws, 'export async function dispatchAdoptRepoRequest(')], ['import', body(imp, 'export async function importWorkspaceToSandbox(')], ['eject', body(imp, 'export async function ejectWorkspaceFromSandbox(')]] as const) {
-    assert.match(src, /stopPty\(`\$\{id\}:run`\);\s*stopPty\(`\$\{id\}:nvim`\);/, `${name}: the Run/nvim PTYs are still stopped`);
-  }
 });
 
 test('stopAgentSessionForMove: snapshot the tree, stop the session, await the keeper and the jobs, then fail closed', () => {

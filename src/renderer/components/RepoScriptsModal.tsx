@@ -20,11 +20,6 @@ const SETUP_PLACEHOLDER = `# Runs once after the worktree is created.
 pnpm install
 ln -sf "$ORCHESTRA_ROOT_PATH/.env" .env`;
 
-const RUN_PLACEHOLDER = `# Long-running script bound to the workspace's "Run" tab.
-# Use $ORCHESTRA_PORT so multiple workspaces don't collide.
-
-pnpm dev --port "$ORCHESTRA_PORT"`;
-
 const ARCHIVE_PLACEHOLDER = `# Best-effort cleanup before the worktree is deleted.
 # Used to free per-workspace external resources (DB, caches, …).
 
@@ -32,7 +27,6 @@ const ARCHIVE_PLACEHOLDER = `# Best-effort cleanup before the worktree is delete
 
 export function RepoScriptsModal({ repoPath, repoName, canRemove, onRemove, onClose }: Props) {
   const [setup, setSetup] = useState('');
-  const [runScript, setRunScript] = useState('');
   const [archive, setArchive] = useState('');
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [accountId, setAccountId] = useState('');
@@ -59,9 +53,8 @@ export function RepoScriptsModal({ repoPath, repoName, canRemove, onRemove, onCl
       .then(([scripts, accs, branchList]: [RepoScripts, Account[], string[]]) => {
         if (cancelled) return;
         setSetup(scripts.setup ?? '');
-        setRunScript(scripts.run ?? '');
         setArchive(scripts.archive ?? '');
-        setInitialScripts(JSON.stringify([scripts.setup ?? '', scripts.run ?? '', scripts.archive ?? ''].map((t) => t.trim())));
+        setInitialScripts(JSON.stringify([scripts.setup ?? '', scripts.archive ?? ''].map((t) => t.trim())));
         setAccounts(accs);
         setBranches(branchList);
         // Current assignment from the already-loaded repo list (no extra IPC).
@@ -93,10 +86,9 @@ export function RepoScriptsModal({ repoPath, repoName, canRemove, onRemove, onCl
     setSaving(true);
     setError(null);
     try {
-      if (JSON.stringify([setup, runScript, archive].map((t) => t.trim())) === initialScripts) followUp('setRepoScripts');
+      if (JSON.stringify([setup, archive].map((t) => t.trim())) === initialScripts) followUp('setRepoScripts');
       await window.orchestra.setRepoScripts(repoPath, {
         setup: setup.trim() || undefined,
-        run: runScript.trim() || undefined,
         archive: archive.trim() || undefined,
       });
       if (accountId === (repos.find((r) => r.path === repoPath)?.accountId ?? '')) followUp('setRepoAccount');
@@ -104,8 +96,6 @@ export function RepoScriptsModal({ repoPath, repoName, canRemove, onRemove, onCl
       if (defaultBranch && defaultBranch !== initialDefaultBranch) {
         await window.orchestra.setRepoDefaultBranch(repoPath, defaultBranch);
       }
-      // Refresh local repo cache so the Run tab's `hasRunScript` derivation
-      // sees the change immediately, without waiting for a reload.
       await refreshRepos();
       onClose();
     } catch (e) {
@@ -163,13 +153,6 @@ export function RepoScriptsModal({ repoPath, repoName, canRemove, onRemove, onCl
               placeholder={SETUP_PLACEHOLDER}
             />
             <Field
-              label="Run"
-              hint="Spawned by the workspace's Run tab. Use $ORCHESTRA_PORT for the dev server port."
-              value={runScript}
-              onChange={setRunScript}
-              placeholder={RUN_PLACEHOLDER}
-            />
-            <Field
               label="Archive"
               hint="Best-effort cleanup before the worktree is deleted."
               value={archive}
@@ -208,7 +191,7 @@ export function RepoScriptsModal({ repoPath, repoName, canRemove, onRemove, onCl
                 <span className="field-hint">
                   Which Claude account this repo's agents log in as. Orchestra injects the account's
                   CLAUDE_CONFIG_DIR so the agent runs under that login, and the workspace badge shows
-                  its usage. Manage accounts from the Accounts button in the sidebar header.
+                  its usage. Manage accounts from ⚙ Settings › Claude accounts.
                 </span>
               </div>
               <select

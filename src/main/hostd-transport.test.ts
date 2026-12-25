@@ -460,7 +460,7 @@ test('#457 — installForwarders: host channels forward by member name, terminal
   const registered = new Map<string, (e: unknown, ...a: unknown[]) => unknown>();
   const removed: string[] = [];
   const calls: Array<[string, unknown[]]> = [];
-  const terminals = { runScriptStart: async (id: string) => `ran ${id}`, nvimStart: async () => 'nvim', accountLoginStart: async () => 'login' };
+  const terminals = { accountLoginStart: async (id: string) => `login ${id}` };
   const { forwarded, local } = installForwarders(
     { removeHandler: (c) => void removed.push(c), handle: (c, f) => void registered.set(c, f) },
     { call: async (m, a) => (calls.push([m, a]), 'ok') },
@@ -474,8 +474,8 @@ test('#457 — installForwarders: host channels forward by member name, terminal
   for (const fe of ['pty:write', 'pty:resize', 'browser:navigate', 'app:version', 'app:openExternal', 'logs:reveal']) {
     assert.ok(!registered.has(fe) && !removed.includes(fe), `${fe} is not forwarded`);
   }
-  assert.equal(await registered.get('scripts:runStart')!({}, 'w', 80, 24), 'ran w', 'the terminal runs in the app, it is not forwarded');
-  assert.ok(!calls.some((c) => c[0] === 'runScriptStart'));
+  assert.equal(await registered.get('accounts:loginStart')!({}, 'a', 80, 24), 'login a', 'the terminal runs in the app, it is not forwarded');
+  assert.ok(!calls.some((c) => c[0] === 'accountLoginStart'));
 });
 
 // ── #846 open point: the handshake hooks ─────────────────────────────────────────────────────────────────

@@ -1,10 +1,10 @@
 # Review & ship
 
-Orchestra is diff-first: the point of parallel agents is that *you* stay in the reviewer's seat.
+The point of parallel agents is that *you* stay in the reviewer's seat.
 
-## Diff review
+## Following a change
 
-The **Diff** tab shows a side-by-side Monaco diff of the workspace against its base, refreshing every few seconds while the agent works. You don't wait for "done" to start reviewing — watch the change take shape, and steer the agent from the Agent view when it drifts. Every sidebar row shows live +/− line counts so you can see at a glance which workspaces have real work in them.
+The Agent view shows the diff of every edit as the agent makes it. For the whole change, ask the agent to open the PR and read it on GitHub, or open the worktree in your own editor.
 
 ## Pull requests
 

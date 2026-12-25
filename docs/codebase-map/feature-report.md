@@ -4,7 +4,7 @@ Which features are used, by whom, which fail — counted on this computer only; 
 
 | Piece | Where |
 |---|---|
-| The 56 features (54 of the spec, « Insights » removed, + Écoute Slack, #1075, + T'attend, #1135) and their parts (`act` / `background` / plumbing), `partOf(surface, name)` | `src/shared/feature-catalogue.ts` |
+| The 55 features (53 of the spec, « Insights » and the review diff removed, + Écoute Slack, #1075, + T'attend, #1135) and their parts (`act` / `background` / plumbing), `partOf(surface, name)` | `src/shared/feature-catalogue.ts` |
 | Store rows → report (7 / 30 / 90 days, by source, durations, gaps) | `src/shared/feature-report.ts` |
 | Verdicts (#1049): `judgeFeature` (the rules) and `buildJudgedReport` (report rows → facts) | `src/shared/feature-verdicts.ts` |
 | The verdict flow (one test per criterion, days shifted by a clock preload) | `scripts/feature-verdicts-flow.mjs`, `src/cli/feature-verdicts-rig.test.ts` |
@@ -24,7 +24,7 @@ Which features are used, by whom, which fail — counted on this computer only; 
 - **Counting never breaks a feature**: `record*` never throws; a failed write adds its day to `<ORCHESTRA_HOME>/feature-gaps.log` (once a day). The store is `<ORCHESTRA_HOME>/feature-usage.sqlite` (not `bus.sqlite`), schema versioned by `user_version` (append to `MIGRATIONS`), rows older than 365 days dropped on open.
 - **A test run never counts in the real home**: `writeFeatureStore` drops a write to `~/.orchestra` when `NODE_TEST_CONTEXT` is set and `ORCHESTRA_HOME` is not (many CLI tests pass none).
 - `counted_since` is seeded the first time a store sees an `act` part (or a window gesture's part) on a `COUNTED_SURFACES` surface (or a real emploi); a feature nothing counts yet reads « not counted yet ». A ticket that starts counting a surface adds it there. Rebuilt rows (no outcome, no duration) never move it.
-- The window re-calls `getReviewDiff`, `getStagedDiff`, `nvimStart` and `browserDesignArm` by itself: they are `background`, and the window reports those gestures itself. `jumpPalette` names a gesture that calls no method (#1046).
+- The window re-calls `browserDesignArm` by itself: it is `background`, and the window reports that gesture itself. `jumpPalette` names a gesture that calls no method (#1046).
 
 ## CLI specifics
 

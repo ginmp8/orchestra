@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { contain, launch, sleep, waitFor, md5 } from './lib/bloc-rig.mjs';
 import { startFakeApi } from './session-budget/fake-anthropic-api.mjs';
+import { openSettingsMenu } from './lib/settings-menu.mjs';
 
 const argv = process.argv.slice(2);
 const appDir = fs.realpathSync(argv[0]);
@@ -104,7 +105,7 @@ const sidebar = async (px) => {
 try {
   clause('C3 absent-when-empty', (await section()) === null, 'no section before anything waits');
 
-  await click('[data-wait-judge-open]');
+  await click(await openSettingsMenu(cdp, 'waits'));
   const sw = () => cdp.eval(`document.querySelector('[data-wait-judge-switch]')?.getAttribute('aria-checked') ?? null`);
   const off = await waitFor(async () => (await cdp.eval(`!document.querySelector('[data-wait-judge-switch]')?.disabled`)) && sw(), 15000, 'the switch');
   await shot('settings-off');

@@ -34,7 +34,7 @@ const SECTIONS: HelpSection[] = [
       { name: 'Workspace', desc: 'Branch + isolated worktree + live agent, cut from the repo’s base branch. Archive removes worktree and branch in one step.' },
       { name: 'Scratch session', desc: 'A throwaway agent with no repo and no git — for quick questions and experiments. One click, zero setup.' },
       { name: 'Orchestrator', desc: 'A coordinator agent that delegates instead of coding: it spawns child agents and the sidebar nests them beneath it. A guard hook blocks it from editing children’s files.' },
-      { name: 'Setup scripts', desc: 'Per-repo setup / run / archive scripts (gear icon on the repo header) run automatically at workspace creation, in the Run tab, and at archive time.' },
+      { name: 'Setup scripts', desc: 'Per-repo setup / archive scripts (gear icon on the repo header) run automatically at workspace creation and at archive time.' },
     ],
   },
   {
@@ -50,7 +50,7 @@ const SECTIONS: HelpSection[] = [
   },
   {
     title: 'Review & ship',
-    intro: 'Track changes, review the diff and follow the PR — without leaving the dashboard.',
+    intro: 'Track changes and follow the PR — without leaving the dashboard.',
     items: [
       { name: 'Change counts', desc: '+/− line counts on every sidebar row show how much each workspace has changed vs. its base, refreshed live while the agent works.' },
       { name: 'PR tracking', desc: 'Ask the agent to open the PR. Once it links it, a PR #N button in the toolbar opens it and the sidebar tracks its state.' },
@@ -61,18 +61,16 @@ const SECTIONS: HelpSection[] = [
   {
     title: 'Agent view, terminals & status',
     items: [
-      { name: 'Agent view', desc: 'The Agent tab is the one way to see and drive an agent: streaming messages, collapsible tool cards, real diffs, permission prompts and a composer with image paste — rendered from the Claude Agent SDK. Every workspace opens on it.' },
-      { name: 'Run tab', desc: 'A terminal per workspace running the repo’s configured run script (dev server, tests) with Start/Stop.' },
-      { name: 'Nvim pane', desc: 'Split the main pane with a Neovim editor opened on the worktree.' },
+      { name: 'Agent view', desc: 'The Agent view is the one way to see and drive an agent: streaming messages, collapsible tool cards, real diffs, permission prompts and a composer with image paste — rendered from the Claude Agent SDK. Every workspace opens on it.' },
       { name: 'Status glyphs', desc: 'Per workspace, driven by Claude Code’s own lifecycle hooks — no polling, no terminal scraping. A spinner while it works, an amber “?” when the agent is blocked on your answer, an amber bell when it finished and you haven’t opened it yet, a green check once you have. Plus a live context-size badge per agent.' },
-      { name: 'Chime', desc: 'A notification sound when an agent finishes while the window is unfocused — pick from ~20 synthesized sounds (bell icon).' },
+      { name: 'Chime', desc: 'A notification sound when an agent finishes while the window is unfocused — pick from ~20 synthesized sounds (Settings > Notification sound).' },
     ],
   },
   {
     title: 'Accounts & usage',
     intro: 'Run different workspaces under different Claude logins, and see how much headroom each has.',
     items: [
-      { name: 'Multi-account', desc: 'Add extra Claude logins (users icon); pin any workspace to any account, or migrate one mid-conversation — the session resumes under the new login.' },
+      { name: 'Multi-account', desc: 'Add extra Claude logins (Settings > Claude accounts); pin any workspace to any account, or migrate one mid-conversation — the session resumes under the new login.' },
       { name: 'Usage bars', desc: '5-hour and weekly utilization per account at the bottom of the sidebar, hottest first.' },
       { name: 'Prompt queue', desc: 'Hit a usage limit and prompts park in a queue, then auto-submit when the window resets.' },
     ],
@@ -96,7 +94,7 @@ const SECTIONS: HelpSection[] = [
   {
     title: 'Orchestra can improve itself',
     intro:
-      'Orchestra is developed inside Orchestra — and your copy can do the same. Register Orchestra’s own repo as a spawn target and point agents at it: "add a keyboard shortcut for the diff tab", "make the chime configurable per repo", "fix that sidebar glitch".',
+      'Orchestra is developed inside Orchestra — and your copy can do the same. Register Orchestra’s own repo as a spawn target and point agents at it: "add a keyboard shortcut for the browser pane", "make the chime configurable per repo", "fix that sidebar glitch".',
     items: [
       { name: 'Self-aware agents', desc: 'An agent spawned on the Orchestra repo is told it is modifying the app that runs it — including that changes only take effect after a release, and where the generated hooks come from.' },
       { name: 'Ship from within', desc: 'The repo’s ship skill lets the agent release and install its own change: the app you’re using gets better because you asked it to.' },

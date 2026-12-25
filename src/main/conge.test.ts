@@ -374,7 +374,7 @@ test('the Congé waits for a descendant in a turn', { skip }, async () => {
   await r.archived('impl-child');
 });
 
-test('a queued prompt, a background task, a Run terminal and a keeper mid-turn each hold the Congé', { skip }, async () => {
+test('a queued prompt, a background task and a keeper mid-turn each hold the Congé', { skip }, async () => {
   const r = await rig();
   const id = r.made['impl-a']!.id;
   const sockPath = await r.call<string>('keeperSocket', { id });
@@ -384,7 +384,6 @@ test('a queued prompt, a background task, a Run terminal and a keeper mid-turn e
   const holds: Array<[on: () => Promise<unknown>, off: () => Promise<unknown>]> = [
     [() => r.call('patch', { id, patch: { sdkPendingPrompts: ['next'] } }), () => r.call('patch', { id, patch: { sdkPendingPrompts: [] } })],
     [() => r.call('background', { id, on: true }), () => r.call('background', { id, on: false })],
-    [() => r.call('terminals', { ids: [`${id}:run`] }), () => r.call('terminals', { ids: [] })],
     [() => new Promise<void>((ok) => keeper.listen(sockPath, ok)), () => new Promise((ok) => keeper.close(ok))],
   ];
   try {
@@ -405,7 +404,7 @@ test('a queued prompt, a background task, a Run terminal and a keeper mid-turn e
   await r.archived('impl-a');
 });
 
-test('a descendant’s background task, Run terminal and Reliquat hold the Congé too', { skip }, async () => {
+test('a descendant’s background task and Reliquat hold the Congé too', { skip }, async () => {
   const r = await rig([...TEAM, { name: 'impl-child', parent: 'impl-a', agent: true }]);
   const child = r.made['impl-child']!.id;
   await r.call('reliquatWait', { min: 60 });
@@ -413,12 +412,8 @@ test('a descendant’s background task, Run terminal and Reliquat hold the Cong�
   assert.equal((await r.released('impl-a')).outcome, 'pending');
   await settle();
   await r.live('impl-a');
-  await r.call('terminals', { ids: [`${child}:run`] });
-  await r.call('background', { id: child, on: false });
-  await settle();
-  await r.live('impl-a');
   await r.call('reliquats', { id: child });
-  await r.call('terminals', { ids: [] });
+  await r.call('background', { id: child, on: false });
   await settle();
   await r.live('impl-a');
   await r.call('reliquatWait', { min: 0.01 });

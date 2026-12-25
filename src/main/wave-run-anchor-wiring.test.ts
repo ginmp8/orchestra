@@ -256,8 +256,7 @@ test('#166/#232 — no agent-PTY restart route survives: the only coordinator-re
   assert.match(restartAgentBody, /dispatchRestartRequest\(\{ id, fresh: false, trigger: 'toolbar' \}\)/, 'the toolbar Restart goes through the SDK restart dispatcher');
 
   const switchBody = fnBody(workspacesSrc, 'export async function switchWorkspaceBranch(');
-  assert.doesNotMatch(switchBody, /markPtyRestartPending|broadcast\('pty:restart', id\)/, 'a branch switch no longer respawns an agent PTY');
-  assert.match(switchBody, /broadcast\('pty:restart', nvimId\)/, 'control: the nvim pane still restarts');
+  assert.doesNotMatch(switchBody, /markPtyRestartPending|pty:restart/, 'a branch switch respawns no PTY');
 
   assert.doesNotMatch(workspacesSrc, /markPtyRestartPending|consumePtyRestartPending/, 'the pending-replacement marker is gone');
   assert.doesNotMatch(apiHandlersSrc, /markPtyRestartPending|consumePtyRestartPending/, 'no handler consumes a marker');

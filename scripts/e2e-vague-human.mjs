@@ -12,6 +12,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Cdp, decodePng, crop, git, launchApp, listProcsByHome, liveBusOpenedBy, liveCanary, makeGuard, makeRecorder, md5, sleep, waitFor } from './pause-ui/lib.mjs';
+import { SETTINGS_GEAR, openSettingsMenu } from './lib/settings-menu.mjs';
 
 const argv = process.argv.slice(2);
 const flag = (n, d) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : d; };
@@ -163,8 +164,9 @@ async function launch1() {
     // ── Settings: the two delays, in the real dialog ──
     const d = await cdp.eval(`window.orchestra.vagueDelays()`);
     clause('L1', 'settings/defaults-are-10-and-15', d.asleepMin === 10 && d.humanMin === 15, `host answers ${JSON.stringify(d)} on a fresh store (store.json has no vagueDelays: ${readJson(world.storeFile).vagueDelays === undefined})`);
-    const btn = await cdp.eval(`(() => { const b = document.querySelector('[data-vague-open]'); if (!b) return null; const r = b.getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height }; })()`);
-    if (!btn) throw new Error('the Settings button [data-vague-open] is not in the sidebar header');
+    const vagueItem = await openSettingsMenu(cdp, 'vague');
+    const btn = await cdp.eval(`(() => { const b = document.querySelector('${vagueItem}'); if (!b) return null; const r = b.getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height }; })()`);
+    if (!btn) throw new Error('the settings menu has no Vague endormie line');
     await cdp.click(...centre(btn));
     const dlg = await waitFor(() => cdp.eval(`(() => { const m = document.querySelector('[data-vague-settings]'); if (!m) return null; const a = document.querySelector('[data-vague-asleep-min]'), h = document.querySelector('[data-vague-human-min]'); const r = m.getBoundingClientRect(); const ra = a.getBoundingClientRect(), rh = h.getBoundingClientRect(); return { a: a.value, h: h.value, inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, ra: { left: ra.left, top: ra.top, width: ra.width, height: ra.height }, rh: { left: rh.left, top: rh.top, width: rh.width, height: rh.height } }; })()`), 10000, 'the Settings dialog');
     clause('L1', 'settings/dialog-shows-the-two-delays-inside-the-window', dlg.a === '10' && dlg.h === '15' && dlg.inside, `inputs read ${dlg.a} / ${dlg.h} min, dialog inside the window: ${dlg.inside}`);
@@ -251,8 +253,9 @@ async function launch1() {
     const startedInFinal = (k) => stubFinal.split('\n').some((l) => l.split(' ')[1] === cwdOf(k));
     clause('L1', 'relancer/nudges-the-parented-coordinator-and-reports', !!resultText && ['sent', 'failed', 'held', 'pending', 'not-wakeable'].includes(resultText), `click on Relancer → the row reports « ${resultText} » (host outcome); app log: ${JSON.stringify((logSince(world, logOff).match(/vague-endormie: [^\n]*/g) ?? []).slice(0, 3))}; the click did not select another workspace (active row: ${selectedStill})`);
     const region = await cdp.eval(`(() => { const x = document.querySelector('[data-vague-note] [role=status]'); return x ? { same: x.__rigNode === 'same', text: x.textContent, live: x.getAttribute('aria-live') } : null; })()`);
-    const headerLabel = await cdp.eval(`document.querySelector('[data-vague-open]')?.getAttribute('aria-label') ?? null`);
-    clause('L1', 'a11y/relancer-named-live-region-updated-french-header', a11y0.rows[NAME.opsA].relancerName === 'Relancer ops-bloc-html' && a11y0.rows[NAME.opsA].resultRegion?.live === 'polite' && !!region && region.same && /Relancé|Échec|Mémoire|Démarrage/.test(region.text) && headerLabel === 'Réglages de la vague endormie', `button name « ${a11y0.rows[NAME.opsA].relancerName} »; the status region was mounted before the click (aria-live ${a11y0.rows[NAME.opsA].resultRegion?.live}) and the SAME node now reads « ${region?.text} » (updated, not remounted); header button « ${headerLabel} »`);
+    const headerLabel = await cdp.eval(`document.querySelector('${await openSettingsMenu(cdp, 'vague')} span')?.textContent ?? null`);
+    await cdp.eval(`document.querySelector('${SETTINGS_GEAR}').click(); 1`);
+    clause('L1', 'a11y/relancer-named-live-region-updated-french-header', a11y0.rows[NAME.opsA].relancerName === 'Relancer ops-bloc-html' && a11y0.rows[NAME.opsA].resultRegion?.live === 'polite' && !!region && region.same && /Relancé|Échec|Mémoire|Démarrage/.test(region.text) && headerLabel === 'Vague endormie', `button name « ${a11y0.rows[NAME.opsA].relancerName} »; the status region was mounted before the click (aria-live ${a11y0.rows[NAME.opsA].resultRegion?.live}) and the SAME node now reads « ${region?.text} » (updated, not remounted); header button « ${headerLabel} »`);
     clause('L1', 'relancer/nothing-reaches-the-parentless-coordinator-or-the-lead', noParent === 'no-parent' && unknown === 'not-asleep' && !startedInFinal('lead') && !startedInFinal('opsB') && !startedInFinal('iB'), `relanceVague(OPS-B) → ${noParent} (refused before any delivery) · relanceVague('nope') → ${unknown} · stub claude started in: ${[...new Set(stubFinal.split('\n').filter(Boolean).map((l) => path.basename(l.split(' ')[1] ?? '')))].join(', ') || 'nowhere'} — LEAD ${startedInFinal('lead')}, OPS-B ${startedInFinal('opsB')}, its member ${startedInFinal('iB')}`);
     const stillMarked = await probe(cdp);
     clause('L1', 'relancer/the-mark-stays-only-a-resume-ends-it', !!stillMarked.rows[NAME.opsA].pill && !!stillMarked.rows[NAME.opsB].pill, `after the Relancer both marks are still up (OPS-A ${stillMarked.rows[NAME.opsA].pill}, OPS-B ${stillMarked.rows[NAME.opsB].pill})`);
