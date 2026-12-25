@@ -1,0 +1,44 @@
+<!doctype html>
+<!-- #1164 out-of-sight drive fixture. The #block colour is a function of (page ?p, typed value, clicks), so a screenshot's pixel names the exact state it shows;
+     the magenta bar is a marker no Orchestra UI uses: one magenta pixel on the screen means the page is on screen. -->
+<meta charset="utf-8">
+<title>offscreen</title>
+<style>
+  body { margin: 0; font: 20px sans-serif; min-height: 3000px; background: #fff; }
+  #block { height: 200px; }
+  #mark { height: 40px; background: #ff00ff; }
+  input, button, a { font: 20px sans-serif; margin: 12px; }
+  #out { font-size: 48px; margin: 12px; }
+</style>
+<div id="block"></div>
+<div id="mark"></div>
+<input id="in" aria-label="Typed">
+<button id="count">Count</button>
+<a id="next" href="#">Next page</a>
+<div id="out"></div>
+<script>
+  const p = Number(new URLSearchParams(location.search).get('p') || '1');
+  let clicks = 0;
+  const $ = (id) => document.getElementById(id);
+  const colorOf = (s) => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.codePointAt(0), 16777619) >>> 0; return [64 + (h & 127), 64 + ((h >>> 8) & 127), 64 + ((h >>> 16) & 127)]; };
+  function paint() {
+    $('block').style.background = `rgb(${colorOf(`${p}|${$('in').value}|${clicks}`).join(',')})`;
+    $('out').textContent = `page ${p} · ${$('in').value} · clicks ${clicks}`;
+    document.title = `offscreen ${p}`;
+  }
+  $('in').addEventListener('input', paint);
+  $('count').addEventListener('click', () => { clicks++; paint(); });
+  { const q = new URLSearchParams(location.search); q.set('p', String(p + 1)); $('next').href = `offscreen.html?${q}`; }
+  let ticks = 0, frames = 0;
+  const pointer = []; // every mousedown the page got (a rig evidence line when a click is missing)
+  addEventListener('mousedown', (e) => pointer.push(`${e.clientX},${e.clientY}`));
+  setInterval(() => ticks++, 50);
+  (function raf() { frames++; requestAnimationFrame(raf); })();
+  window.__off = {
+    state: () => ({ p, value: $('in').value, clicks, y: window.scrollY, ticks, frames, pointer }),
+    set: (v) => { $('in').value = v; paint(); },
+    later: (v, ms) => setTimeout(() => window.__off.set(v), ms),
+    rect: (id) => { const r = $(id).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; },
+  };
+  paint();
+</script>

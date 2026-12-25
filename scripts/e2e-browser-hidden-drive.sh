@@ -2,7 +2,8 @@
 # #406 phase 2 — driving a hidden tab/workspace (policy A2, P1–P8) end to end against a BUILT Orchestra under its OWN headless sway
 # (scripts/e2e-contained-rig.sh: marker-verified compositor, `env -i` allowlist). Driver + arms + mutants: scripts/e2e-browser-hidden-drive.mjs.
 #
-# Usage: scripts/e2e-browser-agent-tabs.sh <app-dir> [--arm act,cpu,never,orphan] [--list] [--mutant <name>] [--out <dir>]
+# Usage: scripts/e2e-browser-hidden-drive.sh <app-dir> [--arm c2,c3,c4,c5,c6,c7,c8,act,cpu,orphan] [--list] [--mutant <name>] [--out <dir>]
+#        scripts/e2e-browser-hidden-drive.sh --list | --check-anchors <app-dir>
 #   <app-dir>  a BUILT checkout (package.json + dist/ + dist-electron/ incl. keeper.js and cli.js) that also holds
 #              build/agent-browser/agent-browser (pnpm run fetch:agent-browser). `pnpm run build:bundles` + `pnpm run build:bus-abi` first.
 #              MemAvailable >= 8 GB to start (the rig aborts < 6.5 GB), ONE Electron rig at a time.
@@ -12,9 +13,10 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 for a in "$@"; do
   [[ "$a" == "--list" ]] && exec node --experimental-strip-types "${HERE}/e2e-browser-hidden-drive.mjs" --list
 done
+[[ "${1:-}" == "--check-anchors" ]] && exec node --experimental-strip-types "${HERE}/e2e-browser-hidden-drive.mjs" "$@"
 
 APP_DIR="${1:-}"
-[[ -n "${APP_DIR}" && "${APP_DIR}" != --* ]] || { echo "usage: $0 <app-dir> [--arm act,cpu,never,orphan] [--list] [--mutant <name>] [--out <dir>]" >&2; exit 2; }
+[[ -n "${APP_DIR}" && "${APP_DIR}" != --* ]] || { echo "usage: $0 <app-dir> [--arm c2,…,c8,act,cpu,orphan] [--list] [--mutant <name>] [--out <dir>]" >&2; exit 2; }
 shift
 APP_DIR="$(cd "${APP_DIR}" 2>/dev/null && pwd)" || { echo "ABORT: app dir does not exist" >&2; exit 2; }
 for f in package.json dist/index.html dist-electron/main.js dist-electron/cli.js dist-electron/keeper.js build/agent-browser/agent-browser; do

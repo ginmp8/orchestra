@@ -131,13 +131,13 @@ export function makePanelPort(wsId: string): CdpPanelPort {
     // #406: nothing is refused here any more — a tab nobody looks at is driven in place (`beginAction`), and the cases that cannot be driven refuse THERE with a clear error.
     framesError: () => (bp.getPanel(wsId) ? null : 'the browser panel is gone'),
     beginAction: (tabId, kind) => bp.beginAgentAction(wsId, tabId, kind),
-    windowDark: () => bp.windowDarkReason(),
     captureView: async (tabId, params, info) => {
       const tab = bp.getTab(wsId, tabId);
-      if (!tab || tab.surface === 'visible') return null; // on screen: the normal Page.captureScreenshot chain
+      if (!tab) return null;
       const clip = params.clip as { x: number; y: number; width: number; height: number; scale?: number } | undefined;
       const vb = tab.view.getBounds();
       const refusal = hiddenCaptureRefusal(params as { captureBeyondViewport?: unknown; clip?: typeof clip }, info ?? {}, vb.width, vb.height); // full-page / emulated-metrics / scaled: capturePage() cannot honour them
+      if (refusal && tab.surface === 'visible') return null; // on screen: the Page.captureScreenshot chain can honour those
       if (refusal) throw new Error(refusal);
       return bp.captureTabFrame(wsId, tabId, { format: params.format === 'jpeg' ? 'jpeg' : 'png', ...(typeof params.quality === 'number' ? { quality: params.quality } : {}), ...(clip ? { clip } : {}) });
     },

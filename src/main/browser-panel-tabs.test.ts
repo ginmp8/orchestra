@@ -7,10 +7,6 @@
 //
 // Mutants that must redden this file: scripts/mutate-browser-panel-tabs.mjs.
 
-import net from 'node:net';
-import os from 'node:os';
-import nodePath from 'node:path';
-import nodeFs from 'node:fs';
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -44,8 +40,6 @@ class WebContents {
   once() {} setWindowOpenHandler() {}
   setBackgroundThrottling(v) { (this.throttle ??= []).push(v); }
   isLoading() { return !!this.loadingNow; }
-  beginFrameSubscription(_dirty, cb) { this.subs = (this.subs ?? 0) + 1; const f = { getSize: () => ({ width: 800, height: 600 }), crop() { return this; }, toPNG: () => Buffer.from('png'), toJPEG: () => Buffer.from('jpeg') }; setTimeout(() => cb(f), 1); setTimeout(() => cb(f), 3); }
-  endFrameSubscription() { this.subs = (this.subs ?? 1) - 1; }
   loadURL(u) { this.loaded.push(u); this.url = u; return Promise.resolve(); }
   reload() { this.reloaded = true; }
   capturePage() { return Promise.resolve({ isEmpty: () => false, getSize: () => ({ width: 800, height: 600 }), crop() { return this; }, toPNG: () => Buffer.from('png'), toJPEG: () => Buffer.from('x') }); }
@@ -119,20 +113,11 @@ const attached = { // the views COMPOSITED on screen: children that are not setV
   add: (v: unknown) => { adds.set(v, (adds.get(v) ?? 0) + 1); return children.add(v); },
   delete: (v: unknown) => children.delete(v),
 };
-const uiWaiting: Array<() => void> = [];
-const uiProbe = { // the app window's own capturePage() answers (a window on a DISPLAYED desktop) — false = it stays PENDING (an undisplayed sway workspace) until the window is displayed again
-  on: true,
-  calls: 0,
-  get paints() { return this.on; },
-  set paints(v: boolean) { this.on = v; if (v) while (uiWaiting.length) uiWaiting.shift()!(); },
-};
 bp.initBrowserPanels(() => ({
   contentView: {
     addChildView: (v: unknown) => attached.add(v),
     removeChildView: (v: unknown) => attached.delete(v),
   },
-  getTitle: () => 'Orchestra',
-  webContents: { isDestroyed: () => false, capturePage: () => { uiProbe.calls++; return uiProbe.paints ? Promise.resolve({}) : new Promise((r) => uiWaiting.push(() => r({}))); } },
 }) as never);
 
 let seq = 0;
@@ -161,15 +146,6 @@ function openShown(ws: string) {
 }
 
 const nap = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-/** Records the order of throttling flips and captures on a stub view (the pin: a capture taken while throttling is OFF leaves the page unthrottled, #406 P3). */
-function trace(wc: any): string[] {
-  const events: string[] = [];
-  wc.setBackgroundThrottling = (v: boolean) => events.push(`throttle:${v}`);
-  const real = wc.capturePage.bind(wc);
-  wc.capturePage = () => { events.push('capture'); return real(); };
-  return events;
-}
-
 test('ensurePanel creates exactly ONE human tab, active (no user-visible change)', () => {
   const ws = newWs();
   openShown(ws);
@@ -232,11 +208,14 @@ test('activateTab swaps which tab composits and the state mirrors the ACTIVE tab
 
 test('setBounds sizes EVERY tab view, so a tab activated later is already the right size', () => {
   const ws = newWs();
-  const t1 = bp.ensurePanel(ws).tabs[0];
+  openShown(ws);
   const t2 = bp.createTab(ws, { openedBy: 'agent' });
-  bp.setBounds(ws, RECT);
-  assert.deepEqual((viewOf(t1) as any).bounds, RECT);
-  assert.deepEqual((viewOf(t2) as any).bounds, RECT);
+  const rect = { x: 7, y: 8, width: 900, height: 700 };
+  bp.setBounds(ws, rect);
+  assert.deepEqual((viewOf(bp.getActiveTab(ws)!) as any).bounds, rect, 'the tab on screen takes the rect');
+  const b = (viewOf(t2) as any).bounds;
+  assert.deepEqual([b.width, b.height], [900, 700], 'the other takes its size');
+  assert.ok(b.x + b.width <= 0, 'and stays outside the window');
 });
 
 test('a state event from a BACKGROUND tab lands in tabs[] but not in the top-level mirror', () => {
@@ -410,24 +389,6 @@ test('primitives hit the ACTIVE tab by default and the named tab with a trailing
   assert.equal(wcOf(t1).dbgAttached, false, 'a one-shot command leaves no debugger behind (lease released)');
 });
 
-test('capture / input on a BACKGROUND tab are DRIVEN IN PLACE under a throttling lease (#406): nothing is refused or brought to the front', async () => {
-  const ws = newWs();
-  openShown(ws);
-  bp.createTab(ws, { openedBy: 'agent' }); // never shown: detached, no first frame yet — surfaced under the visible tab 1, then hidden
-  assert.ok((await bp.capture(ws, 75, 't2')).length > 0, 'a background tab answers a screenshot');
-  await bp.clickAt(ws, 1, 1, 't2');
-  await bp.typeText(ws, 'x', 't2');
-  await bp.scrollBy(ws, 5, 't2');
-  assert.equal(bp.getActiveTab(ws)!.id, 't1', 'the human\'s tab never changed');
-  assert.equal(attached.size, 1, 'and only the human\'s tab is composited (t2 is hidden)');
-  assert.equal(viewOf(bp.getTab(ws, 't2')!).visible, false);
-  const throttle = wcOf(bp.getTab(ws, 't2')!).throttle as boolean[];
-  assert.equal(throttle[0], false, 'throttling went OFF for the action');
-  await new Promise((r) => setTimeout(r, 1300)); // LINGER_MS 600 + the sweep
-  assert.equal(throttle[throttle.length - 1], true, 'and back ON after the last action (P3/P7)');
-  assert.ok((await bp.capture(ws, 75, 't1')).length > 0, 'the active tab still captures');
-});
-
 test('navigate / reload honour tabId and default to the active tab', async () => {
   const ws = newWs();
   openShown(ws);
@@ -586,746 +547,194 @@ test('clickRef pins ONE tab: a tab switch between resolving the ref and clicking
   assert.equal(bp.getActiveTab(ws)?.id, 't1', 'and it is the tab on screen again');
 });
 
-test('clickRef in a BACKGROUND workspace is driven in place (#406): the click lands, nothing is brought to the front, no view stays composited for it', async () => {
+// ── driving a tab nobody is looking at (#406, #1164) ────────────────────────
+
+/** Is this view something the human could see: a child of the window, visible, with a part of it inside the window's content? */
+const onScreen = (view: any) => children.has(view) && view.visible !== false && view.bounds.x + view.bounds.width > 0;
+/** Records, in order, the throttling flips, the captures (with what the view looked like) and the visibility changes of one view. */
+function watch(tab: { view: unknown }): string[] {
+  const log: string[] = [];
+  const view = viewOf(tab) as any;
+  const wc = wcOf(tab);
+  wc.setBackgroundThrottling = (v: boolean) => log.push(`throttle:${v}`);
+  const capture = wc.capturePage.bind(wc);
+  wc.capturePage = () => { log.push(`capture:${view.visible !== false ? 'drawn' : 'hidden'}:${onScreen(view) ? 'ON-SCREEN' : 'off'}`); return capture(); };
+  const setVisible = view.setVisible.bind(view);
+  view.setVisible = (v: boolean) => { log.push(`visible:${v}`); setVisible(v); };
+  return log;
+}
+const SETTLE = 800; // LINGER_MS 600 + the sweep
+
+test('a tab nobody looks at is a hidden child of the window, outside it, at the pane\'s size — also a tab of a workspace whose pane was never opened (#1164)', () => {
   const fg = newWs();
-  const ws = newWs();
   openShown(fg);
-  const t1 = bp.ensurePanel(ws).tabs[0]!; // a panel nobody looks at
-  wcOf(t1).evalValue = { x: 5, y: 6 };
-  await bp.clickRef(ws, 1);
-  assert.ok(wcOf(t1).cmds.some((c: any) => c.m === 'Input.dispatchMouseEvent'), 'the click was dispatched');
-  assert.equal(attached.has(viewOf(t1)), false, 'and no view is composited for it (hidden under the focused tab)');
+  const t2 = bp.createTab(fg, { openedBy: 'agent' });
+  const view = viewOf(t2) as any;
+  assert.ok(children.has(view), 'attached: Chromium lays it out');
+  assert.equal(view.visible, false, 'hidden: throttled');
+  assert.equal(view.bounds.width, RECT.width, 'the pane\'s size');
+  assert.ok(view.bounds.x + view.bounds.width <= 0, 'outside the window');
+  const never = bp.ensurePanel(newWs()).tabs[0]! as { view: unknown };
+  const v = viewOf(never) as any;
+  assert.ok(children.has(v) && v.visible === false && v.bounds.width === 1280 && v.bounds.x + v.bounds.width <= 0);
+});
+
+test('with no pane ever opened: click, type and capture work, the view is drawn only OUTSIDE the window, and the lease puts it back hidden and throttled (#1164)', async () => {
+  const fg = newWs();
+  openShown(fg);
+  const ws = newWs();
+  const tab = bp.ensurePanel(ws).tabs[0]!;
+  const log = watch(tab);
+  assert.ok((await bp.capture(ws, 75)).length > 0);
+  await bp.clickAt(ws, 1, 1);
+  await bp.typeText(ws, 'x');
+  await bp.scrollBy(ws, 5);
+  assert.deepEqual(log.filter((l) => l.startsWith('capture')).filter((l) => l !== 'capture:drawn:off'), [], 'every frame was taken from a drawn view that is off screen');
+  assert.equal(onScreen(viewOf(tab)), false);
+  assert.equal(log[0], 'throttle:false', 'throttling went OFF before anything else');
+  assert.equal(attached.size, 2, 'mid-lease: the focused tab + the parked one (visible to Chromium, outside the window)');
+  await nap(SETTLE);
+  assert.deepEqual(log.slice(-2), ['throttle:true', 'visible:false'], 'throttled BEFORE it is hidden (hiding with throttling off never reaches the page)');
+  assert.equal(attached.size, 1);
   assert.equal(bp.isFocusedWorkspace(fg), true, 'the focused workspace is untouched');
 });
 
-test('a tab hidden while its page is STILL LOADING is taken out of the window — even when it was shown long ago — and a settled one stays attached-hidden (#406)', async () => {
-  const ws = newWs();
-  openShown(ws);
-  const t2 = bp.createTab(ws, { openedBy: 'agent', activate: true }); // t2 on screen …
-  (t2 as any).shownAt = 0; (t2 as any).stoppedAt = 0; // … long ago, so only `isLoading()` can decide below
-  wcOf(t2).loadingNow = true; // … its document loading again …
-  bp.activateTab(ws, 't1'); // … and the human switches back before it paints
-  assert.equal(children.has(viewOf(t2)), false, 'a loading document is NOT left attached-hidden');
-  wcOf(t2).loadingNow = false;
-  assert.ok((await bp.capture(ws, 75, 't2')).length > 0, 'the next agent action surfaces it under the visible tab and answers');
-  assert.equal(children.has(viewOf(t2)) && viewOf(t2).visible === false, true, 'and leaves it attached + hidden');
-  // a tab that settled long ago is simply hidden, not removed (only the loading clause could have removed the first one)
-  const t3 = bp.createTab(ws, { openedBy: 'agent', activate: true });
-  (t3 as any).shownAt = 0; (t3 as any).stoppedAt = 0;
-  bp.activateTab(ws, 't1');
-  assert.equal(children.has(viewOf(t3)) && viewOf(t3).visible === false, true, 'a settled tab stays attached + hidden');
-  // and one shown a moment ago (no first paint yet) is removed even though it is not loading
-  const t4 = bp.createTab(ws, { openedBy: 'agent', activate: true });
-  bp.activateTab(ws, 't1');
-  assert.equal(children.has(viewOf(t4)), false, 'a tab hidden within FIRST_PAINT_MS of being shown is removed');
-});
-
-test('a hidden tab that starts a main-frame navigation is detached so the new document loads detached (born hidden = dead), and is surfaced on the next action (#406)', async () => {
+test('a screenshot takes one capture, throws it away and returns the NEXT one — on a parked tab and on the tab on screen (#1164)', async () => {
   const ws = newWs();
   openShown(ws);
   const t2 = bp.createTab(ws, { openedBy: 'agent' });
-  await bp.capture(ws, 75, 't2'); // surfaced once: attached + hidden
-  await nap(900);
-  assert.equal(children.has(viewOf(t2)), true);
-  const handlers = (wcOf(t2).handlers ?? {}) as Record<string, Array<(...a: unknown[]) => void>>;
-  for (const h of handlers['did-start-navigation'] ?? []) h({ isMainFrame: true, isSameDocument: true });
-  assert.equal(children.has(viewOf(t2)), true, 'a same-document navigation (pushState / hash) never detaches');
-  for (const h of handlers['did-start-navigation'] ?? []) h({ isMainFrame: false, isSameDocument: false });
-  assert.equal(children.has(viewOf(t2)), true, 'a sub-frame navigation never detaches');
-  for (const h of handlers['did-start-navigation'] ?? []) h({ isMainFrame: true, isSameDocument: false });
-  assert.equal(children.has(viewOf(t2)), false, 'a main-frame navigation took the hidden view out of the window');
-  assert.ok((await bp.capture(ws, 75, 't2')).length > 0, 'surfaced again on the next action');
+  for (const tab of [bp.getTab(ws, 't1')!, t2] as { view: unknown }[]) {
+    let n = 0;
+    const wc = wcOf(tab);
+    wc.capturePage = () => { n++; const stale = n === 1; return Promise.resolve({ isEmpty: () => false, getSize: () => ({ width: 640, height: 480 }), crop() { return this; }, toPNG: () => Buffer.from(stale ? 'STALE' : 'now'), toJPEG: () => Buffer.from(stale ? 'STALE' : 'now') }); };
+    const id = tab === t2 ? 't2' : 't1';
+    assert.equal(Buffer.from(await bp.capture(ws, 75, id), 'base64').toString(), 'now', `${id}: the first frame after the change is never the answer`);
+    assert.equal(n, 2);
+  }
 });
 
-test('a lease on a hidden tab flips throttling OFF around the action, and its end flips it back ON and THEN takes one discarded capture that unpins the page (#406 P3)', async () => {
+test('two screenshots of one tab never overlap (#406)', async () => {
   const ws = newWs();
-  openShown(ws);
-  const t2 = bp.createTab(ws, { openedBy: 'agent' });
-  await bp.capture(ws, 75, 't2'); // surfaced once: attached + hidden + composited
-  await nap(900); // that first lease's linger is over
-  const events = trace(wcOf(t2));
-  const lease = await bp.beginAgentAction(ws, 't2', 'input');
-  assert.deepEqual(events, ['throttle:false', 'capture'], 'throttling off, then the wake capture of a possibly evicted hidden frame');
-  lease.end();
-  await nap(900);
-  assert.deepEqual(events, ['throttle:false', 'capture', 'throttle:true', 'capture'], 'flip back FIRST, then the unpin capture — the other order would pin the page unthrottled again');
-});
-
-test('EVERY hidden screenshot primes (shows the page) and then waits for the renderer\'s next paint — the SECOND subscription frame, the first being the refresh of the old surface — and always ends its subscription (#406 P1)', async () => {
-  const ws = newWs();
-  openShown(ws);
-  const t2 = bp.createTab(ws, { openedBy: 'agent' });
-  await bp.capture(ws, 75, 't2'); // surfaces the tab
-  await nap(1700); // past the 1500 ms "just surfaced" window (a surfaced tab needs no prime)
-  const wc = wcOf(t2);
-  const frame = { getSize: () => ({ width: 800, height: 600 }), crop() { return this; }, toPNG: () => Buffer.from('png'), toJPEG: () => Buffer.from('jpeg') };
-  let cb: ((f: unknown) => void) | null = null;
-  wc.beginFrameSubscription = (_d: boolean, f: (x: unknown) => void) => { wc.subs = (wc.subs ?? 0) + 1; cb = f; };
-  let done = false;
-  const shot = bp.capture(ws, 75, 't2').then((r) => { done = true; return r; });
-  await nap(80);
-  assert.equal(done, false, 'still waiting: no frame has arrived');
-  cb!(frame);
-  await nap(40);
-  assert.equal(done, false, 'the FIRST frame is the refresh of the old surface: not enough');
-  cb!(frame);
-  assert.ok((await shot).length > 0);
-  assert.equal(wc.subs, 0, 'its subscription is ended');
-  // and a SECOND screenshot inside the linger primes and waits again (a change made since the first one is as stale-prone)
-  let again = false;
-  const shot2 = bp.capture(ws, 75, 't2').then((r) => { again = true; return r; });
-  await nap(80);
-  assert.equal(again, false, 'the second screenshot waits for its own paint');
-  cb!(frame); cb!(frame);
-  assert.ok((await shot2).length > 0);
-  await nap(900);
-});
-
-test('the next-paint wait is bounded: a page that paints nothing new releases the screenshot after FRESH_FRAME_MS and the subscription is ended (#406)', async () => {
-  const ws = newWs();
-  openShown(ws);
-  const t2 = bp.createTab(ws, { openedBy: 'agent' });
-  await bp.capture(ws, 75, 't2'); // surfaces the tab
-  await nap(1700); // past the 1500 ms "just surfaced" window (a surfaced tab needs no prime)
-  const wc = wcOf(t2);
-  wc.beginFrameSubscription = () => { wc.subs = (wc.subs ?? 0) + 1; };
-  const t0 = Date.now();
-  assert.ok((await bp.capture(ws, 75, 't2')).length > 0);
-  const waited = Date.now() - t0;
-  assert.ok(waited >= 150 && waited < 700, `bounded wait, got ${waited} ms`);
-  assert.equal(wc.subs, 0);
-  await nap(900);
-});
-
-test('a tab surfaced by THIS action needs no prime: its frame was just painted under the cover, so the screenshot does not wait for another paint (P6 stays under 2 s)', async () => {
-  const ws = newWs();
-  openShown(ws);
-  const t2 = bp.createTab(ws, { openedBy: 'agent' });
-  const wc = wcOf(t2);
-  const frame = { getSize: () => ({ width: 800, height: 600 }), crop() { return this; }, toPNG: () => Buffer.from('png'), toJPEG: () => Buffer.from('jpeg') };
-  wc.beginCalls = 0;
-  wc.beginFrameSubscription = (_d: boolean, f: (x: unknown) => void) => { wc.beginCalls += 1; setTimeout(() => f(frame), 1); setTimeout(() => f(frame), 3); };
-  assert.ok((await bp.capture(ws, 75, 't2')).length > 0);
-  assert.equal(wc.beginCalls, 0, 'no frame subscription at all: the pulse polls capturePage, and there is no prime + next-paint wait on top');
-  assert.ok((await bp.capture(ws, 75, 't2')).length > 0); // a SECOND screenshot right away: the mark was single-use
-  assert.equal(wc.beginCalls, 1, 'the second screenshot primes and waits for its own paint, though it is inside the 1.5 s window');
-  await nap(900);
-});
-
-test('a lease for evaluate (no frame needed) flips throttling and takes NO capture, so nothing to unpin (#406)', async () => {
-  const ws = newWs();
-  openShown(ws);
-  const t2 = bp.createTab(ws, { openedBy: 'agent' });
-  await bp.capture(ws, 75, 't2');
-  await nap(900);
-  const events = trace(wcOf(t2));
-  (await bp.beginAgentAction(ws, 't2', 'other')).end();
-  await nap(900);
-  assert.deepEqual(events, ['throttle:false', 'throttle:true']);
-});
-
-test('a navigation under a LEASE ends the lease: removing the view flips throttling back ON (P7 — a forgotten lease would leave the page unthrottled for good)', async () => {
-  const ws = newWs();
-  openShown(ws);
-  const t2 = bp.createTab(ws, { openedBy: 'agent' });
-  await bp.capture(ws, 75, 't2');
-  await nap(1700);
-  const events = trace(wcOf(t2));
-  const lease = await bp.beginAgentAction(ws, 't2', 'other'); // e.g. the agent's Page.navigate / a click on a link
-  assert.deepEqual(events, ['throttle:false']);
-  const handlers = (wcOf(t2).handlers ?? {}) as Record<string, Array<(...a: unknown[]) => void>>;
-  for (const h of handlers['did-start-navigation'] ?? []) h({ isMainFrame: true, isSameDocument: false });
-  assert.deepEqual(events, ['throttle:false', 'throttle:true'], 'the lease died with the view: throttling is back ON at once');
-  lease.end();
-  await nap(900);
-  assert.deepEqual(events, ['throttle:false', 'throttle:true'], 'and the later sweep finds nothing to flip again');
-});
-
-test('removeView FORGETS the lease: an action ≤ 600 ms after a navigation re-flips throttling OFF — a stale lease entry would run it throttled (#406)', async () => {
-  const ws = newWs();
-  openShown(ws);
-  const t2 = bp.createTab(ws, { openedBy: 'agent' });
-  await bp.capture(ws, 75, 't2');
-  await nap(1700);
-  const events = trace(wcOf(t2));
-  const l1 = await bp.beginAgentAction(ws, 't2', 'other'); // the navigation's own lease
-  const handlers = (wcOf(t2).handlers ?? {}) as Record<string, Array<(...a: unknown[]) => void>>;
-  for (const h of handlers['did-start-navigation'] ?? []) h({ isMainFrame: true, isSameDocument: false }); // removeView: throttling back ON, the lease forgotten
-  l1.end();
-  await nap(100); // far inside the 600 ms linger the old entry would still have
-  const l2 = await bp.beginAgentAction(ws, 't2', 'other'); // the next action
-  assert.deepEqual(events, ['throttle:false', 'throttle:true', 'throttle:false'], 'the second action flipped throttling OFF again (it would run unthrottled)');
-  l2.end();
-  await nap(900);
-});
-
-test('a screenshot right after a navigation (the document is still loading) waits for the load before hiding the surfaced tab again, and answers (#406)', async () => {
-  const ws = newWs();
-  openShown(ws);
-  const t2 = bp.createTab(ws, { openedBy: 'agent' });
-  await bp.capture(ws, 75, 't2');
-  await nap(1700);
-  const handlers = (wcOf(t2).handlers ?? {}) as Record<string, Array<(...a: unknown[]) => void>>;
-  wcOf(t2).loadingNow = true;
-  for (const h of handlers['did-start-navigation'] ?? []) h({ isMainFrame: true, isSameDocument: false }); // detached, loading
-  setTimeout(() => { wcOf(t2).loadingNow = false; (t2 as any).stoppedAt = Date.now(); }, 700); // the load ends mid-pulse
-  const shot = await bp.capture(ws, 75, 't2');
-  assert.ok(shot.length > 0, 'answered');
-  assert.equal(children.has(viewOf(t2)) && viewOf(t2).visible === false, true, 'and the tab is attached + hidden again, not removed while loading');
-  await nap(900);
-});
-
-test('an action that arrives during another action\'s surface pulse waits for it (the tab reads visible meanwhile) instead of deciding `direct` (#406)', async () => {
-  const ws = newWs();
-  openShown(ws);
-  const t2 = bp.createTab(ws, { openedBy: 'agent' });
-  const handlers = (wcOf(t2).handlers ?? {}) as Record<string, Array<(...a: unknown[]) => void>>;
-  for (const h of handlers['did-start-navigation'] ?? []) h({ isMainFrame: true, isSameDocument: false }); // never composited → the next action pulses
-  const first = bp.capture(ws, 75, 't2');
-  await nap(120);
-  const t0 = Date.now();
-  const lease = await bp.beginAgentAction(ws, 't2', 'input');
-  const waited = Date.now() - t0;
-  assert.ok(waited >= 250, `the second action waited for the pulse to finish (${waited} ms)`);
-  assert.equal(viewOf(t2).visible, false, 'the pulse is over when it proceeds');
-  lease.end();
-  await first;
-  await nap(900);
-});
-
-test('two screenshots of one hidden tab never overlap (Electron has ONE frame subscriber per contents) (#406)', async () => {
-  const ws = newWs();
-  openShown(ws);
-  const t2 = bp.createTab(ws, { openedBy: 'agent' });
-  await bp.capture(ws, 75, 't2');
-  await nap(1700);
-  const wc = wcOf(t2);
-  let live = 0, peak = 0;
-  const frame = { getSize: () => ({ width: 800, height: 600 }), crop() { return this; }, toPNG: () => Buffer.from('png'), toJPEG: () => Buffer.from('jpeg') };
-  wc.beginFrameSubscription = (_d: boolean, f: (x: unknown) => void) => { live++; peak = Math.max(peak, live); setTimeout(() => f(frame), 5); setTimeout(() => f(frame), 15); };
-  wc.endFrameSubscription = () => { live--; };
-  await Promise.all([bp.capture(ws, 75, 't2'), bp.capture(ws, 75, 't2')]);
-  assert.equal(peak, 1, `never two live frame subscriptions on one contents (peak ${peak})`);
-  await nap(900);
-});
-
-test('the unpin capture is owed again by a lease taken WHILE it runs (a capture under the flip pins the page) (#406 P3)', async () => {
-  const ws = newWs();
-  openShown(ws);
-  const t2 = bp.createTab(ws, { openedBy: 'agent' });
-  await bp.capture(ws, 75, 't2');
-  await nap(1700);
-  const wc = wcOf(t2);
-  const events: string[] = [];
-  wc.setBackgroundThrottling = (v: boolean) => events.push(`throttle:${v}`);
+  const tab = bp.ensurePanel(ws).tabs[0]!;
+  let live = 0;
+  let most = 0;
+  const wc = wcOf(tab);
   const real = wc.capturePage.bind(wc);
-  let slowNext = false;
-  wc.capturePage = () => { events.push('capture'); if (!slowNext) return real(); slowNext = false; return new Promise((r) => setTimeout(() => r(real()), 400)); };
-  const l1 = await bp.beginAgentAction(ws, 't2', 'input'); // flip + wake capture
-  l1.end();
-  slowNext = true; // the unpin capture the sweep takes in ~600 ms will be slow
-  await nap(800); // sweep fired: throttle:true + the slow unpin capture is running
-  const l2 = await bp.beginAgentAction(ws, 't2', 'other'); // a new lease while that capture runs: flips OFF under it
-  l2.end();
-  await nap(1800);
-  assert.deepEqual(events, ['throttle:false', 'capture', 'throttle:true', 'capture', 'throttle:false', 'throttle:true', 'capture'], 'the second lease owes its own unpin capture after its flip-back');
+  wc.capturePage = async () => { live++; most = Math.max(most, live); await nap(20); live--; return real(); };
+  await Promise.all([bp.capture(ws), bp.capture(ws), bp.capture(ws)]);
+  assert.equal(most, 1);
 });
 
-test('F1 (a) an action on a window that paints NOTHING is refused fast — before any capture, pulse or flip — and evaluate still works (#406)', async () => {
+test('evaluate on a background tab needs no frame: the tab stays hidden, nothing is captured (#406)', async () => {
   const ws = newWs();
-  openShown(ws);
-  const t2 = bp.createTab(ws, { openedBy: 'agent' });
-  await bp.capture(ws, 75, 't2');
-  await nap(1700);
-  const events = trace(wcOf(t2));
-  uiProbe.paints = false;
-  try {
-    const t0 = Date.now();
-    await assert.rejects(() => bp.beginAgentAction(ws, 't2', 'input'), /not painting right now/);
-    assert.ok(Date.now() - t0 < 600, `refused fast (${Date.now() - t0} ms)`);
-    await assert.rejects(() => bp.capture(ws, 75, 't2'), /not displayed/);
-    assert.deepEqual(events, [], 'nothing was flipped and no capture was started (a capture on a window that paints nothing hangs and pins the page)');
-    (await bp.beginAgentAction(ws, 't2', 'other')).end(); // evaluate / navigate need no frame: allowed
-    await nap(900);
-    assert.deepEqual(events, ['throttle:false', 'throttle:true']);
-  } finally {
-    uiProbe.paints = true;
-    await nap(800); // the verdict is cached for PAINT_VERDICT_TTL_MS: do not leak a "stalled" verdict into the next test
-  }
-});
-
-test('a first show that yields NO frame is re-shown (the child is removed and added again) and then paints — the measured 1.5 s flake of a never-composited tab (#406 P6)', async () => {
-  const ws = newWs();
-  openShown(ws);
-  const t2 = bp.createTab(ws, { openedBy: 'agent' }); // never composited → the screenshot pulses it
-  const v = viewOf(t2);
-  const frame = { getSize: () => ({ width: 800, height: 600 }), crop() { return this; }, toPNG: () => Buffer.from('png'), toJPEG: () => Buffer.from('jpeg') };
-  wcOf(t2).capturePage = () => Promise.resolve({ ...frame, isEmpty: () => (adds.get(v) ?? 0) < 2 }); // empty until the view has been added a SECOND time
-  const t0 = Date.now();
-  assert.ok((await bp.capture(ws, 75, 't2')).length > 0, 'answered');
-  assert.ok((adds.get(v) ?? 0) >= 2, 'the view was re-added');
-  assert.ok(Date.now() - t0 < 1400, `and fast (${Date.now() - t0} ms), not after the 1.5 s pulse bound`);
-  await nap(900);
-});
-
-test('F1 sway KNOWS: its answer is never cached — the first action after the human switches desktop is refused at once, and the first one after they return works (#406)', async () => {
-  const ws = newWs();
-  openShown(ws);
-  const t2 = bp.createTab(ws, { openedBy: 'agent' });
-  await bp.capture(ws, 75, 't2');
-  await nap(1700);
-  const { ipcFrame, GET_TREE } = await import('../shared/sway-tree.ts');
-  let visible = true;
-  const dir = nodeFs.mkdtempSync(nodePath.join(os.tmpdir(), 'bp-sway-'));
-  const sock = nodePath.join(dir, 'sway.sock');
-  const srv = net.createServer((c) => c.once('data', () => c.write(ipcFrame(GET_TREE, JSON.stringify({ nodes: [{ pid: process.pid, name: 'Orchestra', visible, nodes: [] }] })))));
-  await new Promise<void>((r) => srv.listen(sock, r));
-  const prev = process.env.SWAYSOCK;
-  process.env.SWAYSOCK = sock;
-  try {
-    assert.equal(uiProbe.paints, true, 'premise: the UI capture probe would ANSWER');
-    (await bp.beginAgentAction(ws, 't2', 'input')).end(); // displayed: works, and sway\'s "displayed" is now the most recent verdict
-    visible = false; // the human switches desktop — no wait: well inside the old 750 ms verdict cache
-    const t0 = Date.now();
-    await assert.rejects(() => bp.beginAgentAction(ws, 't2', 'input'), /not displayed/);
-    assert.ok(Date.now() - t0 < 200, `refused from sway\'s answer, not from a 300 ms probe timeout (${Date.now() - t0} ms)`);
-    visible = true; // the human is back — again no wait
-    (await bp.beginAgentAction(ws, 't2', 'input')).end();
-  } finally {
-    if (prev === undefined) delete process.env.SWAYSOCK; else process.env.SWAYSOCK = prev;
-    srv.close();
-    nodeFs.rmSync(dir, { recursive: true, force: true });
-  }
-  await nap(900);
-});
-
-test('an unpin owed while the window paints NOTHING is deferred, not dropped: it runs once the window is displayed again (a dropped one leaves the page unthrottled for good) (#406 P3)', async () => {
-  const ws = newWs();
-  openShown(ws);
-  const t2 = bp.createTab(ws, { openedBy: 'agent' });
-  await bp.capture(ws, 75, 't2');
-  await nap(1700);
-  const { ipcFrame, GET_TREE } = await import('../shared/sway-tree.ts');
-  let visible = true;
-  const dir = nodeFs.mkdtempSync(nodePath.join(os.tmpdir(), 'bp-sway-'));
-  const sock = nodePath.join(dir, 'sway.sock');
-  const srv = net.createServer((c) => c.once('data', () => c.write(ipcFrame(GET_TREE, JSON.stringify({ nodes: [{ pid: process.pid, name: 'Orchestra', visible, nodes: [] }] })))));
-  await new Promise<void>((r) => srv.listen(sock, r));
-  const prev = process.env.SWAYSOCK;
-  process.env.SWAYSOCK = sock;
-  try {
-    const events = trace(wcOf(t2));
-    await bp.capture(ws, 75, 't2'); // a capture under the flip: the page is now pinned and owes an unpin capture
-    visible = false; // the human switches desktop inside the lease's linger
-    await nap(900); // the sweep ran: throttling back ON, but a capture on a window that paints nothing would hang
-    assert.equal(events[events.length - 1], 'throttle:true', `no capture was started while nothing paints: ${events.join(',')}`);
-    const before = events.length;
-    visible = true; // displayed again
-    await nap(1500); // the retry (every second) sees it paints and takes the owed unpin
-    assert.equal(events.slice(before).join(','), 'capture', `the owed unpin capture ran after the window was displayed again: ${events.join(',')}`);
-  } finally {
-    if (prev === undefined) delete process.env.SWAYSOCK; else process.env.SWAYSOCK = prev;
-    srv.close();
-    nodeFs.rmSync(dir, { recursive: true, force: true });
-  }
-  await nap(900);
-});
-
-test('F1 a long absence costs ONE pending probe, not one per action (the probe is single-flight) and the first action after the window is displayed again works (#406)', async () => {
-  const ws = newWs();
-  openShown(ws);
-  const t2 = bp.createTab(ws, { openedBy: 'agent' });
-  await bp.capture(ws, 75, 't2');
-  await nap(1700);
-  uiProbe.paints = false;
-  try {
-    const c0 = uiProbe.calls;
-    for (let i = 0; i < 3; i++) {
-      await assert.rejects(() => bp.beginAgentAction(ws, 't2', 'input'), /not displayed/);
-      await nap(800); // past the verdict cache: each attempt re-asks, and must join the probe already pending
-    }
-    assert.equal(uiProbe.calls - c0, 1, 'one probe for three refused actions');
-  } finally {
-    uiProbe.paints = true; // the window is displayed again: the pending probe completes
-  }
-  await nap(800);
-  const lease = await bp.beginAgentAction(ws, 't2', 'input');
+  const tab = bp.ensurePanel(ws).tabs[0]!;
+  const log = watch(tab);
+  const lease = await bp.beginAgentAction(ws, 't1', 'other');
+  assert.deepEqual(log, ['throttle:false']);
   lease.end();
-  assert.ok(viewOf(t2), 'and the next action runs');
-  await nap(900);
+  await nap(SETTLE);
+  assert.deepEqual(log, ['throttle:false', 'throttle:true']);
 });
 
-test('F1 (b) a wake capture that never finishes refuses THAT action with the true reason and puts the lease back (flip-back, unpin owed) — even while the window\'s own probe still answers (#406)', async () => {
+test('the human opens the pane while an agent acts: same tab, at the pane\'s rect; closing it mid-action leaves the agent its drawn view, off screen (#1164 c9)', async () => {
+  const ws = newWs();
+  const tab = bp.ensurePanel(ws).tabs[0]!;
+  const view = viewOf(tab) as any;
+  const lease = await bp.beginAgentAction(ws, 't1', 'input');
+  bp.showPanel(ws);
+  bp.setBounds(ws, RECT);
+  assert.deepEqual(view.bounds, RECT);
+  assert.ok(onScreen(view), 'the human sees it');
+  bp.hidePanel(ws);
+  assert.ok(view.visible !== false && !onScreen(view), 'closed mid-action: still drawn, no longer on screen');
+  await bp.typeText(ws, 'x');
+  lease.end();
+  await nap(SETTLE);
+  assert.equal(view.visible, false);
+  await bp.typeText(ws, 'y');
+  assert.equal(onScreen(view), false, 'and the agent goes on');
+});
+
+test('the lease ending while the human looks at the tab leaves it on screen (#1164)', async () => {
+  const ws = newWs();
+  const tab = bp.ensurePanel(ws).tabs[0]!;
+  const lease = await bp.beginAgentAction(ws, 't1', 'input');
+  openShown(ws);
+  lease.end();
+  await nap(SETTLE);
+  assert.ok(onScreen(viewOf(tab)));
+});
+
+test('a resize of the pane resizes the tabs nobody looks at WITHOUT bringing one on screen (#1164)', async () => {
   const ws = newWs();
   openShown(ws);
   const t2 = bp.createTab(ws, { openedBy: 'agent' });
-  await bp.capture(ws, 75, 't2');
-  await nap(1700);
-  const wc = wcOf(t2);
-  const orig = wc.capturePage;
-  const events = trace(wc);
-  let captures = 0;
-  wc.capturePage = () => { captures++; return new Promise(() => undefined); }; // a view whose capture never comes back
+  const lease = await bp.beginAgentAction(ws, 't2', 'input'); // parked: visible to Chromium
+  bp.setBounds(ws, { x: 100, y: 50, width: 900, height: 700 });
+  const view = viewOf(t2) as any;
+  assert.equal(view.bounds.width, 900);
+  assert.equal(onScreen(view), false);
+  lease.end();
+});
+
+test('a navigation while hidden leaves the view in place: the next capture answers (#1164)', async () => {
+  const ws = newWs();
+  const tab = bp.ensurePanel(ws).tabs[0]!;
+  wcOf(tab).loadingNow = true;
+  wcOf(tab).emitEvent('did-start-navigation', { isMainFrame: true, isSameDocument: false });
+  assert.ok(children.has(viewOf(tab)));
+  await bp.navigate(ws, 'http://localhost:9/next');
+  wcOf(tab).loadingNow = false;
+  assert.ok((await bp.capture(ws)).length > 0);
+});
+
+test('a tab that yields no frame is refused (bounded, not a hang), and its lease still goes back (#1164)', async () => {
+  const ws = newWs();
+  const tab = bp.ensurePanel(ws).tabs[0]!;
+  const log = watch(tab);
+  wcOf(tab).capturePage = () => new Promise(() => undefined);
   const t0 = Date.now();
-  await assert.rejects(() => bp.beginAgentAction(ws, 't2', 'input'), /not painting right now/); // bounded by WAKE_MS, then refused — never dispatched into a hang
-  assert.ok(Date.now() - t0 < 1500, `bounded (${Date.now() - t0} ms)`);
-  assert.equal(captures, 1);
-  await assert.rejects(() => bp.capture(ws, 75, 't2'), /not painting right now/); // a screenshot's prime hits the same hang: refused too, not run on into the 2.9 s no-frame
-  await nap(900);
-  assert.equal(events[0], 'throttle:false');
-  assert.equal(events[events.length - 1], 'throttle:true', `the refused action\'s lease was released and its flip-back ran: ${events.join(',')}`);
-  wc.capturePage = orig;
-  await nap(300);
+  await assert.rejects(() => bp.capture(ws), /no frame arrived/);
+  assert.ok(Date.now() - t0 < 4000);
+  await nap(SETTLE);
+  assert.ok(log.includes('throttle:true'));
+  assert.equal((viewOf(tab) as any).visible, false);
 });
 
-test('D1 the window\'s own probe never answers (DPMS off / a lock): the first action is refused, the next ones at once without asking or capturing, and the probe answering clears it (#406)', async () => {
+test('a document with no frame yet (navigated while hidden): the screenshot and the click WAIT for one instead of failing or being dropped (#1164)', async () => {
   const ws = newWs();
-  openShown(ws);
+  const tab = bp.ensurePanel(ws).tabs[0]!;
+  const wc = wcOf(tab);
+  const real = wc.capturePage.bind(wc);
+  let absent = 3;
+  wc.capturePage = () => (absent-- > 0 ? Promise.reject(new Error('Current display surface not available for capture')) : real());
+  assert.ok((await bp.capture(ws)).length > 0);
+  absent = 3;
+  const order: string[] = [];
+  wc.capturePage = () => { order.push('capture'); return absent-- > 0 ? Promise.resolve({ isEmpty: () => true }) : real(); };
+  wc.onCmd = (m: string) => { if (m.startsWith('Input.')) order.push('input'); };
+  await bp.clickAt(ws, 1, 1);
+  assert.equal(order.indexOf('input'), 5, `3 empty, then 2 drawn frames, then the click: ${order}`);
+});
+
+test('a click on a tab that yields no frame is REFUSED, not sent into the void (#1164)', async () => {
+  const ws = newWs();
+  const tab = bp.ensurePanel(ws).tabs[0]!;
+  wcOf(tab).capturePage = () => new Promise(() => undefined);
+  await assert.rejects(() => bp.clickAt(ws, 1, 1), /no frame arrived/);
+  assert.deepEqual(wcOf(tab).cmds.filter((c: any) => c.m.startsWith('Input.')), []);
+});
+
+test('closing a tab under a lease flips throttling back and forgets the lease (#406)', async () => {
+  const ws = newWs();
+  bp.ensurePanel(ws);
   const t2 = bp.createTab(ws, { openedBy: 'agent' });
-  await bp.capture(ws, 75, 't2');
-  await nap(1700);
-  const wc = wcOf(t2);
-  const orig = wc.capturePage;
-  let captures = 0;
-  wc.capturePage = () => { captures++; return new Promise(() => undefined); };
-  uiProbe.paints = false;
-  try {
-    const t0 = Date.now();
-    await assert.rejects(() => bp.beginAgentAction(ws, 't2', 'input'), /not painting right now/);
-    assert.ok(Date.now() - t0 < 600, `the first miss costs the probe bound (${Date.now() - t0} ms)`);
-    const t1 = Date.now();
-    await assert.rejects(() => bp.beginAgentAction(ws, 't2', 'input'), /not painting right now/);
-    await assert.rejects(() => bp.capture(ws, 75, 't2'), /not painting right now/);
-    assert.ok(Date.now() - t1 < 150, `later actions are refused from the remembered no-frame (${Date.now() - t1} ms)`);
-    assert.equal(captures, 0, 'and nothing was captured on a window that paints nothing');
-    (await bp.beginAgentAction(ws, 't2', 'other')).end(); // evaluate needs no frame
-    await nap(1000); // past the burst cache of the probe verdict: the remembered no-frame (not a new 300 ms probe wait) is what refuses now
-    const t2s = Date.now();
-    await assert.rejects(() => bp.beginAgentAction(ws, 't2', 'input'), /not painting right now/);
-    assert.ok(Date.now() - t2s < 150, `at once (${Date.now() - t2s} ms)`);
-  } finally {
-    uiProbe.paints = true; // the display is back: the pending probe answers and clears the memory
-  }
-  wc.capturePage = orig;
-  await nap(300);
-  (await bp.beginAgentAction(ws, 't2', 'input')).end();
-  await nap(900);
-});
-
-test('D1 windowDarkReason (the proxy\'s question after an unacknowledged Input.*): null while the window\'s own probe answers, the refusal text once it does not (#406)', async () => {
-  assert.equal(await bp.windowDarkReason(), null);
-  uiProbe.paints = false;
-  try {
-    assert.match((await bp.windowDarkReason()) ?? '', /not painting right now/);
-  } finally { uiProbe.paints = true; }
-  await nap(300);
-  assert.equal(await bp.windowDarkReason(), null, 'and null again once the display is back');
-});
-
-test('S2-F2 once the window is measured dark, the human\'s own VISIBLE tab is refused at once too (it would otherwise wait the ack bound every time) — and works again when the display is back (#406)', async () => {
-  const ws = newWs();
-  openShown(ws);
-  const t2 = bp.createTab(ws, { openedBy: 'agent' });
-  await bp.capture(ws, 75, 't2');
-  await nap(1700);
-  (await bp.beginAgentAction(ws, 't1', 'input')).end(); // the visible tab, window painting: a no-op lease
-  const wc = wcOf(t2);
-  const orig = wc.capturePage;
-  wc.capturePage = () => new Promise(() => undefined);
-  uiProbe.paints = false;
-  try {
-    await assert.rejects(() => bp.beginAgentAction(ws, 't2', 'input'), /not painting right now/); // the hidden tab's action measures the darkness
-    const t0 = Date.now();
-    await assert.rejects(() => bp.beginAgentAction(ws, 't1', 'input'), /not painting right now/);
-    await assert.rejects(() => bp.beginAgentAction(ws, 't1', 'capture'), /not painting right now/);
-    assert.ok(Date.now() - t0 < 100, `at once (${Date.now() - t0} ms)`);
-    (await bp.beginAgentAction(ws, 't1', 'other')).end(); // evaluate on the visible tab needs no frame
-  } finally { uiProbe.paints = true; wc.capturePage = orig; }
-  await nap(300);
-  (await bp.beginAgentAction(ws, 't1', 'input')).end();
-  await nap(900);
-});
-
-test('D1 sway saying "displayed" never overrides a measured no-frame: DPMS off / a lock leaves get_tree at visible:true — the refusal holds while the probe is pending and ends when it answers (#406)', async () => {
-  const ws = newWs();
-  openShown(ws);
-  const t2 = bp.createTab(ws, { openedBy: 'agent' });
-  await bp.capture(ws, 75, 't2');
-  await nap(1700);
-  const { ipcFrame, GET_TREE } = await import('../shared/sway-tree.ts');
-  const dir = nodeFs.mkdtempSync(nodePath.join(os.tmpdir(), 'bp-sway-'));
-  const sock = nodePath.join(dir, 'sway.sock');
-  let asked = 0;
-  const srv = net.createServer((c) => c.once('data', () => { asked++; c.write(ipcFrame(GET_TREE, JSON.stringify({ nodes: [{ pid: process.pid, name: 'Orchestra', visible: true, nodes: [] }] }))); }));
-  await new Promise<void>((r) => srv.listen(sock, r));
-  const prev = process.env.SWAYSOCK;
-  process.env.SWAYSOCK = sock;
-  const wc = wcOf(t2);
-  const orig = wc.capturePage;
-  try {
-    wc.capturePage = () => new Promise(() => undefined);
-    uiProbe.paints = false;
-    await assert.rejects(() => bp.beginAgentAction(ws, 't2', 'input'), /not painting right now/);
-    const a0 = asked;
-    const t0 = Date.now();
-    for (const kind of ['input', 'capture'] as const) await assert.rejects(() => bp.beginAgentAction(ws, 't2', kind), /not painting right now/);
-    assert.ok(asked - a0 >= 2, 'sway WAS asked, and said visible: true each time');
-    assert.ok(Date.now() - t0 < 150, `and still the refusal held (${Date.now() - t0} ms)`);
-    await nap(10_500); // past NO_FRAME_TTL_MS with the probe STILL pending: the TTL alone must not re-open the gate into a hang… (the next action is a fresh trial, bounded by the wake)
-    const t1 = Date.now();
-    await assert.rejects(() => bp.beginAgentAction(ws, 't2', 'input'), /not painting right now/);
-    assert.ok(Date.now() - t1 < 1500, 'a trial after the TTL is bounded too');
-    uiProbe.paints = true; // display back
-    wc.capturePage = orig;
-    await nap(300);
-    (await bp.beginAgentAction(ws, 't2', 'input')).end(); // cleared by the probe answering, not by waiting
-  } finally {
-    uiProbe.paints = true;
-    wc.capturePage = orig;
-    if (prev === undefined) delete process.env.SWAYSOCK; else process.env.SWAYSOCK = prev;
-    srv.close();
-    nodeFs.rmSync(dir, { recursive: true, force: true });
-  }
-  await nap(900);
-});
-
-test('D1 a hidden view that was composited gives NO frame: the window\'s own probe tells a dead tab (NO_FRAME) from a window that paints nothing (refused as such, and remembered) (#406)', async () => {
-  const ws = newWs();
-  openShown(ws);
-  const t2 = bp.createTab(ws, { openedBy: 'agent' });
-  await bp.capture(ws, 75, 't2');
-  await nap(1700);
-  const wc = wcOf(t2);
-  const orig = wc.capturePage;
-  const calls = { n: 0 };
-  wc.capturePage = () => { calls.n++; return Promise.resolve({ isEmpty: () => true }); }; // the wake answers, the capture itself comes back EMPTY
-  wc.beginFrameSubscription = () => { wc.subs = (wc.subs ?? 0) + 1; }; // and the frame subscription delivers nothing either
-  try {
-    await assert.rejects(() => bp.capture(ws, 75, 't2'), /no frame arrived from this tab/); // the UI answers its probe: it is THIS tab
-    await nap(900);
-    uiProbe.paints = false;
-    await assert.rejects(() => bp.capture(ws, 75, 't2'), /not painting right now/); // the UI does not: the whole window is dark
-    const t0 = Date.now();
-    await assert.rejects(() => bp.capture(ws, 75, 't2'), /not painting right now/);
-    assert.ok(Date.now() - t0 < 150, `and the next one is refused at once (${Date.now() - t0} ms)`);
-  } finally {
-    uiProbe.paints = true;
-    wc.capturePage = orig;
-  }
-  await nap(1200);
-});
-
-/** A fake sway on a socket: the window's leaves are whatever `leaves()` returns each time it is asked. */
-async function fakeSway(leaves: () => Array<{ name: string; visible: boolean }>) {
-  const { ipcFrame, GET_TREE } = await import('../shared/sway-tree.ts');
-  const dir = nodeFs.mkdtempSync(nodePath.join(os.tmpdir(), 'bp-sway-'));
-  const sock = nodePath.join(dir, 'sway.sock');
-  const st = { asked: 0 };
-  const srv = net.createServer((c) => c.once('data', () => { st.asked++; c.write(ipcFrame(GET_TREE, JSON.stringify({ nodes: leaves().map((l) => ({ pid: process.pid, name: l.name, visible: l.visible, nodes: [] })) }))); }));
-  await new Promise<void>((r) => srv.listen(sock, r));
-  const prev = process.env.SWAYSOCK;
-  process.env.SWAYSOCK = sock;
-  return { st, close: () => { if (prev === undefined) delete process.env.SWAYSOCK; else process.env.SWAYSOCK = prev; srv.close(); nodeFs.rmSync(dir, { recursive: true, force: true }); } };
-}
-
-test('D2 the gate names the MAIN window: a 2nd toplevel of our pid (popup, login, DevTools) on another desktop never answers for it (#406)', async () => {
-  const ws = newWs();
-  openShown(ws);
-  bp.createTab(ws, { openedBy: 'agent' });
-  await bp.capture(ws, 75, 't2');
-  await nap(1700);
-  let mainShown = true;
-  const sway = await fakeSway(() => [{ name: 'Orchestra', visible: mainShown }, { name: 'Sign in', visible: !mainShown }]); // the popup is listed LAST: the old walk answered with it
-  try {
-    (await bp.beginAgentAction(ws, 't2', 'input')).end(); // main displayed, popup away: works
-    mainShown = false; // the human leaves for another desktop, a popup stays on the one they are on
-    await nap(100);
-    await assert.rejects(() => bp.beginAgentAction(ws, 't2', 'input'), /not painting right now/);
-    mainShown = true;
-    await nap(100);
-    (await bp.beginAgentAction(ws, 't2', 'input')).end();
-  } finally { sway.close(); }
-  await nap(900);
-});
-
-test('D4 (a) an unpin owed while the window paints nothing is CARRIED into the next lease: that lease\'s end takes the capture (a lost pin leaves the page unthrottled for good) (#406)', async () => {
-  const ws = newWs();
-  openShown(ws);
-  const t2 = bp.createTab(ws, { openedBy: 'agent' });
-  await bp.capture(ws, 75, 't2');
-  await nap(1700);
-  let visible = true;
-  const sway = await fakeSway(() => [{ name: 'Orchestra', visible }]);
-  try {
-    const events = trace(wcOf(t2));
-    await bp.capture(ws, 75, 't2'); // pins the page
-    visible = false;
-    await nap(900); // the sweep ran: flip-back done, the unpin capture owed (deferred)
-    const before = events.length;
-    (await bp.beginAgentAction(ws, 't2', 'other')).end(); // a new lease on the tab while the window is still dark (evaluate needs no frame)
-    await nap(900); // its end defers the capture again: the window still paints nothing
-    visible = true;
-    await nap(1600); // displayed again: the retry takes the owed unpin
-    assert.ok(events.slice(before).includes('capture'), `the owed unpin was taken after the next lease: ${events.slice(before).join(',')}`);
-  } finally { sway.close(); }
-  await nap(300);
-});
-
-test('D4 (b) removing a tab drops the unpin it owed: the retry loop does not keep polling for a view that is gone (#406)', async () => {
-  const ws = newWs();
-  openShown(ws);
-  const t2 = bp.createTab(ws, { openedBy: 'agent' });
-  await bp.capture(ws, 75, 't2');
-  await nap(1700);
-  let visible = true;
-  const sway = await fakeSway(() => [{ name: 'Orchestra', visible }]);
-  try {
-    trace(wcOf(t2));
-    await bp.capture(ws, 75, 't2');
-    visible = false;
-    await nap(900); // unpin owed, deferred, the retry loop polls sway every second
-    assert.ok(sway.st.asked > 0);
-    bp.closeTab(ws, 't2');
-    await nap(1300); // the loop's pending tick may still ask once
-    const a0 = sway.st.asked;
-    await nap(3300);
-    assert.ok(sway.st.asked - a0 <= 1, `no more polling for a removed tab (asked ${sway.st.asked - a0} times in 3.3 s)`);
-  } finally { sway.close(); }
-});
-
-test('D4 (c) the unpin retry never captures a tab whose lease is HELD again: that capture would run under the flip and re-pin the page (#406)', async () => {
-  const ws = newWs();
-  openShown(ws);
-  const t2 = bp.createTab(ws, { openedBy: 'agent' });
-  const t3 = bp.createTab(ws, { openedBy: 'agent' });
-  await bp.capture(ws, 75, 't2');
-  await bp.capture(ws, 75, 't3');
-  await nap(1700);
-  let visible = true;
-  const sway = await fakeSway(() => [{ name: 'Orchestra', visible }]);
-  let lease: { end(): void } | null = null;
-  try {
-    const e2 = trace(wcOf(t2)), e3 = trace(wcOf(t3));
-    await bp.capture(ws, 75, 't2');
-    await bp.capture(ws, 75, 't3');
-    visible = false; // both owe an unpin, both deferred (t2 first)
-    await nap(1000);
-    const real2 = wcOf(t2).capturePage;
-    wcOf(t2).capturePage = () => { e2.push('capture'); return new Promise((r) => setTimeout(() => r({ isEmpty: () => false, getSize: () => ({ width: 8, height: 6 }) }), 700)); }; // the retry stays inside t2's unpin for 0.7 s
-    const n2 = e2.length;
-    visible = true;
-    for (let i = 0; i < 60 && e2.length === n2; i++) await nap(50);
-    assert.ok(e2.length > n2, 'the retry reached t2 (a NEW capture, inside the 0.7 s it is held there)');
-    const n3 = e3.length;
-    lease = await bp.beginAgentAction(ws, 't3', 'other'); // t3 is in use again while the retry is still on t2
-    await nap(1000);
-    assert.deepEqual(e3.slice(n3), ['throttle:false'], `no capture of t3 under its new lease: ${e3.slice(n3).join(',')}`);
-    wcOf(t2).capturePage = real2;
-  } finally { lease?.end(); sway.close(); }
-  await nap(1500);
-});
-
-test('B1 a pulse survives an UNRELATED tab leaving: closing a hidden tab or hiding another workspace\'s pane mid-pulse must not cancel it with COVER_GONE (#406)', async () => {
-  const other = newWs();
-  openShown(other);
-  const ws = newWs();
-  openShown(ws); // the focused workspace: its visible tab is the cover
-  bp.createTab(ws, { openedBy: 'agent' }); // t2: never composited → pulses under ws's visible tab
-  bp.createTab(ws, { openedBy: 'agent' }); // t3: an unrelated hidden tab
-  const shot = bp.capture(ws, 75, 't2').then(() => 'resolved', (e: Error) => e.message);
-  await nap(120);
-  bp.closeTab(ws, 't3'); // removeView of a tab that is not the cover
-  bp.hidePanel(other); // hideView of another workspace's visible tab
-  assert.equal(await shot, 'resolved', 'the pulse ran to the end');
-  await nap(900);
-});
-
-for (const settled of [true, false]) {
-  test(`F2 the cover leaves the screen MID-PULSE (the Browser pane is closed; the cover was shown ${settled ? 'long ago → hideView' : 'a moment ago → removeView'}): the pulsing view is hidden in the same tick, the action fails with the true cause, nothing stays composited (#406 P4)`, async () => {
-    const ws = newWs();
-    openShown(ws);
-    if (settled) { (bp.getActiveTab(ws) as any).shownAt = 0; (bp.getActiveTab(ws) as any).stoppedAt = 0; }
-    const t2 = bp.createTab(ws, { openedBy: 'agent' }); // never composited → the screenshot pulses it under the visible tab
-    const shot = bp.capture(ws, 75, 't2').then(() => 'resolved', (e: Error) => e.message);
-    await nap(150);
-    assert.equal(viewOf(t2).visible, true, 'mid-pulse the view is composited (under the cover)');
-    bp.hidePanel(ws); // the human closes the pane
-    assert.equal(viewOf(t2).visible, false, 'hidden in the SAME tick the cover is hidden — it never shows in the vacated pane');
-    const msg = await shot;
-    assert.match(msg, /Browser pane was closed .* first frame/);
-    assert.equal(children.has(viewOf(t2)), false, 'and it was taken out of the window');
-  });
-}
-
-test('F2 the cover TAB is closed mid-pulse (removeView path): the pulsing view is hidden in the same tick (#406 P4)', async () => {
-  const ws = newWs();
-  openShown(ws);
-  bp.createTab(ws, { openedBy: 'agent' }); // t2: becomes the closed cover's neighbour
-  const t3 = bp.createTab(ws, { openedBy: 'agent' }); // t3: never composited → pulses under t1
-  const shot = bp.capture(ws, 75, 't3').then(() => 'resolved', (e: Error) => e.message);
-  await nap(150);
-  assert.equal(viewOf(t3).visible, true, 'mid-pulse the view is composited (under the cover)');
-  bp.closeTab(ws, 't1'); // the human closes the tab that was hiding it
-  assert.equal(viewOf(t3).visible, false, 'hidden in the SAME tick the cover tab is removed');
-  assert.match(await shot, /Browser pane was closed .* first frame/);
-  assert.equal(children.has(viewOf(t3)), false);
-});
-
-test('F5 (a) a human who activates the pulsing tab mid-pulse keeps it: it is not hidden, removed or refused (#406)', async () => {
-  const ws = newWs();
-  openShown(ws);
-  const t2 = bp.createTab(ws, { openedBy: 'agent' });
-  const shot = bp.capture(ws, 75, 't2');
-  await nap(150);
-  bp.activateTab(ws, 't2'); // the old cover (t1) leaves, t2 is the pane's visible tab now
-  assert.ok((await shot).length > 0, 'the action proceeds on the now-visible tab');
-  assert.equal(bp.getActiveTab(ws)?.id, 't2');
-  assert.equal(viewOf(t2).visible, true, 'still on screen');
-  assert.equal(children.has(viewOf(t2)), true);
-});
-
-test('F3 a screenshot of a tab whose load takes longer than the old 1.5 s bound waits for it and answers (#406)', async () => {
-  const ws = newWs();
-  openShown(ws);
-  const t2 = bp.createTab(ws, { openedBy: 'agent' });
-  await bp.capture(ws, 75, 't2');
-  await nap(1700);
-  const handlers = (wcOf(t2).handlers ?? {}) as Record<string, Array<(...a: unknown[]) => void>>;
-  wcOf(t2).loadingNow = true;
-  for (const h of handlers['did-start-navigation'] ?? []) h({ isMainFrame: true, isSameDocument: false });
-  setTimeout(() => { wcOf(t2).loadingNow = false; (t2 as any).stoppedAt = Date.now(); }, 2500);
-  const shot = await bp.capture(ws, 75, 't2');
-  assert.ok(shot.length > 0, 'answered once the load settled');
-  assert.equal(children.has(viewOf(t2)) && viewOf(t2).visible === false, true, 'attached + hidden afterwards');
-  await nap(900);
-});
-
-test('F3 a page that NEVER finishes loading is refused with the TRUE cause, and its still-loading view is not left in the window (#406)', async () => {
-  const ws = newWs();
-  openShown(ws);
-  const t2 = bp.createTab(ws, { openedBy: 'agent' });
-  wcOf(t2).loadingNow = true; // never settles
-  const t0 = Date.now();
-  await assert.rejects(() => bp.capture(ws, 75, 't2'), /still loading/);
-  assert.ok(Date.now() - t0 < 7500, `bounded (${Date.now() - t0} ms)`);
-  assert.equal(children.has(viewOf(t2)), false, 'a loading view is never left attached (hidden or not)');
-});
-
-test('F5 (b) a main-frame navigation of the VISIBLE tab never takes its view out of the window (#406)', () => {
-  const ws = newWs();
-  openShown(ws);
-  const t1 = bp.getActiveTab(ws)!;
-  const handlers = (wcOf(t1).handlers ?? {}) as Record<string, Array<(...a: unknown[]) => void>>;
-  for (const h of handlers['did-start-navigation'] ?? []) h({ isMainFrame: true, isSameDocument: false });
-  assert.equal(children.has(viewOf(t1)) && viewOf(t1).visible === true, true, 'the human\'s tab stays on screen through a navigation');
-});
-
-test('with NOTHING on screen to hide a first-paint pulse under, a never-composited tab refuses a screenshot FAST with a clear error (P6)', async () => {
-  const ws = newWs(); // no focused workspace, no visible tab
-  const t1 = bp.ensurePanel(ws).tabs[0]!;
-  const t0 = Date.now();
-  await assert.rejects(() => bp.capture(ws, 75, t1.id), /not been on screen since its page loaded/);
-  assert.ok(Date.now() - t0 < 500, 'fast');
+  const log = watch(t2);
+  const lease = await bp.beginAgentAction(ws, 't2', 'input');
+  bp.closeTab(ws, 't2');
+  assert.equal(log.filter((l) => l.startsWith('throttle')).at(-1), 'throttle:true');
+  assert.equal(children.has(viewOf(t2)), false);
+  lease.end();
 });
 
 test('designModePoll pins ONE tab: the element screenshot comes from the tab the pick was read on', async () => {

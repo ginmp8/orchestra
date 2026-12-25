@@ -1,48 +1,39 @@
-// #406 phase 2 — every branch of the hidden-drive policy (src/shared/browser-hidden-drive.ts): which action each tab state needs, the throttling
-// lease book (flip once, linger, watchdog — P7), the remembered "is the window displayed" evidence, and clip geometry.
+// #406 / #1164 — every branch of the out-of-sight drive policy (src/shared/browser-hidden-drive.ts): which action each tab state needs, where a tab
+// nobody looks at sits, the throttling lease book (flip once, linger, watchdog — P7) and clip geometry.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   hiddenCaptureRefusal, DEVICE_METRICS_MESSAGE, BEYOND_VIEWPORT_MESSAGE,
   clipBeyondViewport,
-  LINGER_MS, LeaseBook, NEEDS_FIRST_PAINT_MESSAGE, NO_FRAME_MESSAGE, WATCHDOG_MS, cropRect, decideTabAction,
+  LINGER_MS, LeaseBook, NO_FRAME_MESSAGE, WATCHDOG_MS, cropRect, decideTabAction, parkedBounds, DEFAULT_VIEWPORT,
 } from './browser-hidden-drive.ts';
-import type { TabFacts } from './browser-hidden-drive.ts';
+import type { Surface } from './browser-hidden-drive.ts';
 
-const T = (o: Partial<TabFacts>): TabFacts => ({ surface: 'hidden', composited: true, hasCover: true, ...o });
+const T = (surface: Surface) => ({ surface });
 
-test('a tab on screen needs nothing (no flip, no surface)', () => {
-  assert.deepEqual(decideTabAction({ tab: T({ surface: 'visible' }), kind: 'capture' }), { act: 'direct' });
-  assert.deepEqual(decideTabAction({ tab: T({ surface: 'visible' }), kind: 'input' }), { act: 'direct' });
+test('a tab on screen needs nothing (no flip, no park)', () => {
+  for (const kind of ['capture', 'input', 'other'] as const) assert.deepEqual(decideTabAction({ tab: T('visible'), kind }), { act: 'direct' });
 });
 
-test('a hidden tab whose document was composited is driven in place under a lease — screenshot, click, type and evaluate alike', () => {
-  for (const kind of ['capture', 'input', 'other'] as const) assert.deepEqual(decideTabAction({ tab: T({}), kind }), { act: 'lease' });
-});
-
-test('a tab with no first frame (never attached, or navigated while hidden) is SURFACED under the cover; without a cover it is refused, fast and clearly', () => {
-  for (const surface of ['detached', 'hidden'] as const) {
-    assert.deepEqual(decideTabAction({ tab: T({ surface, composited: false }), kind: 'capture' }), { act: 'surface-then-lease' });
-    assert.deepEqual(decideTabAction({ tab: T({ surface, composited: false }), kind: 'input' }), { act: 'surface-then-lease' });
-    const r = decideTabAction({ tab: T({ surface, composited: false, hasCover: false }), kind: 'capture' });
-    assert.deepEqual(r, { act: 'refuse', reason: 'needs-first-paint', message: NEEDS_FIRST_PAINT_MESSAGE });
+test('any tab off screen is driven under a lease; a screenshot, click or type also PARKS the view, evaluate does not — whatever its state', () => {
+  for (const surface of ['parked', 'hidden', 'detached'] as const) {
+    assert.deepEqual(decideTabAction({ tab: T(surface), kind: 'capture' }), { act: 'lease', park: true });
+    assert.deepEqual(decideTabAction({ tab: T(surface), kind: 'input' }), { act: 'lease', park: true });
+    assert.deepEqual(decideTabAction({ tab: T(surface), kind: 'other' }), { act: 'lease', park: false });
   }
-  assert.match(NEEDS_FIRST_PAINT_MESSAGE, /snapshot, eval, get and open still work/);
 });
 
-test('evaluate / navigate / get on a tab with no first frame need no pulse: they work on any state (lease only)', () => {
-  assert.deepEqual(decideTabAction({ tab: T({ surface: 'detached', composited: false, hasCover: false }), kind: 'other' }), { act: 'lease' });
-});
-
-test('a view that detached after being shown is surfaced like a never-attached one (a2: removeChildView gives no frames)', () => {
-  assert.deepEqual(decideTabAction({ tab: T({ surface: 'detached', composited: true }), kind: 'capture' }), { act: 'surface-then-lease' });
-});
-
-test('no tab, no action; and the no-frame message names BOTH causes (a never-composited document, an undisplayed desktop workspace) without claiming either', () => {
+test('no tab, no action; the no-frame message says what still works', () => {
   assert.equal(decideTabAction({ tab: null, kind: 'input' }).act, 'refuse');
-  assert.match(NO_FRAME_MESSAGE, /loaded while it was hidden/);
-  assert.match(NO_FRAME_MESSAGE, /desktop workspace that is not displayed/);
-  assert.match(NO_FRAME_MESSAGE, /click and type still work/);
+  assert.match(NO_FRAME_MESSAGE, /snapshot, eval, get and open still work/);
+});
+
+test('parkedBounds: the pane\'s size (a default when none was measured), entirely outside the window\'s content', () => {
+  for (const pane of [{ width: 640, height: 480 }, null, undefined, { width: 0, height: 0 }]) {
+    const r = parkedBounds(pane);
+    assert.ok(r.x + r.width < 0, `outside (x ${r.x}, width ${r.width})`);
+    assert.deepEqual([r.width, r.height], pane && pane.width ? [640, 480] : [DEFAULT_VIEWPORT.width, DEFAULT_VIEWPORT.height]);
+  }
 });
 
 test('lease book: the FIRST holder flips throttling off, later holders do not; the flip-back waits for the LAST holder plus the linger', () => {

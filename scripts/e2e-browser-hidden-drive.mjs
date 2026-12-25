@@ -10,6 +10,7 @@
 //   orphan    P7 (an action killed mid-flight leaves no view unthrottled longer than linger + 5 s)
 //
 // Usage (via scripts/e2e-browser-hidden-drive.sh): <app-dir> --live-home <real $HOME> [--arm a,b] [--list] [--mutant <name>] [--runs8 48] [--runs40 24] [--out dir]
+//   --check-anchors <app-dir>: dry, every mutant edit still matches the built chunk exactly once.
 //   --mutant <name>: patch the BUILT bundle in place (byte-exact backup, `cmp`-verified restore), run, and require the mutant's arms RED and every ctl/* clause GREEN.
 import { execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -29,50 +30,52 @@ const flag = (n, d) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] 
 
 // ── arms and mutants (single source of truth for --list, the .sh wrapper and the verdict) ───────────────────────────────────────
 // `restart` runs FIRST: the agent-browser daemon still numbers its tabs t1..t3 (ids are never reused within a session), so the stale-id collision is engineered; it kills and re-boots the app, every later arm runs on boot 2.
-const ARMS = ['diag', 'stale', 'act', 'cpu', 'never', 'orphan', 'navigate', 'offscreen', 'dark', 'cover'];
+const ARMS = ['diag', 'stale', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c8', 'act', 'cpu', 'orphan'];
 // Each edit is a regex over the MINIFIED main chunk (names captured, not hard-coded) and must match EXACTLY once. `arms` = the arms that must go RED.
 const ID = '[\\w$]+';
 const ACTIVATE_TAB = /function ([\w$]+)\(e,t\)\{const n=[\w$]+\(e\),r=n==null\?void 0:n\.tabs\.find\(s=>s\.id===t\);if\(!n\|\|!r\)throw new Error\(`browser tab \$\{t\} not found in workspace \$\{e\}`\);return [\w$]+\(n,r\),n\.state\}/;
 const MUTANTS = {
-  'no-flip': { file: 'main', arms: ['act'], why: 'a lease never turns backgroundThrottling off (the flip-less build): the ledger\'s must-FAIL for "the flip is what keeps the agent\'s action live"',
-    edits: [[new RegExp(`${ID}&&(${ID})\\.setBackgroundThrottling\\(!1\\),(${ID}\\(\\)),`), '$2,']] },
-  'no-flip-back': { file: 'main', arms: ['act', 'orphan'], why: 'the lease end / sweep never turns backgroundThrottling back ON (P3 + P7 must-FAIL)',
-    edits: [[new RegExp(`(forcing the flip-back\`\\);const ${ID}=${ID}\\(${ID}\\);if\\(${ID}\\)\\{)try\\{${ID}\\.setBackgroundThrottling\\(!0\\)\\}catch\\{\\}`), '$1']] },
-  'no-unpin': { file: 'main', arms: ['act'], why: 'the lease end flips back but takes no unpin capture: the page a capture pinned unthrottled stays unthrottled (P3)',
-    edits: [[new RegExp(`(${ID}\\.delete\\(${ID}\\))&&\\(${ID}==null\\?void 0:${ID}\\.surface\\)==="hidden"&&${ID}\\(\\)\\.then\\(async ${ID}=>\\{if\\(!${ID}\\)\\{${ID}\\.set\\(${ID},${ID}\\),${ID}\\(\\);return\\}await ${ID}\\(${ID}\\),${ID}\\.isHeld\\(${ID}\\)&&${ID}\\.add\\(${ID}\\)\\}\\)\\}else`), '$1}else']] },
+  'no-flip': { file: 'main', arms: ['act', 'orphan'], why: 'a lease never turns backgroundThrottling off: the flip is what keeps the agent\'s action live',
+    edits: [[new RegExp(`(\\.acquire\\(${ID},Date\\.now\\(\\)\\)\\.flip)&&${ID}\\.setBackgroundThrottling\\(!1\\),`), '$1,']] },
+  'no-flip-back': { file: 'main', arms: ['act', 'orphan', 'c8'], why: 'the lease end / sweep never turns backgroundThrottling back ON (P3 + P7 + c8 must-FAIL)',
+    edits: [[new RegExp(`(forcing the flip-back\`\\);const ${ID}=${ID}\\(${ID}\\);if\\(!\\(!${ID}\\|\\|!${ID}\\)\\)try\\{)${ID}\\.setBackgroundThrottling\\(!0\\),`), '$1']] },
   'no-lease-end-no-watchdog': { file: 'main', arms: ['orphan'], why: 'a lease is never released by its end() and the watchdog never force-releases an orphan: a killed action leaves the view unthrottled (P7 must-FAIL)',
     edits: [[new RegExp(`end:\\(\\)=>\\{${ID}\\|\\|\\(${ID}=!0,${ID}\\.release\\(${ID},Date\\.now\\(\\)\\),${ID}\\(\\)\\)\\}`), 'end:()=>{}'],
       [new RegExp(`(${ID})\\.holders>0&&(${ID})-\\1\\.touchedAt>=${ID}\\?`), '!1?']] },
-  'switch-to-front': { file: 'main', arms: ['act'], why: 'the pre-#406 fallback: an action on a hidden tab makes it the active tab first — the human\'s view changes (P4 must-FAIL)',
-    edits: [[new RegExp(`async function ${ID}\\((${ID}),${ID},${ID}\\)\\{var ${ID};const (${ID})=${ID}\\(\\1,${ID}\\),${ID}=${ID}\\(\\2\\);[^]{0,900}?if\\(${ID}\\.act==="direct"\\)\\{[^{}]*\\}`),
-      (m, ws, tab, ...rest) => { const whole = rest[rest.length - 1]; const act = ACTIVATE_TAB.exec(whole)?.[1]; if (!act) throw new Error('activateTab not found in the chunk'); return `${m}try{${act}(${ws},${tab}.id)}catch{}`; }]] },
-  'no-nav-lease-end': { file: 'main', arms: ['navigate'], why: 'removing a hidden view (a navigation under a lease) forgets the lease without flipping throttling back ON: the new document stays unthrottled (P7n must-FAIL)',
-    edits: [[new RegExp(`if\\((${ID})\\.isHeld\\((${ID})\\)\\)try\\{\\((${ID})=${ID}\\(${ID}\\)\\)==null\\|\\|\\3\\.setBackgroundThrottling\\(!0\\)\\}catch\\{\\}`), '']] },
-  'no-load-settle': { file: 'main', arms: ['navigate'], why: 'a surfaced tab does not wait for its still-loading document: it is hidden / removed while loading and the screenshot finds no frame (F3 must-FAIL)',
-    edits: [[new RegExp(`for\\(;!${ID}\\.aborted&&Date\\.now\\(\\)-${ID}<${ID}&&${ID}\\(e\\)&&\\(\\(${ID}=${ID}\\.isLoading\\)!=null&&${ID}\\.call\\(${ID}\\)\\|\\|Date\\.now\\(\\)-e\\.stoppedAt<${ID}\\);\\)await`), 'for(;!1;)await']] },
-  'no-still-loading-refusal': { file: 'main', arms: ['navigate'], why: 'a page that never finishes loading is not refused with the true cause: the capture falls through to a misleading "no frame" (F3 must-FAIL)',
-    edits: [[new RegExp(`(new Error\\(${ID}\\);)if\\(${ID}\\)throw ${ID}\\(e\\),new Error\\(${ID}\\);(e\\.surface==="visible")`), '$1$2']] },
-  'dark-sway-visible-overrides': { file: 'main', arms: ['dark'], why: 'the D1 bug: sway saying `visible:true` ends the window-paints question — DPMS off / a session lock are not seen, every later action runs against a window that paints nothing (hangs, no fast refusal)',
-    edits: [[new RegExp(`\\)===!1\\|\\|Date\\.now\\(\\)-${ID}<${ID}\\)return!1;if\\(Date\\.now\\(\\)-${ID}\\.at<${ID}\\)return ${ID}\\.ok;`), ')===!1)return!1;return!0;']] },
-  'dark-no-input-ack-bound': { file: 'main', arms: ['dark'], why: 'an Input.* dispatch that is never acknowledged is not bounded: after the display went dark within the linger the wheel hangs to the 6 s client bound instead of being refused with the reason',
-    edits: [[new RegExp(`(${ID})=${ID}\\.startsWith\\("Input\\."\\)&&this\\.port\\.windowDark\\?await this\\.refuseIfDark\\((${ID})\\):await \\2`), '$1=await $2']] },
-  'no-offscreen-gate': { file: 'main', arms: ['offscreen'], why: 'the window-paints gate is gone: a click / wheel / screenshot on an undisplayed desktop runs, hangs, and leaves the page unthrottled (F1 must-FAIL = the old behaviour)',
-    edits: [[new RegExp(`if\\(${ID}!=="other"&&!await ${ID}\\(\\)\\)throw new Error\\(${ID}\\);`), '']] },
-  'no-cover-abort': { file: 'main', arms: ['cover'], why: 'a pulse is not aborted when its cover leaves the screen: the pulsing page shows in the vacated pane (F2 must-FAIL)',
-    edits: [[new RegExp(`if\\(!\\((${ID})\\.cover!==e\\|\\|\\1\\.aborted\\)\\)\\{`), 'if(!1){']] },
-  'no-forget-on-removal': { file: 'main', arms: ['navigate'], why: 'removing a hidden view flips throttling back but KEEPS its lease entry: an action ≤ 600 ms after a navigation sees an "already unthrottled" lease, does not re-flip, and runs throttled (S2-F3 must-FAIL)',
-    edits: [[new RegExp(`(catch\\{\\})${ID}\\.forget\\((${ID})\\),(${ID})\\.delete\\(\\2\\),(${ID})\\.delete\\(\\2\\),(${ID})\\.delete\\(\\2\\)\\}`), '$1$3.delete($2),$4.delete($2),$5.delete($2)}']] },
-  'no-surface': { file: 'main', arms: ['never'], why: 'a never-composited tab is not surfaced under the cover: it has no frame and takes no input (P6 must-FAIL)',
-    edits: [[new RegExp(`${ID}\\.act==="surface-then-lease"&&await ${ID}\\(${ID},${ID}\\);`), '']] },
-  'no-cover-refusal': { file: 'main', arms: ['never'], why: 'a never-composited tab with nothing to cover it is not refused fast: the capture waits for a frame that never comes (P6 refusal must-FAIL)',
-    edits: [[/:\{act:"refuse",reason:"needs-first-paint",message:[\w$]+\}/, ':{act:"lease"}']] },
+  'switch-to-front': { file: 'main', arms: ['act'], why: 'an action on a hidden tab makes it the active tab first — the human\'s view changes (P4 must-FAIL)',
+    edits: [[new RegExp(`if\\(${ID}\\.act==="lease"\\)\\{(?=const ${ID}=\`\\$\\{(${ID})\\}/\\$\\{(${ID})\\.id\\}\`;)`),
+      (m, ws, tab, ...rest) => { const act = ACTIVATE_TAB.exec(rest[rest.length - 1])?.[1]; if (!act) throw new Error('activateTab not found in the chunk'); return `${m}try{${act}(${ws},${tab}.id)}catch{}`; }]] },
+  'no-park': { file: 'main', arms: ['c2', 'c3'], why: 'a hidden view is never made visible outside the window for a screenshot / click / type: it has no frame and takes no input',
+    edits: [[new RegExp(`,${ID}\\.park&&${ID}\\(${ID},${ID}\\)`), '']] },
+  'park-on-screen': { file: 'main', arms: ['c2', 'c7'], why: 'the parked view sits INSIDE the window: the agent\'s page shows on the human\'s screen',
+    edits: [[new RegExp(`return\\{x:-\\(${ID}\\+${ID}\\),y:0,`), 'return{x:0,y:0,']] },
+  'no-discard': { file: 'main', arms: ['c5'], why: 'the first frame copied after the view is shown is returned: a capture can show an earlier state',
+    edits: [[new RegExp(`return await (${ID})\\((${ID}),(${ID})\\)&&\\1\\(\\2,\\3\\)\\}`), 'return $1($2,$3)}']] },
 };
-const NAV_GAP = Number(flag('--nav-gap', '0')), RUNS_OFF = Number(flag('--runs-off', '20')), RUNS_DARK = Number(flag('--runs-dark', '20')), DARK_MODES = (flag('--dark-modes', 'dpms,lock')).split(','), RUNS_NAV = Number(flag('--runs-nav', '36')), KINDS_ONLY = flag('--kinds', null), LOAD_K = Number(flag('--load', '0')), RUNS_STALE = Number(flag('--runs-stale', '120')), STALE_GAP = Number(flag('--gap', '600'));
-const RUNS8 = Number(flag('--runs8', '48')), RUNS40 = Number(flag('--runs40', '40')), RUNS_NEVER = Number(flag('--runs-never', '20'));
+const KINDS_ONLY = flag('--kinds', null), LOAD_K = Number(flag('--load', '0')), RUNS_STALE = Number(flag('--runs-stale', '120')), STALE_GAP = Number(flag('--gap', '600'));
+const RUNS8 = Number(flag('--runs8', '48')), RUNS40 = Number(flag('--runs40', '40')), RUNS_FRESH = Number(flag('--runs-fresh', '12'));
 if (argv.includes('--list')) {
   console.log(`arms: ${ARMS.join(' ')}`);
   console.log(`mutants: ${Object.keys(MUTANTS).join(' ')}`);
   process.exit(0);
+}
+
+// --check-anchors <app-dir>: no app, no compositor. Each edit must match exactly once in the built chunk.
+if (argv[0] === '--check-anchors') {
+  const dist = path.join(fs.realpathSync(argv[1] ?? '.'), 'dist-electron');
+  const chunk = /\.\/(index-[A-Za-z0-9_-]+\.js)/.exec(fs.readFileSync(path.join(dist, 'main.js'), 'utf8'))?.[1];
+  if (!chunk) { console.log('REFUSED: cannot resolve the main-process chunk'); process.exit(3); }
+  const src = fs.readFileSync(path.join(dist, chunk), 'utf8');
+  let bad = 0;
+  for (const [name, m] of Object.entries(MUTANTS)) {
+    const counts = m.edits.map(([from]) => (src.match(new RegExp(from.source, 'g')) ?? []).length);
+    let ok = counts.every((c) => c === 1);
+    try { if (ok) m.edits.reduce((out, [from, to]) => out.replace(from, to), src); } catch (e) { ok = false; counts.push(e.message); }
+    if (!ok) bad++;
+    console.log(`${ok ? 'OK ' : 'BAD'} ${name.padEnd(26)} ${chunk} matches=${counts.join(',')}`);
+  }
+  console.log(bad ? `${bad} mutant anchor(s) stale` : `all ${Object.keys(MUTANTS).length} mutant anchors match exactly once`);
+  process.exit(bad ? 1 : 0);
 }
 
 const APP_DIR = argv[0] && !argv[0].startsWith('--') ? fs.realpathSync(argv[0]) : null;
@@ -107,7 +110,7 @@ for (const a of ARM_LIST) if (!ARMS.includes(a)) refuse(`unknown arm ${a} (have:
 if (MUTANT && !MUTANTS[MUTANT]) refuse(`unknown mutant ${MUTANT} (have: ${Object.keys(MUTANTS).join(', ')})`);
 const RIG_DIR = process.env.RIG_DIR;
 const RIG_WAYLAND = process.env.RIG_WAYLAND;
-if (!RIG_DIR || !RIG_WAYLAND) refuse('RIG_DIR / RIG_WAYLAND unset — run via scripts/e2e-browser-agent-tabs.sh (the contained rig)');
+if (!RIG_DIR || !RIG_WAYLAND) refuse('RIG_DIR / RIG_WAYLAND unset — run via scripts/e2e-browser-hidden-drive.sh (the contained rig)');
 if (process.env.DISPLAY) refuse(`X11 DISPLAY=${process.env.DISPLAY} is set — Electron would reach the human's screen`);
 if (process.env.WAYLAND_DISPLAY !== RIG_WAYLAND || RIG_WAYLAND === 'wayland-1') refuse(`WAYLAND_DISPLAY=${process.env.WAYLAND_DISPLAY} != marker-verified ${RIG_WAYLAND}`);
 const OUT = flag('--out', null) || path.join(RIG_DIR, 'shots');
@@ -701,7 +704,253 @@ function judgeRuns(arm, label, runs) {
   console.log(`  [P8] ${label}: flip → first fresh frame (ms, first screenshot): tab p50 ${median(by('tab').map((r) => r.shots[0].ms))} p95 ${pct(by('tab').map((r) => r.shots[0].ms), 0.95)} · workspace p50 ${median(by('workspace').map((r) => r.shots[0].ms))} p95 ${pct(by('workspace').map((r) => r.shots[0].ms), 0.95)}`);
 }
 
+// ── #1164 helpers ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+const OFF_MARK = [255, 0, 255];
+/** the colour pages/offscreen.html paints its block for (page, typed value, clicks) */
+function offColor(p, value, clicks) { let h = 2166136261; for (const c of `${p}|${value}|${clicks}`) h = Math.imul(h ^ c.codePointAt(0), 16777619) >>> 0; return [64 + (h & 127), 64 + ((h >>> 8) & 127), 64 + ((h >>> 16) & 127)]; }
+const offUrl = (ctx, W, p) => `${ctx.FIX}/offscreen.html?w=${W.name}&p=${p}`;
+const swayEnv = () => ({ PATH: '/usr/bin:/bin', XDG_RUNTIME_DIR: XDG, WAYLAND_DISPLAY: RIG_WAYLAND, SWAYSOCK: process.env.SWAYSOCK });
+const paneShown = (ctx) => ctx.ui.eval(`!!document.querySelector('.browser-panel:not(.browser-panel-hidden)')`);
+const offOracle = (ctx, W, p) => oracle(ctx, offUrl(ctx, W, p));
+async function offRefs(ctx, W) {
+  const r = await cli(ctx, W, ['snapshot', '-i']);
+  const ref = (role, name) => { const m = new RegExp(`${role} "${name}\\s*"[^\\n]*ref=(e\\d+)`).exec(r.stdout); return m ? `@${m[1]}` : null; };
+  return { r, input: ref('textbox', 'Typed'), count: ref('button', 'Count'), next: ref('link', 'Next page') };
+}
+/** one `orchestra browser screenshot` → the colour of the page's block (css y = 60; the headless output has scale 1) */
+async function offShot(ctx, W, tag) {
+  const file = path.join(OUT, `${tag.replace(/[^\w.-]+/g, '_')}-shot.png`);
+  fs.rmSync(file, { force: true });
+  const r = await cli(ctx, W, ['screenshot', file]);
+  if (r.code !== 0 || !fs.existsSync(file)) return { color: null, detail: show(r) };
+  const I = decodePng(fs.readFileSync(file));
+  return { color: blockColor(I, I.w >> 1, 60, 6), detail: `${I.w}×${I.h} ${r.ms} ms` };
+}
+/** click the field, type, click the button, scroll there and back, capture — and check the page AND the capture */
+async function offAct(ctx, W, tag, text, p = 1, clicksBefore = 0) {
+  const refs = await offRefs(ctx, W);
+  const o = await offOracle(ctx, W, p);
+  try {
+    await o.eval(`__off.set('')`);
+    const steps = [];
+    const run = async (args) => { const r = await cli(ctx, W, args); steps.push(`${args[0]}${r.code ? ' FAILED ' + show(r) : ''}`); return r.code === 0; };
+    let ok = !!refs.input && !!refs.count;
+    ok = ok && (await run(['click', refs.input])) && (await run(['keyboard', 'type', text])) && (await run(['click', refs.count]));
+    ok = ok && (await run(['scroll', 'down', '400']));
+    const down = ok ? await softWait(async () => (await o.eval('__off.state()')).y > 0, 4000, 'the scroll to move the page') : false;
+    ok = ok && (await run(['scroll', 'up', '400']));
+    await softWait(async () => (await o.eval('__off.state()')).y === 0, 4000, 'the page to be back at the top');
+    const st = await o.eval('__off.state()');
+    const s = await offShot(ctx, W, tag);
+    const want = offColor(p, text, clicksBefore + 1);
+    const good = ok && down && st.value === text && st.clicks === clicksBefore + 1 && !!s.color && near(s.color, want, 8);
+    return { ok: good, detail: `${steps.join(', ')}; scrolled ${down}; page ${JSON.stringify({ value: st.value, clicks: st.clicks, y: st.y })}; capture ${s.color ? hex(s.color) : s.detail} want ${hex(want)}${refs.input ? '' : ` · snapshot ${show(refs.r)}`}` };
+  } finally { o.close(); }
+}
+/** open the fixture (page p) in W's tab, then {@link offAct} */
+async function offFlow(ctx, W, tag, text, { p = 1 } = {}) {
+  const open = await cli(ctx, W, ['open', offUrl(ctx, W, p)]);
+  if (open.code !== 0) return { ok: false, detail: `open ${show(open)}` };
+  return offAct(ctx, W, tag, text, p);
+}
+/** marker pixels on the compositor, sampled until stopped: what the human could see of an agent's page */
+function startMarkSampler(ctx) {
+  let max = 0, samples = 0, stop = false;
+  const loop = (async () => {
+    while (!stop) {
+      try {
+        const f = path.join(ctx.armDir, 'mark.png'); sh('grim', ['-s', '0.5', '-o', 'HEADLESS-1', f], { env: swayEnv() });
+        const I = decodePng(fs.readFileSync(f)); let n = 0;
+        for (let o = 0; o < I.data.length; o += I.ch) if (near([I.data[o], I.data[o + 1], I.data[o + 2]], OFF_MARK, 40)) n++;
+        max = Math.max(max, n); samples++;
+      } catch { /* a missed sample is a missed sample */ }
+      await sleep(40);
+    }
+  })();
+  return { stop: async () => { stop = true; await loop; return { max, samples }; } };
+}
+/** put the window out of sight (`away` = another sway workspace, `dpms` = output off, `lock` = swaylock); `lift()` undoes it */
+async function goDark(ctx, mode) {
+  const outputs = () => JSON.parse(sh('swaymsg', ['-t', 'get_outputs'])).find((x) => x.name === 'HEADLESS-1');
+  const focused = () => JSON.parse(sh('swaymsg', ['-t', 'get_workspaces'])).find((w) => w.focused)?.name;
+  const black = () => { const I = grim('dark-probe.png'); return [[0.5, 0.5], [0.25, 0.4], [0.75, 0.6]].every(([fx, fy]) => blockColor(I, Math.round(I.w * fx), Math.round(I.h * fy), 6).every((c) => c <= 3)); };
+  if (mode === 'away') {
+    const home = focused();
+    sh('swaymsg', ['workspace', 'number', '2']); await sleep(500);
+    return { applied: focused() !== home, why: `desktop ${focused()} displayed, the window stays on ${home}`, lift: async () => { sh('swaymsg', ['workspace', home]); await sleep(800); } };
+  }
+  if (mode === 'dpms') {
+    sh('swaymsg', ['output', 'HEADLESS-1', 'dpms', 'off']); await sleep(500);
+    const o = outputs();
+    return { applied: (o.power ?? o.dpms) === false, why: `output power ${o.power ?? o.dpms}`, lift: async () => { sh('swaymsg', ['output', 'HEADLESS-1', 'dpms', 'on']); await sleep(800); } };
+  }
+  const lock = spawn('swaylock', ['-c', '000000'], { env: swayEnv(), stdio: 'ignore' });
+  let applied = false;
+  for (let i = 0; i < 30 && !applied && lock.exitCode === null; i++) { await sleep(100); try { applied = black(); } catch { /* grim not ready */ } }
+  return { applied, why: `swaylock pid ${lock.pid} covers the output (black: ${applied})`, lift: async () => { try { process.kill(lock.pid, 'SIGUSR1'); } catch { /* gone */ } await sleep(800); } };
+}
+/** the compositor pixel at (x, y), retried until it matches `want` */
+async function waitPixel(x, y, want, ms = 6000) {
+  const t0 = Date.now(); let color;
+  do { color = blockColor(grim('pixel.png'), x, y, 4); if (near(color, want, 10)) return { ok: true, color }; await sleep(300); } while (Date.now() - t0 < ms);
+  return { ok: false, color };
+}
+
 const ARM_FNS = {
+  // ── #1164: a page no pane ever showed, whatever the human is looking at — one arm per acceptance criterion, driven through the REAL `orchestra browser` CLI ──
+  /** c2: no Browser pane ever opened anywhere — the agent opens a page, clicks, types, scrolls and captures it; the capture shows the typed text */
+  async c2(ctx) {
+    const A = 'c2', W = ctx.world.workspaces[1];
+    await selectWs(ctx, ctx.W1); // the human looks at another workspace, his pane closed
+    const pane0 = await paneShown(ctx);
+    const f = await offFlow(ctx, W, 'c2', 'typed in c2 héllo');
+    clause(A, 'ctl/no-pane-ever-opened', !pane0 && !(await paneShown(ctx)), `pane shown before ${pane0}, after ${await paneShown(ctx)}`);
+    clause(A, 'open-click-type-scroll-capture-shows-the-typed-text', f.ok, f.detail);
+  },
+  /** c3: the same with the Orchestra window on an undisplayed desktop, with the output powered off, and with the session locked */
+  async c3(ctx) {
+    const A = 'c3';
+    for (const [i, mode] of ['away', 'dpms', 'lock'].entries()) {
+      const W = ctx.world.workspaces[2 + i]; // one never-touched workspace per mode
+      await selectWs(ctx, ctx.W1);
+      const dark = await goDark(ctx, mode);
+      let f = { ok: false, detail: 'not run' };
+      try { f = await offFlow(ctx, W, `c3-${mode}`, `typed under ${mode}`); } finally { await dark.lift(); }
+      clause(A, `ctl/${mode}-really-applied`, dark.applied, dark.why);
+      clause(A, `${mode}/open-click-type-scroll-capture-shows-the-typed-text`, f.ok, f.detail);
+    }
+    // the tab the human HAS open, while the window paints nothing: same commands, same answer
+    const W = ctx.W1;
+    await selectWs(ctx, W); await openPane(ctx);
+    for (const mode of ['away', 'dpms', 'lock']) {
+      const dark = await goDark(ctx, mode);
+      let f = { ok: false, detail: 'not run' };
+      try { f = await offFlow(ctx, W, `c3-pane-${mode}`, `pane open, ${mode}`); } finally { await dark.lift(); }
+      clause(A, `${mode}/pane-open-tab/click-type-capture`, dark.applied && f.ok, f.detail);
+    }
+    await clickSel(ctx, 'button[aria-label="Hide browser pane"]'); await sleep(500);
+  },
+  /** c4: the same after a navigation made while hidden (by `open`, and by a click in the page), displayed and locked */
+  async c4(ctx) {
+    const A = 'c4', W = ctx.world.workspaces[5];
+    await selectWs(ctx, ctx.W1);
+    const first = await offFlow(ctx, W, 'c4', 'before the navigation');
+    clause(A, 'ctl/driven-once-before', first.ok, first.detail);
+    for (const mode of [null, 'lock']) {
+      const tag = mode ?? 'displayed';
+      const dark = mode ? await goDark(ctx, mode) : null;
+      try {
+        const opened = await offFlow(ctx, W, `c4-open-${tag}`, `after open, ${tag}`, { p: 2 });
+        clause(A, `${tag}/after-open/click-type-capture`, opened.ok, opened.detail);
+        const refs = await offRefs(ctx, W);
+        const click = await cli(ctx, W, ['click', refs.next]);
+        const o = await offOracle(ctx, W, 3);
+        o.close();
+        await cli(ctx, W, ['wait', '500']);
+        const after = await offAct(ctx, W, `c4-link-${tag}`, `after a link, ${tag}`, 3);
+        clause(A, `${tag}/after-a-link-click/click-type-capture`, click.code === 0 && after.ok, `link click ${show(click)}; ${after.detail}`);
+      } finally { await dark?.lift(); }
+    }
+  },
+  /** c5: a capture shows the page's CURRENT state — changed by the agent or by the page's own timer while hidden and throttled, never an earlier one */
+  async c5(ctx) {
+    const A = 'c5', W = ctx.world.workspaces[5];
+    await selectWs(ctx, ctx.W1);
+    const open = await cli(ctx, W, ['open', offUrl(ctx, W, 1)]);
+    clause(A, 'ctl/opened', open.code === 0, show(open));
+    for (const [mode, runs] of [[null, RUNS_FRESH], ['dpms', Math.ceil(RUNS_FRESH / 3)], ['lock', Math.ceil(RUNS_FRESH / 3)]]) {
+      const tag = mode ?? 'displayed';
+      const dark = mode ? await goDark(ctx, mode) : null;
+      const bad = [];
+      try {
+        for (let i = 0; i < runs; i++) {
+          const value = `${tag}-${i}`, byTimer = i % 2 === 1;
+          const set = await cli(ctx, W, ['eval', byTimer ? `__off.later('${value}', 300)` : `__off.set('${value}')`]);
+          await sleep(byTimer ? 2200 : 1200); // past the lease's linger: the view is hidden and throttled again when the screenshot is asked
+          const s = await offShot(ctx, W, `c5-${value}`);
+          if (set.code !== 0 || !near(s.color ?? [0, 0, 0], offColor(1, value, 0), 8)) bad.push(`${value}:${s.color ? hex(s.color) : s.detail}`);
+        }
+      } finally { await dark?.lift(); }
+      clause(A, `${tag}/every-capture-is-the-current-state`, bad.length === 0, `${runs - bad.length}/${runs} captures showed the value set just before (agent eval and page timer alternating)${bad.length ? ': ' + bad.slice(0, 5).join(', ') : ''}`);
+    }
+  },
+  /** c6: the human then opens the pane: same page, tab and state, he can use it; closing it lets the agent go on */
+  async c6(ctx) {
+    const A = 'c6', W = ctx.world.workspaces[1];
+    await selectWs(ctx, ctx.W1);
+    const f = await offFlow(ctx, W, 'c6', 'the agent wrote this');
+    clause(A, 'ctl/driven-before-the-pane', f.ok, f.detail);
+    const before = await reg(ctx, W);
+    await selectWs(ctx, W); await openPane(ctx);
+    const after = await reg(ctx, W);
+    const o = await offOracle(ctx, W, 1);
+    const want = offColor(1, 'the agent wrote this', 1);
+    const rect = await rectOf(ctx, '.browser-panel:not(.browser-panel-hidden) .browser-holder');
+    const seen = await waitPixel(Math.round(rect.left + rect.width / 2), Math.round(rect.top + 60), want);
+    const st = await o.eval('__off.state()');
+    clause(A, 'same-page-tab-and-state-on-screen', after.activeTabId === before.activeTabId && after.tabs.length === 1 && st.value === 'the agent wrote this' && st.clicks === 1 && seen.ok,
+      `tab ${before.activeTabId} → ${after.activeTabId}; page ${JSON.stringify(st)}; holder pixel ${seen.color ? hex(seen.color) : 'n/a'} want ${hex(want)}`);
+    // a REAL compositor click on the page's button: the human can use it
+    const b = await o.eval(`__off.rect('count')`);
+    const x = Math.round(rect.left + b.x), y = Math.round(rect.top + b.y);
+    for (const c of [['set', String(x - 3), String(y)], ['set', String(x), String(y)], ['press', 'button1'], ['release', 'button1']]) { sh('swaymsg', ['seat', '-', 'cursor', ...c]); await sleep(200); }
+    const used = await softWait(async () => (await o.eval('__off.state()')).clicks === 2, 5000, 'the human click to land');
+    const got = await o.eval('__off.state()');
+    clause(A, 'the-human-can-use-it', used, `compositor click at ${x},${y} (holder ${Math.round(rect.left)},${Math.round(rect.top)}, button ${Math.round(b.x)},${Math.round(b.y)}) → clicks ${got.clicks} (want 2), mousedowns the page got ${JSON.stringify(got.pointer)}`);
+    await clickSel(ctx, 'button[aria-label="Hide browser pane"]'); await sleep(800);
+    const smp = startMarkSampler(ctx);
+    const again = await offAct(ctx, W, 'c6-closed', 'and the agent goes on', 1, 2); // the agent's click + the human's = 2 before this one
+    const mark = await smp.stop();
+    o.close();
+    clause(A, 'closed-pane-the-agent-goes-on', again.ok && mark.max === 0, `${again.detail}; marker pixels on screen while it worked: max ${mark.max} over ${mark.samples} samples`);
+    await selectWs(ctx, ctx.W1);
+  },
+  /** c7: the agent's work never moves the human's focus and shows nothing on his screen — while he types in the composer, his pane open on his own page */
+  async c7(ctx) {
+    const A = 'c7', W = ctx.world.workspaces[5];
+    await selectWs(ctx, ctx.W1); await openPane(ctx);
+    await ctx.ui.eval(`window.orchestra.browserNavigate(${sel(ctx.W1.id)}, ${sel(ctx.URL.a)}).then(() => true)`);
+    await sleep(1500);
+    const seeMark = startMarkSampler(ctx);
+    await ctx.ui.eval(`window.orchestra.browserNavigate(${sel(ctx.W1.id)}, ${sel(offUrl(ctx, ctx.W1, 9))}).then(() => true)`);
+    await sleep(2000);
+    const pos = await seeMark.stop();
+    clause(A, 'ctl/the-instrument-sees-a-page-that-IS-on-screen', pos.max > 50, `marker pixels with the fixture in the human's own pane: max ${pos.max}`);
+    await ctx.ui.eval(`window.orchestra.browserNavigate(${sel(ctx.W1.id)}, ${sel(ctx.URL.a)}).then(() => true)`);
+    await sleep(2000);
+    const focus0 = await focusComposer(ctx);
+    const human0 = await humanState(ctx);
+    const smp = startMarkSampler(ctx);
+    let typing = true;
+    const typed = (async () => { let n = 0; while (typing) { await ctx.ui.send('Input.insertText', { text: 'h' }); n++; await sleep(120); } return n; })();
+    const f = await offFlow(ctx, W, 'c7', 'work beside the human');
+    typing = false;
+    const n = await typed;
+    const mark = await smp.stop();
+    const human1 = await humanState(ctx);
+    const text = await ctx.ui.eval(`document.querySelector('.av-composer .cm-content')?.textContent ?? ''`);
+    clause(A, 'ctl/the-agent-worked', f.ok, f.detail);
+    clause(A, 'nothing-of-the-agents-page-on-screen', mark.max === 0 && mark.samples >= 3, `marker pixels max ${mark.max} over ${mark.samples} screen samples`);
+    clause(A, 'focus-and-view-unmoved', !!focus0?.onComposer && (await composerFocus(ctx))?.onComposer === true && human0.active === human1.active && human0.tabs === human1.tabs && (text.match(/h/g) ?? []).length >= n,
+      `composer focused before ${focus0?.onComposer}, after ${(await composerFocus(ctx))?.onComposer}; the human typed ${n} chars, composer holds ${(text.match(/h/g) ?? []).length} 'h'; ${JSON.stringify(human0)} → ${JSON.stringify(human1)}`);
+    await clickSel(ctx, 'button[aria-label="Hide browser pane"]'); await sleep(500);
+  },
+  /** c8: an idle hidden page stays throttled (never acted on, and after an action); the memory budget is judged by scripts/measure-hidden-views.sh (docs/evidence/1164-*) */
+  async c8(ctx) {
+    const A = 'c8', W = ctx.world.workspaces[2], W2 = ctx.world.workspaces[3];
+    await selectWs(ctx, ctx.W1);
+    const driven = await offFlow(ctx, W, 'c8', 'then left alone');
+    const idle = await cli(ctx, W2, ['open', offUrl(ctx, W2, 1)]);
+    clause(A, 'ctl/opened', driven.ok && idle.code === 0, `${driven.detail}; ${show(idle)}`);
+    await sleep(8000);
+    for (const [what, X] of [['after-an-action', W], ['only-opened', W2]]) {
+      const o = await offOracle(ctx, X, 1);
+      const a = await o.eval('__off.state()'), t = Date.now(); await sleep(3000); const b = await o.eval('__off.state()'); const s = (Date.now() - t) / 1000;
+      o.close();
+      const timers = (b.ticks - a.ticks) / s, frames = (b.frames - a.frames) / s;
+      clause(A, `${what}/idle-hidden-page-throttled`, timers <= 2 && frames <= 1, `50 ms timer fired ${timers.toFixed(1)}/s (unthrottled 20), requestAnimationFrame ${frames.toFixed(1)}/s (unthrottled ≈ 60)`);
+    }
+  },
   /** DIAGNOSTIC (needs --inspect-main): experiments inside the real app's main process on a hidden, composited tab */
   async diag(ctx) {
     const A = 'diag';
@@ -833,345 +1082,6 @@ const ARM_FNS = {
     }
     console.log(`  [P8] ΔCPU with K views flipped at once for 10 s at N=40 (vs a 10 s window before): ${rows.map((r) => `K=${r.K}: ${r.base}% → ${r.held}% (Δ ${r.delta})`).join(' · ')}  [A1's measured cost: ≈ +0.25 % of a core per busy view]`);
     ctx.p8 = rows;
-  },
-
-  /** P6: a tab that never loaded while attached (created through the proxy in a workspace nobody opened) answers when something covers its first frame, and is refused FAST and clearly when nothing does */
-  async never(ctx) {
-    const A = 'never', W6 = ctx.world.workspaces[5];
-    await selectWs(ctx, ctx.W1); await openPane(ctx); // standalone (`--arm never`) the pane starts closed: the refusal half toggles it
-    const ep = ctx.ep ?? (ctx.ep = {}); ep[W6.id] = ep[W6.id] ?? await hostCall(ctx, '/browser', { id: W6.id, key: W6.key });
-    const results = [];
-    for (let i = 0; i < RUNS_NEVER; i++) {
-      const raw = await rawProxyClient(ep[W6.id].wsUrl);
-      const want = PALETTE[i % PALETTE.length], wantHex = want.map((v) => v.toString(16).padStart(2, '0')).join(''); const id = 900 + i;
-      const created = await raw.call('Target.createTarget', { url: hdUrl(ctx, id, wantHex) });
-      if (!created.result?.targetId) { results.push({ ok: false, why: `createTarget: ${created.error?.message}` }); raw.close(); continue; }
-      await targetOf(ctx, id); await sleep(1200); // loaded DETACHED: it never was on screen
-      const sid = (await raw.call('Target.attachToTarget', { targetId: created.result.targetId, flatten: true })).result.sessionId;
-      const before = await humanState(ctx); const t0 = Date.now();
-      const shot = await raw.callOn(sid, 'Page.captureScreenshot', { format: 'png' }); const ms = Date.now() - t0;
-      let fresh = false; if (shot.result?.data) { const I = decodePng(Buffer.from(shot.result.data, 'base64')); fresh = near(blockColor(I, I.w >> 1, I.h >> 1, 8), want, 14); }
-      const o = await Cdp.connect((await targetOf(ctx, id)).webSocketDebuggerUrl); const m0 = await o.eval('__hd.mouse()');
-      const tIn = Date.now(); await raw.callOn(sid, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: 320, y: 218, button: 'left', clickCount: 1 }); await raw.callOn(sid, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: 320, y: 218, button: 'left', clickCount: 1 }); await raw.callOn(sid, 'Input.insertText', { text: 'hello' });
-      let landed = null; for (let k = 0; k < 40 && landed === null; k++) { const [m, v] = await o.eval('[__hd.mouse(), __hd.value()]'); if (m > m0 && v === 'hello') landed = Date.now() - tIn; else await sleep(20); }
-      const after = await humanState(ctx); o.close();
-      await raw.call('Target.closeTarget', { targetId: created.result.targetId }); raw.close();
-      results.push({ ok: fresh && ms <= 2000 && landed !== null && landed <= 700 && before.active === after.active && before.focus === after.focus, fresh, ms, landed, human: before.active === after.active && before.focus === after.focus });
-    }
-    clause(A, 'P6-never-composited-tab-answers-under-the-cover', results.every((r) => r.ok), `${results.filter((r) => r.ok).length}/${results.length} runs: first screenshot fresh ≤ 2 s (median ${median(results.map((r) => r.ms))} ms), click+type landed ≤ 700 ms (median ${median(results.map((r) => r.landed))} ms), the human's tab and focus unchanged`);
-    // nothing on screen to cover a first frame: the pane is closed → a fast, clear refusal
-    const refused = [];
-    for (let i = 0; i < 5; i++) {
-      await clickSel(ctx, 'button[aria-label="Hide browser pane"]'); await sleep(900);
-      const raw = await rawProxyClient(ep[W6.id].wsUrl); const created = await raw.call('Target.createTarget', { url: hdUrl(ctx, 950 + i) }); await targetOf(ctx, 950 + i); await sleep(800);
-      const sid = (await raw.call('Target.attachToTarget', { targetId: created.result.targetId, flatten: true })).result.sessionId; const t0 = Date.now();
-      const shot = await raw.callOn(sid, 'Page.captureScreenshot', { format: 'png' }); refused.push({ ms: Date.now() - t0, msg: shot.error?.message ?? '' });
-      await raw.call('Target.closeTarget', { targetId: created.result.targetId }); raw.close();
-      await clickSel(ctx, 'button[aria-label="Show browser pane"]'); await sleep(900);
-    }
-    clause(A, 'P6-no-cover-refused-fast-and-clearly', refused.every((r) => r.ms <= 500 && /has not been on screen since its page loaded/.test(r.msg)), `${refused.filter((r) => r.ms <= 500 && /has not been on screen/.test(r.msg)).length}/5 refused ≤ 500 ms (max ${Math.max(...refused.map((r) => r.ms))} ms): ${JSON.stringify(refused[0]?.msg.slice(0, 80))}`);
-    await openPane(ctx);
-  },
-
-  /** The Orchestra window on a sway workspace that is NOT displayed (the human is on another desktop — the usual state while agents work): ≥ RUNS_OFF runs of a displayed control, then the same actions with the desktop away.
-   *  Refused fast with the reason (click / type / wheel / screenshot), evaluate still works, and the driven view is back to ≤ 2 timers/s at linger + 5 s (measured THERE), plus one run held for 36 s. Needs the act arm's population. */
-  async offscreen(ctx) {
-    const A = 'offscreen';
-    if (!ctx.ids) throw new Error('the offscreen arm needs the act arm\'s population');
-    const focusedWs = () => (JSON.parse(sh('swaymsg', ['-t', 'get_workspaces'])).find((w) => w.focused) ?? {}).name;
-    const home = focusedWs();
-    const away = () => sh('swaymsg', ['workspace', 'number', '2']);
-    const back = async () => { sh('swaymsg', ['workspace', home]); await sleep(800); };
-    const wheel = { type: 'mouseWheel', x: 320, y: 218, deltaX: 0, deltaY: 100 };
-    const openRaw = async (W, id) => {
-      const raw = await rawProxyClient(ctx.ep[W.id].wsUrl);
-      const tid = await waitFor(async () => (await raw.call('Target.getTargets')).result?.targetInfos?.find((x) => idOf(x.url) === id)?.targetId ?? null, 8000, `proxy target for id ${id}`);
-      const sid = (await raw.call('Target.attachToTarget', { targetId: tid, flatten: true })).result.sessionId;
-      const timed = async (method, params) => { const t0 = Date.now(); const r = await Promise.race([raw.callOn(sid, method, params), sleep(6000).then(() => ({ error: { message: 'NO ANSWER in 6 s' } }))]); return { ms: Date.now() - t0, err: r.error?.message ?? null }; };
-      return { raw, timed };
-    };
-    const rateOf = async (id) => { const o = await Cdp.connect((await targetOf(ctx, id)).webSocketDebuggerUrl); const a = await o.eval('__hd.ticks()'), ta = Date.now(); await sleep(1000); const r = +(((await o.eval('__hd.ticks()')) - a) / ((Date.now() - ta) / 1000)).toFixed(1); o.close(); return r; };
-    { // DIAGNOSTIC (an [info] line): what sway says about the window while the desktop is away
-      away(); await sleep(300);
-      const tree = JSON.parse(sh('swaymsg', ['-t', 'get_tree']));
-      const walk = (n, ws) => { const w = n.type === 'workspace' ? n.name : ws; if (n.pid === ctx.app.pid && !(n.nodes || []).length) return { ws: w, visible: n.visible }; for (const c of [...(n.nodes || []), ...(n.floating_nodes || [])]) { const r = walk(c, w); if (r) return r; } return null; };
-      console.log(`  [info] ${A}: desktop ${JSON.stringify(focusedWs())} displayed — sway says the app window is ${JSON.stringify(walk(tree, null))} (the gate asks sway for exactly this)`);
-      await back();
-    }
-    const rows = [];
-    for (let i = 0; i < RUNS_OFF; i++) {
-      const kind = i % 2 ? 'workspace' : 'tab';
-      const W = kind === 'tab' ? ctx.W1 : ctx.world.workspaces[1];
-      const pool = kind === 'tab' ? ctx.ids[ctx.W1.id].slice(0, 7) : ctx.ids[W.id];
-      const id = pool[Math.floor(i / 2) % pool.length];
-      const { raw, timed } = await openRaw(W, id);
-      const ctl = [await timed('Input.dispatchMouseEvent', wheel), await timed('Page.captureScreenshot', { format: 'png' })]; // the window IS displayed: both work
-      await sleep(1500); // the control's lease has lingered out and its unpin capture has finished: the desktop switch below follows no action by less than ~0.9 s (that race is measured separately, below)
-      away(); await sleep(300);
-      const off = [await timed('Input.dispatchMouseEvent', wheel), await timed('Input.dispatchMouseEvent', { type: 'mousePressed', x: 320, y: 218, button: 'left', clickCount: 1 }), await timed('Input.insertText', { text: 'a' }), await timed('Page.captureScreenshot', { format: 'png' })];
-      const ev = await timed('Runtime.evaluate', { expression: '1 + 1', returnByValue: true });
-      raw.close(); const tClose = Date.now();
-      await sleep(Math.max(0, tClose + 5600 - Date.now())); // linger 0.6 s + 5 s, measured with the desktop STILL away
-      const rate = await rateOf(id);
-      await back();
-      rows.push({ kind, id, ctl, off, ev, rate });
-    }
-    const n = rows.length, show = (f) => rows.map(f).join(', ');
-    clause(A, 'ctl/displayed-window-wheel-and-screenshot-work', n >= 20 && rows.every((r) => r.ctl.every((x) => !x.err && x.ms < 3000)), `${n} runs (tab/workspace alternating): wheel median ${median(rows.map((r) => r.ctl[0].ms))} ms · screenshot median ${median(rows.map((r) => r.ctl[1].ms))} ms; failures ${rows.filter((r) => r.ctl.some((x) => x.err)).length}`);
-    clause(A, 'undisplayed-window-wheel-click-type-screenshot-refused-fast-with-the-reason', n >= 20 && rows.every((r) => r.off.every((x) => x.err && /not displayed/.test(x.err) && x.ms <= 800)), `${n} runs × 4 actions: slowest ${Math.max(...rows.flatMap((r) => r.off.map((x) => x.ms)))} ms, median ${median(rows.flatMap((r) => r.off.map((x) => x.ms)))} ms; not refused-with-reason: ${rows.flatMap((r) => r.off).filter((x) => !(x.err && /not displayed/.test(x.err))).length}${(() => { const w = rows.find((r) => r.off.some((x) => !(x.err && /not displayed/.test(x.err)))); return w ? ` · e.g. run on ${w.kind}: ${['mouseWheel', 'mousePressed', 'insertText', 'captureScreenshot'].map((m, k) => `${m} ${w.off[k].ms} ms ${JSON.stringify((w.off[k].err ?? 'no error').slice(0, 40))}`).join(' | ')}` : ''; })()}`);
-    clause(A, 'undisplayed-window-evaluate-still-works', n >= 20 && rows.every((r) => !r.ev.err), `${rows.filter((r) => !r.ev.err).length}/${n} Runtime.evaluate answered (median ${median(rows.map((r) => r.ev.ms))} ms)`);
-    clause(A, 'undisplayed-window-no-driven-view-left-unthrottled-at-linger-plus-5s', n >= 20 && rows.every((r) => r.rate <= 2), `timers/s of the driven hidden page 5.6 s after the client closed, desktop still away: ${show((r) => r.rate)} (limit 2)`);
-    { // the long hold seat 2 measured (~36 s): one run, the desktop away the whole time
-      const W = ctx.W1, id = ctx.ids[W.id][5]; const { raw, timed } = await openRaw(W, id);
-      away(); await sleep(300);
-      const r1 = [await timed('Input.dispatchMouseEvent', wheel), await timed('Page.captureScreenshot', { format: 'png' })];
-      raw.close(); await sleep(36000);
-      const rate = await rateOf(id); await back();
-      clause(A, 'undisplayed-window-driven-view-still-throttled-36s-after', r1.every((x) => x.err && /not displayed/.test(x.err)) && rate <= 2, `actions refused (${r1.map((x) => x.ms + ' ms').join(', ')}); timers/s 36 s later with the desktop away: ${rate} (limit 2)`);
-    }
-    { // RESIDUAL, measured and reported (not a pass criterion): the human switches desktop within ~0.9 s of an action (its linger + the unpin capture it owes). The pin cannot be released while nothing paints, so the page stays shown (unthrottled) until the window is displayed again.
-      const offsets = [0, 150, 300, 450, 600, 700, 800, 900, 1100, 1300], race = [];
-      for (const [k, off] of offsets.entries()) {
-        const W = ctx.W1, id = ctx.ids[W.id][k % 7]; const { raw, timed } = await openRaw(W, id);
-        await timed('Input.dispatchMouseEvent', wheel); const shot = timed('Page.captureScreenshot', { format: 'png' }); await shot; raw.close();
-        await sleep(off); away(); await sleep(5600);
-        const stuck = await rateOf(id); await back(); await sleep(3500);
-        const healed = await rateOf(id);
-        race.push({ off, stuck, healed });
-      }
-      console.log(`  [info] ${A}: RESIDUAL — a desktop switch ${offsets.join('/')} ms after a displayed action: still unthrottled at +5.6 s in ${race.filter((r) => r.stuck > 2).length}/${race.length} (${race.map((r) => `${r.off}:${r.stuck}`).join(' ')} timers/s)`);
-      clause(A, 'residual-a-view-pinned-by-an-action-just-before-the-switch-heals-when-the-window-is-displayed-again', race.every((r) => r.healed <= 2), `3.5 s after the desktop was displayed again: ${race.map((r) => `${r.off}:${r.healed}`).join(' ')} timers/s (limit 2)`);
-    }
-    { // RESIDUAL, seat 2's sweep (S2-F1'): the desktop switch lands 0/100/…/450 ms INTO a screenshot — report the CONDITIONAL rate and assert the heal
-      const offs = [0, 100, 200, 300, 400, 450], runs = [];
-      for (let k = 0; k < 20; k++) {
-        const off = offs[k % offs.length], W = ctx.W1, id = ctx.ids[W.id][k % 7]; const { raw, timed } = await openRaw(W, id);
-        await sleep(1500);
-        const shot = timed('Page.captureScreenshot', { format: 'png' });
-        await sleep(off); away();
-        const res = await shot; raw.close();
-        await sleep(5600);
-        const stuck = await rateOf(id); await back(); await sleep(2500);
-        const healed = await rateOf(id);
-        runs.push({ off, stuck, healed, res });
-      }
-      console.log(`  [info] ${A}: RESIDUAL INTO a screenshot — desktop switch at ${offs.join('/')} ms into it (20 runs): page still unthrottled at +5.6 s with the desktop away in ${runs.filter((r) => r.stuck > 2).length}/20 (by offset: ${offs.map((o) => `${o}:${runs.filter((r) => r.off === o && r.stuck > 2).length}/${runs.filter((r) => r.off === o).length}`).join(' ')}); the screenshot itself: ${runs.filter((r) => r.res.err).length} refused/failed`);
-      clause(A, 'residual-a-switch-into-a-screenshot-heals-2.5s-after-the-window-is-displayed-again', runs.length === 20 && runs.every((r) => r.healed <= 2), `2.5 s after the desktop was displayed again: ${runs.map((r) => `${r.off}:${r.healed}`).join(' ')} timers/s (limit 2); unthrottled while away: ${runs.filter((r) => r.stuck > 2).length}/20`);
-    }
-    const W = ctx.W1, id = ctx.ids[W.id][3]; const { raw, timed } = await openRaw(W, id);
-    const again = await timed('Page.captureScreenshot', { format: 'png' }); raw.close();
-    clause(A, 'ctl/displayed-again-screenshot-works', !again.err, `screenshot after returning to workspace ${JSON.stringify(home)}: ${again.err ?? 'an image'} in ${again.ms} ms`);
-  },
-
-  /** D1 (OPS delta review): the window is on a DISPLAYED desktop workspace per sway, yet paints nothing — the output's DPMS is off, or a session lock (swaylock) covers it: the typical away state of a background agent. A hidden tab's capture then never completes.
-   *  Per mode, ≥ RUNS_DARK runs after a displayed control: the FIRST action may take the wake bound, every later one is refused in ≤ 500 ms with the reason, evaluate works, and once the display is back the driven view is at ≤ 2 timers/s
-   *  within linger + 5 s and a screenshot works again. Needs the act arm's population. */
-  async dark(ctx) {
-    const A = 'dark';
-    if (!ctx.ids) throw new Error('the dark arm needs the act arm\'s population');
-    const env = { PATH: '/usr/bin:/bin', XDG_RUNTIME_DIR: XDG, WAYLAND_DISPLAY: RIG_WAYLAND, SWAYSOCK: process.env.SWAYSOCK };
-    const wheel = { type: 'mouseWheel', x: 320, y: 218, deltaX: 0, deltaY: 100 };
-    const openRaw = async (W, id) => {
-      const raw = await rawProxyClient(ctx.ep[W.id].wsUrl);
-      const tid = await waitFor(async () => (await raw.call('Target.getTargets')).result?.targetInfos?.find((x) => idOf(x.url) === id)?.targetId ?? null, 8000, `proxy target for id ${id}`);
-      const sid = (await raw.call('Target.attachToTarget', { targetId: tid, flatten: true })).result.sessionId;
-      const timed = async (method, params) => { const t0 = Date.now(); const r = await Promise.race([raw.callOn(sid, method, params), sleep(6000).then(() => ({ error: { message: 'NO ANSWER in 6 s' } }))]); return { ms: Date.now() - t0, err: r.error?.message ?? null }; };
-      return { raw, timed };
-    };
-    const rateOf = async (id) => { const o = await Cdp.connect((await targetOf(ctx, id)).webSocketDebuggerUrl); const a = await o.eval('__hd.ticks()'), ta = Date.now(); await sleep(1000); const r = +(((await o.eval('__hd.ticks()')) - a) / ((Date.now() - ta) / 1000)).toFixed(1); o.close(); return r; };
-    const appLeaf = () => { const tree = JSON.parse(sh('swaymsg', ['-t', 'get_tree'])); const walk = (n) => { if (n.pid === ctx.app.pid && !(n.nodes || []).length) return n; for (const c of [...(n.nodes || []), ...(n.floating_nodes || [])]) { const r = walk(c); if (r) return r; } return null; }; return walk(tree); };
-    const pane = () => { const I = grim('dark-probe.png'); return [[0.5, 0.5], [0.25, 0.4], [0.75, 0.6]].map(([fx, fy]) => blockColor(I, Math.round(I.w * fx), Math.round(I.h * fy), 6)); };
-    const isBlack = (cs) => cs.every((c) => c[0] <= 3 && c[1] <= 3 && c[2] <= 3);
-    const outputPower = () => { const o = JSON.parse(sh('swaymsg', ['-t', 'get_outputs'])).find((x) => x.name === 'HEADLESS-1'); return o ? (o.power ?? o.dpms ?? null) : null; };
-    let lock = null;
-    const MODES = {
-      dpms: {
-        dark: async () => { sh('swaymsg', ['output', 'HEADLESS-1', 'dpms', 'off']); await sleep(400); return outputPower() === false; },
-        light: async () => { sh('swaymsg', ['output', 'HEADLESS-1', 'dpms', 'on']); await sleep(300); return outputPower() !== false; },
-        why: 'DPMS off on the output',
-      },
-      lock: {
-        dark: async () => { lock = spawn('swaylock', ['-c', '000000'], { env, stdio: 'ignore' }); for (let i = 0; i < 30; i++) { await sleep(100); if (lock.exitCode !== null) return false; try { if (isBlack(pane())) return true; } catch { /* grim not ready */ } } return false; },
-        light: async () => { try { process.kill(lock.pid, 'SIGUSR1'); } catch { /* gone */ } for (let i = 0; i < 40; i++) { await sleep(100); try { if (!isBlack(pane())) return true; } catch { /* grim */ } } return false; },
-        why: 'a swaylock session lock covering the output',
-      },
-    };
-    const rowsOf = {};
-    for (const mode of DARK_MODES) {
-      const M = MODES[mode]; if (!M) throw new Error(`unknown dark mode ${mode}`);
-      const rows = []; let undoable = true;
-      for (let i = 0; i < RUNS_DARK && undoable; i++) {
-        const kind = i % 2 ? 'workspace' : 'tab';
-        const W = kind === 'tab' ? ctx.W1 : ctx.world.workspaces[1];
-        const pool = kind === 'tab' ? ctx.ids[ctx.W1.id].slice(0, 7) : ctx.ids[W.id];
-        const id = pool[Math.floor(i / 2) % pool.length];
-        const { raw, timed } = await openRaw(W, id);
-        const ctl = [await timed('Input.dispatchMouseEvent', wheel), await timed('Page.captureScreenshot', { format: 'png' })]; // displayed and painting: both work
-        await sleep(1500); // the control's lease lingered out and its unpin finished: the darkness below follows no action by less than ~0.9 s
-        const dark = await M.dark(); const visibleBySway = appLeaf()?.visible ?? null;
-        if (i === 0) { const lf = appLeaf(); console.log(`  [info] ${A}/${mode}: ${M.why} — sway says the app window is {"visible":${visibleBySway}, "name":${JSON.stringify(lf?.name)}, "app_id":${JSON.stringify(lf?.app_id)}} (the old gate trusted exactly that)`); }
-        const first = await timed(i % 2 ? 'Page.captureScreenshot' : 'Input.dispatchMouseEvent', i % 2 ? { format: 'png' } : wheel); // the FIRST miss
-        const later = [await timed('Input.dispatchMouseEvent', wheel), await timed('Input.dispatchMouseEvent', { type: 'mousePressed', x: 320, y: 218, button: 'left', clickCount: 1 }), await timed('Input.insertText', { text: 'a' }), await timed('Page.captureScreenshot', { format: 'png' })];
-        const ev = await timed('Runtime.evaluate', { expression: '1 + 1', returnByValue: true });
-        raw.close();
-        const lit = await M.light(); undoable = lit; const tLit = Date.now();
-        await sleep(Math.max(0, tLit + 5600 - Date.now())); // linger 0.6 s + 5 s with the display BACK
-        const rate = await rateOf(id);
-        const { raw: raw2, timed: timed2 } = await openRaw(W, id); const again = await timed2('Page.captureScreenshot', { format: 'png' }); raw2.close();
-        rows.push({ kind, id, ctl, dark, visibleBySway, first, later, ev, lit, rate, again });
-      }
-      rowsOf[mode] = rows;
-      const n = rows.length, reason = /not painting|screen is off|locked/;
-      clause(A, `ctl/${mode}-the-window-really-paints-nothing-while-sway-says-visible`, n >= RUNS_DARK && rows.every((r) => r.dark && r.visibleBySway === true), `${n} runs: ${M.why} took effect in ${rows.filter((r) => r.dark).length}/${n} (output power / grim black), sway's get_tree visible:true in ${rows.filter((r) => r.visibleBySway === true).length}/${n} — the state the old gate could not see`);
-      clause(A, `ctl/${mode}-displayed-wheel-and-screenshot-work`, n >= RUNS_DARK && rows.every((r) => r.ctl.every((x) => !x.err && x.ms < 3000)), `${n} runs: wheel median ${median(rows.map((r) => r.ctl[0].ms))} ms · screenshot median ${median(rows.map((r) => r.ctl[1].ms))} ms; failures ${rows.filter((r) => r.ctl.some((x) => x.err)).length}`);
-      clause(A, `ctl/${mode}-display-comes-back`, n >= RUNS_DARK && rows.every((r) => r.lit), `${rows.filter((r) => r.lit).length}/${n} runs: the display was restored`);
-      // the sequence per run is [first, wheel, click, type, screenshot]; the FIRST MISS is the first one that errors (an action that still answers while dark — a probe or a wake served from an alive frame — is a "fooled" pass, counted, not failed)
-      const seq = (r) => [r.first, ...r.later], missIdx = (r) => seq(r).findIndex((x) => x.err);
-      const fooled = rows.map((r) => Math.max(0, missIdx(r))), all = rows.flatMap(seq);
-      clause(A, `${mode}-first-miss-refused-with-the-reason-not-hung`, n >= RUNS_DARK && rows.every((r) => missIdx(r) >= 0 && reason.test(seq(r)[missIdx(r)].err) && seq(r)[missIdx(r)].ms <= 2500), `${n} runs: the first action that errored did so in ${rows.map((r) => seq(r)[missIdx(r)]?.ms ?? 'NEVER').join(', ')} ms with the reason (limit 2500; ${fooled.filter((k) => k > 0).length}/${n} runs still answered ≥ 1 action before it, ${fooled.reduce((a, b) => a + b, 0)} answered actions in all; slowest answered-while-dark ${Math.max(0, ...rows.flatMap((r) => seq(r).slice(0, Math.max(0, missIdx(r))).map((x) => x.ms)))} ms)`);
-      clause(A, `${mode}-after-the-first-miss-every-action-is-refused-in-500ms-with-the-reason`, n >= RUNS_DARK && rows.every((r) => seq(r).slice(missIdx(r) + 1).every((x) => x.err && reason.test(x.err) && x.ms <= 500)), `${n} runs: the ${rows.reduce((a, r) => a + Math.max(0, seq(r).length - missIdx(r) - 1), 0)} actions after each run's first miss: slowest ${Math.max(0, ...rows.flatMap((r) => seq(r).slice(missIdx(r) + 1).map((x) => x.ms)))} ms, median ${median(rows.flatMap((r) => seq(r).slice(missIdx(r) + 1).map((x) => x.ms)))}; not refused-with-reason in time: ${rows.flatMap((r) => seq(r).slice(missIdx(r) + 1)).filter((x) => !(x.err && reason.test(x.err) && x.ms <= 500)).length}`);
-      clause(A, `${mode}-no-action-hangs-to-the-6s-bound`, n >= RUNS_DARK && all.every((x) => x.ms < 3000), `${all.length} actions over ${n} runs: slowest ${Math.max(...all.map((x) => x.ms))} ms (a hung dispatch is cut at 6000 ms by the client)`);
-      if (mode === 'dpms') { // the race a gate cannot see: the display goes dark within the lease's linger of an action, so the next wheel is dispatched under a cached "paints" verdict and a lease already held — only the ack bound can refuse it
-        const race = [];
-        for (let i = 0; i < Math.max(4, RUNS_DARK >> 1); i++) {
-          const W = ctx.W1, id = ctx.ids[W.id][i % 7]; const { raw, timed } = await openRaw(W, id);
-          await sleep(1500);
-          const ctl = await timed('Input.dispatchMouseEvent', wheel); // displayed: works, takes the lease and a fresh verdict
-          const dark = await M.dark(); // ≈ 400 ms later, inside the 600 ms linger
-          const hit = await timed('Input.dispatchMouseEvent', wheel);
-          raw.close();
-          const lit = await M.light(); if (!lit) break;
-          await sleep(5600);
-          race.push({ ctl, dark, hit, rate: await rateOf(id) });
-        }
-        clause(A, `${mode}-dark-right-after-an-action-the-wheel-never-hangs`, race.length >= 4 && race.every((r) => !r.ctl.err && r.dark && r.hit.ms <= 2500 && (!r.hit.err || reason.test(r.hit.err))), `${race.length} runs: a wheel ≈ 0.45 s after an action with DPMS off in between: ${race.map((r) => `${r.hit.ms} ms ${r.hit.err ? JSON.stringify(r.hit.err.slice(0, 30)) : 'answered'}`).join(' · ')} (limit 2500; the lease is still held, so the page answers — measured)`);
-        clause(A, `${mode}-dark-right-after-an-action-heals-when-the-display-is-back`, race.length >= 4 && race.every((r) => r.rate <= 2), `timers/s 5.6 s after the display came back: ${race.map((r) => r.rate).join(', ')} (limit 2)`);
-      }
-      { // S2-F2': the tab the human has IN FRONT is bounded too (it used to hang to the 5 s "no frame" and fail late)
-        const vrows = [];
-        for (let i = 0; i < Math.max(4, RUNS_DARK >> 1) && undoable; i++) {
-          const raw = await rawProxyClient(ctx.ep[ctx.W1.id].wsUrl);
-          const tid = await waitFor(async () => (await raw.call('Target.getTargets')).result?.targetInfos?.find((x) => x.url === ctx.URL.a)?.targetId ?? null, 8000, 'proxy target for the human\'s tab');
-          const sid = (await raw.call('Target.attachToTarget', { targetId: tid, flatten: true })).result.sessionId;
-          const timed = async (method, params) => { const t0 = Date.now(); const r = await Promise.race([raw.callOn(sid, method, params), sleep(8000).then(() => ({ error: { message: 'NO ANSWER in 8 s' } }))]); return { ms: Date.now() - t0, err: r.error?.message ?? null }; };
-          const ctl = await timed('Page.captureScreenshot', { format: 'png' });
-          await sleep(800);
-          const dark = await M.dark();
-          const first = await timed('Page.captureScreenshot', { format: 'png' }), second = await timed('Page.captureScreenshot', { format: 'png' });
-          raw.close(); undoable = await M.light();
-          vrows.push({ ctl, dark, first, second });
-        }
-        clause(A, `${mode}-the-humans-own-tab-screenshot-is-refused-with-the-reason-not-hung`, vrows.length >= 4 && vrows.every((r) => !r.ctl.err && r.dark && r.first.err && reason.test(r.first.err) && r.first.ms <= 2500 && r.second.err && reason.test(r.second.err) && r.second.ms <= 500), `${vrows.length} runs: the active tab's screenshot with the display dark: first ${vrows.map((r) => r.first.ms).join(', ')} ms (limit 2500), then ${vrows.map((r) => r.second.ms).join(', ')} ms (limit 500), reason in every refusal: ${vrows.every((r) => r.first.err && reason.test(r.first.err) && r.second.err && reason.test(r.second.err))}`);
-      }
-      clause(A, `${mode}-evaluate-still-works`, n >= RUNS_DARK && rows.every((r) => !r.ev.err), `${rows.filter((r) => !r.ev.err).length}/${n} Runtime.evaluate answered (median ${median(rows.map((r) => r.ev.ms))} ms)`);
-      clause(A, `${mode}-driven-view-throttled-again-within-linger-plus-5s-of-the-display-coming-back`, n >= RUNS_DARK && rows.every((r) => r.rate <= 2), `timers/s of the driven page 5.6 s after the display was restored: ${rows.map((r) => r.rate).join(', ')} (limit 2)`);
-      clause(A, `${mode}-screenshot-works-again-after-the-display-is-back`, n >= RUNS_DARK && rows.every((r) => !r.again.err), `${rows.filter((r) => !r.again.err).length}/${n} screenshots answered (median ${median(rows.map((r) => r.again.ms))} ms)`);
-    }
-  },
-
-  /** F2: the cover (the human's visible tab) leaves the screen while a never-composited tab is being painted under it: the pulse must not show in the vacated pane. */
-  async cover(ctx) {
-    const A = 'cover', W6 = ctx.world.workspaces[5];
-    const ep = ctx.ep ?? (ctx.ep = {}); ep[W6.id] = ep[W6.id] ?? await hostCall(ctx, '/browser', { id: W6.id, key: W6.key });
-    // control: the colour oracle really sees a page when one IS in the pane (W6's own visible tab)
-    const ctlHex = PALETTE[2].map((v) => v.toString(16).padStart(2, '0')).join('');
-    await selectWs(ctx, W6); await openPane(ctx);
-    await ctx.ui.eval(`window.orchestra.browserNavigate(${sel(W6.id)}, ${sel(hdUrl(ctx, 890, ctlHex))}).then(() => true)`);
-    await targetOf(ctx, 890); await sleep(1200);
-    const rect = await rectOf(ctx, '.browser-panel:not(.browser-panel-hidden) .browser-holder');
-    const sc = startColorSampler(ctx, rect, PALETTE[2]); await sleep(400); const cs = await sc.stop(Date.now() + 10_000);
-    clause(A, 'ctl/the-colour-oracle-sees-a-page-in-the-pane', cs.before >= 0.5, `a page of colour ${ctlHex} on screen: ${(cs.before * 100).toFixed(0)} % of the pane rect (${cs.samples} grim samples)`);
-    const runs = [];
-    for (let i = 0; i < 6; i++) {
-      const d = [60, 100, 140][i % 3];
-      await selectWs(ctx, ctx.W1); await openPane(ctx); await ctx.ui.eval(`window.orchestra.browserShow(${sel(ctx.W1.id)}).then(() => true)`); await sleep(700);
-      const r0 = await rectOf(ctx, '.browser-panel:not(.browser-panel-hidden) .browser-holder');
-      const want = PALETTE[(i + 7) % PALETTE.length], hex = want.map((v) => v.toString(16).padStart(2, '0')).join(''), id = 800 + i;
-      const raw = await rawProxyClient(ep[W6.id].wsUrl);
-      const created = await raw.call('Target.createTarget', { url: hdUrl(ctx, id, hex) });
-      await targetOf(ctx, id); await sleep(1200); // loaded DETACHED: never composited
-      const sid = (await raw.call('Target.attachToTarget', { targetId: created.result.targetId, flatten: true })).result.sessionId;
-      const sampler = startColorSampler(ctx, r0, want);
-      const shot = raw.callOn(sid, 'Page.captureScreenshot', { format: 'png' });
-      await sleep(d);
-      await ctx.ui.eval(`window.orchestra.browserHide(${sel(ctx.W1.id)}).then(() => true)`); // the human closes the pane: the cover leaves
-      const tHide = Date.now();
-      const res = await Promise.race([shot, sleep(8000).then(() => ({ error: { message: 'NO ANSWER' } }))]);
-      await sleep(700);
-      const sm = await sampler.stop(tHide);
-      await raw.call('Target.closeTarget', { targetId: created.result.targetId }); raw.close();
-      runs.push({ d, before: sm.before, flash: sm.after, err: res.error?.message ?? null });
-    }
-    clause(A, 'P4-no-flash-when-the-cover-vanishes-mid-pulse', runs.every((r) => r.flash <= 0.02), `the pulse page's colour in the vacated pane after the pane closed 60/100/140 ms into the pulse: ${runs.map((r) => `${r.d}ms→${(r.flash * 100).toFixed(1)} %`).join(', ')} (limit 2 %; under the cover before: ${runs.map((r) => (r.before * 100).toFixed(1)).join(', ')} %)`);
-    clause(A, 'the-cancelled-action-says-why', runs.every((r) => r.err && /Browser pane was closed/.test(r.err)), `errors: ${runs.map((r) => JSON.stringify((r.err ?? 'none').slice(0, 50))).join(' · ')}`);
-    await ctx.ui.eval(`window.orchestra.browserShow(${sel(ctx.W1.id)}).then(() => true)`); await selectWs(ctx, ctx.W1); await openPane(ctx);
-  },
-
-  /** A navigation under a lease (an agent clicks through / `Page.navigate`s a tab nobody looks at): the screenshot right after it is fresh, the page is throttled again afterwards (the lease dies with the view's place in the window), and a hidden FULL-PAGE capture is refused honestly. Needs the act arm's population. */
-  async navigate(ctx) {
-    const A = 'navigate';
-    if (!ctx.ids) throw new Error('the navigate arm needs the act arm\'s population');
-    const runs = [];
-    for (let i = 0; i < RUNS_NAV; i++) {
-      const kind = i % 2 ? 'workspace' : 'tab';
-      const W = kind === 'tab' ? ctx.W1 : ctx.world.workspaces[1];
-      const pool = kind === 'tab' ? ctx.ids[ctx.W1.id].slice(0, 7) : ctx.ids[W.id];
-      const id = pool[Math.floor(i / 2) % pool.length];
-      const mode = ['shot', 'bare', 'slow', 'bare', 'again', 'bare'][Math.floor(i / 2) % 6]; // bare = navigate ONLY (a screenshot afterwards takes a second lease whose flip-back would hide a forgotten first one); slow = the new page's load is held 1.2 s
-      const bare = mode === 'bare';
-      const want = PALETTE[(i + 3) % PALETTE.length], hex = want.map((v) => v.toString(16).padStart(2, '0')).join('');
-      const raw = await rawProxyClient(ctx.ep[W.id].wsUrl);
-      const tid = await waitFor(async () => (await raw.call('Target.getTargets')).result?.targetInfos?.find((x) => idOf(x.url) === id)?.targetId ?? null, 8000, `proxy target for id ${id}`);
-      const sid = (await raw.call('Target.attachToTarget', { targetId: tid, flatten: true })).result.sessionId;
-      const t0 = Date.now();
-      const nav = await raw.callOn(sid, 'Page.navigate', { url: hdUrl(ctx, id, hex) + (mode === 'slow' ? '&slow=1200' : '') });
-      if (NAV_GAP) await sleep(NAV_GAP); // diagnostic: let the new document finish loading before the screenshot
-      let againTicks = null;
-      if (mode === 'again') { // an action ≤ 600 ms after the navigation (the first lease is still lingering): removeView must have FORGOTTEN it so this one re-flips and runs unthrottled
-        await sleep(300);
-        const ev = await raw.callOn(sid, 'Runtime.evaluate', { expression: `(async () => { while (!window.__hd || !location.search.includes('c=${hex}')) await new Promise((r) => setTimeout(r, 20)); const a = __hd.ticks(); await new Promise((r) => setTimeout(r, 1000)); return __hd.ticks() - a; })()`, awaitPromise: true, returnByValue: true }, 8000);
-        againTicks = ev.result?.result?.value ?? null;
-      }
-      const shot = bare || mode === 'again' ? { result: null, error: null } : await raw.callOn(sid, 'Page.captureScreenshot', { format: 'png' }); const ms = Date.now() - t0;
-      let fresh = false, color = null;
-      if (shot.result?.data) { try { const I = decodePng(Buffer.from(shot.result.data, 'base64')); color = blockColor(I, I.w >> 1, I.h >> 1, 8); fresh = near(color, want, 14); } catch { /* not a png */ } }
-      let big = null;
-      if (i === 1) big = await raw.callOn(sid, 'Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, width: 800, height: 9000, scale: 1 } });
-      const tEnd = Date.now(); raw.close();
-      await sleep(Math.max(0, tEnd + 3200 - Date.now())); // linger + the sweep + the unpin capture, then measure
-      const o = await Cdp.connect((await targetOf(ctx, id)).webSocketDebuggerUrl);
-      const a = await o.eval('__hd.ticks()'), ta = Date.now(); await sleep(1000); const rate = +(((await o.eval('__hd.ticks()')) - a) / ((Date.now() - ta) / 1000)).toFixed(1); o.close();
-      runs.push({ kind, id, bare, mode, againTicks, fresh, color, want: hex, ms, rate, navErr: nav.error?.message ?? null, shotErr: shot.error?.message ?? null, big });
-    }
-    const shots = runs.filter((r) => r.mode === 'shot'), slows = runs.filter((r) => r.mode === 'slow'), bares = runs.filter((r) => r.bare);
-    const detail = (rs) => `${rs.filter((r) => r.fresh).length}/${rs.length} fresh (slowest ${Math.max(...rs.map((r) => r.ms))} ms, median ${median(rs.map((r) => r.ms))} ms)${rs.filter((r) => !r.fresh).slice(0, 3).map((r) => ` · ${r.kind} id${r.id} got ${JSON.stringify(r.color)} want ${r.want} ${r.shotErr ?? r.navErr ?? ''}`).join('')}`;
-    const agains = runs.filter((r) => r.mode === 'again');
-    clause(A, 'P3n-an-action-right-after-a-navigation-runs-unthrottled-the-lease-was-forgotten-and-re-flips', agains.length >= 5 && agains.every((r) => r.againTicks !== null && r.againTicks >= 8), `${agains.length} runs: ticks of the NEW document's 50 ms timer in the second an action ran ≈ 300 ms after the navigation: ${agains.map((r) => r.againTicks).join(', ')} (≥ 8 = unthrottled; a stale lease that is not re-flipped ticks ≈ 1)`);
-    clause(A, 'P1n-screenshot-right-after-a-navigation-is-fresh', shots.length >= 5 && shots.every((r) => r.fresh && r.ms <= 4000), `Page.navigate then Page.captureScreenshot on a hidden tab shows the NEW page: ${detail(shots)}`);
-    clause(A, 'P1n-screenshot-of-a-page-still-loading-is-fresh', slows.length >= 5 && slows.every((r) => r.fresh && r.ms <= 4000), `the new page's load is held 1.2 s (an image that loads late): ${detail(slows)}`);
-    clause(A, 'P7n-throttled-again-after-a-BARE-navigation-under-a-lease', bares.length >= 10 && bares.every((r) => r.rate <= 2), `${bares.length} runs of \`Page.navigate\` and nothing else (no second lease to hide a forgotten first one): timers/s of the new document 3.2 s later: ${bares.map((r) => r.rate).join(', ')} (limit 2)`);
-    clause(A, 'P7n-throttled-again-after-navigate-and-screenshot', shots.length + slows.length >= 10 && [...shots, ...slows].every((r) => r.rate <= 2), `timers/s 3.2 s after the screenshot: ${[...shots, ...slows].map((r) => r.rate).join(', ')} (limit 2)`);
-    // F3: a load LONGER than the old 1.5 s bound answers; a load that NEVER finishes is refused with the true cause
-    const longRuns = [], hangRuns = [];
-    for (let i = 0; i < 6; i++) {
-      const hang = i >= 3; const W = ctx.W1, id = ctx.ids[W.id][i % 7];
-      const want = PALETTE[(i + 1) % PALETTE.length], hex = want.map((v) => v.toString(16).padStart(2, '0')).join('');
-      const raw = await rawProxyClient(ctx.ep[W.id].wsUrl);
-      const tid = await waitFor(async () => (await raw.call('Target.getTargets')).result?.targetInfos?.find((x) => idOf(x.url) === id)?.targetId ?? null, 8000, `proxy target for id ${id}`);
-      const sid = (await raw.call('Target.attachToTarget', { targetId: tid, flatten: true })).result.sessionId;
-      const t0 = Date.now();
-      await raw.callOn(sid, 'Page.navigate', { url: `${hdUrl(ctx, id, hex)}&slow=${hang ? 'hang' : 4000}` });
-      const shot = await raw.callOn(sid, 'Page.captureScreenshot', { format: 'png' }, 15000); const ms = Date.now() - t0;
-      let fresh = false;
-      if (shot.result?.data) { try { const I = decodePng(Buffer.from(shot.result.data, 'base64')); fresh = near(blockColor(I, I.w >> 1, I.h >> 1, 8), want, 14); } catch { /* not a png */ } }
-      raw.close();
-      (hang ? hangRuns : longRuns).push({ id, ms, fresh, err: shot.error?.message ?? null });
-      if (hang) { const o = await Cdp.connect((await targetOf(ctx, id)).webSocketDebuggerUrl); await o.send('Page.navigate', { url: hdUrl(ctx, id, hex) }); o.close(); await sleep(1500); }
-    }
-    clause(A, 'P1n-a-4s-load-is-waited-for-and-the-screenshot-answers', longRuns.length >= 3 && longRuns.every((r) => r.fresh && r.ms <= 9000), `${longRuns.filter((r) => r.fresh).length}/${longRuns.length} fresh after a 4 s page load (slowest ${Math.max(...longRuns.map((r) => r.ms))} ms)${longRuns.filter((r) => !r.fresh).slice(0, 2).map((r) => ` · id${r.id}: ${(r.err ?? 'stale').slice(0, 90)}`).join('')}`);
-    clause(A, 'a-never-finishing-load-is-refused-with-the-true-cause', hangRuns.length >= 3 && hangRuns.every((r) => r.err && /still loading/.test(r.err) && r.ms <= 9000), `${hangRuns.length} runs: ${hangRuns.map((r) => `${r.ms} ms ${JSON.stringify((r.err ?? 'an image').slice(0, 56))}`).join(' · ')}`);
-    const big = runs.find((r) => r.big)?.big;
-    clause(A, 'full-page-capture-of-a-hidden-tab-refused-honestly', !!big?.error && /not supported/.test(big.error.message) && /tab <ref>/.test(big.error.message), `captureBeyondViewport + a 9000 px clip → ${big?.error ? JSON.stringify(big.error.message.slice(0, 140)) : 'an image (silently cropped to the viewport)'}`);
   },
 
   /** P7: an action killed mid-flight leaves no view unthrottled longer than linger + 5 s */

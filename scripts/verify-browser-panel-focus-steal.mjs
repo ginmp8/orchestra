@@ -10,11 +10,8 @@
 // showPanel and hasn't hidden it since).
 //
 // BUG 2 (hidden-panel ops): on a non-composited view, capturePage() returns an
-// empty 0x0 image (never attached) or HANGS FOREVER (detached after showing) —
-// measured on real Electron 33 (see also CDP Page.captureScreenshot and mouse
-// input, which hang/queue). capture()/clickAt()/typeText()/scrollBy() now fail
-// fast with a clear error instead of hanging the agent's tool call or handing
-// it a blank image.
+// empty 0x0 image or hangs (Electron 33). Since #406 / #1164 a view off screen is
+// parked outside the window and drawn under a lease: these calls answer.
 //
 // Same loader-hook pattern as verify-archive-browser-panel.mjs.
 // Run: node scripts/verify-browser-panel-focus-steal.mjs
@@ -77,12 +74,14 @@ const bp = await import(
 );
 
 const children = new Set(); // every CHILD of the window (visible or hidden — #406)
-const attached = { // the views composited on screen: children that are not setVisible(false)
-  get size() { return [...children].filter((v) => v.visible !== false).length; },
-  has: (v) => children.has(v) && v.visible !== false,
+// on screen = visible AND inside the window (#1164: a view an agent drives is visible to Chromium but positioned left of the window)
+const onScreen = (v) => v.visible !== false && (v.bounds?.x ?? 0) + (v.bounds?.width ?? 800) > 0;
+const attached = {
+  get size() { return [...children].filter(onScreen).length; },
+  has: (v) => children.has(v) && onScreen(v),
   add: (v) => children.add(v),
   delete: (v) => children.delete(v),
-  [Symbol.iterator]() { return [...children].filter((v) => v.visible !== false)[Symbol.iterator](); },
+  [Symbol.iterator]() { return [...children].filter(onScreen)[Symbol.iterator](); },
 };
 const win = {
   contentView: {
@@ -154,13 +153,13 @@ await check('clickAt() / typeText() / scrollBy() on a hidden panel dispatch (no 
   assert.ok(attached.has(activeView));
 });
 
-// What stays refused: a tab that was NEVER on screen when nothing is on screen to cover showing it once (P6) — fast, with a clear error.
-await check('a never-composited tab with nothing on screen to cover its first frame refuses a screenshot fast', async () => {
-  bp.ensurePanel('ws-never-shown'); // a panel nobody has looked at: its tab never composited
+// #1164: a tab no pane ever showed is driven too, with nothing on screen, and shows nothing.
+await check('a never-shown tab answers a screenshot with no pane open, and nothing comes on screen', async () => {
+  bp.ensurePanel('ws-never-shown');
   bp.hidePanel(ACTIVE);
-  const t0 = Date.now();
-  await assert.rejects(() => bp.capture('ws-never-shown'), (e) => /not been on screen since its page loaded/.test(e.message));
-  assert.ok(Date.now() - t0 < 500, 'fast');
+  assert.strictEqual(Buffer.from(await bp.capture('ws-never-shown'), 'base64').toString(), 'jpeg-bytes');
+  assert.strictEqual(attached.size, 0, `expected nothing on screen, got ${attached.size}`);
+  bp.destroyPanel('ws-never-shown');
   bp.showPanel(ACTIVE);
 });
 

@@ -24,23 +24,15 @@ import {
 } from '../shared/design-mode.ts';
 import { AGENT_OPENER, BROWSER_TAB_CAP, decideExternalProtocol, decidePopup, decideTabClose, decideTabOpen, isOsHandoffUrl } from '../shared/browser-tab-policy.ts';
 import { decideAgentFront } from '../shared/browser-agent-tabs.ts';
-import { swayWindowVisible } from './sway-ipc.ts';
 import { buildChildWindowOptions, popupWindowTitle, POPUP_WEB_PREFERENCES } from '../shared/browser-popup-window.ts';
 import { restorableUrl, snapshotTabs } from '../shared/browser-tab-state.ts';
 import {
   LeaseBook,
-  HIDDEN_FRAME_DEADLINE_MS,
-  SURFACE_PULSE_MAX_MS,
-  LOAD_SETTLE_MAX_MS,
-  PAINT_PROBE_MS,
-  PAINT_VERDICT_TTL_MS,
-  NO_FRAME_TTL_MS,
+  CAPTURE_DEADLINE_MS,
   NO_FRAME_MESSAGE,
-  OFFSCREEN_MESSAGE,
-  STILL_LOADING_MESSAGE,
-  COVER_GONE_MESSAGE,
   cropRect,
   decideTabAction,
+  parkedBounds,
   type ActionKind,
   type Surface,
 } from '../shared/browser-hidden-drive.ts';
@@ -116,13 +108,8 @@ export interface Tab {
   /** Tail of this tab's arm/disarm chain: a disarm that lands while an arm is still attaching must run AFTER it. */
   designOp: Promise<void>;
   nav: TabNav;
-  /** #406: `visible` = composited on screen; `hidden` = attached to the window + `setVisible(false)` (throttled while idle, driven under a lease); `detached` = not a child of the window. */
+  /** `visible` = on screen; `parked` = visible to Chromium but outside the window (an agent's lease, #1164); `hidden` = attached + `setVisible(false)`, outside the window (throttled); `detached` = not a child of the window. */
   surface: Surface;
-  /** The tab's CURRENT document was composited (a hidden view whose document loaded while hidden has no first frame and takes no input: it is detached at navigation start and surfaced on the next agent action). */
-  composited: boolean;
-  /** When the view was last put on screen / when its last load stopped (ms): a document hidden before its first frame is born hidden (see {@link hideView}). */
-  shownAt: number;
-  stoppedAt: number;
 }
 
 /** A workspace's browser panel: an ordered list of tabs with one active tab,
@@ -138,7 +125,7 @@ export interface Panel {
   tabs: Tab[];
   /** Id of the active tab — the one every un-suffixed primitive drives. */
   activeId: BrowserTabId;
-  /** Id of the tab whose view is currently added to the window, or null. */
+  /** Id of the tab ON SCREEN (the pane's), or null. Every other tab is still a child of the window, positioned outside it (#1164). */
   attachedId: BrowserTabId | null;
   /** Whether setBounds has ever run for this panel. Until the renderer measures
    *  the `.browser-pane` placeholder the view has no meaningful rect, so adding
@@ -207,12 +194,8 @@ function activeTabOf(panel: Panel): Tab | undefined {
   return panel.tabs.find((t) => t.id === panel.activeId);
 }
 
-/** A tab shown / loaded for less than this when it is hidden has not painted yet (hiding it would leave its document without a first frame). */
-const FIRST_PAINT_MS = 400;
-
-/** Take `tab`'s view OUT of the window (any state). Used when the tab dies, closes, is rebuilt, or navigates while hidden. */
+/** Take `tab`'s view OUT of the window (any state). Used when the tab dies, closes or is rebuilt. */
 function removeView(tab: Tab): void {
-  abortPulsesUnder(tab);
   if (tab.surface !== 'detached') {
     try {
       getWindow?.()?.contentView.removeChildView(tab.view);
@@ -221,7 +204,6 @@ function removeView(tab: Tab): void {
     }
   }
   tab.surface = 'detached';
-  tab.composited = false;
   const id = leaseId(tab);
   if (driveLeases.isHeld(id)) {
     try {
@@ -231,26 +213,29 @@ function removeView(tab: Tab): void {
     }
   }
   driveLeases.forget(id);
-  pinnedLeases.delete(id);
-  pendingUnpins.delete(id);
   leaseTabs.delete(id);
 }
 
-/** Stop compositing `tab` WITHOUT removing it (#406): attached + `setVisible(false)`, so an agent can still drive it (see {@link beginAgentAction}). */
+/** Stop showing `tab` on screen WITHOUT removing it: it leaves the window's content and, unless an agent is acting on it, is hidden (throttled). */
 function hideView(tab: Tab): void {
-  abortPulsesUnder(tab); // BEFORE the cover leaves the screen: a pulse hiding under it must not show in the vacated pane
   if (tab.surface === 'detached') return;
-  // A document that is still loading — or has not had FIRST_PAINT_MS since it was shown / finished loading — when its view is hidden is born hidden: no first frame, no input
-  // (measured, #406). Take the view out instead: it settles detached and is surfaced under the cover by the next agent action, like a tab opened in a background workspace.
-  if (liveContents(tab)?.isLoading?.() || Date.now() - Math.max(tab.shownAt, tab.stoppedAt) < FIRST_PAINT_MS) {
-    removeView(tab);
-    return;
-  }
+  const acting = driveLeases.isHeld(leaseId(tab));
   try {
-    tab.view.setVisible(false);
+    tab.view.setBounds(parkedBounds(tab.view.getBounds())); // FIRST: off screen before anything else
+    if (!acting) tab.view.setVisible(false);
   } catch {
     /* view gone */
   }
+  tab.surface = acting ? 'parked' : 'hidden';
+}
+
+/** Attach `tab`'s view outside the window, hidden — the resting place of a tab nobody looks at (#1164). Never visible on screen, never focused. */
+function attachHidden(tab: Tab, pane: BrowserBounds | null): void {
+  const win = getWindow?.();
+  if (!win) return;
+  tab.view.setBounds(parkedBounds(pane));
+  win.contentView.addChildView(tab.view);
+  tab.view.setVisible(false);
   tab.surface = 'hidden';
 }
 
@@ -262,11 +247,9 @@ function showView(panel: Panel, tab: Tab): void {
   win.contentView.addChildView(tab.view); // re-adding a child moves it to the top
   tab.view.setVisible(true);
   tab.surface = 'visible';
-  tab.composited = true;
-  tab.shownAt = Date.now();
 }
 
-/** Remove `tab`'s view from the window and clear the panel's "composited tab" mark if it was that one. */
+/** Remove `tab`'s view from the window and clear the panel's "on screen" mark if it was that one. */
 function detachTab(panel: Panel, tab: Tab): void {
   if (panel.attachedId === tab.id) panel.attachedId = null;
   removeView(tab);
@@ -887,20 +870,14 @@ function buildTab(panel: Panel, opts: { openedBy: BrowserTabOpener; id?: Browser
     designOp: Promise.resolve(),
     nav: blankNav(),
     surface: 'detached',
-    composited: false,
-    shownAt: 0,
-    stoppedAt: 0,
   };
-  if (panel.bounds) view.setBounds(panel.bounds);
+  attachHidden(tab, panel.bounds); // a new tab lives outside the window, hidden, at the pane's size (#1164): the page lays out as the human will see it
 
   const wc = view.webContents;
   wc.on('content-bounds-updated', (e) => e.preventDefault()); // a page's window.resizeTo / moveTo never moves or resizes the app window (#396 review F-a)
   watchPopups(panel, wc, opts.openedBy);
   wc.on('did-start-loading', () => emitState(panel, tab, { loading: true, error: undefined }));
-  wc.on('did-stop-loading', () => {
-    tab.stoppedAt = Date.now();
-    emitState(panel, tab, { loading: false });
-  });
+  wc.on('did-stop-loading', () => emitState(panel, tab, { loading: false }));
   // A restored tab keeps its remembered URL until a navigation COMMITS to a restorable URL: during the load, and after a
   // failed one (server down at boot), `getURL()` can be the pending URL or a chrome-error:// page — neither may blank the record.
   const committed = (url: string): void => {
@@ -913,12 +890,6 @@ function buildTab(panel: Panel, opts: { openedBy: BrowserTabOpener; id?: Browser
   wc.on('did-navigate-in-page', (_e, url) => {
     committed(url);
     emitState(panel, tab, {});
-  });
-  // #406: a document that loads into a view nobody is looking at gets no first frame and takes no input (measured, Electron 33): take a HIDDEN tab out
-  // of the window when it starts a main-frame navigation, so the new document loads detached; the next agent action surfaces it under the cover.
-  wc.on('did-start-navigation', (event: unknown, _url?: string, isInPlace?: boolean, isMainFrame?: boolean) => {
-    const d = (event ?? {}) as { isMainFrame?: boolean; isSameDocument?: boolean };
-    if ((d.isMainFrame ?? isMainFrame) && !(d.isSameDocument ?? isInPlace) && tab.surface === 'hidden') removeView(tab);
   });
   wc.on('page-title-updated', () => emitState(panel, tab, {}));
   wc.on('did-fail-load', (_e, errorCode, errorDescription, validatedURL, isMainFrame) => {
@@ -959,19 +930,24 @@ export function ensurePanel(wsId: string): Panel {
     },
   };
   const saved = persistence?.load(wsId) ?? null;
-  if (saved) {
-    // Restore (#393): the tabs this workspace had when the app last ran, in order, with the same one active.
-    const built = saved.tabs.map((t) => {
-      const tab = buildTab(panel, { openedBy: t.openedBy });
-      if (t.url) {
-        restoreUrls.set(tab, t.url);
-        void loadIn(tab, t.url);
-      }
-      return tab;
-    });
-    panel.activeId = built[Math.min(saved.activeIndex, built.length - 1)].id;
-  } else {
-    panel.activeId = buildTab(panel, { openedBy: 'human' }).id;
+  try {
+    if (saved) {
+      // Restore (#393): the tabs this workspace had when the app last ran, in order, with the same one active.
+      const built = saved.tabs.map((t) => {
+        const tab = buildTab(panel, { openedBy: t.openedBy });
+        if (t.url) {
+          restoreUrls.set(tab, t.url);
+          void loadIn(tab, t.url);
+        }
+        return tab;
+      });
+      panel.activeId = built[Math.min(saved.activeIndex, built.length - 1)].id;
+    } else {
+      panel.activeId = buildTab(panel, { openedBy: 'human' }).id;
+    }
+  } catch (e) {
+    for (const t of panel.tabs) { removeView(t); destroyTab(t); } // no panel will own them: leave nothing in the window
+    throw e;
   }
   panel.state = computeState(panel);
   panels.set(wsId, panel);
@@ -1028,12 +1004,14 @@ export function reprofilePanel(wsId: string, profileId: BrowserProfileId | undef
       panel.profileId = prev.profileId;
       for (const t of half) {
         try {
+          removeView(t); // every built view is a child of the window (#1164)
           destroyTab(t);
         } catch (err) {
           log.warn('browser-panel: reprofilePanel rollback could not close a half-built view', err);
         }
       }
       try {
+        for (const t of oldTabs) attachHidden(t, panel.bounds);
         if (wasAttached) attachActive(panel);
       } catch (err) {
         log.warn('browser-panel: reprofilePanel rollback could not re-composite the panel', err);
@@ -1343,13 +1321,8 @@ export function hidePanel(wsId: string): void {
   panel.attachedId = null;
 }
 
-/** Agent-driven "open the panel" — never steals the screen. If this
- *  workspace's panel is the one the renderer currently composites, (re)attach
- *  it; otherwise just ensure the panel EXISTS and leave revealing to the
- *  renderer, which marks the navigating workspace's pane open (browser:event
- *  auto-open) and attaches it when the user is — or switches — there.
- *  Attaching from here for a non-focused workspace would hide the active
- *  workspace's panel and composite this one over the user's current UI. */
+/** The agent is about to use the panel — never steals the screen (#1164 c7). If the pane already shows THIS workspace, (re)attach it; otherwise just
+ *  ensure the panel EXISTS: nothing is opened or shown, the human sees it when he opens the pane. */
 export function revealForAgent(wsId: string): BrowserPanelState {
   const panel = ensurePanel(wsId);
   if (focusedWsId === wsId) return showPanel(wsId);
@@ -1373,7 +1346,8 @@ export function setBounds(wsId: string, bounds: BrowserBounds): void {
     height: Math.round(bounds.height),
   };
   panel.bounds = rect;
-  for (const tab of panel.tabs) tab.view.setBounds(rect);
+  // only the tab ON SCREEN takes the pane's rect: the others keep its SIZE and stay outside the window (a parked view must never come back on screen)
+  for (const tab of panel.tabs) tab.view.setBounds(panel.attachedId === tab.id ? rect : parkedBounds(rect));
   panel.bounded = true;
   // A panel opened by an agent (showPanel with no renderer mounted) defers its
   // attach until now, when it finally has a real rect to sit in.
@@ -1528,138 +1502,11 @@ function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
 }
 
 // ---------------------------------------------------------------------------
-// Driving a tab nobody is looking at (#406, policy A2 — ledger #409 §Decisions Q2). The pure rules live in shared/browser-hidden-drive.ts.
-// A hidden tab is attached + `setVisible(false)` and THROTTLED while idle; an agent action takes a LEASE that switches `backgroundThrottling` off
-// right before the action and back on after the last one (a short linger; a watchdog forces it if the action died). A hidden capture comes from the
-// frame subscription (Page.captureScreenshot on a hidden view is flaky); click / type go through CDP unchanged. A tab whose document has no first
-// frame (never attached, or navigated while hidden) is SURFACED under the visible tab (a pulse the human cannot see), or refused when nothing covers it.
+// Driving a tab nobody is looking at (#406, #1164). The pure rules live in shared/browser-hidden-drive.ts.
+// A tab off screen is attached, `setVisible(false)`, outside the window and THROTTLED while idle; an agent action takes a LEASE that switches
+// `backgroundThrottling` off and, for a screenshot / click / type / wheel, shows the view where it is — outside the window — so Chromium draws it
+// whatever the window is doing (no pane ever opened, another desktop, screen off or locked). The lease end throttles it again and hides it.
 // ---------------------------------------------------------------------------
-
-/** Measured inside the built app (#406): a hidden composited tab can be DEAD (Chromium keeps the compositor frame of only the ~3 most recently hidden views: no frame from its
- *  subscription, no input lands) — one `capturePage()` wakes it. And a `capturePage()` taken while `backgroundThrottling` is OFF leaves the page PINNED unthrottled
- *  (Electron's flag disables WasHidden(): the capture's temporary show is never undone): the lease end flips throttling back ON and takes one more, discarded, capture — now
- *  its release hides the page for real (a capture without the flip, or after flipping back, leaves it throttled). Bounded: a wake that hangs must not hang the action. */
-const WAKE_MS = 900;
-/** A capture of a hidden view can be served from its still-alive OLD compositor frame, which predates a DOM change made since (measured #406: ~1.4 % stale first shots after a
- *  11-13 ms wake; ~5 % stale for a timer-driven change inside a lease). EVERY hidden capture therefore primes (shows the page) and then waits for the renderer's next frame, bounded. */
-const FRESH_FRAME_MS = 200;
-/** A surface pulse that has not painted after this long RE-SHOWS the view (remove + add the child again): measured, a first show of a detached view sometimes yields no frame for 1.5 s while the very next show paints in 60 ms. */
-const REKICK_AFTER_MS = 300;
-/** …and after this long, still nothing: a one-pixel resize makes the renderer submit a frame (measured on a navigated, previously used tab). */
-const NUDGE_AFTER_MS = 700;
-/** Leases whose page took a capture while unthrottled: they need the unpin capture when they end. */
-const pinnedLeases = new Set<string>();
-/** Leases that ENDED while the window paints nothing: their unpin capture (the thing that releases a pin) is still owed. Dropping it would leave the page unthrottled for good, even after the window is displayed again. */
-const pendingUnpins = new Map<string, Tab>();
-let unpinRetry: ReturnType<typeof setTimeout> | null = null;
-function retryPendingUnpins(): void {
-  if (unpinRetry || !pendingUnpins.size) return;
-  unpinRetry = setTimeout(() => {
-    unpinRetry = null;
-    void windowPaints().then(async (paints) => {
-      if (paints) {
-        for (const [id, tab] of [...pendingUnpins]) {
-          pendingUnpins.delete(id);
-          const wc = liveContents(tab);
-          if (wc && tab.surface === 'hidden' && !driveLeases.isHeld(id)) await wakeView(wc); // the owed unpin: its release now hides the page for real
-        }
-      }
-      retryPendingUnpins();
-    });
-  }, 1000);
-  unpinRetry.unref?.();
-}
-/** Resolves at the SECOND frame the view delivers from now (the first is the subscription's refresh of the old surface), or after `ms`. Always ends its subscription. */
-function afterNextPaint(wc: Electron.WebContents, ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    let n = 0;
-    let done = false;
-    const fin = (): void => {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
-      try {
-        wc.endFrameSubscription();
-      } catch {
-        /* contents gone */
-      }
-      resolve();
-    };
-    const timer = setTimeout(fin, ms);
-    try {
-      wc.beginFrameSubscription(false, () => {
-        if (++n >= 2) fin();
-      });
-    } catch {
-      fin(); // already subscribed elsewhere / contents gone: no barrier, the capture goes ahead
-    }
-  });
-}
-async function wakeView(wc: Electron.WebContents): Promise<boolean> {
-  const done = await Promise.race([wc.capturePage().then(() => true, () => true), new Promise<boolean>((r) => setTimeout(() => r(false), WAKE_MS))]);
-  if (done) noFrameAt = 0; // a frame came: the window paints. A wake that does not finish is the CALLER's to refuse (windowPaints' probe tells a dead tab from a dark window)
-  return done;
-}
-
-/** Does the Orchestra window paint? A capture only completes when the window is DRAWN: on an undisplayed sway workspace, with DPMS off or under a session lock nothing is, so a `capturePage()` never answers and, while it hangs,
- *  keeps its page SHOWN (unthrottled) until the window paints again. Click / type / wheel / screenshot therefore ask first and are refused fast. Three NOs, none of which a "displayed" can override (review D1: sway says
- *  `visible:true` under DPMS off and a lock): (1) sway says the window is not on a displayed workspace (exact, a few ms, never cached); (2) a MEASURED no-frame — a wake that hung, a capture that got none — younger than
- *  NO_FRAME_TTL_MS and not yet cleared by the probe answering; (3) the app's own 1x1 `capturePage()` does not answer within PAINT_PROBE_MS (a verdict is cached for a burst). At most ONE probe is ever in flight (a stalled one
- *  stays pending until the window paints again — and clears (2) the moment it answers), so a long absence costs one pending request, not one per action. A probe that answers proves nothing by itself (measured: it can answer on an undisplayed desktop). */
-let paintVerdict = { at: 0, ok: true };
-let paintProbe: Promise<boolean> | null = null;
-let noFrameAt = 0;
-const probeWatched = new WeakSet<Promise<boolean>>();
-function startPaintProbe(): Promise<boolean> | null {
-  if (paintProbe) return paintProbe;
-  const ui = (getWindow?.() as Electron.BrowserWindow | null)?.webContents;
-  if (!ui || ui.isDestroyed?.() || typeof ui.capturePage !== 'function') return null; // no UI to ask (tests, teardown): never refuse on no evidence
-  const probe: Promise<boolean> = Promise.resolve(ui.capturePage({ x: 0, y: 0, width: 1, height: 1 })).then(() => true, () => true);
-  paintProbe = probe;
-  void probe.then(() => { if (paintProbe === probe) paintProbe = null; });
-  return probe;
-}
-/** A measured no-frame: the window is "not painting" for NO_FRAME_TTL_MS, or until the single-flight probe answers (the display is back). */
-function markNoFrame(): void {
-  noFrameAt = Date.now();
-  paintVerdict = { at: noFrameAt, ok: false };
-  const probe = startPaintProbe();
-  if (probe && !probeWatched.has(probe)) {
-    probeWatched.add(probe);
-    void probe.then(() => {
-      noFrameAt = 0;
-      paintVerdict = { at: Date.now(), ok: true };
-      retryPendingUnpins(); // the display is back: the unpins owed meanwhile can be taken
-    });
-  }
-}
-async function windowPaints(): Promise<boolean> {
-  const sway = await swayWindowVisible(process.pid, { title: (getWindow?.() as Electron.BrowserWindow | null)?.getTitle?.() });
-  if (sway === false) return false; // exact and never cached: a cached "displayed" let the first action after the human switched desktop hang
-  if (Date.now() - noFrameAt < NO_FRAME_TTL_MS) return false; // a measured no-frame beats "displayed"
-  if (Date.now() - paintVerdict.at < PAINT_VERDICT_TTL_MS) return paintVerdict.ok;
-  const probe = startPaintProbe();
-  const ok = probe ? await Promise.race([probe, new Promise<boolean>((r) => setTimeout(() => r(false), PAINT_PROBE_MS))]) : true;
-  if (ok) paintVerdict = { at: Date.now(), ok: true };
-  else markNoFrame(); // the UI itself does not paint: remember it, and let the probe's answer say when it does again
-  return ok;
-}
-
-/** Is the window's own surface answering RIGHT NOW (no cached verdict)? Asked where a view that was composited gave no frame, to tell a dead tab from a window that paints nothing (DPMS off, a lock). */
-async function windowPaintsNow(): Promise<boolean> {
-  if (Date.now() - noFrameAt < NO_FRAME_TTL_MS) return false;
-  const probe = startPaintProbe();
-  if (!probe) return true;
-  const ok = await Promise.race([probe, new Promise<boolean>((r) => setTimeout(() => r(false), PAINT_PROBE_MS))]);
-  if (ok) paintVerdict = { at: Date.now(), ok: true };
-  else markNoFrame();
-  return ok;
-}
-
-/** The proxy's answer to an `Input.*` command that was not acknowledged in time (INPUT_ACK_MS): the refusal text when the window paints nothing, else null. */
-export async function windowDarkReason(): Promise<string | null> {
-  return (await windowPaintsNow()) ? null : OFFSCREEN_MESSAGE;
-}
 
 export interface DriveLease {
   /** The action is over (idempotent): the linger before the flip-back starts. */
@@ -1669,9 +1516,8 @@ export interface DriveLease {
 }
 const NOOP_LEASE: DriveLease = { end: () => undefined, touch: () => undefined };
 const driveLeases = new LeaseBook();
-const leaseId = (tab: Tab): string => `${tabKeyOf(tab)}`;
 const tabKeys = new WeakMap<Tab, string>();
-const tabKeyOf = (tab: Tab): string => tabKeys.get(tab) ?? '';
+const leaseId = (tab: Tab): string => tabKeys.get(tab) ?? '';
 const leaseTabs = new Map<string, Tab>();
 let leaseTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -1683,25 +1529,16 @@ function sweepLeases(): void {
     leaseTabs.delete(id);
     if (orphaned.includes(id)) log.warn(`browser-panel: lease on ${id} orphaned (its action died): forcing the flip-back`);
     const wc = liveContents(tab);
-    if (wc) {
-      try {
-        wc.setBackgroundThrottling(true);
-      } catch {
-        /* contents gone */
+    if (!tab || !wc) continue;
+    try {
+      wc.setBackgroundThrottling(true); // BEFORE hiding: with throttling off, hiding does not reach the page
+      if (tab.surface === 'parked') {
+        tab.view.setVisible(false);
+        tab.surface = 'hidden';
       }
-      // the unpin capture (see WAKE_MS); a lease taken while it runs makes it a capture UNDER the flip again — that lease owes the unpin
-      if (pinnedLeases.delete(id) && tab?.surface === 'hidden') {
-        void windowPaints().then(async (paints) => {
-          if (!paints) {
-            pendingUnpins.set(id, tab as Tab); // nothing paints: no capture now (it would hang) — owed until the window paints again
-            retryPendingUnpins();
-            return;
-          }
-          await wakeView(wc);
-          if (driveLeases.isHeld(id)) pinnedLeases.add(id);
-        });
-      }
-    } else pinnedLeases.delete(id);
+    } catch {
+      /* contents gone */
+    }
   }
   scheduleSweep();
 }
@@ -1712,198 +1549,89 @@ function scheduleSweep(): void {
   if (at !== null) leaseTimer = setTimeout(sweepLeases, Math.max(25, at - Date.now()));
 }
 
-/** The visible tab of the focused workspace — what a pulse is hidden under — or null when nothing is on screen. */
-function coverTab(): Tab | null {
-  const fp = focusedWsId ? panels.get(focusedWsId) : undefined;
-  const t = fp?.tabs.find((x) => x.id === fp.attachedId);
-  return t && t.surface === 'visible' && liveContents(t) ? t : null;
-}
-
-/** Show `tab` once BELOW the cover (same rect, so the cover hides all of it) until its document has produced a frame, then hide it again. */
-/** When a tab was last surfaced under the cover: its frame was just painted, so the same action's capture needs no prime (P6 stays under 2 s). */
-const surfacedAt = new WeakMap<Tab, number>();
-/** A pulse in flight per tab: an action that arrives meanwhile waits for it (the tab reads `visible` during the pulse, which would decide `direct` — no lease, no prime). */
-const pulses = new WeakMap<Tab, Promise<void>>();
-function surfaceTab(tab: Tab, cover: Tab): Promise<void> {
-  const run = surfaceTabNow(tab, cover);
-  const tracked = run.then(() => undefined, () => undefined);
-  pulses.set(tab, tracked);
-  void tracked.then(() => { if (pulses.get(tab) === tracked) pulses.delete(tab); });
-  return run;
-}
-/** A pulse in progress: its tab is composited UNDER `cover`. If the cover leaves the screen first (pane closed, workspace / tab switched) the pulse must end at once. */
-interface Pulse { tab: Tab; cover: Tab; aborted: boolean }
-const livePulses = new Set<Pulse>();
-/** `cover` is about to leave the screen: every pulse hiding under it ends NOW (the pulsing view is hidden synchronously, before the pane is vacated). Called from hideView / removeView. */
-function abortPulsesUnder(cover: Tab): void {
-  for (const p of livePulses) {
-    if (p.cover !== cover || p.aborted) continue;
-    p.aborted = true;
-    try {
-      p.tab.view.setVisible(false);
-    } catch {
-      /* view gone */
-    }
-  }
-}
-const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
-async function surfaceTabNow(tab: Tab, cover: Tab): Promise<void> {
+/** Show a tab that is not on screen, outside the window (nothing reaches the screen), so Chromium draws it. */
+function parkView(wsId: string, tab: Tab): void {
+  if (tab.surface === 'visible' || tab.surface === 'parked') return;
   const win = getWindow?.();
-  const wc = liveContents(tab);
-  if (!win || !wc) throw new Error('the browser tab has no live view');
-  const pulse: Pulse = { tab, cover, aborted: false };
-  livePulses.add(pulse);
-  tab.view.setBounds(cover.view.getBounds());
-  win.contentView.addChildView(tab.view, 0);
+  if (!win) throw new Error('the browser tab has no window');
+  const pane = panels.get(wsId)?.bounds ?? tab.view.getBounds();
+  tab.view.setBounds(parkedBounds(pane));
+  if (tab.surface === 'detached') win.contentView.addChildView(tab.view);
   tab.view.setVisible(true);
-  tab.surface = 'visible'; // composited for the length of the pulse only
-  const t0 = Date.now();
-  let painted = false;
-  let stillLoading = false;
-  try {
-    // painted = the view yields a non-empty capture (a frame subscription is not a reliable signal: measured, it stays silent on a re-shown static page that then captures fine)
-    let nudged = false;
-    let kicked = false;
-    while (!painted && !pulse.aborted && Date.now() - t0 < SURFACE_PULSE_MAX_MS) {
-      const img = await Promise.race([wc.capturePage().catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 250))]);
-      if (img && !img.isEmpty()) {
-        painted = true;
-        break;
-      }
-      if (!kicked && !pulse.aborted && Date.now() - t0 >= REKICK_AFTER_MS) {
-        kicked = true;
-        try {
-          win.contentView.removeChildView(tab.view);
-        } catch {
-          /* already out */
-        }
-        win.contentView.addChildView(tab.view, 0); // under the cover again
-        tab.view.setVisible(true);
-      } else if (!nudged && !pulse.aborted && Date.now() - t0 >= NUDGE_AFTER_MS) {
-        // a re-shown view whose page is static may never resubmit a frame (measured: a navigated, previously used tab): a one-pixel resize under the cover makes the renderer submit one
-        nudged = true;
-        const b = cover.view.getBounds();
-        tab.view.setBounds({ ...b, width: Math.max(1, b.width - 1) });
-        await sleep(30);
-        tab.view.setBounds(b);
-      }
-      await sleep(50);
-    }
-    log.info(`browser-panel: drive ${tabKeyOf(tab) || tab.id} pulse: ${painted ? 'painted' : 'NOT painted'} after ${Date.now() - t0} ms${kicked ? ' (re-shown)' : ''}${nudged ? ' (nudged)' : ''}${pulse.aborted ? ' (ABORTED: the cover left)' : ''}`);
-    while (!pulse.aborted && Date.now() - t0 < 450) await sleep(25); // measured: attach + 800 ms under the cover; the first frame alone is early
-    // a document still loading (an action right after a click-through navigation) must not be hidden again (hideView would take it OUT): wait for it, bounded, then refuse with the true cause
-    while (!pulse.aborted && Date.now() - t0 < LOAD_SETTLE_MAX_MS && liveContents(tab) && (wc.isLoading?.() || Date.now() - tab.stoppedAt < FIRST_PAINT_MS)) await sleep(40);
-    stillLoading = !pulse.aborted && !!liveContents(tab) && !!wc.isLoading?.();
-  } finally {
-    livePulses.delete(pulse);
-  }
-  if (tab === coverTab()) {
-    // the human activated this very tab meanwhile (its old cover left, which aborted the pulse): it is the pane's visible tab now — never hide, remove or refuse it
-    tab.composited = true;
-    surfacedAt.set(tab, Date.now());
-    return;
-  }
-  if (pulse.aborted) {
-    removeView(tab); // never composited for good: the next action pulses again
-    throw new Error(COVER_GONE_MESSAGE);
-  }
-  if (stillLoading) {
-    removeView(tab); // it keeps loading detached; hiding a loading view is what hideView refuses
-    throw new Error(STILL_LOADING_MESSAGE);
-  }
-  if (tab.surface === 'visible') hideView(tab);
-  tab.composited = painted;
-  surfacedAt.set(tab, Date.now());
+  tab.surface = 'parked';
 }
 
-/** The first frame the view's compositor delivers after this call (a refresh of its current surface), as a NativeImage; rejects after `deadlineMs`. */
-function frameOf(wc: Electron.WebContents, deadlineMs: number, onlyDirty = true): Promise<Electron.NativeImage> {
-  return new Promise((resolve, reject) => {
-    let done = false;
-    const finish = (fn: () => void): void => {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
-      try {
-        wc.endFrameSubscription();
-      } catch {
-        /* contents gone */
-      }
-      fn();
-    };
-    const timer = setTimeout(() => finish(() => reject(new Error('no frame'))), deadlineMs);
-    try {
-      wc.beginFrameSubscription(onlyDirty, (image) => finish(() => resolve(image)));
-    } catch (e) {
-      finish(() => reject(e));
-    }
-  });
+/** `p`, or `fallback` when it has not settled after `ms` (`capturePage` on a view Chromium does not draw can hang for ever). */
+function within<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([p, new Promise<T>((r) => (timer = setTimeout(() => r(fallback), ms)))]).finally(() => clearTimeout(timer));
+}
+/** A frame of the view, or null at `deadline`. A document loaded while hidden has none for a moment: `capturePage` rejects or comes back empty until one is presented. */
+async function drawnFrame(wc: Electron.WebContents, deadline: number): Promise<Electron.NativeImage | null> {
+  for (;;) {
+    const img = await within(wc.capturePage().catch(() => null), deadline - Date.now(), null);
+    if (img && !img.isEmpty()) return img;
+    if (Date.now() >= deadline) return null;
+    await new Promise((r) => setTimeout(r, 30));
+  }
+}
+/** The frame that counts is the SECOND: the first copied after a view is shown can be the one from before (measured, Electron 45). */
+async function freshFrame(wc: Electron.WebContents): Promise<Electron.NativeImage | null> {
+  const deadline = Date.now() + CAPTURE_DEADLINE_MS;
+  return (await drawnFrame(wc, deadline)) && drawnFrame(wc, deadline);
 }
 
 /**
- * An agent is about to act on `tabId`: the decision (pure) + its effects. A tab on screen needs nothing; a hidden one takes a throttling lease; one with no
- * first frame is surfaced first; anything else is refused with a clear, FAST error. The caller MUST `end()` the lease (try/finally) — a watchdog backs that up.
+ * An agent is about to act on `tabId`: the decision (pure) + its effects. A tab on screen needs nothing; any other takes a lease (throttling off; parked
+ * outside the window when the action needs frames or input). It never brings a tab to the front, opens a pane or moves the human's focus.
+ * The caller MUST `end()` the lease (try/finally) — a watchdog backs that up.
  */
 export async function beginAgentAction(wsId: string, tabId: BrowserTabId | undefined, kind: ActionKind): Promise<DriveLease> {
   const tab = resolveTab(wsId, tabId);
   const wc = liveContents(tab);
   if (!tab || !wc) throw new Error(`no browser panel open for workspace ${wsId}`);
-  const inPulse = pulses.get(tab);
-  if (inPulse) await inPulse; // another action's surface pulse on this tab: wait for it, then decide on the settled state
-  const cover = coverTab();
-  const d = decideTabAction({ tab: { surface: tab.surface, composited: tab.composited, hasCover: !!cover && cover !== tab }, kind });
-  if (kind !== 'other' && d.act !== 'direct') log.info(`browser-panel: drive ${wsId.slice(0, 8)}/${tab.id} ${kind} → ${d.act} (surface ${tab.surface}, composited ${tab.composited}, cover ${!!cover}, loading ${!!wc.isLoading?.()})`);
+  const d = decideTabAction({ tab: { surface: tab.surface }, kind });
   if (d.act === 'refuse') throw new Error(d.message);
-  if (d.act === 'direct') {
-    if (kind !== 'other' && Date.now() - noFrameAt < NO_FRAME_TTL_MS) throw new Error(OFFSCREEN_MESSAGE); // the human's own tab too: a measured no-frame is remembered, the 2nd action does not wait the ack bound again
-    return NOOP_LEASE;
-  }
-  if (kind !== 'other' && !(await windowPaints())) throw new Error(OFFSCREEN_MESSAGE); // BEFORE any capture / pulse: nothing paints, so they would hang and pin the page unthrottled
-  if (d.act === 'surface-then-lease') await surfaceTab(tab, cover as Tab);
-  const id = `${wsId}/${tab.id}`;
-  tabKeys.set(tab, id);
-  leaseTabs.set(id, tab);
-  const flipped = driveLeases.acquire(id, Date.now()).flip;
-  if (flipped) wc.setBackgroundThrottling(false);
-  scheduleSweep();
-  if (pendingUnpins.delete(id)) pinnedLeases.add(id); // an owed unpin becomes this lease's: its end takes the capture
-  if (kind === 'input') surfacedAt.delete(tab); // the page may change from here on: a later capture needs its own prime
-  if (flipped && kind === 'input' && tab.surface === 'hidden') {
-    pinnedLeases.add(id);
-    const w0 = Date.now();
-    const awake = await wakeView(wc); // a click / type needs a live view (evaluate does not; a capture primes its own, see captureTabFrame)
-    log.info(`browser-panel: drive ${wsId.slice(0, 8)}/${tab.id} wake capture ${Date.now() - w0} ms${awake ? '' : ' — NO FRAME: the window paints nothing'}`);
-    if (!awake) {
-      driveLeases.release(id, Date.now()); // the unpin the hung capture owes is taken when the window paints again (sweepLeases defers it)
-      scheduleSweep();
-      throw new Error(OFFSCREEN_MESSAGE);
-    }
-  }
-  let ended = false;
-  return {
-    end: () => {
-      if (ended) return;
-      ended = true;
-      driveLeases.release(id, Date.now());
-      scheduleSweep();
-    },
-    touch: () => {
-      if (!ended) {
-        driveLeases.touch(id, Date.now());
+  let lease = NOOP_LEASE;
+  if (d.act === 'lease') {
+    const id = `${wsId}/${tab.id}`;
+    tabKeys.set(tab, id);
+    leaseTabs.set(id, tab);
+    if (driveLeases.acquire(id, Date.now()).flip) wc.setBackgroundThrottling(false);
+    scheduleSweep();
+    let ended = false;
+    lease = {
+      end: () => {
+        if (ended) return;
+        ended = true;
+        driveLeases.release(id, Date.now());
         scheduleSweep();
-      }
-    },
-  };
+      },
+      touch: () => {
+        if (!ended) {
+          driveLeases.touch(id, Date.now());
+          scheduleSweep();
+        }
+      },
+    };
+    if (d.park) parkView(wsId, tab);
+  }
+  // Chromium DROPS a click / type / wheel until the current document has presented a frame: wait for one (a screenshot waits for its own)
+  if (kind === 'input' && !(await freshFrame(wc))) {
+    lease.end();
+    throw new Error(NO_FRAME_MESSAGE);
+  }
+  return lease;
 }
 
-/** A hidden tab's screenshot from its frame subscription (35–50 ms measured; fresh, never the pre-hide frame): PNG/JPEG base64, `clip` honoured. */
+/** A tab's screenshot, on screen or not: its CURRENT state (one capture thrown away, then the one returned), PNG/JPEG base64, `clip` honoured. */
 type CaptureOpts = { format?: 'png' | 'jpeg'; quality?: number; clip?: { x: number; y: number; width: number; height: number } };
-/** One capture at a time per tab: Electron keeps ONE frame subscriber per contents, so two overlapping captures would end each other's prime / fallback. */
+/** One capture at a time per tab: two overlapping ones would prime under each other. */
 const captureQueue = new WeakMap<Tab, Promise<void>>();
 export function captureTabFrame(wsId: string, tabId: BrowserTabId | undefined, opts: CaptureOpts = {}): Promise<string> {
   const tab = resolveTab(wsId, tabId);
   if (!tab) return captureTabFrameNow(wsId, tabId, opts);
-  const run = (captureQueue.get(tab) ?? Promise.resolve()).then(() => captureTabFrameNow(wsId, tabId, opts));
+  const run = (captureQueue.get(tab) ?? Promise.resolve()).then(() => captureTabFrameNow(wsId, tab.id, opts));
   const tail = run.then(() => undefined, () => undefined);
   captureQueue.set(tab, tail);
   void tail.then(() => { if (captureQueue.get(tab) === tail) captureQueue.delete(tab); });
@@ -1915,30 +1643,9 @@ async function captureTabFrameNow(wsId: string, tabId: BrowserTabId | undefined,
     const tab = resolveTab(wsId, tabId);
     const wc = liveContents(tab);
     if (!tab || !wc) throw new Error(`no browser panel open for workspace ${wsId}`);
-    let img: Electron.NativeImage | null = null;
-    pinnedLeases.add(`${wsId}/${tab.id}`); // a capture under the flip pins the page: the lease end unpins it
-    const justSurfaced = Date.now() - (surfacedAt.get(tab) ?? 0) <= 1500;
-    surfacedAt.delete(tab); // single use: only the capture of the action that surfaced the tab skips the prime
-    if (tab.surface === 'hidden' && !justSurfaced) {
-      const p0 = Date.now();
-      if (!(await wakeView(wc))) throw new Error(OFFSCREEN_MESSAGE); // prime: shows the page so the renderer produces its frame (and wakes a dead view) — it got none: the window paints nothing
-      await afterNextPaint(wc, FRESH_FRAME_MS); // … settle: the capture below must not read the old surface
-      log.info(`browser-panel: drive ${wsId.slice(0, 8)}/${tab.id} prime+settle ${Date.now() - p0} ms`);
-    }
-    try {
-      // `capturePage()` of a hidden view under the lease is fresh and wakes a dead one (measured in the built app); the frame subscription is the fallback.
-      const c0 = Date.now();
-      const c = await Promise.race([wc.capturePage(), new Promise<null>((r) => setTimeout(() => r(null), HIDDEN_FRAME_DEADLINE_MS))]);
-      if (c && !c.isEmpty()) img = c;
-      log.info(`browser-panel: drive ${wsId.slice(0, 8)}/${tab.id} frame capture ${Date.now() - c0} ms (${img ? 'got a frame' : 'none'})`);
-    } catch {
-      /* fall through to the frame subscription */
-    }
-    if (!img && !(await windowPaintsNow())) throw new Error(OFFSCREEN_MESSAGE); // no frame from a view that WAS composited: is it the tab, or does the whole window paint nothing (DPMS off, a lock)?
-    try {
-      img = img ?? (await frameOf(wc, 600));
-    } catch {
-      log.info(`browser-panel: drive ${wsId.slice(0, 8)}/${tab.id} capture got NO frame in ${HIDDEN_FRAME_DEADLINE_MS} ms (surface ${tab.surface}, composited ${tab.composited})`);
+    const img = await freshFrame(wc);
+    if (!img) {
+      log.info(`browser-panel: drive ${wsId.slice(0, 8)}/${tab.id} capture got NO frame (surface ${tab.surface})`);
       throw new Error(NO_FRAME_MESSAGE);
     }
     const size = img.getSize();
@@ -1960,11 +1667,8 @@ export async function capture(
 ): Promise<string> {
   const q = Math.max(0, Math.min(100, quality));
   const tab = resolveTab(wsId, tabId);
-  if (tab && tab.surface !== 'visible') return captureTabFrame(wsId, tab.id, { format: 'jpeg', quality: q });
-  const wc = liveContents(tab);
-  if (!wc) throw new Error(`no browser panel open for workspace ${wsId}`);
-  const image = await withTimeout(wc.capturePage(), 10_000, 'capturePage');
-  return image.toJPEG(q).toString('base64');
+  if (!tab || !liveContents(tab)) throw new Error(`no browser panel open for workspace ${wsId}`);
+  return captureTabFrame(wsId, tab.id, { format: 'jpeg', quality: q });
 }
 
 /** Evaluate JS in the page and return the value (JSON-serialized by CDP). */

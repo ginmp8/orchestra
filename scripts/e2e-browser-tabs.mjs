@@ -6,7 +6,7 @@
 //           urlbar   PROBE of a KNOWN pre-existing defect (NOT fixed): 12x new blank tab -> type a URL -> does the bar SHOW it once loaded? It did not reproduce here (0/36); the verifier saw it 8/26
 //           cap      fill to 8, the 9th is refused: notice shown, 8 tabs, 8 page targets (no leaked view)
 //           paint    pane hidden / Help overlay up -> no fixture colour left over the app
-//           reopen   a BACKGROUND tab's title event must not re-open a pane the user closed; an agent-style navigation still does (F2)
+//           reopen   neither a BACKGROUND tab's title event nor an agent-style navigation opens a pane the user closed (#393 F2, #1164)
 //           ws       a 2nd workspace: switching hides the 1st's views, tab sets are per workspace, switching back restores
 //           restore  [A,B,C] with B active reaches disk; GRACEFUL quit (Browser.close)
 //   boot 2  restore  first panel open after the restart: 3 tabs back, same URLs, same active tab, pixels = B; click C, SIGKILL
@@ -452,7 +452,7 @@ try {
     }
 
     // ── reopen (#393 F2) — BEFORE `ws`: a second workspace holds another tab at the same fixture url, and the target lookup is by url ──
-    //    a closed pane stays closed when a BACKGROUND tab publishes; an agent-style navigation re-opens it ──
+    //    a closed pane stays closed when a BACKGROUND tab publishes and when an agent navigates (#1164) ──
     if (ARMS.has('reopen')) {
       const WSID = world.ws.id;
       await clickSel(b, 'button.pane-toggle[aria-label="Hide browser pane"]');
@@ -472,17 +472,13 @@ try {
       const stillClosed = await b.cdp.eval(`!document.querySelector('.browser-tabs') && !!document.querySelector('button.pane-toggle[aria-label="Show browser pane"]')`);
       clause('reopen', 'background-tab-event-does-not-reopen-a-closed-pane', stillClosed, `after the background title event: tab strip ${stillClosed ? 'absent' : 'PRESENT'}, toggle ${stillClosed ? 'reads "Show browser pane"' : 'reopened'}`);
       grim('reopen-pane-still-closed.png');
-      // control: what the agent's navigate does (same main primitive) re-opens it — the auto-open feature is intact
+      // #1164: what the agent's navigate does (same main primitive) leaves the closed pane closed too — the pane is the human's to open
       await b.cdp.eval(`window.orchestra.browserNavigate(${JSON.stringify(WSID)}, ${JSON.stringify(URLS.b + '?agent=1')})`);
-      const reopened = await softWait(() => b.cdp.eval(`!!document.querySelector('.browser-tabs')`), 10000, 'the pane to re-open after an agent-style navigation');
-      clause('reopen', 'agent-style-navigation-still-reopens-the-pane', reopened, `tab strip ${reopened ? 'present' : 'ABSENT'} after browserNavigate(ws, ${URLS.b}?agent=1)`);
-      // review MAJOR: the agent navigates to the url the active tab is ALREADY on while the pane is closed — only did-start-loading tells the renderer
-      await clickSel(b, 'button.pane-toggle[aria-label="Hide browser pane"]');
-      await waitFor(() => b.cdp.eval(`!document.querySelector('.browser-tabs')`), 10000, 'the pane to close again');
-      await sleep(600);
-      await b.cdp.eval(`window.orchestra.browserNavigate(${JSON.stringify(WSID)}, ${JSON.stringify(URLS.b + '?agent=1')})`); // SAME url as the active tab
-      const reopenedSame = await softWait(() => b.cdp.eval(`!!document.querySelector('.browser-tabs')`), 10000, 'the pane to re-open after a SAME-url agent navigation');
-      clause('reopen', 'same-url-agent-navigation-reopens-the-pane', reopenedSame, `tab strip ${reopenedSame ? 'present' : 'ABSENT'} after browserNavigate(ws, ${URLS.b}?agent=1) with the active tab already there`);
+      await sleep(3000);
+      const agentStillClosed = await b.cdp.eval(`!document.querySelector('.browser-tabs')`);
+      clause('reopen', 'agent-style-navigation-leaves-the-pane-closed', agentStillClosed, `tab strip ${agentStillClosed ? 'absent' : 'PRESENT'} 3 s after browserNavigate(ws, ${URLS.b}?agent=1)`);
+      await clickSel(b, 'button.pane-toggle[aria-label="Show browser pane"]');
+      await waitFor(() => b.cdp.eval(`!!document.querySelector('.browser-tabs')`), 10000, 'the pane to open on the human\'s click');
       // put things back: B at its fixture url, A at its title (the restore arm asserts [A,B,C] with B active)
       await b.cdp.eval(`window.orchestra.browserNavigate(${JSON.stringify(WSID)}, ${JSON.stringify(URLS.b)})`);
       await softWait(async () => (await urlBar(b)) === URLS.b && (await tabs(b))[1]?.label === labelOf('b'), 15000, 'B back at its url');
