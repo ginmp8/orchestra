@@ -7,7 +7,7 @@ import { EmptyReposFold } from './EmptyReposFold';
 import { GearIcon, GitHubIcon } from './icons';
 import { SidebarAppearanceSettings } from './SidebarAppearanceSettings';
 import { densityVars, useSidebarDensity } from '../sidebar-density';
-import { buildParentOf, hiddenDotKind, isFolded as isRowFolded, repoColor, rollupStatus, rollupTitle, splitEmptyRepos } from '../sidebar-tree';
+import { buildParentOf, hiddenDotKind, isFolded as isRowFolded, repoColor, rollupStatus, rollupTitle, splitEmptyRepos, withWaitGlyph } from '../sidebar-tree';
 import { launcherOf } from '../../shared/conge';
 import { useStore } from '../store';
 import type {
@@ -28,7 +28,6 @@ import {
 } from '../../shared/dnd-drop-target';
 import { groupByHost, hostLabel } from '../host-grouping';
 import { queuedTickets as selectQueuedTickets } from '../../shared/linear-tickets-queue';
-import { AsksSection } from './AsksSection';
 import { WaitingSection } from './WaitingSection';
 import { WaitJudgeSettings } from './WaitJudgeSettings';
 import { WorkspaceStatusGlyph, statusGlyphTitle } from './WorkspaceStatusGlyph';
@@ -765,13 +764,12 @@ function groupRootsByRepo(roots: Workspace[], forest: SpawnForest): Map<string, 
 
 export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Props) {
   const {
-    workspaces,
+    workspaces: stored,
     repos,
     activeId,
     tickets,
     removeTicket,
     spawnFromTicket,
-    humanGates,
     tools,
     repoSync,
     setActive,
@@ -789,6 +787,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
     page,
     setPage,
   } = useStore();
+  const workspaces = useMemo(() => stored.map(withWaitGlyph), [stored]);
   const [version, setVersion] = useState('');
   const [archivedOpen, setArchivedOpen] = useState(false);
   // Per-repo collapse state, persisted across sessions so a repo the user
@@ -2008,12 +2007,6 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
             {renderSpawnTreeRows(orchestratorTrees, 'orchestrator')}{/* run-position: non-run — section variant */}
           </div>
         )}
-        {/* Asks — fleet decision gates addressed to the HUMAN (#161, surface B),
-            aggregated across every workspace. Above Tickets: an agent is BLOCKED
-            waiting on the human's ruling, which outranks not-yet-started work. A
-            row deep-links to the asking workspace, where surface A's inline row
-            answers it. Section vanishes when empty. */}
-        <AsksSection gates={humanGates} onOpen={(wsId) => wsId && setActive(wsId)} />
         {/* Tickets — Linear issues pinned into the sidebar, i.e. work that has
             NOT started yet, sitting above the running sections as a queue. A
             ticket that has a workspace has "graduated": it drops out of here

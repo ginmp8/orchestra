@@ -38,6 +38,26 @@ messages framed as data, output parsing).
 `src/main/human-waits-criteria.test.ts` (runs `human-waits.real-host.rig.ts`: real session queue, CLI, hooks socket; only the SDK `query`
 and the judge's `claude` are fake). `pnpm run test:human-waits` — the built app with the real `claude` on a local fake API.
 
+## The other kinds (#1136)
+
+Formal questions, permission requests, gates to the human and stopped turns are records of the same store, each with its own lifecycle.
+
+| Piece | Where |
+|---|---|
+| Pure projection: ids (8 hex of the source's key, so `wait settle` takes what `wait list` prints), the line of each kind, no words row for a turn that asked a formal question | `shared/human-waits-projection.ts` |
+| Level-triggered sync (`syncHumanWaits`): opens what is missing, settles what is no longer asked, keeps a parked request across a restart; turn hooks (`noteTurnStarted` / `Resumed` / `Stopped`); the `openHumanWaitCount` mirror (the row's En attente glyph, `withWaitGlyph`) | `main/human-wait-sources.ts` |
+| Production wiring (SDK asks, parked requests, bus gates, the turn-error `stopped` port), started before the hooks socket | `main/human-wait-host.ts` |
+| The judge skips the turn that asked a formal question (`askedFormalQuestionThisTurn`) | `main/wait-judge-host.ts` |
+| Real-flow rig (only the SDK `query` and the judge's `claude` are fake), run by `main/human-wait-kinds-criteria.test.ts`; built app: `scripts/e2e-human-wait-kinds.mjs` | `scripts/human-wait-kinds.rig.ts` |
+
+- A formal-question turn's mark is cleared at its end (`noteTurnOver`), not at the next start. Elicitations and user dialogs are written to
+  `parked-requests.json` as `elicitation:<id>` / `user-dialog:<id>`, so their row survives a restart.
+- A usage limit that resumes by itself opens no `stopped` row, nor does the app's own stop (`appStop` on `noteTurnError`), except the one `failFirstTurn` makes after a refused opening task; a member with a live parent opens none for its stops
+  (its formal questions and permissions do).
+- « rien à faire » on a request still open is remembered in memory only: a daemon restart lists it again.
+- A bus that cannot be read keeps the gate rows (unknown is not answered).
+- Reading a workspace (desktop, phone) clears the unread bell and ends no wait (`main/mark-seen.ts`).
+
 ## The judging model and the judge's errors (#1137)
 
 | Piece | Where |

@@ -1,5 +1,5 @@
-// Render smoke-test for the human-gate ask surfaces (#161): AskRow (surface A,
-// inline) + AsksSection (surface B, sidebar). `node --test` strips types but does
+// Render smoke-test for the human-gate answer row (#161): AskRow, inline in the
+// asking workspace (its sidebar row is a « T'attend » row). `node --test` strips types but does
 // NOT transform JSX, so the unit suite proves the DB lifecycle and the pure
 // helpers but says nothing about whether the surfaces reach the DOM. This proves
 // the values reach the HTML (a string claim); the SCREENSHOT rig
@@ -38,8 +38,7 @@ fs.writeFileSync(
   entryFile,
   `
 import { AskRow } from ${JSON.stringify(path.join(repoRoot, 'src/renderer/components/agent/AskRow.tsx'))};
-import { AsksSection } from ${JSON.stringify(path.join(repoRoot, 'src/renderer/components/AsksSection.tsx'))};
-export { AskRow, AsksSection };
+export { AskRow };
 `,
 );
 
@@ -58,12 +57,12 @@ await build({
 globalThis.self = globalThis;
 globalThis.window = { addEventListener: () => {}, removeEventListener: () => {} };
 globalThis.document = { addEventListener: () => {}, removeEventListener: () => {} };
-// AskRow/AsksSection use setInterval in an effect; SSR never runs effects, so a
+// AskRow uses setInterval in an effect; SSR never runs effects, so a
 // stub is enough (never called during renderToString).
 globalThis.setInterval ??= () => 0;
 globalThis.clearInterval ??= () => {};
 
-const { AskRow, AsksSection } = await import(`${outfile}?t=${Date.now()}`);
+const { AskRow } = await import(`${outfile}?t=${Date.now()}`);
 
 const text = (html) => html.replace(/<!-- -->/g, '');
 let failures = 0;
@@ -91,8 +90,8 @@ const g304 = gate(304, 'ws-slimpay', 'slimpay-attach', 'Go / no-go on the V2 att
 
 const noop = () => {};
 
-// ── Surface A — the inline ask row ────────────────────────────────────────────
-console.log('AskRow (surface A):');
+// ── The inline ask row ────────────────────────────────────────────
+console.log('AskRow:');
 check('renders NOTHING with no gates', renderToString(React.createElement(AskRow, { gates: [], onResolve: noop })) === '');
 const aHtml = renderToString(React.createElement(AskRow, { gates: [g303], onResolve: noop }));
 check('renders the amber ask row', aHtml.includes('av-ask'));
@@ -106,18 +105,6 @@ check('a fresh gate does NOT carry -old', !renderToString(React.createElement(As
 check('offers a free-text reply input', aHtml.includes('av-ask-reply-input'));
 check('offers an Answer button', aHtml.includes('av-ask-send') && text(aHtml).includes('Answer'));
 check('mentions resolved_by=human in the placeholder (audit cue)', aHtml.includes('resolved_by=human'));
-
-// ── Surface B — the sidebar Asks section ──────────────────────────────────────
-console.log('AsksSection (surface B):');
-check('renders NOTHING with no gates', renderToString(React.createElement(AsksSection, { gates: [], onOpen: noop })) === '');
-const bHtml = renderToString(React.createElement(AsksSection, { gates: [g304, g303], onOpen: noop }));
-check('renders the Asks section', bHtml.includes('asks-section'));
-check('shows the section title', text(bHtml).includes('Asks'));
-check('shows the fleet count', text(bHtml).includes('>2<') || bHtml.includes('asks-count'));
-check('aggregates BOTH gates', text(bHtml).includes('threshold-ruling-158') && text(bHtml).includes('slimpay-attach'));
-check('orders OLDEST first (303 before 304)', bHtml.indexOf('threshold-ruling-158') < bHtml.indexOf('slimpay-attach'));
-check('each row is a deep-link card with its gate id', bHtml.includes('data-ask-gate="303"') && bHtml.includes('data-ask-gate="304"'));
-check('the aged gate row carries -old', bHtml.includes('ask-card-old'));
 
 console.log(failures === 0 ? '\nhuman-gates render smoke: PASS' : `\nhuman-gates render smoke: ${failures} FAILURE(S)`);
 process.exit(failures === 0 ? 0 : 1);
