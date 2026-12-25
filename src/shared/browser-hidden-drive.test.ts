@@ -38,10 +38,10 @@ test('a view that detached after being shown is surfaced like a never-attached o
   assert.deepEqual(decideTabAction({ tab: T({ surface: 'detached', composited: true }), kind: 'capture' }), { act: 'surface-then-lease' });
 });
 
-test('no tab, no action; and the no-frame message names BOTH causes (a never-composited document, an undisplayed desktop workspace) without claiming either', () => {
+test('no tab, no action; and the no-frame message names BOTH causes (a never-composited document, a window that paints nothing) without claiming either', () => {
   assert.equal(decideTabAction({ tab: null, kind: 'input' }).act, 'refuse');
   assert.match(NO_FRAME_MESSAGE, /loaded while it was hidden/);
-  assert.match(NO_FRAME_MESSAGE, /desktop workspace that is not displayed/);
+  assert.match(NO_FRAME_MESSAGE, /the Orchestra window paints nothing/);
   assert.match(NO_FRAME_MESSAGE, /click and type still work/);
 });
 

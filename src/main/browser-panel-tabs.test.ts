@@ -821,7 +821,7 @@ test('F1 (a) an action on a window that paints NOTHING is refused fast — befor
     const t0 = Date.now();
     await assert.rejects(() => bp.beginAgentAction(ws, 't2', 'input'), /not painting right now/);
     assert.ok(Date.now() - t0 < 600, `refused fast (${Date.now() - t0} ms)`);
-    await assert.rejects(() => bp.capture(ws, 75, 't2'), /not displayed/);
+    await assert.rejects(() => bp.capture(ws, 75, 't2'), /not painting right now/);
     assert.deepEqual(events, [], 'nothing was flipped and no capture was started (a capture on a window that paints nothing hangs and pins the page)');
     (await bp.beginAgentAction(ws, 't2', 'other')).end(); // evaluate / navigate need no frame: allowed
     await nap(900);
@@ -856,7 +856,7 @@ test('F1 a long absence costs ONE pending probe, not one per action (the probe i
   try {
     const c0 = uiProbe.calls;
     for (let i = 0; i < 3; i++) {
-      await assert.rejects(() => bp.beginAgentAction(ws, 't2', 'input'), /not displayed/);
+      await assert.rejects(() => bp.beginAgentAction(ws, 't2', 'input'), /not painting right now/);
       await nap(800); // past the verdict cache: each attempt re-asks, and must join the probe already pending
     }
     assert.equal(uiProbe.calls - c0, 1, 'one probe for three refused actions');
