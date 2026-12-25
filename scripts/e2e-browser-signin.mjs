@@ -185,6 +185,10 @@ const arms = {
     await signsIn(a, 'sign-in form beside a registration form', W1, `${ctx.FIX}/account`);
     await signsIn(a, 'two sign-in forms on one page', W1, `${ctx.FIX}/two-logins`);
     await signsIn(a, 'form-less sign-in: the button after the fields, not the header one', W1, `${ctx.FIX}/loose`);
+    await signsIn(a, 'e-mail first, button « Continue with email » after a social one', W1, `${ctx.FIX}/email-first`);
+    const fromStart = ctx.site.log.length;
+    await signsIn(a, 'a registration form above the login form', W1, `${ctx.FIX}/start`);
+    clause(a, 'the registration form got nothing and was not submitted', !received(fromStart).some((e) => e.path === '/join'), received(fromStart).map((e) => e.path).join(' → '));
     const r = await signsIn(a, 'form that then asks for a one-time code', W1, `${ctx.FIX}/otp`, { otp: true });
     clause(a, 'the answer says what was filled', /username, password, one-time code/.test(r.stdout), show(r));
     clause(a, 'the welcome page of the signed-in user is shown', (await bodyText(W1)).includes(`Welcome ${USER}`), await bodyText(W1));
@@ -307,7 +311,7 @@ const arms = {
     clause(a, 'with nothing to fill, 1Password is not asked', readLines('calls.jsonl').length === 0, `op calls: ${readLines('calls.jsonl').length}`);
     await works('no fillable field');
     await fails('sign-up form', 10, /not a sign-in/, `${ctx.FIX}/signup`);
-    for (const [name, path_] of [['« Delete account » password form', '/delete'], ['« Create account » form with one password field', '/join']]) {
+    for (const [name, path_] of [['« Delete account » password form', '/delete'], ['« Create account » form with one password field', '/join'], ['settings: change-password form and a « Confirm » password form', '/settings']]) {
       await open(W1, `${ctx.FIX}${path_}`);
       const from = ctx.site.log.length;
       const r = await cli(W1, ['sign-in'], { timeoutMs: 120000 });

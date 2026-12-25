@@ -64,8 +64,10 @@ export const PAGE_AGENT = String.raw`function (cmd) {
   function isNew(el) { return newForms.indexOf(el.form) >= 0; }
   var WORDS = /sign ?in|log ?in|next|continue|verify|submit|connexion|connecter|suivant|continuer|valider|v[ée]rifier/i;
   var STEP = /sign ?in|log ?in|next|continue|connexion|connecter|suivant|continuer/i;
-  var OTHER = /delete|remove|deactivate|close (my |your |the )?account|sign ?up|register|create (an |my |your )?account|subscribe|supprimer|d[ée]sactiver|inscri|cr[ée]er/i;
-  var SOCIAL = /(continue|sign ?in|log ?in|sign ?up|continuer|connecter|connexion) (with|avec|via) /i;
+  var OTHER = /delete|remove|deactivate|close (my |your |the )?account|sign ?up|register|create (an |my |your )?account|subscribe|\bjoin\b|turn (on|off)|disable|enable|change|update|save|transfer|withdraw|\bpay\b|supprimer|d[ée]sactiver|inscri|cr[ée]er|modifier|enregistrer|mettre [àa] jour|transf[ée]rer|\bpayer\b/i;
+  var SIGNIN = /sign ?in|log ?in|connexion|se connecter|me connecter|identifi/i;
+  // another way in (a third party, a passkey), never « with email » or « with password »
+  var SOCIAL = /(with|avec|via) (google|apple|facebook|meta|microsoft|github|gitlab|bitbucket|twitter|x\b|linkedin|amazon|slack|discord|yahoo|okta|sso\b|saml|a passkey|passkey|a security key|une cl[ée])/i;
   function label(b) { return (b.textContent || '') + ' ' + (b.value || '') + ' ' + (b.getAttribute('aria-label') || ''); }
   function loose() {
     return Array.prototype.filter.call(document.querySelectorAll('button, input[type=button], input[type=submit], [role=button]'), function (b) {
@@ -89,12 +91,14 @@ export const PAGE_AGENT = String.raw`function (cmd) {
     return b ? label(b) : el.form ? '' : loose().map(label).join(' ');
   }
   function isOther(el) { var t = said(el); return OTHER.test(t) && !STEP.test(t); }
-  var candidates = passwords.filter(function (el) { return !isNew(el); });
-  fields.password = candidates.filter(function (el) { return !isOther(el); })[0] || null;
-  var other = !fields.password && candidates.length > 0;
+  function saysSignIn(el) { var b = buttonFor(el, true); return !!b && SIGNIN.test(label(b)); }
+  var candidates = passwords.filter(function (el) { return !isNew(el) && !isOther(el); });
+  // beside a sign-up / change-password form, or among several, only a form whose own button says sign-in
+  fields.password = candidates.filter(saysSignIn)[0] || (!newForms.length && candidates.length === 1 ? candidates[0] : null);
+  var other = !fields.password && passwords.length > 0;
   if (fields.otp && isOther(fields.otp)) { fields.otp = null; other = true; }
-  var form = fields.password && fields.password.form;
-  var inForm = function (el) { return !form || el.form === form; };
+  // a username goes with its password's form; a form whose password was refused gets nothing
+  var inForm = function (el) { return fields.password ? el.form === fields.password.form : !passwords.some(function (p) { return p.form === el.form; }); };
   var named = shown.filter(function (el) {
     if (el === fields.otp || isNew(el) || (el.type !== 'text' && el.type !== 'email' && el.type !== 'tel') || !inForm(el)) return false;
     var h = hints(el), ac = (el.getAttribute('autocomplete') || '').toLowerCase();
@@ -105,7 +109,7 @@ export const PAGE_AGENT = String.raw`function (cmd) {
     // a lone e-mail field is a sign-in step only if it or its button says so (not "invite a colleague")
     return !!fields.otp || ac.indexOf('username') >= 0 || /user|log[-_ ]?in|sign[-_ ]?in|identifier|identifiant/.test(h) || STEP.test(said(el));
   });
-  fields.username = named[0] || null;
+  fields.username = named.filter(saysSignIn)[0] || named[0] || null;
   if (!fields.username && fields.password) {
     // the text field just above the password, in its form
     var before = shown.slice(0, shown.indexOf(fields.password)).filter(function (el) { return el !== fields.otp && el.type !== 'password' && !isNew(el) && inForm(el); });
