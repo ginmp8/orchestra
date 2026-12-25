@@ -19072,6 +19072,26 @@
    ]
   },
   {
+   "id": "test:human-waits",
+   "command": "pnpm run test:human-waits",
+   "class": "RUNS_IN_CI",
+   "wallSec": 120,
+   "group": 26,
+   "paths": [
+    "@bundle:app",
+    "@bundle:cli",
+    "@bundle:keeper",
+    "@bundle:acces-mobile",
+    "@bundle:slack-bot",
+    "scripts/build-bus-abi.mjs",
+    "!src/shared/fanout-*.ts",
+    "!src/shared/verified-fanout-*.ts",
+    "!src/cli/fanout-*.ts",
+    "!src/main/fanout-*.ts",
+    "!src/main/verified-fanout-*.ts"
+   ]
+  },
+  {
    "id": "test:slack-bot-mutants",
    "command": "pnpm run test:slack-bot-mutants",
    "class": "RUNS_IN_CI",

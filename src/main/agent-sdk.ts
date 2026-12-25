@@ -682,6 +682,17 @@ function emit(wsId: string, event: AgentEvent): void {
   platform.broadcast('agent:event', wsId, event);
 }
 
+/** #1135: what the wait judge watches of a session. `agentMessage` = the turn's final text; `superseded` = a newer turn is already pending. */
+export interface TurnWatcher {
+  humanWrote(wsId: string, text: string): void;
+  turnStarted(wsId: string): void;
+  turnEnded(wsId: string, turn: { agentMessage: string; superseded: boolean }): void;
+}
+let turnWatcher: TurnWatcher | null = null;
+export function setTurnWatcher(watcher: TurnWatcher | null): void {
+  turnWatcher = watcher;
+}
+
 /** Normalize an SDK message and broadcast every event it produces. The sidebar status dot is driven by
  *  this session's own spool hooks (`ORCHESTRA_WS_ID`, see buildSdkEnv) and the tailer, never from here. */
 function emitFrom(session: Session, msg: SdkMessage): AgentEvent[] {
@@ -880,6 +891,30 @@ function tildePath(p: string): string {
   return home && p.startsWith(home + path.sep) ? `~${p.slice(home.length)}` : p;
 }
 
+/** Point `env` (CLAUDE_CONFIG_DIR unset) at the workspace's account — shared by the session and the wait judge (#1135), so content never crosses
+ *  accounts. `withheld` = the account's stored key could not be used. */
+export async function applyAccountEnv(env: Record<string, string>, ws: Workspace): Promise<{ withheld?: string }> {
+  let withheld: string | undefined;
+  const configDir = workspaceAccountConfigDir(ws, undefined);
+  if (configDir) {
+    env.CLAUDE_CONFIG_DIR = configDir;
+    // Drop the ambient auth vars, inject the account's (including the stored key
+    // when the account authenticates with one).
+    const account = workspaceAccount(ws);
+    const useKey = account && isApiKeyAccount(account);
+    // One accessor for the pair: a key whose base URL cannot be decrypted is WITHHELD (fail closed), never sent to the default host.
+    const creds = useKey ? await getAccountApiCredentials(account.id) : {};
+    withheld = creds.withheld;
+    if (creds.withheld) log.warn(`API key for account ${account?.id} withheld (${creds.withheld}): the agent starts without it`);
+    const { apiKey, baseUrl } = creds;
+    const acct = accountLaunchEnv(account, os.homedir(), process.env, apiKey, baseUrl, (m) => log.warn(m)); // #762: env file feeds the `${VAR}` templates, fails closed
+    for (const k of acct.strip) delete env[k];
+    Object.assign(env, acct.set);
+  }
+  applyArtifactEnv(env, workspaceAccount(ws)); // #700: after the account env, so an explicit value (ambient or account) wins
+  return withheld ? { withheld } : {};
+}
+
 /** Build the SDK subprocess env for a workspace: the pinned account's CLAUDE_CONFIG_DIR (so the agent
  *  logs in as that account), with CLAUDE_CONFIG_DIR otherwise UNSET so a leftover value from Orchestra's
  *  own environment can't silently retarget the session (self-tune.ts:201-206). */
@@ -913,22 +948,7 @@ async function buildSdkEnv(ws: Workspace, opts: { sessionKey?: string } = {}): P
   // STABLE per-ORCHESTRA_HOME socket precisely so a keeper-surviving CLI's
   // frozen env keeps resolving the CURRENT app instance.)
   delete env.ORCHESTRA_SOCK;
-  const configDir = workspaceAccountConfigDir(ws, undefined);
-  if (configDir) {
-    env.CLAUDE_CONFIG_DIR = configDir;
-    // Drop the ambient auth vars, inject the account's (including the stored key
-    // when the account authenticates with one).
-    const account = workspaceAccount(ws);
-    const useKey = account && isApiKeyAccount(account);
-    // One accessor for the pair: a key whose base URL cannot be decrypted is WITHHELD (fail closed), never sent to the default host.
-    const creds = useKey ? await getAccountApiCredentials(account.id) : {};
-    if (creds.withheld) log.warn(`API key for account ${account?.id} withheld (${creds.withheld}): the agent starts without it`);
-    const { apiKey, baseUrl } = creds;
-    const acct = accountLaunchEnv(account, os.homedir(), process.env, apiKey, baseUrl, (m) => log.warn(m)); // #762: env file feeds the `${VAR}` templates, fails closed
-    for (const k of acct.strip) delete env[k];
-    Object.assign(env, acct.set);
-  }
-  applyArtifactEnv(env, workspaceAccount(ws)); // #700: after the account env, so an explicit value (ambient or account) wins
+  await applyAccountEnv(env, ws);
   env.ORCHESTRA_BRANCH = ws.branch;
   env.ORCHESTRA_KIND = ws.kind ?? 'worktree';
   // #134 — the WAVE run id (nearest-orchestrator anchor). The STRUCTURED session
@@ -1287,6 +1307,7 @@ async function* promptStream(session: Session): AsyncGenerator<SDKUserMessage> {
     if (humanTurn) markPauseHumanTurn(session.wsId); // the pause trap's turn-start observer lets exactly this start through
     session.lastTurnInput = queueEntryText(msg); // #789
     session.turnStartedAt = Date.now(); // #747: the turn really starts here — read by the Boucle's turn reading (`sdkTurnClock`), whatever the spool says
+    turnWatcher?.turnStarted(session.wsId); // #1135
     yield msg;
   }
 }
@@ -1354,6 +1375,7 @@ async function consume(session: Session): Promise<void> {
       if (session.turnGate === null && !session.unexplainedTurnSeen && !session.stopping && (msg.type === 'assistant' || msg.type === 'stream_event')) {
         session.unexplainedTurnSeen = true;
         notifyTurnStart(session.wsId);
+        turnWatcher?.turnStarted(session.wsId); // #1135
       }
       // #1078: read BEFORE emitting — the turn-end's subscribers ask `sdkCliTurn` synchronously.
       const named = namedTurnUuids(msg as Parameters<typeof namedTurnUuids>[0]);
@@ -1387,6 +1409,11 @@ async function consume(session: Session): Promise<void> {
         void persistSessionId(session.wsId, sid);
       }
       if (msg.type === 'result') {
+        // #1135: a turn that ended on its own (no error, no turn limit, no Stop) — read BEFORE the gate opens for the next one.
+        const end = msg as { subtype?: string; is_error?: boolean; result?: unknown };
+        if (end.subtype === 'success' && end.is_error !== true && !session.interruptRequested && typeof end.result === 'string' && end.result.trim()) {
+          turnWatcher?.turnEnded(session.wsId, { agentMessage: end.result, superseded: session.resultOfAnotherTurn === true || session.queue.length > 0 });
+        }
         // D3: a `result` means the CLI has finished its first turn, so a
         // graceful stop can now reach the keeper through the SDK's stdin-end.
         // Latched (never reset): once ANY result has landed, the query's stdin
@@ -3072,6 +3099,7 @@ export async function sdkSend(
   if (origin === 'human') {
     session.humanTurns.add(rewindId);
     notePauseHumanTurn(wsId); // D1b: the trap's turn-start observer lets a turn with a fresh HUMAN mark through
+    turnWatcher?.humanWrote(wsId, text); // #1135: the human answered
   }
   // A turn already in flight means this prompt is PARKED, not started —
   // `turnGate` is non-null exactly while a turn runs (same idiom as consume()'s

@@ -1,0 +1,35 @@
+# « T'attend » — human waits (#1135, spec #1134)
+
+What waits for the human, listed at the top of the sidebar. A wait is its **own record**, never the workspace's `waiting` status (reset at
+boot, cleared by reading, acted on by the Veille / Congé / liveness): the Veille ignores it, and a restart keeps it.
+
+## Flow
+
+1. **The session tells its turns** — `setTurnWatcher` (`src/main/agent-sdk.ts:692`): `humanWrote` (any `origin === 'human'` send: composer,
+   phone, Slack, CLI `agent send`), `turnStarted` (a queued turn or a CLI-started one), `turnEnded` (a clean, non-empty `result` only; an
+   interrupted or errored turn is not judged).
+2. **The judge host** (`src/main/wait-judge-host.ts:32` `startWaitJudgeHost`, started by `startHostServices`): a human message drops pending
+   verdicts, ends the wait in words (`answered`) and is remembered **in memory only** for the next judgement; a turn end is judged.
+   « attend » opens or keeps the `words` wait, « terminé » ends it (`termine`).
+3. **The one call** — `judgeTurnEnd` (`src/main/wait-judge.ts:112`): eligibility `judgeable` (`:31` — switch on, live local agent, no live
+   parent, not excluded), 3 calls at a time, `claude -p` on the workspace's account (`applyAccountEnv`, `agent-sdk.ts:896`), no tools, no
+   settings, no session, cwd `<home>/wait-judge`, 60 s. A verdict asked before the human wrote or a newer turn began is dropped. A failure
+   is one log line.
+4. **The store** — `src/main/human-waits.ts`: `openHumanWait` (one per workspace and kind, the age is kept), `settleHumanWait(id, how)`,
+   `onHumanWaitsChange` (in-daemon), and the whole open set pushed to every client (`human-waits:update`). Persisted in `store.json`
+   (`humanWaits`). Archive / delete end them (`workspaces.ts`); `reconcileHumanWaits` sweeps at boot.
+
+Pure rules: `src/shared/human-waits.ts` (the record, age text, ordering), `src/shared/wait-judge.ts` (instruction, schema, argv, the two
+messages framed as data, output parsing).
+
+## Surfaces
+
+- App: `src/renderer/components/WaitingSection.tsx` (oldest first, five then « Voir les N autres », « pas sûr », ✓ = « rien à faire »,
+  absent when empty), `WaitJudgeSettings.tsx` (sidebar header hourglass), the row popover's eye (`JudgingToggle` in `Sidebar.tsx`).
+- CLI: `orchestra wait list|settle`, `orchestra settings wait-judge|set-wait-judge` (key `wait-judge.enabled`, **off** by default),
+  `orchestra workspace exclude-judging <target> [--excluded=false]`.
+
+## Tests
+
+`src/main/human-waits-criteria.test.ts` (runs `human-waits.real-host.rig.ts`: real session queue, CLI, hooks socket; only the SDK `query`
+and the judge's `claude` are fake). `pnpm run test:human-waits` — the built app with the real `claude` on a local fake API.
