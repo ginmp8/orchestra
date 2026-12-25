@@ -211,7 +211,10 @@ export async function startFakeApi(opts = {}) {
       const id = `msg_fake_${++modelSeq}`;
       const delayMs = override?.delayMs ?? opts.replyDelayMs; // a per-reply delay (#428: a member turn that stays `running` on a slow model, no tool in flight)
       if (delayMs) await new Promise((r) => setTimeout(r, delayMs));
-      if (rec.stream && override?.toolUse) {
+      if (override?.status) { // an API refusal (#1136: a turn that stops on an error)
+        res.writeHead(override.status, { 'content-type': 'application/json', 'request-id': `req_fake_${rec.seq}` });
+        res.end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'refused by the fake API' } }));
+      } else if (rec.stream && override?.toolUse) {
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive', 'request-id': `req_fake_${rec.seq}` });
         res.end(streamedToolUseReply({ model: rec.model ?? 'claude-fake', id, inputTokens: override?.inputTokens, toolUse: override.toolUse }));
       } else if (rec.stream) {

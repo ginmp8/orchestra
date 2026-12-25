@@ -235,3 +235,22 @@
 .sidebar .empty-repos-row:hover .empty-repos-actions,
 .sidebar .empty-repos-row:focus-within .empty-repos-actions { opacity: 1; }
 .sidebar .empty-repos-actions .repo-scripts-btn { opacity: 1; width: 22px; height: 22px; }
+
+/* ── « T'attend » (#1135, variant A of prototype/en-attente) ─────────────── */
+.sidebar .waiting-section { font-size: var(--sb-font); color: var(--o-fg); border-bottom: 1px solid var(--border); }
+.sidebar .waiting-section button { font: inherit; background: none; border: 0; box-shadow: none; transform: none; color: inherit; cursor: pointer; }
+.sidebar .waiting-section button:focus-visible { outline: 2px solid var(--yellow); outline-offset: 1px; }
+.sidebar .waiting-head { display: flex; align-items: center; gap: 8px; padding: 4px 14px 6px; font-weight: 600; color: var(--yellow); }
+.sidebar .waiting-head b { font-variant-numeric: tabular-nums; }
+.sidebar .waiting-row { display: flex; align-items: center; margin: 0 6px 0 4px; padding-right: 4px; border-radius: 8px; }
+.sidebar .waiting-row:hover { background: color-mix(in srgb, var(--o-fg) 6%, transparent); }
+.sidebar .waiting-section .waiting-open { flex: 1; min-width: 0; display: block; padding: 6px 4px 6px 10px; text-align: left; }
+.sidebar .waiting-line { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.35; white-space: normal; overflow-wrap: anywhere; }
+.sidebar .waiting-sub { display: flex; gap: 4px; margin-top: 2px; white-space: nowrap; color: var(--o-muted); font-size: calc(var(--sb-font) - 1px); }
+.sidebar .waiting-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sidebar .waiting-sub i { flex: none; font-style: normal; font-variant-numeric: tabular-nums; }
+.sidebar .waiting-sub i::before { content: '· '; }
+.sidebar .waiting-section .waiting-dismiss { flex: none; width: 26px; height: 26px; padding: 0; border-radius: 6px; color: var(--o-muted); }
+.sidebar .waiting-section .waiting-dismiss:hover { color: var(--o-fg); background: color-mix(in srgb, var(--o-fg) 12%, transparent); }
+.sidebar .waiting-section .waiting-more { margin-left: 8px; padding: 4px 6px; color: var(--o-muted); }
+.sidebar .waiting-section .waiting-more:hover { color: var(--o-fg); text-decoration: underline; }

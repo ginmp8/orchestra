@@ -1,4 +1,4 @@
-// #1045 (spec #1044) — the ONE list of Orchestra's 56 features and of the parts (host / frontend methods, CLI verbs, phone and Slack operations) that make each one.
+// #1045 (spec #1044) — the ONE list of Orchestra's 57 features and of the parts (host / frontend methods, CLI verbs, phone and Slack operations) that make each one.
 // `act` = a deliberate use, counted; `background` = never counted (a method that serves both a gesture and a refresh is background); `plumbing` = no feature, left out of the report.
 // feature-catalogue.test.ts fails when a method, a verb or an operation belongs to none. See docs/codebase-map/feature-report.md.
 
@@ -45,7 +45,7 @@ const partsOf = (act: Parts, background: Parts): FeaturePart[] =>
   );
 
 const groupOf = (n: number): Feature['group'] =>
-  n === 56 ? 'Services' : n <= 8 ? 'Workspaces' : n <= 21 ? 'Conversation' : n <= 27 ? 'Code' : n <= 33 ? 'Fleet' : n <= 44 ? 'Services' : n <= 51 ? 'Mécanismes' : 'Filets de sécurité';
+  n === 57 ? 'Conversation' : n === 56 ? 'Services' : n <= 8 ? 'Workspaces' : n <= 21 ? 'Conversation' : n <= 27 ? 'Code' : n <= 33 ? 'Fleet' : n <= 44 ? 'Services' : n <= 51 ? 'Mécanismes' : 'Filets de sécurité';
 
 /** `n` = the spec's number (#1044), which also gives the group. */
 const feature = (n: number, id: string, name: string, act: Parts = {}, background: Parts = {}): Feature => ({
@@ -159,7 +159,7 @@ export const FEATURE_CATALOGUE: readonly Feature[] = [
       frontend: 'accountLoginStop accountLoginOpenUrl',
     }),
   feature(42, 'mobile-access', 'Accès mobile',
-    { host: 'setAccesMobile regenerateAccesMobileToken', cli: 'settings acces-mobile, settings set-acces-mobile, settings regenerate-acces-mobile-token', phone: '/mobile/relaunch /mobile/wait-done' },
+    { host: 'setAccesMobile regenerateAccesMobileToken', cli: 'settings acces-mobile, settings set-acces-mobile, settings regenerate-acces-mobile-token', phone: '/mobile/relaunch' },
     { host: 'accesMobile', phone: '/mobile/workspaces /mobile/stream /mobile/refused' }),
   feature(43, 'slack-bot', 'Bot Slack',
     { host: 'setSlackBot setSlackBotToken', cli: 'slack read, slack reply, slack edit, settings slack-bot, settings set-slack-bot, settings set-slack-bot-token' },
@@ -171,6 +171,10 @@ export const FEATURE_CATALOGUE: readonly Feature[] = [
   feature(56, 'slack-listen', 'Écoute Slack',
     { host: 'stopSlackEcoute', cli: 'slack open, slack ecoute-stop' },
     { host: 'slackEcoutes', cli: 'slack add, slack list, slack close, slack ecoutes, watch slack-ecoutes', slack: '/slack/ecoute /slack/awaited /slack/dm' }),
+  // #1135: « il m'attend » and « rien à faire » are its uses; listing and the judging settings' reads are refreshes. #1137 counts the judge's errors here.
+  feature(57, 'waiting-list', 'T\'attend',
+    { host: 'settleHumanWait setWaitJudgeEnabled setJudgingExcluded markMissedWait setWaitJudgeModel', cli: 'wait settle, wait missed, settings set-wait-judge, settings set-wait-judge-model, workspace exclude-judging', phone: '/mobile/wait-done' },
+    { host: 'listHumanWaits waitJudgeEnabled waitJudgeModel', cli: 'wait list, settings wait-judge, settings wait-judge-model, watch human-waits-update' }),
   // ── Mécanismes: firings and effects, never an emploi — every part here is background
   feature(45, 'veille', 'Veille'),
   feature(46, 'reveil', 'Réveil'),

@@ -19,6 +19,7 @@ import { normalizeMemoryGuardSettings, type MemoryGuardSettings } from '../share
 import { normalizeAccesMobileSettings, type AccesMobileSettings } from '../shared/acces-mobile';
 import { normalizeSlackBotSettings, type SlackBotSettings } from '../shared/slack-bot';
 import { normalizeBrowserProfiles } from '../shared/browser-profile';
+import { isHumanWait, type HumanWait } from '../shared/human-waits';
 import { scoped } from './logger';
 
 /** Store-scoped logger. Persistence failures are invisible at runtime — every
@@ -77,6 +78,11 @@ interface StoreShape {
   vagueDelays?: { asleepMin?: unknown; humanMin?: unknown };
   /** #351 — hours before the host gives a forgotten Congé; 0 = off, absent → 24. Raw, shared/conge-auto.ts normalizes. */
   congeDelayHours?: unknown;
+  /** « T'attend » (#1135): the open waits, apart from the workspace status; and whether turn ends are judged (absent ⇒ OFF). */
+  humanWaits?: unknown[];
+  waitJudgeEnabled?: boolean;
+  /** #1137: the judging model; absent = the default. */
+  waitJudgeModel?: unknown;
 }
 
 const DEFAULT: StoreShape = { repos: [], workspaces: [], accounts: [] };
@@ -444,6 +450,25 @@ class Store {
     return cleaned;
   }
 
+  getHumanWaits(): HumanWait[] {
+    return (this.data.humanWaits ?? []).filter(isHumanWait);
+  }
+
+  /** In memory at once; the promise is the disk write. */
+  setHumanWaits(next: HumanWait[]): Promise<void> {
+    this.data.humanWaits = next;
+    return this.save();
+  }
+
+  getWaitJudgeEnabled(): boolean {
+    return this.data.waitJudgeEnabled === true;
+  }
+
+  async setWaitJudgeEnabled(next: boolean): Promise<void> {
+    this.data.waitJudgeEnabled = next === true;
+    await this.save();
+  }
+
   get tickets(): PinnedTicket[] {
     return this.data.tickets ?? [];
   }
@@ -470,6 +495,16 @@ class Store {
 
   async setModelDefaults(next: ModelDefaults): Promise<void> {
     this.data.modelDefaults = next;
+    await this.save();
+  }
+
+  /** #1137: the judging model, raw; callers read it through shared/wait-judge-model.ts. */
+  getWaitJudgeModel(): unknown {
+    return this.data.waitJudgeModel;
+  }
+
+  async setWaitJudgeModel(next: string): Promise<void> {
+    this.data.waitJudgeModel = next;
     await this.save();
   }
 

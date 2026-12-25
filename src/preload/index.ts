@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { OrchestraAPI } from '../shared/ipc';
 import type { HumanGateView } from '../shared/human-gates';
+import type { HumanWait } from '../shared/human-waits';
 import type { PauseUiOverview } from '../shared/pause-ui';
 import type { MemoryBannerState } from '../shared/memory-banner';
 import type { AppUpdateState } from '../shared/app-update';
@@ -294,10 +295,23 @@ const api: OrchestraAPI = {
   setModelDefaults: (next) => ipcRenderer.invoke('settings:setModelDefaults', next),
   effortDefaults: () => ipcRenderer.invoke('settings:effortDefaults'),
   setEffortDefaults: (next) => ipcRenderer.invoke('settings:setEffortDefaults', next),
+  listHumanWaits: () => ipcRenderer.invoke('waits:list'),
+  settleHumanWait: (id, how) => ipcRenderer.invoke('waits:settle', id, how),
+  onHumanWaitsUpdate: (cb) => {
+    const listener = (_e: unknown, payload: { waits: HumanWait[] }) => cb(payload.waits);
+    ipcRenderer.on('human-waits:update', listener);
+    return () => ipcRenderer.off('human-waits:update', listener);
+  },
+  waitJudgeEnabled: () => ipcRenderer.invoke('settings:waitJudgeEnabled'),
+  setWaitJudgeEnabled: (next) => ipcRenderer.invoke('settings:setWaitJudgeEnabled', next),
+  setJudgingExcluded: (id, excluded) => ipcRenderer.invoke('waits:setJudgingExcluded', id, excluded),
   blocHtmlEnabled: () => ipcRenderer.invoke('settings:blocHtmlEnabled'),
   setBlocHtmlEnabled: (next) => ipcRenderer.invoke('settings:setBlocHtmlEnabled', next),
   vagueDelays: () => ipcRenderer.invoke('settings:vagueDelays'),
   setVagueDelays: (next) => ipcRenderer.invoke('settings:setVagueDelays', next),
+  waitJudgeModel: () => ipcRenderer.invoke('settings:waitJudgeModel'),
+  setWaitJudgeModel: (model) => ipcRenderer.invoke('settings:setWaitJudgeModel', model),
+  markMissedWait: (workspaceId) => ipcRenderer.invoke('wait:missed', workspaceId),
   congeDelayHours: () => ipcRenderer.invoke('settings:congeDelayHours'),
   setCongeDelayHours: (hours) => ipcRenderer.invoke('settings:setCongeDelayHours', hours),
   vagueMarks: () => ipcRenderer.invoke('vague:marks'),

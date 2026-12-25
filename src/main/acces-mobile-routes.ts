@@ -81,7 +81,7 @@ async function dispatch(route: string, msg: Record<string, unknown>): Promise<un
           ok: true,
           workspaces,
           // « T'attend » (#1141): the computer's own list, in its order.
-          waits: projectPhoneWaits(await listHumanWaits(), workspaces),
+          waits: projectPhoneWaits(listHumanWaits(), workspaces),
           app: appIdentity(),
           ...(update.kind === 'installed' ? { appUpdate: { version: update.version } } : {}),
         };
@@ -121,7 +121,7 @@ async function dispatch(route: string, msg: Record<string, unknown>): Promise<un
       case '/mobile/wait-done': {
         // « Rien à faire » on a row of « T'attend » (#1141): the wait store's own settle, so it goes on every surface.
         if (typeof msg.id !== 'string' || !msg.id || msg.id.length > 200) return { ok: false, error: 'bad wait id' };
-        return (await settleHumanWait(msg.id, 'nothing-to-do')) === false ? { ok: false, error: 'this wait is already gone' } : { ok: true };
+        return (await settleHumanWait(msg.id, 'dismissed')).ok ? { ok: true } : { ok: false, error: 'this wait is already gone' };
       }
       case '/mobile/send': {
         // The human typed this on the phone — the SAME call as the desktop composer (origin 'human': queued if mid-turn, wakes a

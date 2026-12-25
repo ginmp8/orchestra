@@ -139,6 +139,8 @@ export interface Workspace {
    * record predating this field. A dangling `parentId` (parent deleted) is
    * treated as no parent — the child falls back to its own repo section. */
   parentId?: string;
+  /** « T'attend » (#1135): true = this workspace's turns are never judged and its messages reach no model. */
+  judgingExcluded?: boolean;
   /** Where the agent runs — local machine (default when absent) or a sandbox
    * reached over the wire (sandbox agents are paused, ADR 0007 / #220). See
    * {@link WorkspaceHost}. Local is the default for every existing workspace. */
@@ -354,6 +356,16 @@ export interface Workspace {
    * workspace's stall age jump backwards to `createdAt`, which for an old
    * workspace reads as a stall of days. */
   lastTurnStartAt?: number;
+  /** #1137: epoch ms the session's last turn ended — the turn a « il m'attendait » is counted against. */
+  lastTurnEndAt?: number;
+  /** #1137: the `lastTurnEndAt` of the turn the judge read and called finished: the only turn a miss can be counted on. */
+  missableTurn?: number;
+  /** #1137: the model of the judge's last verdict on this workspace: what its waits and misses are counted under. */
+  judgedModel?: string;
+  /** #1137: the `lastTurnEndAt` a miss was already counted for. */
+  missCountedTurn?: number;
+  /** #1137: the wait « il m'attendait » opened: its « rien à faire » is not the judge's wrong alert. */
+  missedWaitId?: string;
   /** How many peer messages are parked on disk for this workspace, in
    * `~/.orchestra/inbox/<id>.txt` (issue #88). Maintained by the main process
    * (inbox-tray.ts), which already reads that file to drive the inbox tray.
@@ -374,14 +386,9 @@ export interface Workspace {
    * refreshed on every inbox mutation and by the directory watcher. Absent is
    * equivalent to 0. */
   parkedInboxCount?: number;
-  /** Count of OPEN human-directed decision gates (#161) this workspace's agent
-   * has opened and is waiting on — mirrored onto the record for the SAME reason
-   * as {@link Workspace.parkedInboxCount}: the sidebar's "Asks" surface (B) must
-   * badge a workspace whose pane nobody has opened, where the renderer has no
-   * per-pane gate cache. The bus DB row is the source of truth; this is a
-   * broadcast mirror refreshed on every gate open/resolve and by the bus
-   * directory watcher. Absent is equivalent to 0. */
-  openHumanGateCount?: number;
+  /** How many « T'attend » waits are open on this workspace (#1136: words, formal question, permission, gate, stop) —
+   * a mirror of the daemon's wait store that drives the row's En attente glyph. Absent is equivalent to 0. */
+  openHumanWaitCount?: number;
   /** Epoch MILLISECONDS at which the usage limit that killed the last turn
    * resets — set alongside `lastStopReason: 'usage_limit'` (#74), and the
    * clock the auto-resume driver waits out.

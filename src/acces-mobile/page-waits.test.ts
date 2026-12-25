@@ -149,18 +149,16 @@ function world(): FakeApp {
   return fake;
 }
 
-/** A phone server over main's real handlers, its wait store emptied; `desktop` = what the computer's window was last pushed. */
+/** A phone server over main's real handlers and wait store; `desktop` = what the computer's window was last pushed. */
 async function boot(fake: FakeApp = world()) {
   const host = await startPhoneHost(fake, ['./acces-mobile-feed', './mark-seen']);
   const { initPlatform } = await import('../main/platform/index.ts');
   const pushes: HumanWait[][] = [];
-  initPlatform({ broadcast: (channel: string, open: HumanWait[]) => { if (channel === 'human-waits:update') pushes.push(open); } } as never);
+  initPlatform({ broadcast: (channel: string, open: { waits: HumanWait[] }) => { if (channel === 'human-waits:update') pushes.push(open.waits); } } as never);
   const store = await import('../main/human-waits.ts');
-  for (const w of await store.listHumanWaits()) await store.settleHumanWait(w.id, 'answered');
-  pushes.length = 0;
-  const open = (id: string, workspaceId: string, over: Partial<HumanWait> = {}) =>
-    store.openHumanWait({ id, workspaceId, kind: 'words', line: `Valider ${id}`, sure: true, openedAt: Date.now() - HOUR, ...over });
-  const openIds = async () => (await store.listHumanWaits()).map((w) => w.id);
+  const open = (id: string, workspaceId: string, { openedAt = Date.now() - HOUR, ...over }: Partial<HumanWait> = {}) =>
+    store.openHumanWait({ id, workspaceId, kind: 'words', line: `Valider ${id}`, sure: true, ...over }, openedAt);
+  const openIds = async () => store.listHumanWaits().map((w) => w.id);
   const desktopIds = () => pushes.at(-1)?.map((w) => w.id);
   return { host, fake, store, open, openIds, desktopIds };
 }
@@ -216,7 +214,7 @@ test('criterion 2: a tap on a row opens the conversation, and the answer typed t
   }
 });
 
-test('criterion 3: « rien à faire » on the phone settles the wait, and counts as one act from the phone', { timeout: 30_000 }, async () => {
+test('criterion 3: « rien à faire » on the phone settles the wait, counted as a « T\'attend » act from the phone', { timeout: 30_000 }, async () => {
   const b = await boot();
   await b.open('a', 'w1');
   await b.open('b', 'w2');
@@ -229,7 +227,7 @@ test('criterion 3: « rien à faire » on the phone settles the wait, and counts
     await until(() => phone.waitIds().join() === 'b', 'the row leaves the phone');
     assert.deepEqual(await b.openIds(), ['b'], 'settled in the computer\'s store');
     assert.equal(phone.location.hash, '', 'the button does not open the conversation');
-    assert.deepEqual(await counted(b.host.home), ['emploi Accès mobile human ok']);
+    assert.deepEqual(await counted(b.host.home), ['emploi Accès mobile human ok', "emploi T'attend human ok"]);
   } finally {
     phone.close();
     b.host.close();

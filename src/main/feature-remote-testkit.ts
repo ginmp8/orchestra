@@ -17,6 +17,8 @@ export interface FakeApp {
   workspaces: { id: string; name: string; branch: string; status: string; repoPath: string; accountId: string; archived: boolean }[];
   sent: { id: string; text: string }[];
   rewinds: string[];
+  /** What the real wait store persists (store.json in the app). */
+  humanWaits?: unknown[];
   /** Runs inside `sdkSend`: throw to break it, return a promise to hold it. */
   send: () => void | Promise<void>;
   spawn: () => { ok: boolean; id?: string; error?: string; failed?: true };
@@ -40,7 +42,8 @@ const FOLD = `[{ id: 'm1', role: 'user', text: 'first', rewindId: '11111111-1111
 const STUBS: Record<string, string> = {
   './app-update-host': `export const appIdentity = () => ({ version: '0', startedAt: 1 }); export const appUpdateState = () => ({ kind: 'none' }); export const relaunchApp = () => ({ ok: false, code: 'dev' });`,
   './store': `export const store = { get workspaces() { return ${app}.workspaces; }, repos: [{ path: '/r', name: 'r' }], accounts: [{ id: 'perso', label: 'Perso' }], getWorkspace: (id) => ${app}.workspaces.find((w) => w.id === id),
-    upsertWorkspace: async (next) => { const i = ${app}.workspaces.findIndex((w) => w.id === next.id); ${app}.workspaces[i] = next; } };`,
+    upsertWorkspace: async (next) => { const i = ${app}.workspaces.findIndex((w) => w.id === next.id); ${app}.workspaces[i] = next; },
+    getHumanWaits: () => ${app}.humanWaits ?? [], setHumanWaits: async (next) => { ${app}.humanWaits = next; } };`,
   './agent-sdk': `export const sdkSend = async (id, text) => { await ${app}.send(); ${app}.sent.push({ id, text }); };
     export const sdkAnswerAskUserQuestion = () => ${app}.answer(); export const sdkAnswerPermission = () => ${app}.answer();
     export const sdkInterrupt = async () => {}; export const sdkListRepoSkills = async () => []; export const sdkListSkills = async () => [];

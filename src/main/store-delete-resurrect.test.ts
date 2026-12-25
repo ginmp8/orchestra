@@ -61,7 +61,7 @@ test('★ clearBusRunStale (get → await rm → upsert stale) cannot resurrect 
   assert.equal(r.ok, true);
 });
 
-test('★ syncWorkspaceGateCounts (loop of awaited upserts over an array snapshot) skips a workspace deleted mid-loop, still updates the rest', () => {
+test('★ syncWorkspaceWaitCounts (loop of awaited upserts over an array snapshot) skips a workspace deleted mid-loop, still updates the rest', () => {
   const r = runArm('gate_counts');
   assert.equal(r.presentB, false, 'B was deleted mid-loop and must stay gone');
   assert.equal(r.onDiskB, false);

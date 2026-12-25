@@ -198,7 +198,7 @@ export function projectPhoneWaits(waits: readonly HumanWait[], rows: readonly Mo
   const names = new Map(rows.map((r) => [r.id, r.displayName]));
   return waits.flatMap((w) => {
     const name = names.get(w.workspaceId);
-    return name === undefined ? [] : [{ id: w.id, workspaceId: w.workspaceId, name, line: summarizeReply(w.line), sure: w.sure, openedAt: w.openedAt }];
+    return name === undefined ? [] : [{ id: w.id, workspaceId: w.workspaceId, name, line: w.line, sure: w.sure, openedAt: w.openedAt }];
   });
 }
 
