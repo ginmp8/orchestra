@@ -937,7 +937,7 @@ const ARM_FNS = {
       const rate = await rateOf(id); await back();
       clause(A, 'undisplayed-window-driven-view-still-throttled-36s-after', r1.every((x) => !x.err) && rate <= 2, `actions answered (${r1.map((x) => x.ms + ' ms').join(', ')}); timers/s 36 s later with the desktop away: ${rate} (limit 2)`);
     }
-    { // a desktop switch landing around an action: the flip alone re-throttles the page (Electron 33 left it pinned until displayed again)
+    { // a desktop switch landing around an action: the flip alone re-throttles the page (Electron 33 left it pinned until displayed again; 45.8.2 does not)
       const offsets = [0, 150, 300, 450, 600, 900], race = [];
       for (const [k, off] of offsets.entries()) {
         const W = ctx.W1, id = ctx.ids[W.id][k % 7]; const { raw, timed } = await openRaw(W, id);
