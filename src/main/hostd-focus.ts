@@ -43,6 +43,8 @@ export interface HostdFocus {
   /** A click on a notification the client showed: focus its workspace — the push the renderer already listens to. */
   notificationClick(wsId: string): void;
   isAttached(): boolean;
+  /** A client is attached and has not said its focus and open workspace yet (#1139: nothing is sent meanwhile). */
+  isSettling(): boolean;
   /** The attached client's window has focus. False with no client. */
   isFocused(): boolean;
   /** The attached client has the window focused ON this workspace. False with no client. */
@@ -85,6 +87,7 @@ export function createHostdFocus(deps: HostdFocusDeps, epoch = `${process.pid}-$
       const replay = queue;
       queue = [];
       for (const p of replay) send(p);
+      deps.onSeenChange?.(); // #1139: it has said its focus and open workspace (they come first)
     },
     detachClient() {
       attached = false;
@@ -118,6 +121,7 @@ export function createHostdFocus(deps: HostdFocusDeps, epoch = `${process.pid}-$
       if (attached) deps.push(WORKSPACE_FOCUS_CHANNEL, wsId);
     },
     isAttached: () => attached,
+    isSettling: () => attached && !ready,
     isFocused: () => attached && focused,
     isSeen: (wsId) => attached && focused && active === wsId,
     queued: () => queue.map((p) => p.n),
@@ -136,6 +140,9 @@ const singleton = createHostdFocus({
     for (const listener of seenListeners) listener();
   },
 });
+
+/** #1139: a client just attached and has not said yet what is in front of the human. */
+export const focusSettling = (): boolean => singleton.isSettling();
 
 /** #1139: more than one host reader may follow « seen » (the wait sender is one), beside the outputs wired at boot. */
 const seenListeners = new Set<() => void>();

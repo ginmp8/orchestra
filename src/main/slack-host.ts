@@ -32,7 +32,7 @@ import { readLastDemandeIn, recordLastDemandeIn } from './slack-last-demande';
 import { createSlackEcouteViews, type SlackEcouteViews } from './slack-ecoute-views';
 import { createSlackQuestionBridge, type SlackQuestionBridge } from './slack-question';
 import { createWaitSender, type WaitSender } from './wait-send';
-import { onSeenChange } from './hostd-focus';
+import { focusSettling, onSeenChange } from './hostd-focus';
 import { getActiveWorkspaceId } from './hibernation-activity';
 import { getSlackTokens, setSlackToken, slackTokensSet, type SlackTokenKind } from './secrets';
 import { slackTokenVerdict } from '../shared/host-sidecars';
@@ -174,6 +174,7 @@ function getWaitSender(): WaitSender {
   const sender = createWaitSender({
     // The daemon's one « seen » notion (#842): the attached client has the window focused ON this workspace.
     isSeen: (id) => platform.isFocused() && getActiveWorkspaceId() === id,
+    unsure: focusSettling,
     settings,
     now: () => waitClock(),
     log: (l) => log.warn(l),

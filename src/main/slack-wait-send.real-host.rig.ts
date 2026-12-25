@@ -235,6 +235,7 @@ before(async () => {
   fake.setIms([{ id: DM, user: OWNER }]);
   await hooks.startHooksServer();
   focus.attachFocusClient();
+  focus.notificationsReady(); // as the app does once it has said its focus
   host.setSlackBotScriptForTest(path.join(ROOT, 'src/slack-bot/index.ts'), ['--experimental-strip-types', '--disable-warning=ExperimentalWarning']);
   host.startSlackBotHost();
   await connected();
@@ -424,15 +425,49 @@ test('8. must fail: a message for a workspace the human is looking at, two messa
   assert.equal(mine(ws).length, 0, 'nothing at 03:00');
   clockTo(8);
   await sentOnce(ws);
+  answerHere(ws, q.requestId);
+
+  // A post Slack refuses is tried again, but the new try follows the rule too: here he opens the workspace in between.
+  const refused = await listening('Refused then watched');
+  fake.failNext('chat.postMessage', 'internal_error');
+  const r = ask(refused);
+  await until(() => mine(refused).length === 1, 'the refused try');
+  await look(refused);
+  await quiet();
+  assert.equal(mine(refused).length, 1, 'no second try while he looks at it');
+  await leave();
+  await until(() => mine(refused).length === 2, 'the try that goes through');
+  await quiet();
+  assert.equal(mine(refused).length, 2);
+  answerHere(refused, r.requestId);
+
+  // An app that attached and has not said yet what is in front of the human: nothing leaves until it has.
+  focus.detachFocusClient();
+  focus.attachFocusClient();
+  const reattached = await listening('App reattaching');
+  const s = ask(reattached);
+  await quiet();
+  assert.equal(mine(reattached).length, 0);
+  await look(reattached);
+  focus.notificationsReady();
+  await quiet();
+  assert.equal(mine(reattached).length, 0, 'it was in front of him');
+  await leave();
+  await sentOnce(reattached);
+  answerHere(reattached, s.requestId);
+
+  const later = await listening('Offered again');
+  const l = ask(later);
+  await sentOnce(later);
   // The connection drops and comes back (the parked question is offered again), and he opens and leaves the workspace again.
   await apiHandlers.setSlackBot({ enabled: false });
   await until(() => fake.connections() === 0, 'the Slack process to stop');
   await apiHandlers.setSlackBot({ enabled: true });
   await connected();
-  await look(ws);
+  await look(later);
   await leave();
   advance(120);
   await quiet();
-  assert.equal(mine(ws).length, 1, 'still one message');
-  answerHere(ws, q.requestId);
+  assert.equal(mine(later).length, 1, 'still one message');
+  answerHere(later, l.requestId);
 });

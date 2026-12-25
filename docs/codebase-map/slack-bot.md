@@ -28,11 +28,11 @@ One rule for every automatic message to the owner: nothing while the workspace i
 | File | Role |
 |---|---|
 | `src/shared/wait-send-rule.ts` | PURE: `decideWaitSend` (seen → delay → quiet), `inQuietHours` (local time, wraps midnight; start = end ⇒ none), `nextQuietEnd`, the settings' defaults (delay 0, 22:00 → 08:00), `WAIT_LEAVE_SETTLE_MS` = 2 s (a focus flicker or an app re-attach sends nothing) |
-| `src/main/wait-send.ts` | `createWaitSender`: sources list what is open and unsent (`PendingSend`), one send at a time, one per id while listed. Looks on every `poke()` and at least every 10 s — a computer that slept through 08:00 sends at the first tick. A wait older than the sender (daemon restart) gets 15 s for the app to say what is in front of the human |
+| `src/main/wait-send.ts` | `createWaitSender`: sources list what is open and unsent (`PendingSend`), one send at a time, one per id while listed. Looks on every `poke()` and at least every 10 s — a computer that slept through 08:00 sends at the first tick. A wait older than the sender (daemon restart) gets 15 s for the app to say what is in front of the human, and nothing is sent while an attached app has not said it yet (`focusSettling`: attached, not `notificationsReady`) |
 | `src/main/hostd-focus.ts` `onSeenChange` | pokes the sender on focus / open workspace / attach / detach |
 | `src/main/slack-host.ts` `getWaitSender` | the ONE sender; `setWaitSendClockForTest` = the rigs' clock |
 
-- **Listening agents' questions and permissions** (`slack-question.ts` `hold` port): held until the rule allows; answered in Orchestra or gone with its turn meanwhile ⇒ never posted. A request raised again that already has its thread is linked at once. A **fil lié** asks in its thread at once, rule or not.
+- **Listening agents' questions and permissions** (`slack-question.ts` `hold` port): held until the rule allows (a new try after a refused post too); answered in Orchestra or gone with its turn meanwhile ⇒ never posted. A request offered again keeps the age of its first raise (in memory). A request raised again that already has its thread is linked at once. A **fil lié** asks in its thread at once, rule or not.
 - **Settings:** Settings > Bot Slack (delay, quiet hours), `orchestra settings set slack.wait-delay-min | slack.quiet-start | slack.quiet-end`.
 - **Tests:** `src/shared/wait-send-rule.test.ts`, `src/main/wait-send.test.ts`, criteria `src/main/slack-wait-send-criteria.test.ts` (rig `slack-wait-send.real-host.rig.ts`: CLI → host → Slack process → fake Slack → session; only `query` faked, the clock moved). A rig that asserts an immediate owner message must set `quietStart` = `quietEnd`, else it fails at night.
 

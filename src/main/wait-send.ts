@@ -20,6 +20,8 @@ export interface WaitSenderPorts {
   isSeen(wsId: string): boolean;
   settings(): WaitSendSettings;
   now(): number;
+  /** True while nobody can say what is in front of the human (an app attached that has not said yet): nothing is sent. */
+  unsure?(): boolean;
   log?(line: string): void;
   tickMs?: number;
   /** A wait older than the sender (daemon restart) waits this long, so the app has time to say what is in front of the human. */
@@ -96,6 +98,10 @@ export function createWaitSender(ports: WaitSenderPorts): WaitSender {
     const tried = new Set<string>();
     for (;;) {
       if (stopped) return;
+      if (ports.unsure?.()) {
+        look();
+        return arm(Infinity);
+      }
       let wake = Infinity;
       let next: PendingSend | undefined;
       const settings = ports.settings();
