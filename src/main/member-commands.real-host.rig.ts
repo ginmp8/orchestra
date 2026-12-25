@@ -124,7 +124,7 @@ test('1. start, duration and class of the commands of an implementer and of a re
   assert.deepEqual(got.map((r) => [r.ws, r.role, r.ticket, r.cls, r.exit]), [['impl-cost', 'implementer', '7', 'build', 'ok'], ['impl-cost', 'implementer', '7', 'other', 'ok'], ['rev-cost', 'reviewer', '7', 'tests', 'ok']]);
   assert.ok(got[0].ms! >= 55 && got[0].ms! < 5000, `build took ${got[0].ms} ms`);
   assert.ok(got.every((r) => Date.parse(r.at) >= t0 && Date.parse(r.at) <= Date.now()));
-  const audit = runAudit(['run-cost'], { env: process.env } as never);
+  const audit = runAudit(['run-cost'], { env: process.env, now: () => new Date().toISOString() } as never);
   assert.match(audit.stdout, /commands: tests and checks 0\.0 min, waiting 0\.0 min/);
   assert.match(audit.stdout, /longest +tests 0\.0 min \(reviewer\) \| build 0\.0 min \(implementer\)/);
 });
@@ -165,7 +165,7 @@ test('4. a failed, an interrupted, a background and a never-answered command all
   const got = records('run-ends');
   assert.deepEqual(got.map((r) => [r.cls, r.exit, r.ms === null, !!r.bg]), [['tests', 'failed', false, false], ['wait', 'interrupted', false, false], ['build', 'ok', false, true], ['build', 'background', true, true], ['rig', 'unfinished', true, false]]);
   assert.ok(got[2].ms! >= 35, `the background build took ${got[2].ms} ms`);
-  const audit = runAudit(['run-ends'], { env: process.env } as never).stdout;
+  const audit = runAudit(['run-ends'], { env: process.env, now: () => new Date().toISOString() } as never).stdout;
   assert.match(audit, /not timed +(1 background, 1 unfinished|1 unfinished, 1 background)/);
 });
 

@@ -3,13 +3,16 @@
 import type { LoopEvent } from './fanout-loop-events.ts';
 import type { AfterEnd } from './fanout-after-end.ts';
 import { NO_REPORT_LINE, NO_REPORT_WORDING } from './junit.ts';
-import { commandSummary, renderCommandTotals, renderTicketCommands, type CommandStageSpan, type CommandSummary } from './fanout-audit-commands.ts';
+import { renderRunStages, renderTicketStages, stagesSummary, ticketStages, type StagesSummary } from './fanout-audit-stages.ts';
+import { commandSummary, renderCommandTotals, renderTicketCommands, type CommandSummary } from './fanout-audit-commands.ts';
 import type { CommandRecord } from './fanout-commands.ts';
 
 export interface AuditTicket { id: string; title: string | null; status: string | null }
-export interface AuditInput { run: string; file: string; events: LoopEvent[]; bad: number; tickets: AuditTicket[]; /** loop.json's counter of the journal writes that failed (the journal cannot count its own gaps); absent = no loop.json / none */ journalFailed?: { count: number; reported?: number; last: string; at: string } | null; /** #788 rule 4 — what the members did after the run's release (computed by the verb from loop.json `ended` + the transcripts); absent = the run was not released (an older loop, or it never ended) */ afterEnd?: AfterEnd | null; /** #1156 — the run's commands.jsonl; null = the run has none (« not measured »); absent = the caller did not read it, nothing is said */ commands?: CommandRecord[] | null }
+export interface AuditInput { run: string; file: string; events: LoopEvent[]; bad: number; tickets: AuditTicket[]; /** loop.json's counter of the journal writes that failed (the journal cannot count its own gaps); absent = no loop.json / none */ journalFailed?: { count: number; reported?: number; last: string; at: string } | null; /** #788 rule 4 — what the members did after the run's release (computed by the verb from loop.json `ended` + the transcripts); absent = the run was not released (an older loop, or it never ended) */ afterEnd?: AfterEnd | null; /** #1155 — the clock an unmerged ticket's stages run to (absent = the journal's last line) */ now?: string; /** #1155 — the whole journal, when `events` is one ticket's: its stages read the others (merges, points) */ stageEvents?: LoopEvent[]; /** #1156 — the run's commands.jsonl; null = the run has none (« not measured »); absent = the caller did not read it, nothing is said */ commands?: CommandRecord[] | null }
 export interface PauseSpan { by: string; from: string; to: string | null; ms: number | null; actor?: string }
 export interface AuditSummary {
+  /** #1155 — where each ticket's time went and what was lost (fanout-audit-stages.ts, the overlap rule there) */
+  stages: StagesSummary;
   events: number; repeats: number; badLines: number; passes: number; from: string | null; to: string | null; exit: number | null; endReason: string | null;
   tickets: { total: number; merged: number; parked: number; other: number };
   orders: { total: number; byType: Record<string, number>; /** #856 — the SYNC orders the loop sent on ITS OWN reading of a CONFLICTING PR (reason `conflicting`); absent = none (a delivery's `merge-conflict` order is in `byType.sync` only) */ conflicting?: number };
@@ -92,13 +95,11 @@ const list = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : []);
 const medianOf = (xs: number[]): number => { const a = [...xs].sort((x, y) => x - y); const m = a.length >> 1; return a.length === 0 ? 0 : a.length % 2 ? a[m]! : Math.round((a[m - 1]! + a[m]!) / 2); };
 const sortedObj = (o: Record<string, number>): Record<string, number> => Object.fromEntries(Object.entries(o).sort(([a], [b]) => a.localeCompare(b)));
 
-/** The tickets of the audit: the state's, then those only the journal names. */
-const ticketIds = (i: AuditInput): string[] => [...new Set([...i.tickets.map((t) => t.id), ...i.events.map((e) => e.ticket).filter((t): t is string => typeof t === 'string')])];
-const stagesOf = (_events: LoopEvent[]): CommandStageSpan[] | null => null;
-
 export function summarize(i: AuditInput): AuditSummary {
   const evs = i.events.filter((e) => e.repeat === undefined);
+  const ids = [...new Set([...i.tickets.map((t) => t.id), ...i.events.map((e) => e.ticket).filter((t): t is string => typeof t === 'string')])];
   const s: AuditSummary = {
+    stages: stagesSummary(i.stageEvents ?? i.events, ids, new Set(i.tickets.filter((t) => t.status === 'merged').map((t) => t.id)), i.now),
     events: evs.length, repeats: i.events.length - evs.length, badLines: i.bad, passes: 0, from: i.events[0]?.ts ?? null, to: i.events.at(-1)?.ts ?? null, exit: null, endReason: null,
     tickets: { total: i.tickets.length, merged: 0, parked: 0, other: 0 },
     orders: { total: 0, byType: {} }, wakes: { total: 0, byRole: {} }, idle: { total: 0, byAction: {} }, wakeOutcomes: { total: 0, byOutcome: {} }, reorders: { total: 0, byRole: {}, byOrder: {} }, escalations: { total: 0, byRole: {} }, stalls: { rereads: 0, escalations: 0, redispatched: 0 }, ladder: { total: 0, byStep: {}, byState: {}, byActor: {} }, deliveries: { total: 0, byPath: {}, failed: 0, fallbacks: 0 }, deliveryWaits: { total: 0, byRole: {} }, receipts: { total: 0, unackedWaits: 0, escalated: 0 }, working: { total: 0, by: {} },
@@ -214,7 +215,7 @@ export function summarize(i: AuditInput): AuditSummary {
   if (s.resumeTurns) s.resumeTurns.byOutcome = sortedObj(s.resumeTurns.byOutcome);
   if (i.afterEnd) s.afterEnd = i.afterEnd;
   if (s.idleReads) s.idleReads.byReason = sortedObj(s.idleReads.byReason);
-  if (i.commands !== undefined) s.commands = commandSummary(i.commands, ticketIds(i), () => stagesOf(i.events));
+  if (i.commands !== undefined) s.commands = commandSummary(i.commands, ids, (ticket) => ticketStages(i.stageEvents ?? i.events, ticket, i.now)); // #1155 owns the stage split
   return s;
 }
 
@@ -323,6 +324,7 @@ export function renderSummary(s: AuditSummary, title: string, ticketScope = fals
   if (!ticketScope && s.endNotice) L.push(`  end notice    ${s.endNotice.sent ? `sent to ${s.endNotice.to ?? '?'}${s.endNotice.sent > 1 ? ` (${s.endNotice.sent} times: relaunched)` : ''}` : s.endNotice.noRecipient ? 'no launcher to tell' : 'NOT sent (the bus refused it)'}${s.endNotice.failed && s.endNotice.sent ? `, ${s.endNotice.failed} attempt(s) failed` : ''}`);
   if (!ticketScope && s.closedPrs) L.push(`  closed PRs    ${s.closedPrs.closed} open PR(s) closed at the end, branches kept${s.closedPrs.failed ? `, ${s.closedPrs.failed} COULD NOT be closed` : ''}${s.closedPrs.reaped ? ` (${s.closedPrs.reaped} run(s) by the host's reaper)` : ''}`);
   if (!ticketScope && s.afterEnd) L.push(`  after the end ${s.afterEnd.tokens} token(s), ${s.afterEnd.turns} turn(s) of ${s.afterEnd.members} member(s) after ${s.afterEnd.at} (the rule: 0)${s.afterEnd.stillLive.length ? `; STILL LIVE: ${s.afterEnd.stillLive.join(', ')}` : ''}${s.afterEnd.unmeasured.length ? `; unmeasured (no transcript read): ${s.afterEnd.unmeasured.join(', ')}` : ''}${Object.entries(s.afterEnd.byMember).filter(([, v]) => v.tokens + v.turns > 0).map(([ws, v]) => `\n                ${ws}: ${v.tokens} token(s), ${v.turns} turn(s)`).join('')}`);
+  if (!ticketScope) L.push(...renderRunStages(s.stages));
   L.push(`  tickets       ${s.tickets.total}: merged ${s.tickets.merged}, parked ${s.tickets.parked}, other ${s.tickets.other}`);
   L.push(`  merges        ${s.merges}   reopened PRs ${s.reopens}   adopted ${s.adopts}`);
   L.push(`  starts        first ${s.starts.first}, respawn after a release ${s.starts.respawn}`);
@@ -383,6 +385,8 @@ export function renderAudit(i: AuditInput, o: { ticket?: string; all?: boolean }
     const rows = renderTimeline(i.events, id, !!o.all);
     if (!rows.length) L.push('  (no event)');
     for (const r of rows) L.push(`  ${r}`);
+    const split = s.stages.tickets[id];
+    if (split) for (const r of renderTicketStages(split)) L.push(`  ${r}`);
     const cost = s.commands?.tickets[id];
     if (cost) for (const r of renderTicketCommands(cost)) L.push(`  ${r}`);
     L.push('');
@@ -391,7 +395,7 @@ export function renderAudit(i: AuditInput, o: { ticket?: string; all?: boolean }
     const runLevel = i.events.filter((e) => e.ticket === undefined && !QUIET.has(e.kind) && e.kind !== 'stall-wait-start' && e.kind !== 'stall-wait-end');
     if (runLevel.length) { L.push('RUN EVENTS'); for (const e of runLevel) L.push(`  ${COLS(e)}${describe(e)}`); L.push(''); }
   }
-  if (o.ticket) L.push(...renderSummary(summarize({ ...i, events: i.events.filter((e) => e.ticket === o.ticket), tickets: i.tickets.filter((t) => t.id === o.ticket) }), `TICKET SUMMARY — ${o.ticket} (its events only)`, true), '');
+  if (o.ticket) L.push(...renderSummary(summarize({ ...i, stageEvents: i.events, events: i.events.filter((e) => e.ticket === o.ticket), tickets: i.tickets.filter((t) => t.id === o.ticket) }), `TICKET SUMMARY — ${o.ticket} (its events only)`, true), '');
   L.push(...renderSummary(s, `RUN SUMMARY — ${i.run}${o.ticket ? ' (the whole run, whatever --ticket says)' : ''}`));
   return `${L.join('\n')}\n`;
 }
@@ -403,6 +407,6 @@ export function auditJson(i: AuditInput, o: { ticket?: string }): AuditView & { 
     run: i.run, summary: s,
     tickets: ids.map((id) => ({ id, title: i.tickets.find((t) => t.id === id)?.title ?? null, status: i.tickets.find((t) => t.id === id)?.status ?? null, events: i.events.filter((e) => e.ticket === id).length })),
     timeline: Object.fromEntries(ids.map((id) => [id, i.events.filter((e) => e.ticket === id)])),
-    ...(o.ticket ? { ticketSummary: summarize({ ...i, events: i.events.filter((e) => e.ticket === o.ticket), tickets: i.tickets.filter((t) => t.id === o.ticket) }) } : {}),
+    ...(o.ticket ? { ticketSummary: summarize({ ...i, stageEvents: i.events, events: i.events.filter((e) => e.ticket === o.ticket), tickets: i.tickets.filter((t) => t.id === o.ticket) }) } : {}),
   };
 }

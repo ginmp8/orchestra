@@ -2,17 +2,16 @@
 // No minute is counted twice: overlapping commands are merged, and a moment that is both a check and a wait (a sleep over a background test) counts as the check.
 import { CHECK_CLASSES, COMMAND_CLASSES, type CommandClass } from './fanout-command-class.ts';
 import type { CommandExit, CommandRecord, MemberRole } from './fanout-commands.ts';
+import { STAGE_LABEL, type StageSpan } from './fanout-audit-stages.ts';
 
-/** One stage span of a ticket (`ticketStages`, #1155). */
-export interface CommandStageSpan { stage: string; from: string | number; to: string | number }
-export interface StageCost { stage: string; /** null = not measured: the member of this stage has no record up to its end */ checksMs: number | null; waitMs: number | null }
+export interface StageCost { stage: StageSpan['stage']; /** null = not measured: the member of this stage has no record up to its end */ checksMs: number | null; waitMs: number | null }
 export interface LongCommand { ms: number; role: MemberRole; exit: CommandExit }
 export interface TicketCommands {
   /** false = no command of this ticket was recorded: nothing below is a measure */
   measured: boolean;
   checksMs: number | null; waitMs: number | null;
-  /** null = the stage split is not available */
-  stages: StageCost[] | null;
+  /** the ticket's stages, as `ticketStages` splits them */
+  stages: StageCost[];
   longest: Partial<Record<CommandClass, LongCommand[]>>;
   /** commands with no duration, by exit state (`background`, `unfinished`) */
   untimed: Record<string, number>;
@@ -20,7 +19,6 @@ export interface TicketCommands {
 export interface CommandSummary { /** false = the run has no command record at all */ recorded: boolean; checksMs: number | null; waitMs: number | null; measuredTickets: number; tickets: Record<string, TicketCommands> }
 
 type Interval = [number, number];
-const time = (v: string | number): number => (typeof v === 'number' ? v : Date.parse(v));
 /** The length of the union of `xs` cut to [from, to]. */
 function covered(xs: Interval[], from: number, to: number): number {
   let total = 0, end = from;
@@ -31,9 +29,9 @@ function covered(xs: Interval[], from: number, to: number): number {
   return total;
 }
 /** Who works in a stage: its member's commands are what measures it. Another stage is measured by either. */
-const OWNER: Record<string, MemberRole> = { writing: 'implementer', corrections: 'implementer', review: 'reviewer' };
+const OWNER: Partial<Record<StageSpan['stage'], MemberRole>> = { writing: 'implementer', corrections: 'implementer', review: 'reviewer' };
 
-export function ticketCommands(records: CommandRecord[], spans: CommandStageSpan[] | null): TicketCommands {
+export function ticketCommands(records: CommandRecord[], spans: StageSpan[]): TicketCommands {
   const timed = records.filter((r) => r.ms !== null);
   const interval = (r: CommandRecord): Interval => [Date.parse(r.at), Date.parse(r.at) + r.ms!];
   const checks = timed.filter((r) => CHECK_CLASSES.includes(r.cls)).map(interval);
@@ -41,20 +39,17 @@ export function ticketCommands(records: CommandRecord[], spans: CommandStageSpan
   const cost = (from: number, to: number): { checksMs: number; waitMs: number } => { const c = covered(checks, from, to); return { checksMs: c, waitMs: covered(busy, from, to) - c }; };
   const all = cost(-Infinity, Infinity);
   const measured = timed.length > 0; // a command with no duration measures nothing: never 0 from it alone
-  let stages: StageCost[] | null = null;
-  if (spans) {
-    const byStage = new Map<string, StageCost>();
-    for (const s of spans) {
-      const from = time(s.from), to = time(s.to);
-      const row = byStage.get(s.stage) ?? { stage: s.stage, checksMs: null, waitMs: null };
-      byStage.set(s.stage, row);
-      if (!timed.some((r) => (!OWNER[s.stage] || r.role === OWNER[s.stage]) && Date.parse(r.at) <= to)) continue;
-      const c = cost(from, to);
-      row.checksMs = (row.checksMs ?? 0) + c.checksMs;
-      row.waitMs = (row.waitMs ?? 0) + c.waitMs;
-    }
-    stages = [...byStage.values()];
+  const byStage = new Map<StageSpan['stage'], StageCost>();
+  for (const s of spans) {
+    const from = Date.parse(s.from), to = Date.parse(s.to), owner = OWNER[s.stage];
+    const row = byStage.get(s.stage) ?? { stage: s.stage, checksMs: null, waitMs: null };
+    byStage.set(s.stage, row);
+    if (!timed.some((r) => (!owner || r.role === owner) && Date.parse(r.at) <= to)) continue;
+    const c = cost(from, to);
+    row.checksMs = (row.checksMs ?? 0) + c.checksMs;
+    row.waitMs = (row.waitMs ?? 0) + c.waitMs;
   }
+  const stages = [...byStage.values()];
   const longest: TicketCommands['longest'] = {};
   for (const cls of COMMAND_CLASSES) {
     const top = timed.filter((r) => r.cls === cls).sort((a, b) => b.ms! - a.ms!).slice(0, 3);
@@ -66,7 +61,7 @@ export function ticketCommands(records: CommandRecord[], spans: CommandStageSpan
 }
 
 /** `records` null = the run was not recorded (a run older than the record, or one whose members ran no command). */
-export function commandSummary(records: CommandRecord[] | null, tickets: string[], stagesOf: (ticket: string) => CommandStageSpan[] | null): CommandSummary {
+export function commandSummary(records: CommandRecord[] | null, tickets: string[], stagesOf: (ticket: string) => StageSpan[]): CommandSummary {
   const out: CommandSummary = { recorded: records !== null, checksMs: null, waitMs: null, measuredTickets: 0, tickets: {} };
   for (const id of tickets) {
     const t = ticketCommands((records ?? []).filter((r) => r.ticket === id), stagesOf(id));
@@ -86,7 +81,7 @@ const pair = (c: { checksMs: number | null; waitMs: number | null }): string => 
 /** The lines of one ticket, under its timeline. */
 export function renderTicketCommands(t: TicketCommands): string[] {
   const L = [`commands: ${t.measured ? pair(t) : NOT_MEASURED}`];
-  for (const s of t.measured ? (t.stages ?? []) : []) L.push(`  ${s.stage.padEnd(15)} ${pair(s)}`);
+  for (const s of t.measured ? t.stages : []) L.push(`  ${STAGE_LABEL[s.stage].padEnd(25)} ${pair(s)}`);
   const longest = Object.entries(t.longest).map(([cls, xs]) => `${cls} ${xs!.map((x) => `${min(x.ms)} (${x.role}${x.exit === 'ok' ? '' : `, ${x.exit}`})`).join(' · ')}`);
   if (longest.length) L.push(`  longest         ${longest.join(' | ')}`);
   if (Object.keys(t.untimed).length) L.push(`  not timed       ${Object.entries(t.untimed).map(([k, v]) => `${v} ${k}`).join(', ')}`);

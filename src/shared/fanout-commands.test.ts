@@ -64,7 +64,7 @@ test('the CLI\'s own wordings: a timed-out command that had printed is in the ba
 });
 
 test('a ticket whose only command has no duration is not measured, never 0', () => {
-  const t = ticketCommands([rec('a', 'implementer', 0, null, 'tests')], [{ stage: 'writing', from: 0, to: 60_000 }]);
+  const t = ticketCommands([rec('a', 'implementer', 0, null, 'tests')], [{ stage: 'writing', from: new Date(0).toISOString(), to: new Date(60_000).toISOString() }]);
   assert.deepEqual([t.measured, t.checksMs, t.waitMs, t.stages, t.untimed], [false, null, null, [{ stage: 'writing', checksMs: null, waitMs: null }], { background: 1 }]);
 });
 
@@ -80,9 +80,10 @@ const rec = (id: string, role: 'implementer' | 'reviewer', at: number, ms: numbe
 
 test('per stage: overlaps counted once, a sleep over a background test is a check, and a stage with no record of its member is not measured', () => {
   const m = 60_000;
+  const span = (stage: 'writing' | 'review' | 'corrections', from: number, to: number) => ({ stage, from: new Date(from).toISOString(), to: new Date(to).toISOString() });
   const t = ticketCommands(
     [rec('a', 'implementer', 0, 4 * m, 'tests'), rec('b', 'implementer', 2 * m, 4 * m, 'wait'), rec('c', 'implementer', 3 * m, 1 * m, 'tests'), rec('d', 'implementer', 20 * m, null, 'tests')],
-    [{ stage: 'writing', from: 0, to: 5 * m }, { stage: 'review', from: 5 * m, to: 10 * m }, { stage: 'corrections', from: 10 * m, to: 30 * m }],
+    [span('writing', 0, 5 * m), span('review', 5 * m, 10 * m), span('corrections', 10 * m, 30 * m)],
   );
   assert.deepEqual(t.stages, [
     { stage: 'writing', checksMs: 4 * m, waitMs: 1 * m },
