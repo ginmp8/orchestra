@@ -13,8 +13,9 @@ const ctx = contain(argv);
 const out = ctx.flag('--out', path.join(ctx.RIG_DIR, 'shots'));
 fs.mkdirSync(out, { recursive: true });
 const NAME = 'Watch the rig counter and report every change it makes while the agent sleeps';
-let launched = false;
+let launched = false, foreground = false;
 const api = await startFakeApi({ reply: (r) => {
+  if (foreground && r.stream && r.tools) { foreground = false; return { toolUse: { name: 'Bash', input: { command: 'sleep 25; echo fg-done', description: 'Hold the turn' } } }; }
   if (launched || !r.stream || !r.tools) return undefined;
   launched = true;
   return { toolUse: { name: 'Bash', input: { command: 'i=0; while true; do i=$((i+1)); echo "tick $i rig-marker $(printf %0200d 0)"; sleep 1; done', description: NAME, run_in_background: true } } };
@@ -86,6 +87,16 @@ try {
   await waitFor(() => loops().length === 0, 10000, 'the script process to die');
   clause('stop', loopBefore.length > 0, `strip + count gone, processes ${loopBefore.length} -> 0`);
   await shot('4-stopped');
+
+  // a foreground command: absent while young, in the strip once it holds the turn, gone at its end
+  foreground = true;
+  await cdp.eval(`window.orchestra.agentSdkSend(${JSON.stringify(h.world.WS)}, 'lance la commande').then(() => 1)`, 60000);
+  const fg = await waitFor(async () => (await tasks()).find((t) => t.status === 'running' && t.foreground), 60000, 'the foreground task');
+  const young = await state();
+  const held = await waitFor(async () => { const s = await state(); return s.title ? s : null; }, 20000, 'the foreground command in the strip');
+  await shot('5-foreground');
+  await waitFor(async () => (await state()).title === null, 40000, 'the strip to go at the command end');
+  clause('foreground', young.title === null && held.title === 'Hold the turn' && held.count === null && held.placed, JSON.stringify({ fg, held }));
 } catch (e) { bad++; console.log(`FAIL drive — ${e.message}\nstate ${JSON.stringify(await state().catch(() => null))} tasks ${JSON.stringify(await tasks().catch((x) => String(x)))}`); await shot('failure').catch(() => {}); console.log(fs.readFileSync(h.logFile, 'utf8').slice(-2500)); }
 const left = await h.stop(); await api.stop();
 console.log(`${bad ? 'RIG FAIL' : 'RIG PASS'} (${bad} bad) — processes left ${left.length}`);

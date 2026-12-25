@@ -4,9 +4,22 @@ import type { BackgroundTask } from './types';
 const isAgentTask = (t: Pick<BackgroundTask, 'taskType' | 'subagentType'>): boolean =>
   !!t.subagentType || t.taskType === 'subagent' || t.taskType === 'local_agent';
 
+/** Every running command, foreground or background, first-seen order. */
+export function runningShells(tasks: Record<string, BackgroundTask> | undefined): BackgroundTask[] {
+  return tasks ? Object.values(tasks).filter((t) => t.status === 'running' && !isAgentTask(t)) : [];
+}
+
 /** The running scripts, first-seen order. A subagent has its own surfaces; a foreground Bash is the turn's own tool call. */
 export function runningScripts(tasks: Record<string, BackgroundTask> | undefined): BackgroundTask[] {
-  return tasks ? Object.values(tasks).filter((t) => t.status === 'running' && !t.foreground && !isAgentTask(t)) : [];
+  return runningShells(tasks).filter((t) => !t.foreground);
+}
+
+/** A foreground command younger than this stays out of the strip: every short Bash would make the composer jump. */
+export const FOREGROUND_STRIP_MS = 10_000;
+
+/** What the strip above the composer lists: the background scripts plus the command that has been holding the turn for a while. */
+export function stripScripts(tasks: Record<string, BackgroundTask> | undefined, now: number): BackgroundTask[] {
+  return runningShells(tasks).filter((t) => !t.foreground || now - t.startedAt >= FOREGROUND_STRIP_MS);
 }
 
 export function scriptTitle(t: Pick<BackgroundTask, 'description' | 'command'>): string {

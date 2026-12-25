@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanOutputTail, lastOutputLine, parseScriptLaunch, reconcileTasks, runningScripts, scriptTitle, shortDuration } from './background-scripts.ts';
+import { cleanOutputTail, lastOutputLine, parseScriptLaunch, reconcileTasks, runningScripts, scriptTitle, shortDuration, stripScripts } from './background-scripts.ts';
 import { emptySession, foldEvent, normalizeSdkMessage } from './agent-events.ts';
 import type { BackgroundTask } from './types.ts';
 
@@ -30,6 +30,13 @@ test('a foreground Bash is no script until it moves to the background', () => {
   assert.equal(runningScripts(fold([started])).length, 0);
   assert.equal(runningScripts(fold([started, { subtype: 'task_updated', task_id: 'b1', patch: { is_backgrounded: true } }])).length, 1);
   assert.equal(runningScripts(fold([started, live({ task_id: 'b1', task_type: 'local_bash' })])).length, 1);
+});
+
+test('the strip takes a foreground command once it has held the turn for 10 s, a background one at once', () => {
+  const tasks = { f: task('f', { foreground: true }), b: task('b'), a: task('a', { foreground: true, taskType: 'local_agent' }) };
+  assert.deepEqual(stripScripts(tasks, 10_999).map((t) => t.id), ['b']);
+  assert.deepEqual(stripScripts(tasks, 11_000).map((t) => t.id), ['f', 'b']);
+  assert.deepEqual(stripScripts(undefined, 11_000), []);
 });
 
 test('subagents and settled tasks are no scripts', () => {

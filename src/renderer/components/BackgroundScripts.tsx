@@ -1,8 +1,8 @@
-// The scripts an agent left running in the background: a strip above its composer (name, last output, age, stop; a click unfolds the output) and a `›_ N` count on its sidebar row.
+// The scripts an agent left running in the background, and the long command holding its turn: a strip above its composer (name, last output, age, stop; a click unfolds the output) and a `›_ N` count on its sidebar row.
 import { useEffect, useState } from 'react';
 import { syncBackgroundTasks, useStore } from '../store';
 import type { AgentSession } from '../../shared/types';
-import { lastOutputLine, runningScripts, scriptTitle, shortDuration } from '../../shared/background-scripts';
+import { lastOutputLine, runningScripts, runningShells, scriptTitle, shortDuration, stripScripts } from '../../shared/background-scripts';
 import { pruneStopRequests, stopButtonState } from '../../shared/background-task-actions';
 
 /** The output is a file on the host: while the strip is on screen it is read again at this pace. */
@@ -22,11 +22,12 @@ export function BackgroundScriptsCount({ wsId }: { wsId: string }) {
 }
 
 export function BackgroundScriptsStrip({ session, workspaceId, isActive }: { session: AgentSession | undefined; workspaceId: string; isActive: boolean }) {
-  const scripts = runningScripts(session?.tasks);
   const [open, setOpen] = useState<string | null>(null);
   const [requested, setRequested] = useState<ReadonlySet<string>>(new Set());
   const [now, setNow] = useState(Date.now);
-  const live = isActive && scripts.length > 0;
+  const scripts = stripScripts(session?.tasks, now);
+  // Ticks as soon as a command runs: a foreground one enters the strip by its age.
+  const live = isActive && runningShells(session?.tasks).length > 0;
   useEffect(() => { if (isActive) void syncBackgroundTasks(workspaceId); }, [isActive, workspaceId]);
   useEffect(() => {
     if (!live) return;
@@ -47,7 +48,7 @@ export function BackgroundScriptsStrip({ session, workspaceId, isActive }: { ses
   };
 
   return (
-    <div className="bg-scripts" role="region" aria-label="Scripts en arrière-plan">
+    <div className="bg-scripts" role="region" aria-label="Scripts en cours">
       {scripts.map((t) => {
         const title = scriptTitle(t);
         const line = lastOutputLine(t.outputTail);
@@ -70,7 +71,7 @@ export function BackgroundScriptsStrip({ session, workspaceId, isActive }: { ses
               <pre className="bg-script-output">
                 <div>
                   {t.command && <span className="bg-script-command">$ {t.command}{'\n'}</span>}
-                  {t.outputTail || 'Aucune sortie pour l’instant (le script écrit peut-être dans son propre fichier).'}
+                  {t.outputTail || (t.foreground ? 'Commande au premier plan : sa sortie arrive à la fin.' : 'Aucune sortie pour l’instant (le script écrit peut-être dans son propre fichier).')}
                 </div>
               </pre>
             )}

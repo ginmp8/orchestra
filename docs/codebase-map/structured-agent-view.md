@@ -1365,7 +1365,7 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
 - **Background scripts strip** — `src/renderer/components/BackgroundScripts.tsx` (+ `background-scripts.css`):
   a running Bash `run_in_background` / Monitor shows as a strip above the composer (name, last output line,
   age, « Arrêter »; a click unfolds command + output) and as `›_ N` on the sidebar row, both sidebar render paths.
-  Subagents and FOREGROUND Bash (`is_backgrounded: false`) are left out (`runningScripts`, `src/shared/background-scripts.ts`).
+  Subagents are left out. A FOREGROUND Bash (`is_backgrounded: false`) enters the strip after 10 s (`stripScripts`, `src/shared/background-scripts.ts`), never the row count (`runningScripts`).
   The window loses its tasks on every reload (a daemon restart reloads it): `syncBackgroundTasks` (`store.ts`) reads
   `agentSdkTaskList` for each row at load, every 3 s for the pane on screen, every 30 s for the other rows showing a script;
   `reconcileTasks` REMOVES (never `stopped`) a task the host lost, so a later reattach can show it again.
