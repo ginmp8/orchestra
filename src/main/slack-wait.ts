@@ -20,6 +20,8 @@ export interface SlackWaitPorts {
   answered(waitId: string): unknown;
   /** #1140: this row is a question the owner answered in its Slack thread. */
   answeredInSlack(waitId: string): boolean;
+  /** #1140: a wait was just said in the earlier thread `key`. */
+  reused?(key: string): void;
   settings(): SlackBotSettings;
   /** Undefined = deleted. */
   workspace(id: string): { name: string; repo: RepoEntry | undefined; startedFromSlack: boolean } | undefined;
@@ -130,6 +132,7 @@ export function createSlackWaits(ports: SlackWaitPorts): SlackWaits {
           // `changedTs`: an « ok » written before this message approved the earlier request.
           const { ts } = await ports.postInThread(key.split(':')[2], text);
           setFilLieWait(key, { ...kept, messageTs: ts, changedTs: ts });
+          ports.reused?.(key);
         } else {
           const root = await ports.postRoot(text);
           recordFilLie(root.key, now.workspaceId, { wait: kept });

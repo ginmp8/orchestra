@@ -249,11 +249,21 @@ export function createSlackQuestionBridge(ports: SlackQuestionPorts) {
     return { ok: true, handled: false, outcome: 'no-pending' };
   }
 
-  /** #1140: the questions posted to the owner and still parked, the oldest of each thread (the one a reply there answers). */
-  const sent = (): { key: string; wsId: string; requestId: string; line: string }[] =>
-    [...pending].map(([key, [head]]) => ({ key, wsId: head.wsId, requestId: head.requestId, line: head.line }));
+  /** #1140: the questions posted to the owner and still parked, the oldest of each thread. One that died with its turn AHEAD of a live
+   *  one is dropped, so a reply there answers the live one. */
+  const sent = (parked: (wsId: string, requestId: string) => boolean): { key: string; wsId: string; requestId: string; line: string }[] =>
+    [...pending].flatMap(([key, list]) => {
+      const at = list.findIndex((p) => parked(p.wsId, p.requestId));
+      if (at < 0) return [];
+      for (const dead of list.slice(0, at)) drop(key, dead.requestId);
+      const { wsId, requestId, line } = list[at];
+      return [{ key, wsId, requestId, line }];
+    });
 
-  return { onAgentEvent, answerFromSlack, sent, answeredHere: (waitId: string) => answeredIds.has(waitId), pendingCount: (key: string) => pending.get(key)?.length ?? 0 };
+  /** #1140: a newer wait is said in this thread — a reply there answers IT, never the question settled before. */
+  const supersede = (key: string): void => void settled.delete(key);
+
+  return { onAgentEvent, answerFromSlack, sent, supersede, answeredHere: (waitId: string) => answeredIds.has(waitId), pendingCount: (key: string) => pending.get(key)?.length ?? 0 };
 }
 
 export type SlackQuestionBridge = ReturnType<typeof createSlackQuestionBridge>;

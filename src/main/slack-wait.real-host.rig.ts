@@ -915,6 +915,11 @@ if (DAEMON) {
     await endsWaiting(ws, 'Confirmer la diffusion');
     await until(() => notesIn(asking).some((t) => /Confirmer la diffusion/.test(t)), 'the next wait there too');
     assert.equal(roots(ws).filter((x) => x.ts).length, 1, 'no other thread');
+    // « 1 » now answers THAT wait, not the question answered in this thread a moment ago.
+    const ran = turnsOf(ws).length;
+    await replies(asking, '1');
+    await until(() => turnsOf(ws).length === ran + 1 && !isOpen(ws), 'the reply at the agent, its wait ended');
+    assert.ok(!notesIn(asking).some((t) => /déjà reçu une réponse|déjà réglée/.test(t)), 'not read as a late duplicate');
     // A question that died with its turn is no sent wait: nothing is held.
     await clearWaits();
     holding.add(ws.id);
@@ -929,5 +934,31 @@ if (DAEMON) {
     await until(() => startedWith('prepare the figures').length === 1, 'the start', 40_000);
     assert.equal(store.workspaces.length, after + 1);
     assert.ok(!notesIn(free).some((t) => /Nouvelle demande/.test(t)), 'no question asked');
+  });
+
+  test('30. a question that died with its turn never hides the live one asked after it in the same thread', async () => {
+    await clearWaits();
+    await startableRepo();
+    const ws = await workspace('One thread only', { slackFilLie: true });
+    recordFilLie(filLieKey({ team: TEAM, channel: DM, threadTs: '1700000900.000100' }), ws.id);
+    const posted = (re: RegExp): boolean => fake.posts().some((p) => re.test(p.text) && !!p.ts);
+    const dead = asks(ws, 'First choice?');
+    await until(() => posted(/First choice\?/), 'the first question');
+    dead.interrupt();
+    await sleep(300);
+    finish(ws.id);
+    await sleep(300);
+    holding.add(ws.id);
+    await sdk.sdkSend(ws.id, 'go on');
+    await until(() => running.has(ws.id), 'a later turn');
+    const live = asks(ws, 'Second choice?');
+    await until(() => posted(/Second choice\?/), 'the second question');
+    const count = store.workspaces.length;
+    const held = await writes('2');
+    const list = await choicesUnder(held);
+    assert.match(list, /^1\. \*One thread only\* — Second choice\?$/m);
+    assert.equal(store.workspaces.length, count, 'no workspace started');
+    await replies(held, '1');
+    await until(() => live.answered() !== undefined, 'the live question takes it');
   });
 }
