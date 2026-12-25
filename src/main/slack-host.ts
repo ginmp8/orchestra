@@ -216,7 +216,7 @@ function registerSlackRead(): void {
     },
     // #1078: with several linked threads, `slack read` reads the one the current demande came from.
     filLieKeyOf: (id) => getRoutes().askKey(id) ?? filLieKeyOfWorkspace(id),
-    readThread: contextDeps.readThread,
+    readThread: async (key) => (await contextDeps.readThread(key)).filter((m) => !contextDeps.hidden?.(key, m)), // #1138
     ownerId: () => (settings().enabled ? settings().slackUserId || undefined : undefined),
   });
 }

@@ -227,22 +227,23 @@ if (DAEMON) {
     fake.setThread(DM, [...fake.posts().filter((p) => p.ts).map((p) => ({ ts: p.ts, bot_id: 'B0BOT0001', text: p.text, thread_ts: p.thread_ts ?? p.ts })), ...written]);
     return fake.deliver(fake.dm({ user, channel: DM, text, ts, threadTs: rootPost.ts }));
   };
+  const ownerItems = (text: string): string[] => [...text.matchAll(/· owner · [^\n]*\n`{3,}text\n([\s\S]*?)\n`{3,}/g)].map((m) => m[1]);
   /** The turn of `ws` whose request is `text`: the thread shown as context before it, and the owner's messages in that context. */
   async function contextOf(ws: Ws, text: string): Promise<{ context: string; owner: string[] }> {
     const request = `the only instruction)\n\n${text}`;
     await until(() => turnsOf(ws).some((t) => t.text.endsWith(request)), `the turn asking « ${text} »`);
     const context = turnsOf(ws).find((t) => t.text.endsWith(request))!.text.slice(0, -request.length);
-    return { context, owner: [...context.matchAll(/· owner · [^\n]*\n`{3,}text\n([\s\S]*?)\n`{3,}/g)].map((m) => m[1]) };
+    return { context, owner: ownerItems(context) };
   }
   const notesIn = (rootPost: { ts: string }): string[] => fake.posts().filter((p) => p.thread_ts === rootPost.ts).map((p) => p.text);
   const marks = (rootPost: { ts: string }): string[] => fake.calls.filter((c) => c.method === 'chat.update' && c.body.ts === rootPost.ts).map((c) => String(c.body.text));
   const postedAll = (): number => fake.calls.filter((c) => c.method === 'chat.postMessage').length;
 
-  const cli = (argv: string[]): Promise<{ code: number; out: string; err: string }> =>
+  const cli = (argv: string[], as: Record<string, string> = {}): Promise<{ code: number; out: string; err: string }> =>
     new Promise((resolve) => {
       const child = spawn(process.execPath, ['--experimental-strip-types', '--no-warnings', '--import', './scripts/.r2-register.mjs', '--input-type=module', '-e', "const { runCli } = await import('./src/cli/index.ts'); await runCli(process.argv.slice(1));", '--', ...argv], {
         cwd: ROOT,
-        env: { PATH: process.env.PATH, HOME: root, ORCHESTRA_HOME: process.env.ORCHESTRA_HOME, XDG_RUNTIME_DIR: root, ORCHESTRA_SOCK: hooks.getHookSocketPath()!, ORCHESTRA_NO_AUTOSTART: '1' },
+        env: { PATH: process.env.PATH, HOME: root, ORCHESTRA_HOME: process.env.ORCHESTRA_HOME, XDG_RUNTIME_DIR: root, ORCHESTRA_SOCK: hooks.getHookSocketPath()!, ORCHESTRA_NO_AUTOSTART: '1', ...as },
       });
       let out = '';
       let err = '';
@@ -377,10 +378,19 @@ if (DAEMON) {
     assert.equal(turnsOf(ws).length, before, 'nothing reached the agent');
     assert.ok(isOpen(ws), 'the new wait is untouched');
     assert.equal(marks(second).length, 0);
+    holding.add(ws.id);
     await replies(old, 'ok, but rename the file first');
     const first = await contextOf(ws, 'ok, but rename the file first'); // any other text reaches the agent
     assert.match(first.context, /Valider le brouillon/, 'the thread is shown as context');
     assert.deepEqual(first.owner, [], 'no refused approval comes back as context');
+    // Nor through the agent's own read of that thread, during its turn.
+    await until(() => running.has(ws.id), 'the turn held');
+    const read = await cli(['slack', 'read'], { ORCHESTRA_WS_ID: ws.id, ORCHESTRA_SESSION_KEY: ws.key });
+    assert.equal(read.code, 0, read.err || read.out);
+    assert.match(read.out, /Valider le brouillon/, 'the wait’s own thread is read');
+    assert.deepEqual(ownerItems(read.out), ['ok, but rename the file first'], 'refused approvals are not listed');
+    holding.delete(ws.id);
+    finish(ws.id);
     await until(() => !isOpen(ws), 'and answers what the agent waits for now');
     await sleep(400);
     assert.equal(marks(second).length, 0, 'answered in Slack, not in Orchestra');

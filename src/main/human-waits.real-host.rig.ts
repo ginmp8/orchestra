@@ -453,10 +453,10 @@ if (PHASE === 'restart') {
 
   test('7b. a verdict that arrives after a newer turn began is dropped', async () => {
     const ws = await workspace('Planning');
-    const before = calls().length;
     agentSays(ws, 'Which week? [[GATE:newer]] [[ATTEND:Choisir la semaine]]');
     await machine(ws, 'plan it');
-    await until(() => calls().length > before, 'the slow judgement started');
+    // THIS turn's judgement: a late one of an earlier test would hold the first turn itself.
+    await until(() => callsAbout('Which week?').length > 0, 'the slow judgement started');
     holding.add(ws);
     await machine(ws, 'a newer turn');
     await until(() => turns.filter((t) => t.ws === ws).length >= 2, 'the newer turn began');
