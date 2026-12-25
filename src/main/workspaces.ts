@@ -2601,7 +2601,7 @@ export interface WhoamiResult {
   parentId?: string | null;
   repoPath?: string;
   baseBranch?: string;
-  /** #401: the profil navigateur this workspace HOLDS (what `orchestra spawn --profile` can pass on); null = navigation éphémère (a dangling id reads null).
+  /** #401: the profil navigateur this workspace carries (the profil principal); null = navigation éphémère.
    *  Present ONLY for the vouched live session of that workspace (session key); absent = the host could not vouch, which is NOT "ephemeral". */
   browserProfile?: { id: string; name: string } | null;
   error?: string;
