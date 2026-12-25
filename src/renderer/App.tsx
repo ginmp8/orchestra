@@ -558,9 +558,9 @@ export function App() {
       <main className="main">
         {!loaded && <div className="empty">Loading…</div>}
         {/* #289: the memory banner also shows with no active workspace (the Welcome screen). */}
+        {loaded && !active && <SignInBanner />}
         {loaded && !active && <HostLinkBanner />}
         {loaded && !active && <MemoryBanner />}
-        {loaded && !active && <SignInBanner />}
         {loaded && !active && <AppUpdateBanner />}
         {loaded && !active && (
           <div className="empty">
@@ -775,9 +775,9 @@ export function App() {
                 colliding with sibling keys (RunTerminal also keys by
                 `active.id`). */}
             {/* Memory banner (#289, D-pick3): GLOBAL — the same one on every workspace — above the pane row like the banners around it. */}
+            <SignInBanner />
             <HostLinkBanner />
             <MemoryBanner />
-            <SignInBanner />
             <AppUpdateBanner />
             <SetupBanner key={`setup-${active.id}`} workspace={active} />
             {/* Same above-the-row placement as SetupBanner, same reason: the

@@ -311,8 +311,8 @@ export type { BrowserReply } from './browser-request-route.ts';
  * verified HERE, then the call for that workspace alone is forwarded to the attached app
  * (`hostd-reverse-call.ts`), or refused with « open Orchestra ».
  */
-export async function dispatchBrowserRequest(msg: Record<string, unknown>): Promise<BrowserReply> {
-  const reply = await routeBrowserRequest(msg, {
+export function dispatchBrowserRequest(msg: Record<string, unknown>): Promise<BrowserReply> {
+  const routed = routeBrowserRequest(msg, {
     verify: (id, key) => sessionKeys().verify(id, key),
     workspaceState: (id) => {
       const ws = store.getWorkspace(id);
@@ -331,8 +331,10 @@ export async function dispatchBrowserRequest(msg: Record<string, unknown>): Prom
       }),
   });
   // #1163: a sign-in uses the human's 1Password — one journal line says who asked, for which site and how it ended (never a value).
-  if (msg.op === 'sign-in' && typeof msg.id === 'string') journalSignIn(msg.id.trim(), reply);
-  return reply;
+  return routed.then((reply) => {
+    if (msg.op === 'sign-in' && typeof msg.id === 'string') journalSignIn(msg.id.trim(), reply);
+    return reply;
+  });
 }
 
 function journalSignIn(caller: string, reply: BrowserReply): void {
