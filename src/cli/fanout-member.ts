@@ -4,6 +4,8 @@ import { FanoutStateError, SeatRefusal, readState, resolveFanoutRun, seatRecords
 import { isVouched, resolveCaller } from '../shared/fanout-caller.ts';
 import { reviewersOf } from '../shared/fanout-record.ts';
 import { recordNomination } from '../shared/fanout-nominate.ts';
+import { CHECKS_FILE, ChecksFileError, declaredRepoChecks, repoChecksRefusal, type CheckSpec } from '../shared/fanout-checks.ts';
+import type { FanoutState } from '../shared/fanout-state.ts';
 import { readLoopState, updateLoopState } from '../shared/fanout-loop-side.ts';
 import { STATUS_CODES, journalSubagentModelRefused, kindOfCode, type StatusCode } from '../shared/fanout-member.ts';
 import { journalFromVerb } from '../shared/fanout-loop-events.ts';
@@ -14,12 +16,14 @@ export type MemberPing = (a: { run: string; to: string; kind: 'status' | 'questi
 
 export const NOMINATE_USAGE = `usage: orchestra fanout nominate <ticket> [--run <id>]
          (#724) your candidate is READY: it is pushed and you self-gated it. Records the pushed head and the interface versions it builds on, pings the loop and closes your task like a worker_done. It does NOT wait for a CONNECT:
-         nominate when the self-gate passes; the loop sends CONNECT <upstream> <head> later, you merge it then. Refusals: [nominate-not-loop] (the run is not led by the loop) [nominate-unknown-ticket] [nominate-closed] [nominate-caller] [nominate-no-head] [nominate-not-pushed].
+         nominate when the self-gate passes; the loop sends CONNECT <upstream> <head> later, you merge it then. Refusals: [nominate-not-loop] (the run is not led by the loop) [nominate-unknown-ticket] [nominate-closed] [nominate-caller] [nominate-no-head] [nominate-not-pushed] [nominate-checks]
+         (#1154: the repo declares \`repoChecks\` and \`orchestra fanout check <ticket>\` has no passing record for this head's tree).
          Exit 0 nominated · 2 refused · 1 usage.`;
 export const STATUS_USAGE = `usage: orchestra fanout status <ticket> <code> [note...] [--run <id>]
          (#724) a progress signal to the loop — the ONLY way a fanout member talks (a raw \`orchestra bus send\` is refused: [fanout-member-send]). code: ${STATUS_CODES.join(' | ')}
          pushed / fixed / connected / synced = a new head is on your branch (the loop reads git, not your words) · progress / blocked = a line for the log · ask = a question (the note IS the question; the loop answers) · done = a reviewer's final report (refused until its verdict is recorded).
-         Refusals: [status-caller] [status-code] [status-ticket]. Exit 0 sent · 2 refused · 1 usage.`;
+         fixed (#1154), in a repo that declares \`repoChecks\`: the head is pushed and \`orchestra fanout check <ticket>\` passed on its tree, else refused.
+         Refusals: [status-caller] [status-code] [status-ticket] [status-not-pushed] [status-checks]. Exit 0 sent · 2 refused · 1 usage.`;
 
 const memberRefusedAsResult = (e: unknown): RunResult | null => (e instanceof SeatRefusal ? { code: 2, stdout: '', stderr: `${e.message}\n` } : e instanceof FanoutStateError ? { code: 1, stdout: '', stderr: `${e.message}\n` } : null);
 
@@ -32,6 +36,20 @@ export async function runMemberVerb(verb: 'nominate' | 'status', args: string[],
 }
 
 const memberGitOut = (deps: FanoutDeps, a: string[]): string | null => { const g = deps.runner('git', a, deps.cwd); return g.code === 0 ? g.stdout.trim() : null; };
+
+/** #1154 — the repo-wide checks the committed head declares; null = none (or no commit to read): the verb behaves as before. */
+function memberRepoChecks(deps: FanoutDeps, verb: 'nominate' | 'status', head: string): CheckSpec | null {
+  try { return head ? declaredRepoChecks(memberGitOut(deps, ['show', `${head}:${CHECKS_FILE}`])) : null; } catch (e) {
+    if (e instanceof ChecksFileError) throw new SeatRefusal(`${verb}-checks`, e.message);
+    throw e;
+  }
+}
+/** #1154 — refuse the head unless `fanout check` recorded a pass of the declared command on its TREE. */
+function requireRepoChecks(deps: FanoutDeps, verb: 'nominate' | 'status', state: FanoutState, run: string, ticket: string, head: string, spec: CheckSpec): void {
+  const tree = memberGitOut(deps, ['rev-parse', `${head}^{tree}`]) ?? '';
+  const refusal = repoChecksRefusal(state.tickets[ticket]?.checks?.[tree], spec, { ticket, head, tree, run });
+  if (refusal) throw new SeatRefusal(`${verb}-checks`, refusal);
+}
 
 async function runNominateVerb(args: string[], deps: FanoutDeps, ping: MemberPing): Promise<RunResult> {
   if (args[0] === '--help' || args[0] === '-h') return { code: 0, stdout: `${NOMINATE_USAGE}\n`, stderr: '' };
@@ -51,6 +69,8 @@ async function runNominateVerb(args: string[], deps: FanoutDeps, ping: MemberPin
   const ls = branch ? deps.runner('git', ['ls-remote', '--heads', 'origin', `refs/heads/${branch}`], deps.cwd) : null;
   const remote = ls && ls.code === 0 ? ls.stdout.trim().split(/\s+/)[0] : '';
   if (!branch || remote !== head) throw new SeatRefusal('nominate-not-pushed', `${ticket}: your head ${head.slice(0, 12)} is not what origin has for ${branch ?? 'your branch'} (${remote ? remote.slice(0, 12) : 'not pushed'}) — push it, then nominate`);
+  const wide = memberRepoChecks(deps, 'nominate', head);
+  if (wide) requireRepoChecks(deps, 'nominate', cur, r.run, ticket, head, wide);
   let verdict = '';
   updateLoopState(home, r.run, (s) => { const out = recordNomination(s!, ticket, { head, callerId: caller.id, callerVouched: isVouched(caller), now: deps.now() }); verdict = Object.entries(out.loop.nominated?.[ticket]?.follows ?? {}).map(([u, v]) => `${u}=${v}`).join(','); return out; });
   journalFromVerb(home, r.run, 'cli:nominate', { kind: 'nominate', ticket, reason: 'implementer-nominated', head: head.slice(0, 12), actor: caller.id ?? 'unknown', ...(verdict ? { follows: verdict } : {}) }, deps.now());
@@ -76,10 +96,23 @@ async function runStatusVerb(args: string[], deps: FanoutDeps, ping: MemberPing)
     if (caller.id !== t.implementer && !reviewersOf(t).has(caller.id ?? '') && caller.id !== (t.accept?.acceptor?.id ?? null)) throw new SeatRefusal('status-caller', `only ${ticket}'s implementer (${t.implementer ?? 'none recorded'}), its reviewer or its test writer sends its status; you are ${caller.id ?? 'not identified'}`);
   }
   const text = note.join(' ').trim();
+  if (code === 'fixed') requireFixedHead(deps, cur, r.run, ticket);
   if (code === 'ask' && !text) throw new FanoutStateError(`${STATUS_USAGE}\n(code ask needs the question as its note)`);
   const sent = await ping({ run: r.run, to: r.run, kind: kindOfCode(code as StatusCode), body: code === 'ask' ? text : `${ticket}: ${code}${text ? ` — ${text}` : ''}` });
   if (!sent.ok) return { code: 1, stdout: '', stderr: `${ticket}: the loop was NOT told: ${sent.why ?? 'unknown'}\n${r.note}` };
   return { code: 0, stdout: `${ticket}: ${code} sent to the loop\n`, stderr: r.note };
+}
+
+/** #1154 — « fixed » speaks about the head on the branch: in a repo that declares repo-wide checks it is pushed and its tree passed them. An unreachable remote does not block: the worktree's HEAD is judged. */
+function requireFixedHead(deps: FanoutDeps, state: FanoutState, run: string, ticket: string): void {
+  const head = memberGitOut(deps, ['rev-parse', 'HEAD']) ?? '';
+  const wide = memberRepoChecks(deps, 'status', head);
+  if (!wide) return;
+  const branch = state.tickets[ticket]?.branch ?? memberGitOut(deps, ['rev-parse', '--abbrev-ref', 'HEAD']);
+  const ls = branch ? deps.runner('git', ['ls-remote', '--heads', 'origin', `refs/heads/${branch}`], deps.cwd) : null;
+  const remote = ls && ls.code === 0 ? ls.stdout.trim().split(/\s+/)[0] : null;
+  if (remote !== null && remote !== head) throw new SeatRefusal('status-not-pushed', `${ticket}: your head ${head.slice(0, 12)} is not what origin has for ${branch} (${remote ? remote.slice(0, 12) : 'not pushed'}) — push it, then send fixed`);
+  requireRepoChecks(deps, 'status', state, run, ticket, head, wide);
 }
 
 export const SUBAGENT_MODEL_REFUSED_USAGE = `usage: orchestra fanout subagent-model-refused --asked <model> [--allowed <model>] [--run <id>]

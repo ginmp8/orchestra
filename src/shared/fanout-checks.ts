@@ -45,26 +45,39 @@ export type CheckExec = (run: string, cwd: string, timeoutMs: number, env: NodeJ
 export class ChecksFileError extends Error {}
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-/** D2 — `{"checks":[{"run":"<shell command>","cwd":"<relative path, default .>","timeoutSec":<positive int, default 300>}]}`. Unknown key / bad type / a cwd leaving the repo = refused. */
-export function parseChecksFile(text: string): CheckSpec[] {
+/** D2 — `{"checks":[{"run":"<shell command>","cwd":"<relative path, default .>","timeoutSec":<positive int, default 300>}],"repoChecks":<one such entry>}`. Unknown key / bad type / a cwd leaving the repo = refused.
+ *  `repoChecks` (#1154) = the repo's fast repo-wide checks, asked of the loop's members whatever the switch; `checks` may be left out only beside it (null = discovery). */
+export function parseChecksConfig(text: string): { checks: CheckSpec[] | null; repoChecks: CheckSpec | null } {
   let raw: unknown;
   try { raw = JSON.parse(text); } catch (e) { throw new ChecksFileError(`${CHECKS_FILE} is not valid JSON: ${(e as Error).message}`); }
   if (!isObj(raw)) throw new ChecksFileError(`${CHECKS_FILE} must be an object {"checks": [...]}`);
-  for (const k of Object.keys(raw)) if (k !== 'checks') throw new ChecksFileError(`${CHECKS_FILE}: unknown key "${k}"`);
+  for (const k of Object.keys(raw)) if (k !== 'checks' && k !== 'repoChecks') throw new ChecksFileError(`${CHECKS_FILE}: unknown key "${k}"`);
+  const repoChecks = raw.repoChecks === undefined ? null : specOfEntry(raw.repoChecks, `${CHECKS_FILE}: repoChecks`);
+  if (raw.checks === undefined && repoChecks) return { checks: null, repoChecks };
   if (!Array.isArray(raw.checks)) throw new ChecksFileError(`${CHECKS_FILE}: "checks" must be an array`);
-  return raw.checks.map((c, i): CheckSpec => {
-    const at = `${CHECKS_FILE}: checks[${i}]`;
-    if (!isObj(c)) throw new ChecksFileError(`${at} must be an object {run, cwd?, timeoutSec?}`);
-    for (const k of Object.keys(c)) if (k !== 'run' && k !== 'cwd' && k !== 'timeoutSec') throw new ChecksFileError(`${at}: unknown key "${k}"`);
-    if (typeof c.run !== 'string' || !c.run.trim()) throw new ChecksFileError(`${at}.run must be a non-empty string`);
-    if (c.cwd !== undefined && (typeof c.cwd !== 'string' || !c.cwd.trim())) throw new ChecksFileError(`${at}.cwd must be a non-empty string`);
-    const cwd = (c.cwd as string | undefined)?.trim() ?? '.';
-    if (cwd.startsWith('/') || cwd.split(/[\\/]/).includes('..')) throw new ChecksFileError(`${at}.cwd must be a path inside the repo (relative, no "..")`);
-    const t = c.timeoutSec;
-    if (t !== undefined && (typeof t !== 'number' || !Number.isInteger(t) || t < 1 || t > CHECK_TIMEOUT_MAX_SEC)) throw new ChecksFileError(`${at}.timeoutSec must be a positive integer (at most ${CHECK_TIMEOUT_MAX_SEC})`);
-    return { run: c.run, cwd, timeoutSec: (t as number | undefined) ?? CHECK_DEFAULT_TIMEOUT_SEC };
-  });
+  return { checks: raw.checks.map((c, i) => specOfEntry(c, `${CHECKS_FILE}: checks[${i}]`)), repoChecks };
 }
+/** The explicit override list of the file (empty = no check, or a file that only declares `repoChecks`). */
+export const parseChecksFile = (text: string): CheckSpec[] => parseChecksConfig(text).checks ?? [];
+function specOfEntry(c: unknown, at: string): CheckSpec {
+  if (!isObj(c)) throw new ChecksFileError(`${at} must be an object {run, cwd?, timeoutSec?}`);
+  for (const k of Object.keys(c)) if (k !== 'run' && k !== 'cwd' && k !== 'timeoutSec') throw new ChecksFileError(`${at}: unknown key "${k}"`);
+  if (typeof c.run !== 'string' || !c.run.trim()) throw new ChecksFileError(`${at}.run must be a non-empty string`);
+  if (c.cwd !== undefined && (typeof c.cwd !== 'string' || !c.cwd.trim())) throw new ChecksFileError(`${at}.cwd must be a non-empty string`);
+  const cwd = (c.cwd as string | undefined)?.trim() ?? '.';
+  if (cwd.startsWith('/') || cwd.split(/[\\/]/).includes('..')) throw new ChecksFileError(`${at}.cwd must be a path inside the repo (relative, no "..")`);
+  const t = c.timeoutSec;
+  if (t !== undefined && (typeof t !== 'number' || !Number.isInteger(t) || t < 1 || t > CHECK_TIMEOUT_MAX_SEC)) throw new ChecksFileError(`${at}.timeoutSec must be a positive integer (at most ${CHECK_TIMEOUT_MAX_SEC})`);
+  return { run: c.run, cwd, timeoutSec: (t as number | undefined) ?? CHECK_DEFAULT_TIMEOUT_SEC };
+}
+
+/** #1154 — the repo-wide command the committed checks file declares; null = the repo declares none. A file that names `repoChecks` and cannot be read is refused, any other broken file is not this rule's. */
+export function declaredRepoChecks(text: string | null): CheckSpec | null {
+  if (text === null || !text.includes('"repoChecks"')) return null;
+  return parseChecksConfig(text).repoChecks;
+}
+/** #1154 — true when the record ran `spec` and everything in it passed. */
+export const recordCovers = (rec: CheckRecord | undefined, spec: CheckSpec): boolean => !!rec?.ok && rec.results.some((r) => r.run === spec.run && r.cwd === spec.cwd);
 
 /** The last lines of a command's output, bounded: what a refusal shows. */
 export function outputTail(out: string): string {
@@ -92,4 +105,12 @@ export function nominationRefusal(t: Pick<TicketState, 'tree' | 'head' | 'checks
   if (rec.nothingFound) return `${ticket}: the pre-nomination checks found NOTHING to run for this head (tree ${rec.tree.slice(0, 8)}): ${rec.changed} changed file(s), no package.json with a \`lint\` script above them and no ${CHECKS_FILE} — add a lint script, or write the override file (an explicit {"checks":[]} is the only way to nominate with no check), then COMMIT it (the \`.orchestra/\` folder is gitignored in an Orchestra worktree: \`git add -f ${CHECKS_FILE}\`) and run \`orchestra fanout check ${ticket}\` again`;
   const bad = rec.results.filter((r) => r.exit !== 0 || r.timedOut);
   return `${ticket}: the pre-nomination checks FAILED at this head (tree ${rec.tree.slice(0, 8)}, recorded ${rec.at}) — ${bad.map(failureLine).join('\n')}\nfix, commit, run \`orchestra fanout check ${ticket}\` again`;
+}
+
+/** #1154 — the rule of `fanout nominate` / `fanout status fixed` in a repo that declares repo-wide checks: null = this tree passed them; else the refusal, naming the command to run. */
+export function repoChecksRefusal(rec: CheckRecord | undefined, spec: CheckSpec, a: { ticket: string; head: string; tree: string; run: string }): string | null {
+  if (recordCovers(rec, spec)) return null;
+  const red = rec?.results.filter((r) => r.exit !== 0 || r.timedOut) ?? [];
+  const why = red.length ? `its checks are RED:\n${red.map(failureLine).join('\n')}\nfix, commit, push, then run` : 'it has no passing record of them: run';
+  return `${a.ticket}: this repo declares repo-wide checks (\`${spec.run}\`, ${CHECKS_FILE} repoChecks) and head ${a.head.slice(0, 8)} (tree ${a.tree.slice(0, 8)}) is refused — ${why} \`orchestra fanout check ${a.ticket} --head ${a.head.slice(0, 12)} --run ${a.run}\``;
 }

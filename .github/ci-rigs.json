@@ -1102,6 +1102,15 @@
    "group": 20
   },
   {
+   "id": "test:repo-checks-budget",
+   "command": "pnpm run test:repo-checks-budget",
+   "class": "LOCAL_ONLY",
+   "reason": "a time budget claimed for the owner's computer (#1154: under 90 s); a hosted runner's speed says nothing about it. The checks it times run in the CI's suite shards.",
+   "paths": [
+    "scripts/repo-checks.budget.test.mjs"
+   ]
+  },
+  {
    "id": "test:resource-service",
    "command": "pnpm run test:resource-service",
    "class": "LOCAL_ONLY",
@@ -6578,6 +6587,7 @@
     "scripts/pinned-node/pack-check.cjs",
     "scripts/pinned-node/pins.json",
     "scripts/pinned-node/smoke.cjs",
+    "scripts/repo-checks.json",
     "scripts/session-budget/scratch-guard.mjs",
     "src/keeper/fake-docker-daemon.ts",
     "src/keeper/test-teardown.ts",
@@ -7051,6 +7061,7 @@
     "scripts/pinned-node/pack-check.cjs",
     "scripts/pinned-node/pins.json",
     "scripts/pinned-node/smoke.cjs",
+    "scripts/repo-checks.json",
     "scripts/session-budget/scratch-guard.mjs",
     "src/keeper/fake-docker-daemon.ts",
     "src/keeper/test-teardown.ts",
