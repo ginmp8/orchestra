@@ -270,6 +270,7 @@ export const FRONTEND_PUSH_REASONS: Readonly<Record<string, string>> = {
   onPtyRestart: 'an interactive terminal drawn in the window; an agent has its own shell',
   onVoiceEvent: 'the window\'s microphone; an agent has no voice',
   onBrowserEvent: 'agents drive the panel with `orchestra browser snapshot`',
+  onBrowserSignIn: 'tells the human which sign-in he is about to approve; the agent reads the answer of `orchestra browser sign-in`',
 };
 export const FRONTEND_PUSH_SUBSCRIPTIONS: readonly string[] = Object.keys(FRONTEND_PUSH_REASONS);
 
