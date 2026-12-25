@@ -100,6 +100,7 @@ only ever reach your own panel.
   orchestra browser press Enter | wait 500 | wait "#id" | scroll down
   orchestra browser upload @e3 /abs/file       file input
   orchestra browser dialog accept|dismiss|status
+  orchestra browser sign-in [--item <id>]      sign in from 1Password (the human approves; you get no secret)
   orchestra browser screenshot out.png         write a screenshot to a file you can read
   orchestra browser get text|url|title … | eval "js" | console | network requests
   orchestra browser cookies … | storage local|session … | tab list|new|close …

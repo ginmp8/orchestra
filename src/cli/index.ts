@@ -109,6 +109,7 @@ import { checkSpawnName } from '../shared/naming-policy.ts';
 import { parseSlackReadArgs } from '../shared/slack-thread-prompt.ts';
 import { parseSlackChannelLink, slackChannelLinkOf } from '../shared/slack-ecoute-channel.ts';
 import { browserChildEnv, mapBrowserFailure, prepareBrowserCommand, redactEndpoint } from '../shared/browser-cli.ts';
+import { SIGNIN_EXIT, type SignInOutcome } from '../shared/signin.ts';
 import {
   annotateTabListJson,
   annotateTabListText,
@@ -2179,6 +2180,21 @@ async function main(rawArgv: string[]): Promise<void> {
       if (!plan.ok) fail(plan.error);
       const id = selfWorkspaceId();
       if (!id) fail('not inside an Orchestra workspace ($ORCHESTRA_WS_ID is not set)');
+      if (plan.signIn) {
+        // #1163: the connexion assistée. The app fills the page; this command never sees a secret. It waits for the human's approval.
+        const signRes = await request(
+          '/browser',
+          { id, key: process.env.ORCHESTRA_SESSION_KEY ?? '', op: 'sign-in', ...(plan.signIn.item !== undefined ? { item: plan.signIn.item } : {}) },
+          { timeoutMs: 300_000 },
+        );
+        const outcome = signRes.signIn as SignInOutcome | undefined;
+        if (!signRes.ok || !outcome) fail(`orchestra browser sign-in: ${signRes.error ?? 'this Orchestra app does not serve sign-in (an older build) — update the app'}`);
+        const exit = SIGNIN_EXIT[outcome.status] ?? 1;
+        if (plan.signIn.json) process.stdout.write(`${JSON.stringify(outcome)}\n`);
+        else if (exit === 0) process.stdout.write(`${outcome.message}\n`);
+        else process.stderr.write(`orchestra browser sign-in: ${outcome.message}\n`);
+        exitWith(exit);
+      }
       const shotRoot = process.env.ORCHESTRA_AGENT_TMPDIR;
       const res = await request(
         '/browser',
