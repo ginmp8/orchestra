@@ -3,8 +3,9 @@
 
 import { decideSlackEvent, eventKey, isGroupDmPayload, parseFilLieKey, slackEventFrom, type SlackCoreSettings } from '../shared/slack-core.ts';
 import { escapeSlackText } from '../shared/slack-core.ts';
+import { slackTextOf } from '../shared/slack-blocks-text.ts';
 import { isSlackTs, sharedTextOf } from '../shared/slack-thread-prompt.ts';
-import { slackDmMessageFrom, slackListenedMessageFrom, type SlackDirectoryUser, type SlackListenedMessage } from '../shared/slack-ecoute.ts';
+import { slackDmMessageFrom, slackListenedMessageFrom, slackUserLabel, type SlackDirectoryUser, type SlackListenedMessage } from '../shared/slack-ecoute.ts';
 import { routeStartDemande } from '../shared/slack-start-route.ts';
 import type { SlackRepoRow } from '../shared/slack-repo.ts';
 import { slackErrorText, type SlackApi } from './api.ts';
@@ -30,6 +31,8 @@ const SPAWN_TIMEOUT_MS = 90_000;
 const PRIVATE_TRIES = 3;
 /** `users.list` pages of 200: enough for any team, bounded. */
 const USER_PAGES_MAX = 50;
+/** The people are listed again for an unknown id at most this often. */
+const PEOPLE_RETRY_MS = 10 * 60_000;
 
 export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload: unknown): Promise<void>; onReply(msg: unknown): Promise<void>; onMain(msg: unknown): Promise<void> } {
   const seen = new Set<string>();
@@ -86,6 +89,43 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
     return user ? { ...m, user, botId: m.user } : m;
   }
 
+  /** The team's people; a string = why Slack refused. */
+  async function listUsers(): Promise<SlackDirectoryUser[] | string> {
+    const users: SlackDirectoryUser[] = [];
+    let cursor = '';
+    for (let page = 0; page < USER_PAGES_MAX; page++) {
+      const sent = { limit: 200, ...(cursor ? { cursor } : {}) };
+      const r = await d.api.call('users.list', sent);
+      if (!r.ok || !Array.isArray(r.members)) return slackErrorText('users.list', r, sent);
+      for (const u of r.members as { id?: unknown; name?: unknown; real_name?: unknown; deleted?: unknown; profile?: { display_name?: unknown; real_name?: unknown; bot_id?: unknown } }[]) {
+        if (typeof u.id !== 'string') continue;
+        const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
+        users.push({ id: u.id, name: str(u.name), realName: str(u.profile?.real_name) ?? str(u.real_name), displayName: str(u.profile?.display_name), ...(str(u.profile?.bot_id) ? { botId: str(u.profile?.bot_id) } : {}), ...(u.deleted === true ? { deleted: true } : {}) });
+      }
+      cursor = String((r.response_metadata as { next_cursor?: unknown } | undefined)?.next_cursor ?? '');
+      if (!cursor) break;
+    }
+    for (const u of users) people.set(u.id, slackUserLabel(u).replace(/[<>|]/g, ''));
+    return users;
+  }
+
+  /** Names for the mentions of a message. Never waited for: a late message would fall behind the écoute's delivery floor. */
+  const people = new Map<string, string>();
+  let peopleAskedAt = 0;
+  function learnPeople(): void {
+    if (Date.now() - peopleAskedAt < PEOPLE_RETRY_MS) return;
+    peopleAskedAt = Date.now();
+    void listUsers().then((r) => typeof r === 'string' && d.log(r), () => {});
+  }
+  /** `<@U1>` → `<@U1|Name>`, Slack's own labelled form. */
+  const withNames = <T extends { text: string }>(m: T): T => ({
+    ...m,
+    text: m.text.replace(/<@([UW][A-Z0-9]+)>/g, (all, id: string) => {
+      if (!people.has(id)) learnPeople();
+      return people.get(id) ? `<@${id}|${people.get(id)}>` : all;
+    }),
+  });
+
   const access = createPrivateAccess({
     api: d.api,
     userToken: d.private?.userToken === true,
@@ -110,7 +150,7 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
         if (offered.has(id)) return;
         offered.set(id, Promise.resolve());
         if (offered.size > SEEN_MAX) offered.delete(offered.keys().next().value as string);
-        await d.rpc.call('/slack/ecoute', { ...heard }).catch((e) => {
+        await d.rpc.call('/slack/ecoute', { ...withNames(heard) }).catch((e) => {
           offered.delete(id);
           throw e;
         });
@@ -157,7 +197,7 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
     const id = `${m.channel}:${m.ts}`;
     let done = offered.get(id);
     if (!done) {
-      done = withBotUser(m).then((heard) => d.rpc.call('/slack/ecoute', { ...heard })).then(
+      done = withBotUser(m).then((heard) => d.rpc.call('/slack/ecoute', { ...withNames(heard) })).then(
         async (r) => {
           if ((r as { taken?: boolean } | undefined)?.taken === true) await react('reactions.add', 'eyes', m.channel, m.ts);
         },
@@ -363,20 +403,8 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
     }
     if (m.op === 'list-users') {
       // #1075: the team's people, for « await <name> ».
-      const users: SlackDirectoryUser[] = [];
-      let cursor = '';
-      for (let page = 0; page < USER_PAGES_MAX; page++) {
-        const sent = { limit: 200, ...(cursor ? { cursor } : {}) };
-        const r = await d.api.call('users.list', sent);
-        if (!r.ok || !Array.isArray(r.members)) return void (await respond({ ok: false, error: slackErrorText('users.list', r, sent) }));
-        for (const u of r.members as { id?: unknown; name?: unknown; real_name?: unknown; deleted?: unknown; profile?: { display_name?: unknown; real_name?: unknown; bot_id?: unknown } }[]) {
-          if (typeof u.id !== 'string') continue;
-          const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
-          users.push({ id: u.id, name: str(u.name), realName: str(u.profile?.real_name) ?? str(u.real_name), displayName: str(u.profile?.display_name), ...(str(u.profile?.bot_id) ? { botId: str(u.profile?.bot_id) } : {}), ...(u.deleted === true ? { deleted: true } : {}) });
-        }
-        cursor = String((r.response_metadata as { next_cursor?: unknown } | undefined)?.next_cursor ?? '');
-        if (!cursor) break;
-      }
+      const users = await listUsers();
+      if (typeof users === 'string') return void (await respond({ ok: false, error: users }));
       // #1076: an awaited bot given by its bot id that no user carries (an incoming webhook) is asked by itself.
       for (const bot of Array.isArray(m.body?.bots) ? m.body.bots.map(String) : []) {
         if (users.some((u) => u.botId === bot)) continue;
@@ -418,7 +446,7 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
       } catch (e) {
         failed.private = why(e);
       }
-      return void (await respond({ ok: true, result: { messages, failed, ...(botUserId ? { botUserId } : {}) } }));
+      return void (await respond({ ok: true, result: { messages: messages.map(withNames), failed, ...(botUserId ? { botUserId } : {}) } }));
     }
     if (m.op === 'eyes') {
       await react('reactions.add', 'eyes', String(m.body?.channel ?? ''), String(m.body?.ts ?? '')); // #1077: a message read again woke someone
@@ -434,13 +462,14 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
     if (!r.ok || !Array.isArray(r.messages)) return void (await respond({ ok: false, error: slackErrorText(method, r, sent) }));
     const items = (r.messages as { ts?: unknown; user?: unknown; bot_id?: unknown; text?: unknown }[])
       .filter((x) => typeof x.ts === 'string')
-      .map((x) => ({ ts: x.ts as string, ...(typeof x.user === 'string' ? { user: x.user } : {}), ...(typeof x.bot_id === 'string' ? { bot_id: x.bot_id } : {}), text: typeof x.text === 'string' ? x.text : '', ...(sharedTextOf(x) ? { shared: sharedTextOf(x) } : {}) }));
+      .map((x) => ({ ts: x.ts as string, ...(typeof x.user === 'string' ? { user: x.user } : {}), ...(typeof x.bot_id === 'string' ? { bot_id: x.bot_id } : {}), text: slackTextOf(x), ...(sharedTextOf(x) ? { shared: sharedTextOf(x) } : {}) }));
     if (!where.threadTs) items.sort((a, b) => Number(a.ts) - Number(b.ts)); // history is newest-first
     await respond({ ok: true, result: items });
   }
 
   /** Tells main whether direct messages are covered — before the socket opens, and at each connection while the token is unchecked. */
   async function start(): Promise<void> {
+    learnPeople();
     const c = await access.coverage();
     if (!c.unchecked) await d.rpc.call('/slack/dm', { ...c }).catch(() => {});
   }

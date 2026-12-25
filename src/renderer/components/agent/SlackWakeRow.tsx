@@ -1,8 +1,10 @@
 // The turn a Slack écoute started (#1079): who wrote, where, and what — never the fenced prompt the agent got. Same row live and on reload (parsed from the turn text).
 import React from 'react';
+import { MarkdownView } from './MarkdownView';
 import { SlackLogo } from '../SlackLogo';
 import { useStore } from '../../store';
 import { wakePlace } from '../../../shared/slack-ecoute-view';
+import { slackToMarkdown } from '../../../shared/slack-mrkdwn';
 
 interface Message {
   author: string;
@@ -24,27 +26,31 @@ function SlackWakeRowImpl({ messages }: { messages: Message[] }) {
       {messages.map((m) => {
         const place = wakePlace(m.place, names);
         return (
-        <div className="se-wake-msg" key={m.ts} data-se-wake-msg={m.ts}>
-          <SlackLogo down={false} />
-          <span className="se-wake-author">{m.author}</span>
-          <span className="se-wake-place">
-            {place.link ? (
-              <a
-                href={place.link}
-                onClick={(e) => {
-                  e.preventDefault();
-                  void window.orchestra.openExternal(place.link!);
-                }}
-              >
-                {place.text}
-              </a>
-            ) : (
-              place.text
-            )}{' '}
-            · {clock(m.ts)}
-          </span>
-          <span className="se-wake-text">{m.text}</span>
-        </div>
+          <div className="se-wake-msg" key={m.ts} data-se-wake-msg={m.ts}>
+            <div className="se-wake-head">
+              <SlackLogo down={false} />
+              <span className="se-wake-author">{m.author}</span>
+              <span className="se-wake-place">
+                {place.link ? (
+                  <a
+                    href={place.link}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      void window.orchestra.openExternal(place.link!);
+                    }}
+                  >
+                    {place.text}
+                  </a>
+                ) : (
+                  place.text
+                )}{' '}
+                · {clock(m.ts)}
+              </span>
+            </div>
+            <div className="se-wake-text av-md">
+              <MarkdownView text={slackToMarkdown(m.text)} done />
+            </div>
+          </div>
         );
       })}
     </div>

@@ -2,6 +2,7 @@
 // awaited, a thread link read, and the wake turn's text (built and read back). Electron-free, I/O-free.
 
 import { cleanName, compareTs, fenceFor, isSlackTs, replaceMentions, sharedTextOf } from './slack-thread-prompt.ts';
+import { slackTextOf } from './slack-blocks-text.ts';
 import { slackEcouteRules } from './slack-ecoute-rules.ts';
 
 export interface SlackAwaited {
@@ -100,7 +101,7 @@ function personMessageFrom(payload: unknown): SlackListenedMessage | null {
   if (!SLACK_ID.test(team) || !SLACK_ID.test(channel) || !SLACK_ID.test(user) || !isSlackTs(ts)) return null;
   if (threadTs && !isSlackTs(threadTs)) return null;
   const files = Array.isArray(e.files) ? e.files.length : 0;
-  const text = [str(e.text), sharedTextOf(e), files ? `[${files} file${files === 1 ? '' : 's'} shared — not readable here]` : ''].filter(Boolean).join('\n\n') || wordsOf([e.blocks, e.attachments]).join('\n');
+  const text = [slackTextOf(e), sharedTextOf(e), files ? `[${files} file${files === 1 ? '' : 's'} shared — not readable here]` : ''].filter(Boolean).join('\n\n') || wordsOf([e.blocks, e.attachments]).join('\n');
   return { team, channel, ts, ...(threadTs ? { threadTs } : {}), user, ...(botId ? { botId } : {}), text };
 }
 

@@ -46,10 +46,14 @@
 .se-fleet.bad .se-fleet-row .se-logo { color: var(--red); }
 
 /* the turn an écoute started */
-.se-wake { align-self: stretch; display: flex; flex-direction: column; gap: 6px; padding: 8px 12px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 10%, transparent); font-size: 12.5px; line-height: 1.5; color: var(--av-text); }
-.se-wake-msg { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
-.se-wake-msg .se-logo { align-self: center; }
+.se-wake { align-self: stretch; display: flex; flex-direction: column; gap: 6px; padding: 12px 16px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 10%, transparent); font-size: 12.5px; line-height: 1.5; color: var(--av-text); }
+.se-wake-msg { min-width: 0; }
+.se-wake-msg + .se-wake-msg { margin-top: 6px; padding-top: 12px; border-top: 1px solid var(--av-hairline); }
+.se-wake-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin-bottom: 4px; }
+.se-wake-head .se-logo { align-self: center; }
 .se-wake-author { font-weight: 600; white-space: nowrap; }
 .se-wake-place { color: var(--av-text-dim); font-size: 11px; white-space: nowrap; }
-.se-wake-text { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.se-wake-text { min-width: 0; overflow-wrap: anywhere; }
+.se-wake-text .av-md-link { color: var(--accent); }
+.se-wake-text .av-md-ul li, .se-wake-text .av-md-ol li { margin: 0.3em 0; }
 .se-wake-place a { color: var(--accent); }
