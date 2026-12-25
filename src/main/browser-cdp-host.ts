@@ -112,8 +112,8 @@ export function makePanelPort(wsId: string): CdpPanelPort {
       if (!r.ok) throw new Error(r.message);
     },
     activateTab: (tabId) => {
-      noteAgentSign(wsId, tabId);
       bp.agentActivateTab(wsId, tabId);
+      noteAgentSign(wsId, tabId);
     },
     userAgent: () => {
       const active = bp.getActiveTab(wsId);
