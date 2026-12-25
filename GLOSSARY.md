@@ -381,15 +381,34 @@ _Avoid_: artifact (a document apart from the conversation), widget, canvas
 ### Browser
 
 **Profil navigateur** (browser profile):
-A named, persistent browser identity (cookies, storage, sign-ins) that the
-human creates and attaches to a workspace's browser panel on purpose. It
-survives app restarts and workspace deletion; several workspaces may share one.
-Settled with the user 2026-10-25 (Orca port grilling).
+A named, persistent browser identity (cookies, storage, sign-ins) shared by the
+browser panels that carry it. It survives app restarts and workspace deletion.
 _Avoid_: profil / profile alone (collides with Compte), session
 
+**Profil principal** (main browser profile):
+The one profil navigateur every workspace carries unless the human puts it in
+navigation éphémère, agents spawned by agents included. It follows the sign-ins
+of the human's own Chrome.
+_Avoid_: default profile, shared profile
+
+**Synchro Chrome** (Chrome sync):
+The continuous one-way copy of the sign-ins of the human's own Chrome into the
+profil principal. Nothing ever goes back to Chrome.
+_Avoid_: import (that is a one-off), session sharing
+
+**Site exclu** (excluded site):
+A site the human keeps out of the synchro Chrome; the profil principal holds its
+own sign-in there.
+_Avoid_: blocked site, blacklist
+
+**Connexion assistée** (assisted sign-in):
+Orchestra signing a page in from 1Password when an agent asks: the human
+approves, the page is filled, and the agent is never handed the secret.
+_Avoid_: autofill, Connexion alone (that is a Compte's session)
+
 **Navigation éphémère** (ephemeral browsing):
-The default state of a workspace's browser panel when no profil navigateur is
-attached: scratch storage of its own, gone when the app quits or the workspace
+The state of a workspace's browser panel the human took off the profil
+principal: scratch storage of its own, gone when the app quits or the workspace
 is deleted.
 _Avoid_: incognito, private mode
 
