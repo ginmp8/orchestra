@@ -256,6 +256,9 @@ export function sweepSlackWaits(): void {
   else waitSender?.poke(); // a wait that opens in front of the human is noted as seen even while Slack is down
 }
 
+/** #1139: the waits of every kind told to the owner and still open. */
+export const sentSlackWaits = () => getWaits().sent();
+
 /** A switch of the direct messages changed: what it held back is offered again, questions and permissions included. */
 export function slackSwitchesChanged(): void {
   if (slackBotView().health.state === 'connected') replayLiveToSlack();

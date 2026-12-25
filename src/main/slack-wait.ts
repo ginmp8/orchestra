@@ -8,7 +8,8 @@ import type { SlackBotSettings } from '../shared/slack-bot.ts';
 import { formatSlackOwnerThread } from '../shared/slack-question.ts';
 import { formatSlackWait, isBareApproval, shouldPostWait, SLACK_WAIT_CHANGED_NOTE, SLACK_WAIT_GONE_NOTE, SLACK_WAIT_SETTLED_NOTE, WAIT_THREAD_KINDS } from '../shared/slack-wait.ts';
 import type { RepoEntry } from '../shared/types.ts';
-import { filLieKeysOfWorkspace, recordFilLie, resolveFilLie, setFilLieWaitSettled, setFilLieWaitShown, waitThreads, type FilLieWait } from './slack-fil-lie.ts';
+import { askWaitId } from '../shared/human-waits-projection.ts';
+import { filLieKeysOfWorkspace, questionThreads, recordFilLie, resolveFilLie, setFilLieWaitSettled, setFilLieWaitShown, waitThreads, type FilLieWait } from './slack-fil-lie.ts';
 import { OWNER_POST_RETRY_MS, type OwnerThread } from './slack-question.ts';
 import type { PendingSend } from './wait-send.ts';
 
@@ -43,7 +44,18 @@ export interface SlackWaitPorts {
 /** What a thread reply to a wait thread means: refused (a note was posted), or delivered — tell how the send went. */
 export type SlackWaitReply = { refused: string } | { delivered(): void; failed(): void };
 
+/** One wait told to the owner and still open: its thread (`key`) is where a message meant for it goes. */
+export interface SentWait {
+  key: string;
+  workspaceId: string;
+  waitId: string;
+  name: string;
+  line: string;
+}
+
 export interface SlackWaits {
+  /** #1139/#1140: the waits of EVERY kind told to the owner and still open, oldest first. */
+  sent(): SentWait[];
   /** Post one wait as the root of its own thread (no-op when it may not be posted, or already was). `tried` = its first attempt is over. */
   postWaitThread(wait: HumanWait, tried?: () => void): Promise<void>;
   /** #1139: what is owed and not said yet, for the sender: each leaves when the send rule allows it. */
@@ -206,8 +218,28 @@ export function createSlackWaits(ports: SlackWaitPorts): SlackWaits {
     };
   }
 
+  function sent(): SentWait[] {
+    const open = ports.waits();
+    const threads = [
+      ...waitThreads().flatMap((t) => {
+        const wait = t.wait.settled ? undefined : openWait(t.workspaceId, t.wait.openedAt);
+        return wait ? [{ key: t.key, wait, line: t.wait.line }] : [];
+      }),
+      // A formal question and a permission are told in their question thread, open as long as their row is.
+      ...questionThreads().flatMap((t) => {
+        const id = askWaitId(t);
+        const wait = open.find((w) => w.id === id);
+        return wait ? [{ key: t.key, wait, line: wait.line }] : [];
+      }),
+    ];
+    return threads
+      .sort((a, b) => a.wait.openedAt - b.wait.openedAt)
+      .map(({ key, wait, line }) => ({ key, workspaceId: wait.workspaceId, waitId: wait.id, name: ports.workspace(wait.workspaceId)?.name ?? wait.workspaceId, line }));
+  }
+
   return {
     postWaitThread,
+    sent,
     pending,
     sweep() {
       markEnded();

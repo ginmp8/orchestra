@@ -467,6 +467,9 @@ test('5. formal questions, permissions, gates and error stops follow the same ru
   await leave();
   await sentOnce(permission);
   for (const ws of all) assert.equal(mine(ws).length, 1, `one message for ${ws.name}`);
+  const listed = (): string[] => host.sentSlackWaits().filter((w) => all.some((ws) => ws.id === w.workspaceId)).map((w) => w.workspaceId).sort();
+  await until(() => listed().length === 4, 'every kind told to the owner counts as a sent wait');
+  assert.deepEqual(listed(), all.map((ws) => ws.id).sort());
 
   await ownerReplies(mine(question)[0] as { ts: string }, '2');
   await until(() => !!q.answered(), 'the answer at the agent');
@@ -481,6 +484,7 @@ test('5. formal questions, permissions, gates and error stops follow the same ru
   await until(() => turnsOf(stopped.id).length > asked, 'the stopped agent got the answer');
   assert.ok(turnsOf(stopped.id).at(-1)!.text.includes('try again'));
   await until(() => rows(stopped).length === 0, 'the stop is over');
+  await until(() => listed().length === 0, 'no answered wait stays listed as sent');
   await settleAll(...all);
 });
 

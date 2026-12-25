@@ -190,6 +190,11 @@ export function waitThreads(): { key: string; workspaceId: string; wait: FilLieW
   return [...load()].flatMap(([key, e]) => (e.wait ? [{ key, workspaceId: e.workspaceId, wait: { ...e.wait } }] : []));
 }
 
+/** #1139: the threads opened for a formal question or a permission, with the request each one asks. */
+export function questionThreads(): { key: string; workspaceId: string; requestId: string }[] {
+  return [...load()].flatMap(([key, e]) => (e.question ? [{ key, workspaceId: e.workspaceId, requestId: e.question }] : []));
+}
+
 /** #1138: how the wait of a thread was closed; undefined opens it again (a reply that could not be delivered). */
 export function setFilLieWaitSettled(key: string, settled: FilLieWait['settled']): void {
   const e = load().get(key);
