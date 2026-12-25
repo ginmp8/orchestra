@@ -255,6 +255,8 @@ export interface OrchestraAPI {
   /** Assign (or clear, with null/'') the account a repo's workspaces log in as.
    *  Rejects an unknown account id. Returns the updated repo. */
   setRepoAccount: (repoPath: string, accountId: string | null) => Promise<RepoEntry>;
+  /** #1138: false = no Slack message for the waits of this repo's workspaces (the global switch is `setSlackBot({ waitMessages })`). */
+  setRepoSlackWaitMessages: (repoPath: string, on: boolean) => Promise<RepoEntry>;
   /** Migrate an EXISTING workspace to a different account (or back to the default
    *  login with a null/'' accountId). Unlike {@link setRepoAccount} — which only
    *  affects NEW workspaces — this relocates the pinned workspace's conversation

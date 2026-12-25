@@ -402,7 +402,9 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
         if (!who.ok || typeof who.team_id !== 'string') return void (await respond({ ok: false, error: `auth.test: ${who.error ?? 'no team_id'}` }));
         teamId = who.team_id;
       }
-      const sent = { channel: user, text, unfurl_links: false, unfurl_media: false };
+      // #1138: `threadTs` = a later message of one of those threads.
+      const threadTs = typeof m.body?.threadTs === 'string' ? m.body.threadTs : '';
+      const sent = { channel: user, text, ...(threadTs ? { thread_ts: threadTs } : {}), unfurl_links: false, unfurl_media: false };
       const r = await d.api.call('chat.postMessage', sent);
       return void (await respond(r.ok && typeof r.channel === 'string' && typeof r.ts === 'string' ? { ok: true, result: { team: teamId, channel: r.channel, ts: r.ts } } : { ok: false, error: slackErrorText('chat.postMessage', r, sent) }));
     }

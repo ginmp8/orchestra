@@ -455,8 +455,8 @@ if (PHASE === 'restart') {
     const ws = await workspace('Planning');
     agentSays(ws, 'Which week? [[GATE:newer]] [[ATTEND:Choisir la semaine]]');
     await machine(ws, 'plan it');
-    // Its OWN call: an earlier test's late one must not count, or `holding` traps turn 1.
-    await until(() => callsAbout('[[GATE:newer]]').length > 0, 'the slow judgement started');
+    // THIS turn's judgement: a late one of an earlier test would hold the first turn itself.
+    await until(() => callsAbout('Which week?').length > 0, 'the slow judgement started');
     holding.add(ws);
     await machine(ws, 'a newer turn');
     await until(() => turns.filter((t) => t.ws === ws).length >= 2, 'the newer turn began');

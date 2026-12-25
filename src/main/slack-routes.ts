@@ -6,6 +6,7 @@
 import { parseFilLieKey, filLieKeyOf, formatSlackReply, formatSlackFollowUp } from '../shared/slack-core.ts';
 import { formatSlackOwnerThread, SLACK_ANSWERED_IN_ORCHESTRA_NOTE } from '../shared/slack-question.ts';
 import type { OwnerThread } from './slack-question.ts';
+import type { SlackWaitReply } from './slack-wait.ts';
 import type { SlackBotHealth, SlackBotSettings, SlackDmCoverage } from '../shared/slack-bot.ts';
 import { checkSlackStartRepo, type SlackRepoRow } from '../shared/slack-repo.ts';
 import { findFilLieByWorkspace, filLieKeysOfWorkspace, questionKeysOfWorkspace, pendingDemandes, recordFilLie, resolveFilLie, setFilLieReply, setPendingDemandes, recordAgentPostedTs, setStoredAgentPosts, storedAgentPosts, agentPostedKeys, type PendingDemande } from './slack-fil-lie.ts';
@@ -90,6 +91,8 @@ export interface SlackRoutesDeps {
   onDemande?: (at: number) => void;
   /** #818: offer an owner's thread message to a pending question. `handled: true` = it answered one (nothing else runs). Absent ⇒ never handled. */
   answerFromSlack?: (input: { key: string; workspaceId: string; user: string; text: string; ts: string }) => Promise<{ handled: boolean; outcome?: string }> | { handled: boolean; outcome?: string };
+  /** #1138: what an owner message in a wait thread means (`createSlackWaits().reply`); undefined = an ordinary demande. */
+  waitReply?: (key: string, text: string, ts: string) => SlackWaitReply | undefined;
   /** #1075: the text of the turn that just ended in this workspace — an écoute's turn answers no demande, so nothing is posted at its end. */
   turnInput?: (workspaceId: string) => string | undefined;
   /** #1047: ORCHESTRA_HOME of the feature store — each owner demande is counted here, at its Slack entry. */
@@ -118,6 +121,8 @@ export interface SlackRoutes {
   openOwnerThread(workspaceId: string, requestId: string, body: string): Promise<OwnerThread> | undefined;
   /** #1081: mark a question of the owner's direct messages as answered in Orchestra. */
   markAnswered(thread: OwnerThread): void;
+  /** #1081/#1138: post `text` in the owner's direct messages, as a new root or in the thread `threadTs`; rejects unless Slack took it. Links nothing. */
+  postOwnerRoot(text: string, threadTs?: string): Promise<{ key: string; channel: string; ts: string }>;
   /** #818: post `text` in the fil lié's thread as a plain note (no reaction, `lastReplyTs` untouched). False when the key is unknown. */
   postNote(key: string, text: string): boolean;
   /** #850/#1078: the workspace's own message where it may write (`orchestra slack reply [--to <place>]`): its fil lié or a place it listens to, refused before Slack is asked otherwise. Queued until Slack confirms (survives a process / app restart), never posted twice. */
@@ -331,6 +336,17 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
     return true;
   }
 
+  function postOwnerRoot(text: string, threadTs?: string): Promise<{ key: string; channel: string; ts: string }> {
+    const s = deps.settings();
+    if (!s.enabled || !s.slackUserId) return Promise.reject(new Error('bot slack is off'));
+    // `user` = the owner's member id: Slack opens the bot's own direct message with them, nothing a colleague can read.
+    return request('post-owner-thread', { user: s.slackUserId, text, ...(threadTs ? { threadTs } : {}) }, OWNER_THREAD_WAIT_MS).then((r) => {
+      const at = r as { team?: unknown; channel?: unknown; ts?: unknown };
+      if (typeof at?.team !== 'string' || typeof at.channel !== 'string' || !at.channel.startsWith('D') || typeof at.ts !== 'string' || !SLACK_TS.test(at.ts)) throw new Error('slack did not post in the direct messages');
+      return { key: filLieKeyOf({ team: at.team, channel: at.channel, threadTs: at.ts }), channel: at.channel, ts: at.ts };
+    });
+  }
+
   function request(op: string, body: Record<string, unknown>, timeoutMs = 20_000): Promise<unknown> {
     if (!subscribers.size) return Promise.reject(new Error('the Slack process is not running'));
     const id = nextAsk++;
@@ -357,15 +373,21 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
       fl = resolveFilLie(c.key);
     }
     if (!fl) return { ok: false, error: 'not linked' };
+    // #1138: decided before any await — a second « ok » must find the wait already answered.
+    const wait = deps.waitReply?.(c.key, c.prompt, c.ts);
+    if (wait && 'refused' in wait) return { ok: false, error: wait.refused };
     if (announce) deps.onDemande?.(now());
     // Every later demande of a fil lié goes through continueFilLie (#814, c6): same workspace / unarchived / re-created when deleted.
     const shared = typeof body.shared === 'string' && body.shared ? { shared: body.shared } : {}; // #1140: a held message's forward is in no thread of this fil lié
     const prompt = deps.threadPrompt ? await deps.threadPrompt({ key: c.key, ts: c.ts, prompt: c.prompt, lastReplyTs: fl.lastReplyTs, ...shared }) : c.prompt; // #815: the thread's context since the last reply
     const recreating = !starting.has(c.key);
     if (recreating) starting.add(c.key); // a re-created workspace's first turn may end before the fil lié is re-pointed: keep it (earlyTurnEnds)
+    let delivered = false;
     try {
       const r = await continueFilLie(c.key, prompt, c.ts);
       if (!r.ok) return { ok: false, error: r.error, ...(r.failed ? { failed: true as const } : {}) };
+      delivered = true;
+      wait?.delivered();
       if (r.how === 'recreated') {
         const early = earlyTurnEnds.get(r.workspaceId);
         earlyTurnEnds.delete(r.workspaceId);
@@ -373,6 +395,7 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
       }
       return { ok: true };
     } finally {
+      if (!delivered) wait?.failed();
       if (recreating) starting.delete(c.key);
     }
   }
@@ -697,15 +720,12 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
       const had = questionKeysOfWorkspace(workspaceId).find((k) => resolveFilLie(k)?.question === requestId);
       const where = had ? parseFilLieKey(had) : null;
       if (had && where?.threadTs) return Promise.resolve({ key: had, channel: where.channel, ts: where.threadTs, text });
-      // `user` = the owner's member id: Slack opens the bot's own direct message with them, nothing a colleague can read.
-      return request('post-owner-thread', { user: s.slackUserId, text }, OWNER_THREAD_WAIT_MS).then((r) => {
-        const at = r as { team?: unknown; channel?: unknown; ts?: unknown };
-        if (typeof at?.team !== 'string' || typeof at.channel !== 'string' || !at.channel.startsWith('D') || typeof at.ts !== 'string' || !SLACK_TS.test(at.ts)) throw new Error('slack did not post in the direct messages');
-        const key = filLieKeyOf({ team: at.team, channel: at.channel, threadTs: at.ts });
-        recordFilLie(key, workspaceId, { question: requestId });
-        return { key, channel: at.channel, ts: at.ts, text };
+      return postOwnerRoot(text).then((root) => {
+        recordFilLie(root.key, workspaceId, { question: requestId });
+        return { ...root, text };
       });
     },
+    postOwnerRoot,
     markAnswered(thread) {
       void request('update-message', { channel: thread.channel, ts: thread.ts, text: `${thread.text}\n\n${SLACK_ANSWERED_IN_ORCHESTRA_NOTE}` }).catch((e) => {
         info(`slack: the answered mark failed: ${e instanceof Error ? e.message : String(e)}`);
