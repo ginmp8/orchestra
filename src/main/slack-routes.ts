@@ -5,7 +5,7 @@
 
 import { parseFilLieKey, filLieKeyOf, formatSlackReply, formatSlackFollowUp } from '../shared/slack-core.ts';
 import { formatSlackOwnerThread, SLACK_ANSWERED_IN_ORCHESTRA_NOTE } from '../shared/slack-question.ts';
-import type { OwnerThread } from './slack-question.ts';
+import { OWNER_POST_RETRY_MS, type OwnerThread } from './slack-question.ts';
 import type { SlackWaitReply } from './slack-wait.ts';
 import type { SlackBotHealth, SlackBotSettings, SlackDmCoverage } from '../shared/slack-bot.ts';
 import { checkSlackStartRepo, type SlackRepoRow } from '../shared/slack-repo.ts';
@@ -20,6 +20,8 @@ import { isSlackTs } from '../shared/slack-thread-prompt.ts';
 import type { RpcHandlers } from '../shared/acces-mobile-rpc.ts';
 import { countRemote, recordRemoteEmploi } from './feature-remote.ts';
 import { createSlackEcouteCatchup } from './slack-ecoute-catchup.ts';
+import { formatSlackHeldChoices, formatSlackHeldChoicesShared, formatSlackHeldHint, parseSlackHeldChoice, slackWaitLabel, SLACK_HELD_DONE_NOTE, SLACK_HELD_GONE_NOTE, SLACK_HELD_NOT_PASSED_NOTE, type SentWait } from '../shared/slack-held.ts';
+import { heldMessage, noteWaitAnsweredInSlack, reopenHeldStart, setHeldMessage } from './slack-held.ts';
 
 const SLACK_TS = /^\d{1,12}\.\d{1,9}$/;
 export const SLACK_PROMPT_MAX = 32_000;
@@ -69,7 +71,7 @@ export interface SlackRoutesDeps {
   /** THE human-click spawn path (`dispatchSpawnRequest({…, origin:'human'})`): top-level, repo's Compte, default model + effort. */
   spawn: (input: { repoPath: string; task: string }) => Promise<{ ok: boolean; id?: string; error?: string; startError?: string; failed?: true }>;
   /** #815: the demande's prompt with its Slack thread as labelled context (first demande = whole thread, later = since the bot's last reply). Absent ⇒ the bare request. */
-  threadPrompt?: (input: { key: string; ts: string; prompt: string; lastReplyTs?: string }) => Promise<string>;
+  threadPrompt?: (input: { key: string; ts: string; prompt: string; lastReplyTs?: string; shared?: string }) => Promise<string>;
   /** The composer's send (`sdkSend(…, 'human')`). */
   send: (workspaceId: string, text: string) => Promise<void>;
   /** The fil lié workspace: live, archived (a later demande unarchives it, #814) or gone (deleted: a new workspace takes over). */
@@ -97,6 +99,8 @@ export interface SlackRoutesDeps {
   featureHome: () => string;
   /** #1081: the name the human reads for a workspace — what a question thread in the direct messages starts with. */
   workspaceName?: (workspaceId: string) => string | undefined;
+  /** #1140: the waits sent to the owner and still open, oldest first — while there is one, a message outside a thread is held. */
+  sentWaits?: () => SentWait[];
   info?: (line: string) => void;
   now?: () => number;
 }
@@ -320,10 +324,13 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
     push({ id: nextId++, key, channel: where.channel, ...(where.threadTs ? { threadTs: where.threadTs } : {}), text: reply.text, reaction: reply.reaction, reactionTs: target.ts });
   }
 
-  function postNote(key: string, text: string): boolean {
+  /** `durable`: offered again to every Slack process / app start until Slack confirms it, like an agent's own post. */
+  function postNote(key: string, text: string, durable = false): boolean {
     const where = parseFilLieKey(key);
     if (!where) return false;
-    push({ id: nextId++, key, channel: where.channel, ...(where.threadTs ? { threadTs: where.threadTs } : {}), text, reaction: 'white_check_mark', reactionTs: '', note: true });
+    const at = { id: nextId++, key, channel: where.channel, ...(where.threadTs ? { threadTs: where.threadTs } : {}), text };
+    if (durable) setStoredAgentPosts(storedAgentPosts().concat({ ...at, at: now() }));
+    push({ ...at, reaction: 'white_check_mark', reactionTs: '', note: true });
     return true;
   }
 
@@ -369,7 +376,8 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
     if (wait && 'refused' in wait) return { ok: false, error: wait.refused };
     if (announce) deps.onDemande?.(now());
     // Every later demande of a fil lié goes through continueFilLie (#814, c6): same workspace / unarchived / re-created when deleted.
-    const prompt = deps.threadPrompt ? await deps.threadPrompt({ key: c.key, ts: c.ts, prompt: c.prompt, lastReplyTs: fl.lastReplyTs }) : c.prompt; // #815: the thread's context since the last reply
+    const shared = typeof body.shared === 'string' && body.shared ? { shared: body.shared } : {}; // #1140: a held message's forward is in no thread of this fil lié
+    const prompt = deps.threadPrompt ? await deps.threadPrompt({ key: c.key, ts: c.ts, prompt: c.prompt, lastReplyTs: fl.lastReplyTs, ...shared }) : c.prompt; // #815: the thread's context since the last reply
     const recreating = !starting.has(c.key);
     if (recreating) starting.add(c.key); // a re-created workspace's first turn may end before the fil lié is re-pointed: keep it (earlyTurnEnds)
     let delivered = false;
@@ -447,6 +455,104 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
     info,
   });
 
+  /** #1140: the named list of a held channel mention, in the owner's direct messages. */
+  const listing = new Set<string>();
+  async function postHeldList(key: string): Promise<void> {
+    if (listing.has(key)) return;
+    listing.add(key);
+    try {
+      for (let tries = 0; ; tries++) {
+        const held = heldMessage(key);
+        if (!held || held.done || held.listKey) return;
+        try {
+          const root = await postOwnerRoot(formatSlackHeldChoices(held.options.map(slackWaitLabel)));
+          const now = heldMessage(key);
+          if (now) setHeldMessage({ ...now, listKey: root.key });
+          return;
+        } catch (e) {
+          info(`slack: the list of a held mention was not posted: ${e instanceof Error ? e.message : String(e)}`);
+          const delay = OWNER_POST_RETRY_MS[tries];
+          if (delay === undefined) return; // an unreadable choice offers it again
+          await new Promise((r) => (setTimeout(r, delay) as NodeJS.Timeout).unref?.());
+        }
+      }
+    } finally {
+      listing.delete(key);
+    }
+  }
+
+  /** #1140: an owner message that would start a demande (direct, or a mention). `taken` = handled here; `start` = the held message to start now. */
+  async function holdOrPick(body: Record<string, unknown>): Promise<{ ok: boolean; taken?: boolean; error?: string; picked?: 'wait' | 'new'; start?: { key: string; channel: string; ts: string; text: string } }> {
+    const c = parseCommon(body);
+    if ('error' in c) return { ok: false, error: c.error };
+    const held = heldMessage(c.key);
+    if (!held) {
+      const waits = body.threaded === true ? [] : (deps.sentWaits?.() ?? []);
+      if (!waits.length) return { ok: true, taken: false };
+      const shared = typeof body.shared === 'string' && body.shared ? body.shared.slice(0, SLACK_PROMPT_MAX) : undefined;
+      // Stored BEFORE the question is posted: a choice can never arrive for a message nothing holds.
+      setHeldMessage({ key: c.key, ts: c.ts, text: c.prompt, ...(shared ? { shared } : {}), options: waits, at: now() });
+      // A mention is read by colleagues: numbers there, the names in the direct messages.
+      if (parseFilLieKey(c.key)!.channel.startsWith('D')) postNote(c.key, formatSlackHeldChoices(waits.map(slackWaitLabel)), true);
+      else {
+        postNote(c.key, formatSlackHeldChoicesShared(waits.length), true);
+        void postHeldList(c.key);
+      }
+      return { ok: true, taken: true };
+    }
+    // The held message itself again (Slack redelivered it to a restarted process): neither a choice nor a second question.
+    if (c.ts === held.ts) return { ok: true, taken: true };
+    if (held.done) {
+      postNote(c.key, SLACK_HELD_DONE_NOTE);
+      return { ok: true, taken: true };
+    }
+    const choice = parseSlackHeldChoice(c.prompt, held.options.length);
+    if (choice.kind === 'unclear') {
+      postNote(c.key, formatSlackHeldHint(held.options.length));
+      if (!parseFilLieKey(held.key)!.channel.startsWith('D')) void postHeldList(held.key); // not there yet (a restart, Slack refused it)
+      return { ok: true, taken: true };
+    }
+    const offered = choice.kind === 'wait' ? held.options[choice.index] : undefined;
+    // Read again: a wait settled since the question (its thread may now hold another one) takes nothing.
+    const wait = offered && deps.sentWaits?.().find((w) => w.waitId === offered.waitId);
+    if (offered && (!wait || deps.workspaceState(wait.workspaceId) !== 'live')) {
+      postNote(c.key, SLACK_HELD_GONE_NOTE);
+      return { ok: true, taken: true };
+    }
+    // Claimed synchronously, before any await: a held message goes ONE way, ONCE (a crash after this loses it, never doubles it).
+    setHeldMessage({ ...held, done: choice.kind });
+    const heldIn = parseFilLieKey(held.key)!.channel;
+    if (!wait) return { ok: true, taken: true, picked: 'new', start: { key: held.key, channel: heldIn, ts: held.ts, text: held.text } };
+    // 👀 before the delivery: the turn's reply swaps it, and must not run ahead of it. A held mention gets none: the reply goes to the
+    // wait's thread, another conversation, which could not swap it.
+    const mark = heldIn === parseFilLieKey(wait.key)?.channel;
+    if (mark) await request('eyes', { channel: heldIn, ts: held.ts }).catch(() => {});
+    let sent: { ok?: boolean; handled?: boolean; outcome?: string; error?: string };
+    try {
+      // The SAME door as a reply written in the wait's thread: whatever that path does with an answer (and refuses) applies.
+      sent = (await handlers.call('/slack/answer', { user: body.user, key: wait.key, text: held.text, ...(held.shared ? { shared: held.shared } : {}), ts: held.ts, fallbackSend: true })) as typeof sent;
+    } catch (e) {
+      sent = { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
+    const unmark = async (swap: 'none' | 'white_check_mark'): Promise<unknown> => (mark ? request('eyes', { channel: heldIn, ts: held.ts, swap }).catch(() => {}) : undefined);
+    if (!sent.ok) {
+      setHeldMessage(held); // nothing was delivered: it can be picked again
+      await unmark('none');
+      postNote(c.key, SLACK_HELD_NOT_PASSED_NOTE);
+      return { ok: true, taken: true };
+    }
+    // Taken without a turn to answer (a parked question's answer), or refused by the wait's thread (a bare « ok » once it is settled).
+    if (sent.handled) {
+      await unmark(sent.outcome === 'answered' ? 'white_check_mark' : 'none');
+      if (sent.outcome !== 'answered') {
+        setHeldMessage(held);
+        postNote(c.key, SLACK_HELD_NOT_PASSED_NOTE);
+        return { ok: true, taken: true };
+      }
+    }
+    return { ok: true, taken: true, picked: 'wait' };
+  }
+
   const handlers: RpcHandlers = {
     async call(route, body) {
       switch (route) {
@@ -490,19 +596,29 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
           const key = typeof body.key === 'string' ? body.key : '';
           const fl = parseFilLieKey(key) ? resolveFilLie(key) : undefined;
           // #1078: `listener` = one workspace listens to this thread — a mention goes to it (`/slack/send` links it), no repo step.
-          return { ok: true, linked: !!fl, listener: !fl && !!listenerOf(key) };
+          // #1140: `held` = a message of this thread waits for a choice — a reply there is read without a mention.
+          const held = !fl && heldMessage(key);
+          return { ok: true, linked: !!fl, listener: !fl && !!listenerOf(key), held: !!held && !held.done };
         }
         case '/slack/start': {
           const gate = ownerGate(body);
           if (!gate.ok) return gate;
-          return countRemote(deps.featureHome, 'slack', '/slack/start', () => startFilLie(body));
+          const res = await countRemote(deps.featureHome, 'slack', '/slack/start', () => startFilLie(body));
+          if (!res.ok && !res.failed && typeof body.key === 'string') reopenHeldStart(body.key); // #1140
+          return res;
         }
         case '/slack/refused': {
           // #1047: the process refused the owner's demande at the repo step — no `/slack/start` ever comes, so it is counted here.
           const gate = ownerGate(body);
           if (!gate.ok) return gate;
           recordRemoteEmploi(deps.featureHome, 'slack', '/slack/start', body.failed === true ? 'failed' : 'refused');
+          if (typeof body.key === 'string') reopenHeldStart(body.key); // #1140: no start was asked, so nothing exists
           return { ok: true };
+        }
+        case '/slack/hold': {
+          const gate = ownerGate(body);
+          if (!gate.ok) return gate;
+          return holdOrPick(body);
         }
         case '/slack/send': {
           const gate = ownerGate(body);
@@ -534,10 +650,17 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
             }
             stale = r.outcome === 'stale';
             if (r.handled) {
+              // #1140: answered in a question thread of the direct messages — the turn that asked is owed its reply THERE, and the
+              // workspace's next wait follows.
+              if (r.outcome === 'answered' && fl.question) {
+                const prompt = deps.turnInput?.(fl.workspaceId);
+                pending.set(fl.workspaceId, [...(pending.get(fl.workspaceId) ?? []), { ts: c.ts, at: now(), key: c.key, ...(prompt ? { prompt } : {}) }]);
+                noteWaitAnsweredInSlack(fl.workspaceId, c.key);
+              }
               // An unreadable reply or a late one to a settled question changes nothing: refused.
               recordRemoteEmploi(deps.featureHome, 'slack', '/slack/answer', r.outcome === 'unclear' || r.outcome === 'already-answered' ? 'refused' : 'ok');
               deps.onDemande?.(now());
-              return { ok: true, handled: true };
+              return { ok: true, handled: true, ...(r.outcome ? { outcome: r.outcome } : {}) };
             }
           }
           if (body.fallbackSend !== true) {

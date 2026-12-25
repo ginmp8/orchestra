@@ -15,6 +15,7 @@ import { CLOSE_INHERITED_FDS } from '../shared/acces-mobile';
 import { projectSlackRepos } from '../shared/slack-repo';
 import { createSlackRoutes, type SlackRoutes, type SlackRoutesDeps } from './slack-routes';
 import { configureFilLie, filLieKeyOfWorkspace, questionKeysOfWorkspace, resolveFilLie } from './slack-fil-lie';
+import { configureSlackHeld } from './slack-held';
 import { spaceLabel } from '../shared/space-name';
 import { configureSlackEcoutes, listSlackEcoutes } from './slack-ecoute';
 import { slackThreadPrompt, threadMessagesFrom, type SlackContextDeps } from './slack-demande';
@@ -171,6 +172,8 @@ function getWaits(): SlackWaits {
   waits ??= createSlackWaits({
     waits: listHumanWaits,
     answered: (id) => void settleHumanWait(id, 'answered'),
+    answeredInSlack: (id) => getQuestions().answeredHere(id),
+    reused: (key) => getQuestions().supersede(key),
     settings,
     workspace: (id) => {
       const ws = store.getWorkspace(id);
@@ -321,6 +324,8 @@ function getRoutes(): SlackRoutes {
     },
     onDemande: (at) => demandeListener?.(at),
     waitReply: (key, text, ts) => getWaits().reply(key, text, ts),
+    // #1140: the waits posted, then the questions asked in a thread (#1081, a fil lié) — all of them sent to the owner.
+    sentWaits: () => [...getWaits().sent(), ...getQuestions().sent((wsId, requestId) => (sdkLiveAnswerables(wsId) ?? []).some((e) => e.requestId === requestId)).map((q) => { const ws = store.getWorkspace(q.wsId); return { key: q.key, workspaceId: q.wsId, waitId: q.requestId, name: ws ? spaceLabel(ws) : q.wsId, line: q.line }; })],
     answerFromSlack: (i) => (answerPort ? answerPort(i) : getQuestions().answerFromSlack(i)),
     turnInput: sdkLastTurnInput, // #1075: read while the `turn-end` is broadcast, before the next queued turn starts
     setDmCoverage: (c) => {
@@ -494,7 +499,11 @@ export function startSlackBotHost(): void {
   registerSlackEdit();
   registerSlackEcoute();
   quitting = false;
-  unwatchWaits ??= onHumanWaitsChange(sweepSlackWaits);
+  configureSlackHeld(path.join(slackDir(), 'held.json')); // #1140: before any end of a wait is noted, process or not
+  unwatchWaits ??= onHumanWaitsChange((change) => {
+    if (change.type === 'settled') getWaits().ended(change.wait, change.how); // #1140: connected or not
+    sweepSlackWaits();
+  });
   void reconcile();
 }
 
