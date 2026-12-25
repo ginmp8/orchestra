@@ -188,7 +188,7 @@ const scenarios = {
     await wc.loadURL(base);
     const js = (code) => wc.executeJavaScript(code).catch((e) => { throw new Error(`${code.slice(0, 60)}: ${e.message}`); });
     const normalUa = wc.getUserAgent();
-    const spin = () => js(`(() => { const t = performance.now(); let x = 0; for (let i = 0; i < 3e7; i++) x += i; return performance.now() - t })()`);
+    const spin = () => js(`Math.min(...[1, 2, 3, 4, 5].map(() => { const t = performance.now(); let x = 0; for (let i = 0; i < 6e6; i++) x += i; return performance.now() - t }))`); // best of five: load only ever slows a run
     const state = async () => ({
       width: await js('window.innerWidth'),
       touch: await js('navigator.maxTouchPoints'),

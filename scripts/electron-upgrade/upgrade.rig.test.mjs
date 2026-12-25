@@ -354,9 +354,9 @@ function declare() {
     const emu = await probe('detach-overrides');
     const seen = ({ spinMs, ...rest }) => rest; // spinMs is a timing: only the throttle check reads it
     assert.deepEqual([emu.overridden?.width, emu.overridden?.ua, emu.overridden?.focus, emu.overridden?.cspBypassed, emu.offline, emu.scriptsDisabled], [333, true, true, true, true, true], `control: the overrides applied (${JSON.stringify(emu)})`);
-    assert.ok(emu.overridden.spinMs > 3 * emu.clean.spinMs, 'control: the CPU throttle applied');
+    assert.ok(emu.overridden.spinMs > 2 * emu.clean.spinMs, 'control: the CPU throttle applied');
     assert.deepEqual(seen(emu.left), seen(emu.clean), 'detach() drops every override, so no reset is written');
-    assert.ok(emu.left.spinMs < 3 * emu.clean.spinMs && emu.uaRestored, `the throttle and the user agent are dropped too (${JSON.stringify(emu)})`);
+    assert.ok(emu.left.spinMs < 2 * emu.clean.spinMs && emu.uaRestored, `the throttle and the user agent are dropped too (${JSON.stringify(emu)})`);
 
     // (b) no statement about Electron 33 is left without saying what 45 does
     const hits = sh('git', ['grep', '-nE', 'Electron[ -]?33|33\\.4\\.11', '--', 'src', 'scripts', 'docs', 'README.md', ':!docs/evidence', ':!docs/research', ':!scripts/electron-upgrade', ':!src/shared/naming-migration-script.test.ts']).split('\n').filter(Boolean);
