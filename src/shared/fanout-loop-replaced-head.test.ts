@@ -74,7 +74,7 @@ test('3: an older review overtaken by a newer review is still not sent; only the
   merged(r);
 });
 
-test('4: the newer head keeps its own review — its order is neither lost nor doubled, with the send delivered or first refused', async () => {
+test('4: the newer head keeps its own review: its order is neither lost nor doubled, with the send delivered or first refused', async () => {
   for (const refusals of [0, 1]) {
     let left = refusals;
     const r = await runDummyLoop({ home: tmp(), scenario: scenario(AUTHOR, [LATE(['F1']), { do: 'approve' }]), options: OPTS, wrap: unreachable(() => left-- > 0) });
@@ -118,7 +118,7 @@ test('6: a crash between the send and the record resends, never loses', async ()
   assert.deepEqual(readLoopState(home, RUN)!.tickets.T1.rounds!.map((q) => [q.n, q.sent?.findings]), [[1, ['F1']]]);
 });
 
-test('7: MUST-FAIL — no finding recorded on a replaced head is left with no message and no journal line', async () => {
+test('7: MUST-FAIL: no finding recorded on a replaced head is left with no message and no journal line', async () => {
   const home = tmp();
   const r = await runDummyLoop({ home, scenario: scenario(AUTHOR, [LATE(['F1', 'F2']), { do: 'approve' }]), options: OPTS });
   const recorded = readLoopState(home, RUN)!.tickets.T1.reviews![0];
