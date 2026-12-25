@@ -36,7 +36,7 @@ export async function slackThreadPrompt(i: { key: string; ts: string; prompt: st
   } catch {
     messages = undefined;
   }
-  return buildDemandePrompt({ request: i.prompt, requestTs: i.ts, ownerId: deps.ownerId(), messages, lastReplyTs: i.lastReplyTs, shared: i.shared });
+  return buildDemandePrompt({ request: i.prompt, requestTs: i.ts, ownerId: deps.ownerId(), messages, shared: i.shared, lastReplyTs: i.lastReplyTs });
 }
 
 /** #814's `wholeThreadPrompt(key, ts, prompt)`: the first-demande form, whatever the fil lié says (a re-created workspace needs the whole thread). */

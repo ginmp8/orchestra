@@ -21,7 +21,7 @@ import type { RpcHandlers } from '../shared/acces-mobile-rpc.ts';
 import { countRemote, recordRemoteEmploi } from './feature-remote.ts';
 import { createSlackEcouteCatchup } from './slack-ecoute-catchup.ts';
 import { formatSlackHeldChoices, formatSlackHeldChoicesShared, formatSlackHeldHint, parseSlackHeldChoice, slackWaitLabel, SLACK_HELD_DONE_NOTE, SLACK_HELD_GONE_NOTE, SLACK_HELD_NOT_PASSED_NOTE, type SentWait } from '../shared/slack-held.ts';
-import { heldMessage, reopenHeldStart, setHeldMessage } from './slack-held.ts';
+import { heldMessage, noteWaitAnsweredInSlack, reopenHeldStart, setHeldMessage } from './slack-held.ts';
 
 const SLACK_TS = /^\d{1,12}\.\d{1,9}$/;
 export const SLACK_PROMPT_MAX = 32_000;
@@ -329,7 +329,7 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
     const where = parseFilLieKey(key);
     if (!where) return false;
     const at = { id: nextId++, key, channel: where.channel, ...(where.threadTs ? { threadTs: where.threadTs } : {}), text };
-    if (durable) setStoredAgentPosts([...storedAgentPosts(), { ...at, at: now() }]);
+    if (durable) setStoredAgentPosts(storedAgentPosts().concat({ ...at, at: now() }));
     push({ ...at, reaction: 'white_check_mark', reactionTs: '', note: true });
     return true;
   }
@@ -650,6 +650,13 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
             }
             stale = r.outcome === 'stale';
             if (r.handled) {
+              // #1140: answered in a question thread of the direct messages — the turn that asked is owed its reply THERE, and the
+              // workspace's next wait follows.
+              if (r.outcome === 'answered' && fl.question) {
+                const prompt = deps.turnInput?.(fl.workspaceId);
+                pending.set(fl.workspaceId, [...(pending.get(fl.workspaceId) ?? []), { ts: c.ts, at: now(), key: c.key, ...(prompt ? { prompt } : {}) }]);
+                noteWaitAnsweredInSlack(fl.workspaceId, c.key);
+              }
               // An unreadable reply or a late one to a settled question changes nothing: refused.
               recordRemoteEmploi(deps.featureHome, 'slack', '/slack/answer', r.outcome === 'unclear' || r.outcome === 'already-answered' ? 'refused' : 'ok');
               deps.onDemande?.(now());

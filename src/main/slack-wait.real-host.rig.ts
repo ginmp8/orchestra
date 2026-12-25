@@ -604,14 +604,15 @@ if (DAEMON) {
   }
   let asked = 0;
   /** The CLI asks a formal question during the running turn: it stays parked until someone answers. */
-  function asks(ws: Ws, question: string): { requestId: string; answered: () => Record<string, string> | undefined } {
+  function asks(ws: Ws, question: string): { requestId: string; answered: () => Record<string, string> | undefined; interrupt: () => void } {
     const requestId = `req-${++asked}`;
     let answers: Record<string, string> | undefined;
     const input = { questions: [{ question, header: 'Format', options: [{ label: 'PDF' }, { label: 'CSV' }] }] };
-    void canUseTools.get(ws.id)!('AskUserQuestion', input, { toolUseID: `tu-${asked}`, requestId, signal: new AbortController().signal }).then((r) => {
+    const turn = new AbortController();
+    void canUseTools.get(ws.id)!('AskUserQuestion', input, { toolUseID: `tu-${asked}`, requestId, signal: turn.signal }).then((r) => {
       answers = (r as { updatedInput?: { answers?: Record<string, string> } }).updatedInput?.answers;
     });
-    return { requestId, answered: () => answers };
+    return { requestId, answered: () => answers, interrupt: () => turn.abort() };
   }
   /** The owner's direct message OUTSIDE a thread. */
   const writes = async (text: string): Promise<{ ts: string }> => {
@@ -905,5 +906,28 @@ if (DAEMON) {
     assert.equal(question.answered(), undefined, 'and nothing answered');
     await replies(held, '1');
     await until(() => question.answered() !== undefined, 'the picked question takes the held message');
+    // The turn's reply and the next wait are said in the thread the question was answered in.
+    const asking = waitPosts(ws).find((p) => /Ship the draft\?/.test(p.text) && p.ts)!;
+    says.set(ws.id, 'Draft shipped.');
+    holding.delete(ws.id);
+    finish(ws.id);
+    await until(() => notesIn(asking).some((t) => /Draft shipped\./.test(t)), 'the agent’s reply in the question thread');
+    await endsWaiting(ws, 'Confirmer la diffusion');
+    await until(() => notesIn(asking).some((t) => /Confirmer la diffusion/.test(t)), 'the next wait there too');
+    assert.equal(roots(ws).filter((x) => x.ts).length, 1, 'no other thread');
+    // A question that died with its turn is no sent wait: nothing is held.
+    await clearWaits();
+    holding.add(ws.id);
+    await sdk.sdkSend(ws.id, 'go on');
+    await until(() => running.has(ws.id), 'another turn');
+    const dead = asks(ws, 'Still there?');
+    await until(() => fake.posts().some((p) => /Still there\?/.test(p.text) && p.ts), 'posted');
+    dead.interrupt(); // Stop in Orchestra
+    await sleep(400);
+    const after = store.workspaces.length;
+    const free = await writes('prepare the figures');
+    await until(() => startedWith('prepare the figures').length === 1, 'the start', 40_000);
+    assert.equal(store.workspaces.length, after + 1);
+    assert.ok(!notesIn(free).some((t) => /Nouvelle demande/.test(t)), 'no question asked');
   });
 }

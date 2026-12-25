@@ -108,7 +108,8 @@ export function createSlackWaits(ports: SlackWaitPorts): SlackWaits {
   function continuedThread(workspaceId: string): string | undefined {
     const key = continuedWaitThread(workspaceId);
     const link = key ? resolveFilLie(key) : undefined;
-    return link?.wait && link.workspaceId === workspaceId && !openWait(workspaceId, link.wait.openedAt) ? key : undefined;
+    if (!link || link.workspaceId !== workspaceId || !(link.wait || link.question)) return undefined;
+    return link.wait && openWait(workspaceId, link.wait.openedAt) ? undefined : key;
   }
 
   async function postWaitThread(wait: HumanWait): Promise<void> {
