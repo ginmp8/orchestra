@@ -38,12 +38,14 @@ let input = '';
 process.stdin.on('data', (d) => { input += d; });
 process.stdin.on('end', async () => {
   fs.appendFileSync(${JSON.stringify(CALLS)}, JSON.stringify({ configDir: process.env.CLAUDE_CONFIG_DIR ?? null, apiKey: process.env.ANTHROPIC_API_KEY ?? null, orchestra: Object.keys(process.env).filter((k) => k.startsWith('ORCHESTRA_')), cwd: process.cwd(), argv, input }) + '\\n');
-  const agent = /<agent_final_message>\\n([\\s\\S]*?)\\n<\\/agent_final_message>/.exec(input)?.[1] ?? '';
+  const tag = (t) => new RegExp('<' + t + '>\\n([\\\\s\\\\S]*?)\\n</' + t + '>').exec(input)?.[1] ?? '';
+  const agent = tag('agent_final_message');
   const gate = /\\[\\[GATE:(\\w+)\\]\\]/.exec(agent);
   if (gate) while (!fs.existsSync(path.join(${JSON.stringify(root)}, 'release-' + gate[1]))) await new Promise((r) => setTimeout(r, 25));
   if (agent.includes('[[FAIL]]')) { console.error('boom\\nsecond line'); process.exit(1); }
   if (agent.includes('[[HANG]]')) { setInterval(() => {}, 1000); return; }
-  const m = /\\[\\[(ATTEND|DOUBT|DONE)(?::([^\\]]*))?\\]\\]/.exec(agent);
+  const marker = /\\[\\[(ATTEND|DOUBT|DONE)(?::([^\\]]*))?\\]\\]/;
+  const m = marker.exec(agent) ?? marker.exec(tag('earlier_agent_message'));
   const out = !m || m[1] === 'DONE' ? { verdict: 'termine', sure: true, line: '' } : { verdict: 'attend', sure: m[1] === 'ATTEND', line: m[2] };
   console.log(JSON.stringify({ is_error: false, result: '', structured_output: out }));
 });
@@ -56,7 +58,7 @@ initPlatform({
   kind: 'headless-waits-test', broadcast: (channel: string, ...args: unknown[]) => { events.push({ channel, args }); }, broadcastPtyData: () => true, canBroadcast: () => false, isFocused: () => false, notify: () => {},
   openExternal: () => {}, showItemInFolder: () => {}, openPath: () => {}, openAccountLoginUrl: () => {}, closeAccountLogin: () => {},
   getUserDataDir: () => root, getLogsDir: () => `${root}/logs`, getAppVersion: () => '0.0.0-test', getAppMetrics: () => [],
-  isEncryptionAvailable: () => false, encryptString: (s: string) => Buffer.from(s, 'utf8'), decryptString: (b: Buffer) => b.toString('utf8'),
+  isEncryptionAvailable: () => true, encryptString: (s: string) => Buffer.from(s, 'utf8'), decryptString: (b: Buffer) => b.toString('utf8'),
 } as never);
 const { initLogger } = await import('./logger.ts');
 initLogger();
@@ -82,6 +84,8 @@ const says = new Map<string, string[]>();
 const cwdToWs = new Map<string, string>();
 const running = new Map<string, () => void>();
 const holding = new Set<string>();
+/** Workspaces whose CLI does not ask for its next prompt yet: a queued turn stays queued, as one a fleet Pause holds. */
+const stalled = new Set<string>();
 /** Workspaces whose background sub-agent is still talking after the turn's result. */
 const chatty = new Set<string>();
 sdk.__setQueryFactoryForTests((({ prompt, options }: { prompt: AsyncIterable<{ message?: { content?: unknown } }>; options?: { cwd?: string } }) => {
@@ -101,6 +105,7 @@ sdk.__setQueryFactoryForTests((({ prompt, options }: { prompt: AsyncIterable<{ m
       turns.push({ ws, text: typeof content === 'string' ? content : JSON.stringify(content) });
       if (holding.has(ws)) running.set(ws, result);
       else setTimeout(result, 20);
+      while (stalled.has(ws)) await sleep(25);
     }
   })().catch(() => {});
   return {
@@ -149,6 +154,16 @@ const machine = (ws: string, text: string): Promise<string> => sdk.sdkSend(ws, t
 const agentSays = (ws: string, ...lines: string[]): void => { says.set(ws, [...(says.get(ws) ?? []), ...lines]); };
 const wordsOf = (ws: string) => waits.wordsWaitOf(ws);
 const callsAbout = (marker: string): Call[] => calls().filter((c) => c.input.includes(marker));
+/** The row goes on the answer ITSELF: the turn it starts is held, so no « terminé » verdict can be what closed it. */
+async function answerEnds(ws: string, send: () => Promise<unknown>): Promise<void> {
+  holding.add(ws);
+  await send();
+  await until(() => !wordsOf(ws), 'the answered wait gone', 3000);
+  holding.delete(ws);
+  await until(() => running.has(ws), 'the answer’s turn running');
+  running.get(ws)!();
+  running.delete(ws);
+}
 /** One whole human turn: the agent says `reply`; waits until the judge has answered about it. */
 async function humanTurn(ws: string, reply: string, ask = 'go on'): Promise<void> {
   const before = calls().length;
@@ -265,14 +280,86 @@ if (PHASE === 'restart') {
     await (apiHandlers as never as { setActiveWorkspace(id: string): Promise<void>; markSeen(id: string): Promise<void> }).setActiveWorkspace(ws);
     await (apiHandlers as never as { markSeen(id: string): Promise<void> }).markSeen(ws);
     assert.deepEqual(wordsOf(ws), opened, 'still there after reading');
-    agentSays(ws, 'Noted. [[DONE]]');
-    await human(ws, 'take the first one');
-    await until(() => !wordsOf(ws), 'the answered wait gone');
+    await answerEnds(ws, () => human(ws, 'take the first one'));
     await humanTurn(ws, 'And the delivery date? [[ATTEND:Donner la date de livraison]]');
     await until(() => !!wordsOf(ws), 'a new wait');
     const dismissed = await (apiHandlers as never as { settleHumanWait(id: string, how: string): Promise<{ ok: boolean }> }).settleHumanWait(wordsOf(ws)!.id, 'dismissed');
     assert.equal(dismissed.ok, true);
     assert.equal(wordsOf(ws), undefined);
+  });
+
+  test('4c. a built-in command typed in the composer answers nothing: the row stays and its turn reaches no model', async () => {
+    const ws = await workspace('Inventaire');
+    await humanTurn(ws, 'Which shelf? [[ATTEND:Choisir le rayon]]');
+    await until(() => !!wordsOf(ws), 'the wait');
+    const opened = wordsOf(ws)!;
+    const before = calls().length;
+    for (const command of ['/context', '/compact keep the plan', '/usage']) await human(ws, command);
+    await until(() => turns.filter((t) => t.ws === ws).length === 4, 'the three built-in turns');
+    await sleep(700);
+    assert.deepEqual(wordsOf(ws), opened);
+    assert.equal(calls().length, before, 'nothing judged');
+    await answerEnds(ws, () => human(ws, '/review the second shelf')); // a skill's command is something the human asked of the agent
+  });
+
+  test('4d. a prompt the human parks for a usage limit is already their answer: the row goes', async () => {
+    const ws = await workspace('Traduction');
+    await humanTurn(ws, 'Which language? [[ATTEND:Choisir la langue]]');
+    await until(() => !!wordsOf(ws), 'the wait');
+    await (apiHandlers as never as { queuePrompt(id: string, text: string): Promise<unknown> }).queuePrompt(ws, 'German');
+    assert.equal(wordsOf(ws), undefined);
+  });
+
+  test('4e. the human’s Slack reply ends the wait, also when an agent’s call is what started the Slack process', async () => {
+    const { startFakeSlack } = await import('../slack-bot/fake-slack.ts');
+    const tokens = { bot: 'xoxb-1111-fake-bot-token-AAAA', app: 'xapp-1-fake-app-token-BBBB' };
+    const fake = await startFakeSlack(tokens);
+    process.env.ORCHESTRA_SLACK_API_BASE = fake.apiBase;
+    const slack = await import('./slack-host.ts');
+    const { setSlackToken } = await import('./secrets.ts');
+    const { recordFilLie, filLieKey } = await import('./slack-fil-lie.ts');
+    const OWNER = 'U0OWNER01';
+    const DM = 'D0OWNER01';
+    try {
+      await store.setSlackBotSettings({ enabled: false, slackUserId: OWNER, defaultRepo: '' });
+      await setSlackToken('bot', tokens.bot);
+      await setSlackToken('app', tokens.app);
+      fake.setUsers([{ id: OWNER, name: 'olive' }]);
+      fake.setIms([{ id: DM, user: OWNER }]);
+      slack.setSlackBotScriptForTest(path.join(ROOT, 'src/slack-bot/index.ts'), ['--experimental-strip-types', '--disable-warning=ExperimentalWarning']);
+      const peer = await workspace('Réglages', { judgingExcluded: true });
+      registerSessionKey(peer, 'slack-peer-key');
+      const on = await cli(['settings', 'set', 'slack.enabled', 'true'], { ORCHESTRA_WS_ID: peer, ORCHESTRA_SESSION_KEY: 'slack-peer-key' });
+      assert.equal(on.code, 0, on.err || on.out);
+      await until(() => fake.connections() === 1 && slack.slackBotView().health.state === 'connected', 'the Slack process to connect', 25_000);
+      const ws = await workspace('Plafond');
+      await humanTurn(ws, 'Which ceiling? [[ATTEND:Fixer le montant]]');
+      await until(() => !!wordsOf(ws), 'the wait');
+      const root0 = '1700000000.000100';
+      await recordFilLie(filLieKey({ team: 'T0TEAM', channel: DM, threadTs: root0 }), ws);
+      await answerEnds(ws, async () => {
+        await fake.deliver(fake.dm({ user: OWNER, channel: DM, text: 'five hundred', ts: '1700000001.000100', threadTs: root0 }));
+        await until(() => turns.some((t) => t.ws === ws && t.text.includes('five hundred')), 'the reply to reach the agent');
+      });
+    } finally {
+      slack.stopSlackBotHost();
+      await fake.close().catch(() => {});
+    }
+  });
+
+  test('6b. a question whose turn ends with a machine turn already queued is not lost: the next judgement reads it', async () => {
+    const ws = await workspace('Archivage');
+    holding.add(ws);
+    agentSays(ws, 'Which year? [[ATTEND:Choisir l’année]]', 'The mail is noted.');
+    await human(ws, 'sort the files');
+    await until(() => running.has(ws), 'the turn running');
+    await machine(ws, 'new mail'); // queued behind the running turn
+    const first = running.get(ws)!;
+    running.delete(ws);
+    holding.delete(ws);
+    first();
+    await until(() => wordsOf(ws)?.line === 'Choisir l’année', 'the wait');
+    assert.match(callsAbout('The mail is noted').at(-1)!.input, /<earlier_agent_message>\nWhich year\?/);
   });
 
   test('6. a turn the human did not start is judged with the open line: « attend » keeps the age, « terminé » closes it', async () => {
@@ -322,6 +409,14 @@ if (PHASE === 'restart') {
     release('dismissed');
     await sleep(800);
     assert.equal(wordsOf(ws), undefined);
+    // what was dismissed is not handed to the next judgement either
+    const judged = calls().length;
+    agentSays(ws, 'The mail is noted.');
+    await machine(ws, 'new mail');
+    await until(() => calls().length > judged, 'the next judgement');
+    await sleep(400);
+    assert.ok(!calls().at(-1)!.input.includes('<earlier_agent_message>'), calls().at(-1)!.input);
+    assert.equal(wordsOf(ws), undefined, 'the dismissed row does not come back');
   });
 
   test('7d. a background sub-agent still talking after the turn does not drop its verdict', async () => {
@@ -353,9 +448,7 @@ if (PHASE === 'restart') {
     assert.equal(wordsOf(ws)?.openedAt, opened.openedAt, 'still open, same age');
     assert.ok(!calls().at(-1)!.input.includes('marker-peer-words'));
     // the human's own shell (no identity) is the human
-    agentSays(ws, '[[DONE]]');
-    assert.equal((await cli(['agent', 'send', ws, 'ten thousand'])).code, 0);
-    await until(() => !wordsOf(ws), 'answered');
+    await answerEnds(ws, async () => assert.equal((await cli(['agent', 'send', ws, 'ten thousand'])).code, 0));
   });
 
   test('7b. a verdict that arrives after a newer turn began is dropped', async () => {
@@ -452,6 +545,23 @@ if (PHASE === 'restart') {
     assert.equal(wordsOf(gone), undefined);
     assert.deepEqual(told, ['archived', 'deleted']);
     off();
+  });
+
+  test('6c. a queued machine turn that does not begin (as one a fleet Pause holds) does not keep the question off the list', async () => {
+    const ws = await workspace('Chantier');
+    holding.add(ws);
+    stalled.add(ws);
+    agentSays(ws, 'Which floor? [[ATTEND:Choisir l’étage]]', '[[DONE]]');
+    await human(ws, 'plan the works');
+    await until(() => running.has(ws), 'the turn running');
+    await machine(ws, 'new mail'); // queued behind the running turn, and it stays there
+    const first = running.get(ws)!;
+    running.delete(ws);
+    holding.delete(ws);
+    first();
+    await until(() => wordsOf(ws)?.line === 'Choisir l’étage', 'the wait', 5000);
+    assert.equal(turns.filter((t) => t.ws === ws).length, 1, 'the queued turn has not begun');
+    stalled.delete(ws);
   });
 
   test('5. the waits survive a host restart, and a workspace in wait can still hibernate', async () => {

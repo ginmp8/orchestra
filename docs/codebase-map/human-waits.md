@@ -5,16 +5,18 @@ boot, cleared by reading, acted on by the Veille / Congé / liveness): the Veill
 
 ## Flow
 
-1. **The session tells its turns** — `setTurnWatcher` (`src/main/agent-sdk.ts:692`): `humanWrote` (any `origin === 'human'` send: composer,
-   phone, Slack, a person's CLI `agent send` — an agent's is not: `call-author.ts`), `turnStarted` (a queued turn or a CLI-started one, main
-   thread only), `turnEnded` (a clean, non-empty `result` only; an interrupted or errored turn is not judged). A turn end with another turn
-   already queued is not judged either.
-2. **The judge host** (`src/main/wait-judge-host.ts:32` `startWaitJudgeHost`, started by `startHostServices`): a human message drops pending
-   verdicts, ends the wait in words (`answered`) and is remembered **in memory only** for the next judgement; a turn end is judged;
-   « rien à faire » drops a verdict still being computed.
+1. **The session tells its turns** — `setTurnWatcher` (`src/main/agent-sdk.ts`): `humanWrote` comes from `noteHumanAnswer` (any
+   `origin === 'human'` send: composer, phone, Slack, a person's CLI `agent send`; and a prompt parked for a usage limit, `queuePrompt`).
+   Not an answer: what an agent's call sends (`call-author.ts` — the mark holds only while the call runs, so a sidecar started by an agent
+   does not inherit it) and a built-in command (`isLocalCommand`: `/compact`, `/context`, `/usage`…, whose turn is neither announced nor
+   judged). `turnStarted` = a queued turn or a CLI-started one, main thread only; `turnEnded` = a clean, non-empty `result` only.
+2. **The judge host** (`src/main/wait-judge-host.ts` `startWaitJudgeHost`, started by `startHostServices`): a human message drops pending
+   verdicts, ends the wait in words (`answered`) and is remembered **in memory only** for the next judgement; « rien à faire » drops a
+   verdict still being computed, and what was not yet judged. A turn end is judged unless the human's answer is already queued behind it. A message no verdict was
+   applied to (a queued machine turn began first) is kept in memory and read by the next judgement (`<earlier_agent_message>`).
    « attend » opens or keeps the `words` wait, « terminé » ends it (`termine`).
-3. **The one call** — `judgeTurnEnd` (`src/main/wait-judge.ts:112`): eligibility `judgeable` (`:31` — switch on, live local agent, no live
-   parent, not excluded), 3 calls at a time, `claude -p` on the workspace's account (`applyAccountEnv`, `agent-sdk.ts:896`), no tools, no
+3. **The one call** — `judgeTurnEnd` (`src/main/wait-judge.ts`): eligibility `judgeable` (switch on, live local agent, no live
+   parent, not excluded), 3 calls at a time, `claude -p` on the workspace's account (`applyAccountEnv`), no tools, no
    settings, no session, cwd `<home>/wait-judge`, 60 s. A verdict asked before the human wrote or a newer turn began is dropped. A failure
    is one log line.
 4. **The store** — `src/main/human-waits.ts`: `openHumanWait` (one per workspace and kind, the age is kept), `settleHumanWait(id, how)`,
@@ -47,7 +49,7 @@ and the judge's `claude` are fake). `pnpm run test:human-waits` — the built ap
 | The figures (judged, opened, unsure, missed, « rien à faire », failed; per day and model) | `src/shared/wait-figures.ts`; `recordWaitFigure` (`src/main/feature-store.ts`, table `judge_figures`); printed under « T'attend » by `orchestra feature report` |
 | Where each is counted | judged / unsure / failed: `recordJudgeCall` in `judgeTurnEnd`; opened / « rien à faire »: `onHumanWaitsChange` (`src/main/wait-figures.ts`) |
 
-- A miss is counted only for a turn the judge read and called finished (`missableTurn`), once per turn (`lastTurnEndAt`, stamped on every `result`; `missCountedTurn`). Judging off, excluded, live parent, a stopped turn or a failed call: the wait opens, nothing is counted.
+- A miss is counted only for a turn the judge read and called finished (`missableTurn`), once per turn (`lastTurnEndAt`, stamped by `stampTurnEnd` on every `result` but a built-in command’s; `missCountedTurn`). Judging off, excluded, live parent, a stopped turn or a failed call: the wait opens, nothing is counted.
 - `markMissedWait` waits for a judgement under way (`judgementOf`, `wait-judge-host.ts`): it has missed nothing yet and would close the wait.
 - Waits and misses are counted under the model that judged them (`judgedModel`).
 - `opened` and `nothing-to-do` count only waits in words the JUDGE opened: one opened by « il m'attendait » (`missedWaitId`) is neither, until the judge itself says « attend » about it.

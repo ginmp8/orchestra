@@ -800,8 +800,8 @@ export async function archiveWorkspace(id: string, opts: { byConge?: { busSeq: (
       ...congeAtArchive(fresh ?? ws, given, opts.byConge?.busSeq ?? (() => 0)),
     };
     await store.upsertWorkspace(updated);
-    await settleWorkspaceWaits(ws.id, 'archived'); // #1135
     closeRunsOf([ws.id]); // #437: the run this agent coordinates closes with it (every archived descendant's too — the loop covers the subtree)
+    await settleWorkspaceWaits(ws.id, 'archived'); // #1135
     platform.broadcast('workspace:update', updated);
   }
 }

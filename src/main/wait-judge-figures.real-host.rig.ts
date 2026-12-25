@@ -320,4 +320,13 @@ test('6. a miss is the judge’s only: no count for a turn no model read, and a 
   assert.equal(r.ok, false, 'the judge listed it: nothing to add');
   assert.equal(waits.wordsWaitOf(slow)!.line, 'Valider l’envoi');
   assert.equal((await report())['7'].missed, before.missed);
+
+  // a built-in command is no turn: the judged turn before it can still be missed
+  const cmd = await workspace('Suivi chantier');
+  await humanTurn(cmd, 'Shall we? [[DONE]]');
+  says.set(cmd, ['compacted']);
+  await app.agentSdkSend(cmd, '/compact');
+  await until(() => says.get(cmd)!.length === 0, 'the command’s result');
+  await sleep(300);
+  assert.equal((await app.markMissedWait(cmd)).counted, true, 'still the judged turn');
 });

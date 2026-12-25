@@ -6,7 +6,7 @@ import { store } from './store';
 import { setTurnWatcher } from './agent-sdk';
 import { judgeTurnEnd, judgeable, supersedeJudgements } from './wait-judge';
 import { onHumanWaitsChange, openHumanWait, reconcileHumanWaits, settleWorkspaceWaits, wordsWaitOf } from './human-waits';
-import { HUMAN_TAIL } from '../shared/wait-judge.ts';
+import { AGENT_TAIL, HUMAN_TAIL } from '../shared/wait-judge.ts';
 
 /** The human's last message per workspace — memory only; after a restart a turn is judged without it. */
 const lastHuman = new Map<string, string>();
@@ -15,16 +15,25 @@ function failed(what: string): (e: unknown) => void {
   return (e) => log.warn(`wait-judge: ${what} failed`, e);
 }
 
+/** The agent's messages no verdict was applied to yet (a newer machine turn overtook them): read with the next one. Memory only. */
+const unread = new Map<string, string>();
+
 /** A successful turn end: ask the judge, then open, keep or close the wait in words. Never awaited by the session. */
-export async function onTurnEnded(workspaceId: string, turn: { agentMessage: string; superseded: boolean }): Promise<void> {
-  if (turn.superseded || !judgeable(workspaceId)) return;
+export async function onTurnEnded(workspaceId: string, turn: { agentMessage: string; superseded: boolean; answerQueued: boolean }): Promise<void> {
+  if (turn.answerQueued || !judgeable(workspaceId)) return; // the human's own message is already queued behind this turn
+  const earlier = unread.get(workspaceId);
+  const pending = [earlier, turn.agentMessage].filter(Boolean).join('\n\n').slice(-AGENT_TAIL);
+  unread.set(workspaceId, pending);
+  if (turn.superseded) return;
   const verdict = await judgeTurnEnd({
     workspaceId,
     humanMessage: lastHuman.get(workspaceId) ?? '',
     agentMessage: turn.agentMessage,
+    earlierMessage: earlier,
     openLine: wordsWaitOf(workspaceId)?.line,
   });
   if (!verdict || 'failure' in verdict) return;
+  unread.delete(workspaceId);
   if (verdict.verdict === 'attend') await openHumanWait({ workspaceId, kind: 'words', line: verdict.line, sure: verdict.sure });
   else await settleWorkspaceWaits(workspaceId, 'termine', 'words');
 }
@@ -36,13 +45,16 @@ const judging = new Map<string, Promise<void>>();
 export const judgementOf = (workspaceId: string): Promise<void> | undefined => judging.get(workspaceId);
 
 export function startWaitJudgeHost(): void {
-  // « rien à faire » also drops a verdict still being computed: it must not reopen the row.
+  // « rien à faire » also drops a verdict still being computed, and what was dismissed is never judged again: neither may reopen the row.
   unsubscribe = onHumanWaitsChange((c) => {
-    if (c.type === 'settled' && c.how === 'dismissed') supersedeJudgements(c.wait.workspaceId);
+    if (c.type !== 'settled' || c.how !== 'dismissed') return;
+    supersedeJudgements(c.wait.workspaceId);
+    unread.delete(c.wait.workspaceId);
   });
   setTurnWatcher({
     humanWrote(workspaceId, text) {
       supersedeJudgements(workspaceId);
+      unread.delete(workspaceId);
       if (!store.getWorkspace(workspaceId)?.judgingExcluded) lastHuman.set(workspaceId, text.slice(-HUMAN_TAIL));
       void settleWorkspaceWaits(workspaceId, 'answered', 'words').catch(failed('settling an answered wait'));
     },
@@ -74,6 +86,7 @@ export async function setJudgingExcluded(workspaceId: string, excluded: boolean)
   if (next.judgingExcluded) {
     supersedeJudgements(workspaceId);
     lastHuman.delete(workspaceId);
+    unread.delete(workspaceId);
   }
   platform.broadcast('workspace:update', next);
 }

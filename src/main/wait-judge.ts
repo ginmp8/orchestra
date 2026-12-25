@@ -20,6 +20,8 @@ export interface TurnToJudge {
   workspaceId: string;
   humanMessage: string;
   agentMessage: string;
+  /** What the agent wrote before and no verdict was applied to (a newer turn the human did not start overtook it). */
+  earlierMessage?: string;
   /** The line of the wait already open (a turn the human did not start). */
   openLine?: string;
 }

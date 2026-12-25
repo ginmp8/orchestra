@@ -18,6 +18,8 @@ A request for a go-ahead on the very work the human asked for is "attend". An of
 
 An <open_wait> text, when present, is what the human was asked before this turn, which the human did not start. Answer "termine" if that request no longer stands (done, cancelled, or no longer needed), "attend" if it does.
 
+An <earlier_agent_message>, when present, is what the agent wrote before a turn the human did not start: the human has not answered it. Answer "attend" if what it asked of the human still stands, unless the final message shows it no longer does.
+
 sure: false when a careful reader could decide either way.
 line: for "attend", what the human must do, in French, at most 12 words, starting with a verb and naming the thing concerned. For "termine", an empty string.
 
@@ -30,19 +32,27 @@ export const JUDGE_SCHEMA = {
   properties: { verdict: { type: 'string', enum: ['attend', 'termine'] }, sure: { type: 'boolean' }, line: { type: 'string' } },
 } as const;
 
+/** Built-ins the CLI runs itself: typing one answers nothing, and its output is not the agent's message. */
+const LOCAL_COMMANDS = new Set(['add-dir', 'agents', 'bashes', 'compact', 'config', 'context', 'cost', 'doctor', 'effort', 'export', 'help', 'hooks', 'ide', 'mcp', 'memory', 'model', 'output-style', 'permissions', 'plugin', 'privacy-settings', 'recap', 'release-notes', 'resume', 'skills', 'status', 'statusline', 'tasks', 'todos', 'usage']);
+export function isLocalCommand(text: string): boolean {
+  const name = /^\/([a-z-]+)(?=\s|$)/.exec(text.trim())?.[1];
+  return !!name && LOCAL_COMMANDS.has(name);
+}
+
 export interface JudgeVerdict {
   verdict: 'attend' | 'termine';
   sure: boolean;
   line: string;
 }
 
-const TAGS = /<(\/?)(human_message|agent_final_message|open_wait)\b/gi;
+const TAGS = /<(\/?)(human_message|agent_final_message|earlier_agent_message|open_wait)\b/gi;
 /** A message cannot close its own tag and write outside the data. */
 const asData = (text: string, max: number): string => text.slice(-max).replace(TAGS, '<\\$1$2');
 
-export function buildJudgeInput(turn: { humanMessage: string; agentMessage: string; openLine?: string }): string {
+export function buildJudgeInput(turn: { humanMessage: string; agentMessage: string; earlierMessage?: string; openLine?: string }): string {
   return [
     `<human_message>\n${asData(turn.humanMessage, HUMAN_TAIL)}\n</human_message>`,
+    ...(turn.earlierMessage ? [`<earlier_agent_message>\n${asData(turn.earlierMessage, AGENT_TAIL)}\n</earlier_agent_message>`] : []),
     `<agent_final_message>\n${asData(turn.agentMessage, AGENT_TAIL)}\n</agent_final_message>`,
     ...(turn.openLine ? [`<open_wait>\n${asData(turn.openLine, 400)}\n</open_wait>`] : []),
   ].join('\n');

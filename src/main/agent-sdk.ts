@@ -28,7 +28,8 @@ import { platform } from './platform';
 import { openOnClient, noteParked, noteSettled } from './host-clients';
 import { isPackaged } from './native-pin.ts';
 import { store } from './store';
-import { callingAgent } from './call-author.ts';
+import { agentIsCalling } from './call-author.ts';
+import { isLocalCommand } from '../shared/wait-judge.ts';
 import { getAccountApiCredentials } from './secrets';
 import { log, scoped } from './logger';
 import { decideGateRelease, isProofOfLifeMessage, namedTurnUuids, resultEndsAnotherTurn, shouldRedriveInbox } from '../shared/session-wedge.ts';
@@ -325,6 +326,9 @@ interface Session {
    *  session's run is paused {@link promptStream} drains only these; AUTO turns wait for the lift.
    *  Pruned with `coalesce` in emitQueueUpdate. */
   humanTurns: Set<string>;
+  /** #1135: queued prompts that answer the agent (a person's); and whether the running turn is a built-in command's. */
+  answerTurns: Set<string>;
+  localTurn: boolean;
   /** Resolver for the generator's current await — called to hand it the next
    *  queued message (or signal shutdown). */
   pump: (() => void) | null;
@@ -687,11 +691,22 @@ function emit(wsId: string, event: AgentEvent): void {
 export interface TurnWatcher {
   humanWrote(wsId: string, text: string): void;
   turnStarted(wsId: string): void;
-  turnEnded(wsId: string, turn: { agentMessage: string; superseded: boolean }): void;
+  turnEnded(wsId: string, turn: { agentMessage: string; superseded: boolean; answerQueued: boolean }): void;
 }
 let turnWatcher: TurnWatcher | null = null;
 export function setTurnWatcher(watcher: TurnWatcher | null): void {
   turnWatcher = watcher;
+}
+/** A person answered `wsId` (composer, phone, Slack, the usage-limit queue): not an agent's `agent send`, not a built-in command. */
+export function noteHumanAnswer(wsId: string, text: string): boolean {
+  if (agentIsCalling() || isLocalCommand(text)) return false;
+  turnWatcher?.humanWrote(wsId, text);
+  return true;
+}
+
+function stampTurnEnd(wsId: string): void {
+  const ws = store.getWorkspace(wsId);
+  if (ws) void store.upsertWorkspace({ ...ws, lastTurnEndAt: Date.now() });
 }
 
 /** Normalize an SDK message and broadcast every event it produces. The sidebar status dot is driven by
@@ -1307,8 +1322,9 @@ async function* promptStream(session: Session): AsyncGenerator<SDKUserMessage> {
     settleDelivery(msg.uuid, true);
     if (humanTurn) markPauseHumanTurn(session.wsId); // the pause trap's turn-start observer lets exactly this start through
     session.lastTurnInput = queueEntryText(msg); // #789
+    session.localTurn = isLocalCommand(session.lastTurnInput); // #1135: a built-in's turn is neither a newer turn nor a message to judge
+    if (!session.localTurn) turnWatcher?.turnStarted(session.wsId);
     session.turnStartedAt = Date.now(); // #747: the turn really starts here — read by the Boucle's turn reading (`sdkTurnClock`), whatever the spool says
-    turnWatcher?.turnStarted(session.wsId); // #1135
     yield msg;
   }
 }
@@ -1378,7 +1394,10 @@ async function consume(session: Session): Promise<void> {
         notifyTurnStart(session.wsId);
       }
       // #1135: main-thread output with no turn of ours in flight = a newer turn (a background sub-agent's messages are not one).
-      if (session.turnGate === null && !session.stopping && (msg.type === 'assistant' || msg.type === 'stream_event') && !msg.parent_tool_use_id) turnWatcher?.turnStarted(session.wsId);
+      if (session.turnGate === null && !session.stopping && (msg.type === 'assistant' || msg.type === 'stream_event') && !msg.parent_tool_use_id) {
+        session.localTurn = false;
+        turnWatcher?.turnStarted(session.wsId);
+      }
       // #1078: read BEFORE emitting — the turn-end's subscribers ask `sdkCliTurn` synchronously.
       const named = namedTurnUuids(msg as Parameters<typeof namedTurnUuids>[0]);
       if (named.length) session.cliNamesTurns = true;
@@ -1410,14 +1429,14 @@ async function consume(session: Session): Promise<void> {
         session.persistedSessionId = sid;
         void persistSessionId(session.wsId, sid);
       }
+      // #1137: every turn end, errored or interrupted included (one miss per turn); a built-in command is no turn.
+      if (msg.type === 'result' && !session.localTurn) stampTurnEnd(session.wsId);
       if (msg.type === 'result') {
-        // #1137: every turn end, errored or interrupted included: « il m'attendait » counts one miss per turn.
-        const turned = store.getWorkspace(session.wsId);
-        if (turned) void store.upsertWorkspace({ ...turned, lastTurnEndAt: Date.now() });
         // #1135: a turn that ended on its own (no error, no turn limit, no Stop) — read BEFORE the gate opens for the next one.
         const end = msg as { subtype?: string; is_error?: boolean; result?: unknown };
-        if (end.subtype === 'success' && end.is_error !== true && !session.interruptRequested && typeof end.result === 'string' && end.result.trim()) {
-          turnWatcher?.turnEnded(session.wsId, { agentMessage: end.result, superseded: session.resultOfAnotherTurn === true || session.queue.length > 0 });
+        if (end.subtype === 'success' && end.is_error !== true && !session.interruptRequested && !session.localTurn && typeof end.result === 'string' && end.result.trim()) {
+          const answerQueued = session.queue.some((m) => !!m.uuid && session.answerTurns.has(m.uuid));
+          turnWatcher?.turnEnded(session.wsId, { agentMessage: end.result, superseded: session.resultOfAnotherTurn === true, answerQueued });
         }
         // D3: a `result` means the CLI has finished its first turn, so a
         // graceful stop can now reach the keeper through the SDK's stdin-end.
@@ -1873,6 +1892,8 @@ async function ensureSessionInner(wsId: string): Promise<Session> {
     queue: [],
     coalesce: new Set(),
     humanTurns: new Set(),
+    answerTurns: new Set(),
+    localTurn: false,
     pump: null,
     turnGate: null,
     lastStreamAt: Date.now(),
@@ -3104,7 +3125,7 @@ export async function sdkSend(
   if (origin === 'human') {
     session.humanTurns.add(rewindId);
     notePauseHumanTurn(wsId); // D1b: the trap's turn-start observer lets a turn with a fresh HUMAN mark through
-    if (!callingAgent.getStore()) turnWatcher?.humanWrote(wsId, text); // #1135: the human answered (an agent's `agent send` is not the human)
+    if (noteHumanAnswer(wsId, text)) session.answerTurns.add(rewindId); // #1135
   }
   // A turn already in flight means this prompt is PARKED, not started —
   // `turnGate` is non-null exactly while a turn runs (same idiom as consume()'s
