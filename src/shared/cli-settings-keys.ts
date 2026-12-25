@@ -68,6 +68,7 @@ export const SETTINGS_KEYS: readonly SettingsKey[] = [
   slack('enabled', 'enabled', 'bool', 'run the Slack bot'),
   slack('user-id', 'slackUserId', 'string', 'the owner\'s Slack user id (U…)'),
   slack('default-repo', 'defaultRepo', 'string', 'path of the repo a fresh demande starts in'),
+  slack('wait-messages', 'waitMessages', 'bool', 'post a wait of « T\'attend » in your direct messages (per repo: `repo slack-wait-messages`)'),
   slack('wait-delay-min', 'waitDelayMin', 'int', 'minutes before a wait is sent to you in Slack (0 = at once)', { min: 0, max: WAIT_DELAY_MAX_MIN }),
   slack('quiet-start', 'quietStart', 'string', 'HH:MM from which no wait is sent (same as quiet-end = no quiet hours)'),
   slack('quiet-end', 'quietEnd', 'string', 'HH:MM at which the waits still open are sent'),

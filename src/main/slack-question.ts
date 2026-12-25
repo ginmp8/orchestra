@@ -100,7 +100,7 @@ interface SettledQuestion {
 }
 
 /** A failed owner-thread post is tried again, on the outbox reply's backoff (bot.ts `onReply`). */
-const OWNER_POST_RETRY_MS = [2_000, 4_000, 8_000, 16_000, 32_000];
+export const OWNER_POST_RETRY_MS = [2_000, 4_000, 8_000, 16_000, 32_000];
 
 export function createSlackQuestionBridge(ports: SlackQuestionPorts) {
   /** Posted, unsettled questions per fil lié key, oldest first. */

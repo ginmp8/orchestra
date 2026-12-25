@@ -10,9 +10,11 @@ export interface SlackBotSettings extends WaitSendSettings {
   slackUserId: string;
   /** Path of the registered repo a fresh demande starts in. */
   defaultRepo: string;
+  /** #1138: post what waits for the owner in his direct messages. On by default (#1139); a repo can be switched off (`RepoEntry.slackWaitMessages`). */
+  waitMessages?: boolean;
 }
 
-export const DEFAULT_SLACK_BOT_SETTINGS: SlackBotSettings = { enabled: false, slackUserId: '', defaultRepo: '', ...DEFAULT_WAIT_SEND };
+export const DEFAULT_SLACK_BOT_SETTINGS: SlackBotSettings = { enabled: false, slackUserId: '', defaultRepo: '', waitMessages: true, ...DEFAULT_WAIT_SEND };
 
 export type SlackBotHealth = { state: 'off' } | { state: 'connected' } | { state: 'disconnected'; reason?: string };
 
@@ -31,6 +33,7 @@ export function normalizeSlackBotSettings(raw: Partial<SlackBotSettings> | undef
     enabled: r.enabled === true && SLACK_USER_ID_RE.test(slackUserId),
     slackUserId,
     defaultRepo: typeof r.defaultRepo === 'string' ? r.defaultRepo.trim() : '',
+    waitMessages: r.waitMessages !== false,
     waitDelayMin: isWaitDelay(r.waitDelayMin) ? r.waitDelayMin : DEFAULT_WAIT_SEND.waitDelayMin,
     quietStart: clockOr(r.quietStart, DEFAULT_WAIT_SEND.quietStart),
     quietEnd: clockOr(r.quietEnd, DEFAULT_WAIT_SEND.quietEnd),
