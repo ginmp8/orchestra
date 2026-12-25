@@ -3,8 +3,9 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { assertRunId } from '../shared/fanout-state.ts';
-import { LOG_TAIL_BYTES, boardView, bouclePhase, emptyBoard, filterLog, foldJournal, parsePlanTitles, type Board, type LogView, type NoAgentPaneData } from '../shared/noagent-pane.ts';
+import { LOG_TAIL_BYTES, boardView, bouclePhase, emptyBoard, filterLog, foldJournal, parsePlanNames, parsePlanTitles, type Board, type LogView, type NoAgentPaneData } from '../shared/noagent-pane.ts';
 import { between, type PastBoucle } from '../shared/boucle-timing.ts';
+import { followUpNames } from '../shared/space-name.ts';
 import type { NoAgentRecord } from '../shared/noagent.ts';
 
 /** A journal bigger than this is folded from its last JOURNAL_MAX bytes (a 3k-line run is ~0.6 MB; this is a runaway guard, not a window the pane expects to hit). */
@@ -14,7 +15,7 @@ export const JOURNAL_MAX = 16 * 1024 * 1024;
 export const PAST_MAX = 14;
 export const PAST_TTL_MS = 60_000;
 
-interface JournalCache { file: string; offset: number; board: Board; titlesMtime: number; titles: Record<string, string> }
+interface JournalCache { file: string; offset: number; board: Board; titlesMtime: number; titles: Record<string, string>; names: Record<string, string> }
 
 const statOrNull = (f: string) => fs.stat(f).catch(() => null);
 
@@ -77,7 +78,7 @@ export function createNoAgentPaneReader(home: string, now: () => Date = () => ne
     const st = await statOrNull(file);
     if (!st || st.size === 0) { journals.delete(id); return { board: null, phase: null }; }
     let c = journals.get(id);
-    if (!c || c.file !== file || st.size < c.offset) { c = { file, offset: 0, board: emptyBoard(), titlesMtime: -1, titles: {} }; journals.set(id, c); }
+    if (!c || c.file !== file || st.size < c.offset) { c = { file, offset: 0, board: emptyBoard(), titlesMtime: -1, titles: {}, names: {} }; journals.set(id, c); }
     if (st.size > c.offset) {
       const fh = await fs.open(file, 'r');
       try {
@@ -99,7 +100,9 @@ export function createNoAgentPaneReader(home: string, now: () => Date = () => ne
     const plan = await statOrNull(path.join(dir, 'plan-accepted.json'));
     if (plan && plan.mtimeMs !== c.titlesMtime) {
       c.titlesMtime = plan.mtimeMs;
-      c.titles = parsePlanTitles(await fs.readFile(path.join(dir, 'plan-accepted.json'), 'utf8').catch(() => ''));
+      const text = await fs.readFile(path.join(dir, 'plan-accepted.json'), 'utf8').catch(() => '');
+      c.titles = parsePlanTitles(text);
+      c.names = parsePlanNames(text);
     }
     return { board: boardView(c.board, c.titles), phase: bouclePhase(c.board, running) }; // #977: the phase is the JOURNAL's + the process's, nothing else
   }
@@ -111,6 +114,8 @@ export function createNoAgentPaneReader(home: string, now: () => Date = () => ne
       let b: Pick<NoAgentPaneData, 'board' | 'phase'> = { board: null, phase: null };
       try {
         b = await board(id, running);
+        const c = journals.get(id);
+        if (b.board && c && !opts?.phaseOnly) { b.board.story = c.board.story.items; b.board.names = { ...followUpNames(c.board.order, c.names), ...c.names }; }
         const start = b.board?.timing?.start;
         if (b.board && start && !opts?.phaseOnly) b.board.past = (await allPast()).filter((r) => r.id !== id && Date.parse(r.start) < Date.parse(start)).slice(-PAST_MAX);
       } catch { /* an unreadable journal leaves the plain-script view */ }

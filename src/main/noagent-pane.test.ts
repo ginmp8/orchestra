@@ -147,3 +147,15 @@ test('the time of the Boucle: phases folded with the board, and the finished Bou
   clock += PAST_TTL_MS;
   assert.deepEqual((await r.read(ID, rec, true)).board?.past?.map((p) => p.id), ['first', 'second', 'third']);
 });
+
+test('the story and the short names come with the open pane, never with the sidebar\'s poll', async () => {
+  const f = mk();
+  fs.writeFileSync(f.plan, JSON.stringify({ version: 1, tickets: [{ id: '7', title: 'a long title', name: 'Court' }] }));
+  fs.writeFileSync(f.ev, line({ kind: 'start', ticket: '7', reason: 'first-start', ts: '2026-12-15T10:01:00.000Z' }) + line({ kind: 'start', ticket: '7-op1', reason: 'first-start', ts: '2026-12-15T10:05:00.000Z' }));
+  const r = createNoAgentPaneReader(f.home);
+  const d = await r.read(ID, rec, true);
+  assert.deepEqual(d.board?.story?.map((x) => [x.tickets, x.text]), [[['7'], 'work started'], [['7-op1'], 'work started']]);
+  assert.deepEqual(d.board?.names, { 7: 'Court', '7-op1': 'Correction 1 : Court' });
+  const p = await r.read(ID, rec, true, { phaseOnly: true });
+  assert.deepEqual([p.board?.story, p.board?.names], [undefined, undefined]);
+});
