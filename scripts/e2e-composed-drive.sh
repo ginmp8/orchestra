@@ -19,8 +19,8 @@ if [[ "${1:-}" == "--build" ]]; then
   git -C "${REPO}" worktree add -q --detach "${TREE}" HEAD
   ln -s "${REPO}/node_modules" "${TREE}/node_modules"
   mkdir -p "${TREE}/build" && ln -s "${REPO}/build/bus-abi" "${TREE}/build/bus-abi"
-  LIVE="${REPO}/node_modules/.pnpm/better-sqlite3@11.10.0/node_modules/better-sqlite3/build/Release/better_sqlite3.node"
-  EL="$(ls "${REPO}"/build/bus-abi/*abi130.node | head -1)"
+  LIVE="${REPO}/node_modules/better-sqlite3/build/Release/better_sqlite3.node"
+  EL="$(ls "${REPO}"/build/bus-abi/*abi150.node | head -1)"
   cmp -s "${LIVE}" "${EL}" || { echo "app: node_modules does not hold the Electron-ABI better-sqlite3 — building it (build:bus-abi)"; (cd "${REPO}" && pnpm run build:bus-abi); }
   (cd "${TREE}" && pnpm run build:bundles && npx electron-builder --dir)
   UNP="$(ls -d "${TREE}"/release/*-unpacked | head -1)"

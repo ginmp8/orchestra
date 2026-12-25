@@ -1,4 +1,4 @@
-// Minimal ambient types for better-sqlite3 11.10.0, which ships no .d.ts and
+// Minimal ambient types for better-sqlite3 12, which ships no .d.ts and
 // whose DefinitelyTyped package would be a second source of truth to keep in
 // sync. Only the surface src/main/bus.ts actually uses is declared — anything
 // this file omits is a compile error at the call site rather than an `any`,

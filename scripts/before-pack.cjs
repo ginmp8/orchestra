@@ -1,7 +1,7 @@
 // electron-builder beforePack hook: the pinned Node (#390, scripts/pinned-node/before-pack.cjs) and the pinned agent-browser (#395,
 // scripts/agent-browser-fetch.cjs → build/agent-browser/agent-browser, shipped by build.extraResources). One hook runs on EVERY packaging
 // path (pnpm run build, release CI, composed drives, canaries), so none of them needs its own fetch step; afterPack re-verifies both.
-// Everything here is plain CommonJS run IN-PROCESS: release.yml packs under Node 20, which has no --experimental-strip-types.
+// Everything here is plain CommonJS run IN-PROCESS: it must not depend on the packaging Node stripping TypeScript (release.yml packed on Node 20 before #1159).
 
 'use strict';
 

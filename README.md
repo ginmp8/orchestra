@@ -10,7 +10,7 @@ If you've seen [Conductor](https://conductor.build) on macOS, Orchestra is that 
 
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache_2.0-blue.svg)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-linux%20%7C%20macOS%20%7C%20windows-lightgrey)
-![Electron](https://img.shields.io/badge/electron-33-47848F?logo=electron&logoColor=white)
+![Electron](https://img.shields.io/badge/electron-45-47848F?logo=electron&logoColor=white)
 
 ![Orchestra dashboard with three parallel workspaces in the sidebar and a live agent](docs/screenshot.png)
 
@@ -86,7 +86,7 @@ No pre-built binaries yet — [build from source](#build-from-source). Contribut
 
 ## Build from source
 
-Requires Node 20+ and [pnpm](https://pnpm.io/), plus the [`claude`](https://docs.anthropic.com/claude-code) CLI and [`gh`](https://cli.github.com/) on `PATH`. On Linux you'll also need build tools for the `node-pty` native module (`build-essential` on Debian/Ubuntu, `gcc-c++ make` on Fedora).
+Requires Node 22.12+ and [pnpm](https://pnpm.io/), plus the [`claude`](https://docs.anthropic.com/claude-code) CLI and [`gh`](https://cli.github.com/) on `PATH`. On Linux you'll also need build tools for the `node-pty` native module (`build-essential` on Debian/Ubuntu, `gcc-c++ make` on Fedora).
 
 ```bash
 git clone https://github.com/lcsmas/orchestra.git
