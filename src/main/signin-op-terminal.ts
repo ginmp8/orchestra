@@ -41,7 +41,6 @@ export class OpTerminal {
 
   private async open(): Promise<Live> {
     if (this.live && !this.live.dead) return this.live;
-    this.dir ??= fs.mkdtempSync(path.join(os.tmpdir(), 'orch-op-'));
     const env: Record<string, string> = {};
     for (const [k, v] of Object.entries(this.env())) if (typeof v === 'string') env[k] = v;
     env.HISTFILE = '/dev/null';
@@ -94,7 +93,9 @@ export class OpTerminal {
   async run(bin: string, args: string[], timeoutMs: number): Promise<OpRun | null> {
     const live = await this.open();
     const nonce = randomBytes(8).toString('hex');
-    const errFile = path.join(this.dir!, `err-${nonce}`);
+    // checked on every command: a tmp cleaner may remove the directory of a long-running app
+    if (!this.dir || !fs.existsSync(this.dir)) this.dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-op-'));
+    const errFile = path.join(this.dir, `err-${nonce}`);
     live.buf = '';
     live.term.write(`${[bin, ...args].map(quote).join(' ')} 2>${quote(errFile)}; printf '\\036END ${nonce} %d\\036' "$?"\n`);
     const got = await this.until(live, new RegExp(`${RS}END ${nonce} (\\d+)${RS}`), timeoutMs);

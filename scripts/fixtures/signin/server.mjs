@@ -46,6 +46,18 @@ export async function startSigninSite({ expect, plant }) {
       if (url.pathname === '/cross') return send(200, form(`/cross?to=${encodeURIComponent(url.searchParams.get('to') ?? '')}`, EMAIL, 'Next'));
       if (url.pathname === '/empty') return send(200, page('<h1>Nothing to sign in here</h1><input type="search" name="q" placeholder="Search">'));
       if (url.pathname === '/signup') return send(200, form('/signup', EMAIL + field('New password', 'name="p1" type="password" autocomplete="new-password"') + field('Again', 'name="p2" type="password" autocomplete="new-password"'), 'Create account'));
+      // a sign-in form that shares its page with a registration form (first in the document), or with a second login form
+      const login = `<form method="post" action="/one">${EMAIL}${PASSWORD}${hidden}<button type="submit">Log in</button></form>`;
+      const register = `<form method="post" action="/join">${field('New e-mail', 'name="email" type="email" autocomplete="email"')}${field('New password', 'name="password" type="password" autocomplete="new-password"')}<button type="submit">Register</button></form>`;
+      if (url.pathname === '/account') return send(200, page(`<h2>Register</h2>${register}<h2>Login</h2>${login}`));
+      if (url.pathname === '/two-logins') return send(200, page(`<h2>Sign in</h2>${login}<h2>Sign in at the till</h2>${login}`));
+      // no <form>: a header « Log in » and a social button come before the fields; only the button after them submits
+      if (url.pathname === '/loose') return send(200, page(`<header><button type="button">Log in</button></header><button type="button">Continue with Google</button><div>${EMAIL}${PASSWORD}<button type="button">Show</button></div><button id="go" type="button">Sign in</button>
+<script>document.getElementById('go').onclick = async () => {
+  const [email, password] = [...document.querySelectorAll('input')].map((i) => i.value);
+  const r = await fetch('/spa/login', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ email, password, csrf: ${JSON.stringify(plant)} }) });
+  if (r.ok) location.href = '/home?who=' + encodeURIComponent(email);
+};</script>`));
       // account actions that ask for a password or an e-mail: not sign-ins
       if (url.pathname === '/delete') return send(200, form('/delete', PASSWORD, 'Delete account'));
       if (url.pathname === '/join') return send(200, form('/join', EMAIL + PASSWORD, 'Create account'));

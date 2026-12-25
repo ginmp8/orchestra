@@ -274,6 +274,10 @@ export class ConnexionAssistee {
         values.otp = otp;
       }
       const kinds = (Object.keys(values) as FieldKind[]).filter((k) => !done.has(k));
+      // already sent: an answer that reads « no field » would invite sending the password (and another code) again
+      if (!kinds.length && done.has('password')) {
+        throw new Stop('rejected', `${[...done].map((k) => KIND_WORDS[k]).join(', ')} filled and submitted; the site now asks for ${probe.kinds.filter((k) => !done.has(k)).map((k) => KIND_WORDS[k]).join(' / ')} that « ${item.title} » does not hold (a code sent by SMS or e-mail?). Tell the human; do not sign in again.`);
+      }
       if (!kinds.length) throw new Stop('no-field', `« ${item.title} » has nothing to put in this page's ${probe.kinds.map((k) => KIND_WORDS[k]).join(' / ')} field.`);
       for (const k of ['password', 'otp'] as const) if (values[k]) filledSecrets.push(values[k]);
       // the fill re-reads `location` in the same script that writes: a navigation in between fills nothing

@@ -35,3 +35,22 @@ esac
   assert.equal(after!.code, 0);
   assert.match(after!.stdout.trim(), /^\/dev\/pts\/\d+$/);
 });
+
+test('#1163 the private directory removed under a running app is made again', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'signin-tmp-'));
+  const was = process.env.TMPDIR;
+  process.env.TMPDIR = tmp;
+  t.after(() => {
+    if (was === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = was;
+    fs.rmSync(tmp, { recursive: true, force: true });
+  });
+  const term = new OpTerminal(() => ({ PATH: process.env.PATH }));
+  t.after(() => term.dispose());
+  assert.equal((await term.run('/bin/echo', ['one'], 5000))!.stdout, 'one\n');
+  const made = fs.readdirSync(tmp).filter((n) => n.startsWith('orch-op-'));
+  assert.equal(made.length, 1);
+  fs.rmSync(path.join(tmp, made[0]!), { recursive: true, force: true });
+  const again = await term.run('/bin/echo', ['two'], 5000);
+  assert.deepEqual([again!.code, again!.stdout], [0, 'two\n']);
+});

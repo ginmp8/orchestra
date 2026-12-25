@@ -1207,7 +1207,7 @@ Orchestra fills a sign-in form from 1Password after the human approves in 1Passw
 
 - `signin.ts` — one request at a time (promise tail); notice BEFORE the first `op` call; `op account list` → `item list` per account → site filter → `item get --reveal` → fill loop (`PAGE_WAIT`); exit codes = `SIGNIN_EXIT` (`shared/signin.ts`).
 - `signin-op-terminal.ts` `OpTerminal` — ONE long-lived PTY for every `op` call (1Password approves per terminal). A timeout closes it; the next call opens another (= a new approval).
-- `signin-page.ts` `PAGE_AGENT` — probe / fill / clear, run by `executeJavaScriptInIsolatedWorld` (no CDP). Top document only; a form that is not a sign-in (sign-up, change-password, a « Delete account » button) is never filled.
+- `signin-page.ts` `PAGE_AGENT` — probe / fill / clear, run by `executeJavaScriptInIsolatedWorld` (no CDP). Top document only; a form that is not a sign-in (sign-up, change-password, a « Delete account » button) is never filled — judged form by form, so a sign-in form beside one still is. With no `<form>`, the button pressed is the first matching one that FOLLOWS the field.
 - `shared/signin.ts` — `urlMatchesPage` (the item's host or a subdomain, `www` ignored, https never on plain http off loopback, ports), checked at choice time, before every fill AND inside the fill script (`origin`).
 - `shared/signin.ts` `SecretScrubber` — every filled value is redacted from what leaves the CDP proxy (replies, events, trace: `CdpProxyCore` opt `scrub`), kept in app memory until quit.
 - `renderer/components/SignInBanner.tsx` — who asks, for which site (push `browser:signin`), plus a desktop notification.

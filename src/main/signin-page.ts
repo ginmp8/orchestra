@@ -47,64 +47,72 @@ export const PAGE_AGENT = String.raw`function (cmd) {
   }
   var TEXT = { text: 1, email: 1, tel: 1, number: 1, password: 1 };
   var fields = { username: null, password: null, otp: null };
-  var passwords = [], newPassword = false;
+  var passwords = [];
   var shown = inputs.filter(function (el) { return TEXT[el.type] && visible(el); });
   for (var i = 0; i < shown.length; i++) {
     var el = shown[i], h = hints(el), ac = (el.getAttribute('autocomplete') || '').toLowerCase();
     if (ac.indexOf('one-time-code') >= 0 || (/otp|totp|one[-_ ]?time|2fa|mfa|two[-_ ]?factor|verification[-_ ]?code|security[-_ ]?code|auth[a-z]*[-_ ]?code/.test(h) && !/cvv|cvc|card/.test(h))) {
       fields.otp = fields.otp || el;
     } else if (el.type === 'password') {
-      if (ac.indexOf('new-password') >= 0) newPassword = true;
       passwords.push(el);
     }
   }
-  if (passwords.length > 1) newPassword = true;
-  if (passwords.length === 1 && !newPassword) fields.password = passwords[0];
-  if (!newPassword) {
-    var named = shown.filter(function (el) {
-      if (el === fields.otp || (el.type !== 'text' && el.type !== 'email' && el.type !== 'tel')) return false;
-      var h = hints(el), ac = (el.getAttribute('autocomplete') || '').toLowerCase();
-      if (/search|newsletter|subscribe/.test(h)) return false;
-      return ac.indexOf('username') >= 0 || ac === 'email' || el.type === 'email' || /user|e-?mail|log[-_ ]?in|identifier|identifiant|account|courriel/.test(h);
-    });
-    var form = fields.password && fields.password.form;
-    var inForm = function (el) { return !form || el.form === form; };
-    fields.username = named.filter(inForm)[0] || null;
-    if (!fields.username && fields.password) {
-      // the text field just above the password, in its form
-      var before = shown.slice(0, shown.indexOf(fields.password)).filter(function (el) { return el !== fields.otp && el.type !== 'password' && inForm(el); });
-      fields.username = before[before.length - 1] || null;
-    }
-  }
+  // sign-up / change-password is judged form by form (no form = one group): the sign-in form beside it stays fillable
+  var newForms = passwords.filter(function (el) {
+    return (el.getAttribute('autocomplete') || '').toLowerCase().indexOf('new-password') >= 0 || passwords.filter(function (p) { return p.form === el.form; }).length > 1;
+  }).map(function (el) { return el.form; });
+  function isNew(el) { return newForms.indexOf(el.form) >= 0; }
   var WORDS = /sign ?in|log ?in|next|continue|verify|submit|connexion|connecter|suivant|continuer|valider|v[ée]rifier/i;
   var STEP = /sign ?in|log ?in|next|continue|connexion|connecter|suivant|continuer/i;
   var OTHER = /delete|remove|deactivate|close (my |your |the )?account|sign ?up|register|create (an |my |your )?account|subscribe|supprimer|d[ée]sactiver|inscri|cr[ée]er/i;
+  var SOCIAL = /(continue|sign ?in|log ?in|sign ?up|continuer|connecter|connexion) (with|avec|via) /i;
   function label(b) { return (b.textContent || '') + ' ' + (b.value || '') + ' ' + (b.getAttribute('aria-label') || ''); }
   function loose() {
     return Array.prototype.filter.call(document.querySelectorAll('button, input[type=button], input[type=submit], [role=button]'), function (b) {
       return b.getClientRects().length > 0;
     });
   }
+  // with no form, a field's button is the first matching one that FOLLOWS it (never a header's)
+  function follow(el, match, any) {
+    return loose().filter(function (b) { return (any || !b.disabled) && (el.compareDocumentPosition(b) & 4) && !SOCIAL.test(label(b)) && match.test(label(b)); })[0] || null;
+  }
   // the button a submit from el presses; any also counts one still disabled (enabled once the field is typed in)
   function buttonFor(el, any) {
-    var all = !el.form ? loose().filter(function (b) { return WORDS.test(label(b)); }) : Array.prototype.filter.call(el.form.elements, function (b) {
-      return (b.tagName === 'BUTTON' && b.type === 'submit') || (b.tagName === 'INPUT' && (b.type === 'submit' || b.type === 'image'));
+    if (!el.form) return follow(el, WORDS, any);
+    var on = Array.prototype.filter.call(el.form.elements, function (b) {
+      return ((b.tagName === 'BUTTON' && b.type === 'submit') || (b.tagName === 'INPUT' && (b.type === 'submit' || b.type === 'image'))) && (any || !b.disabled) && !SOCIAL.test(label(b));
     });
-    var on = all.filter(function (b) { return any || !b.disabled; });
     return on.filter(function (b) { return WORDS.test(label(b)); })[0] || on[0] || null;
   }
-  var anchor = fields.password || fields.username || fields.otp, other = false;
-  if (anchor) {
-    var primary = buttonFor(anchor, true);
-    var said = primary ? label(primary) : anchor.form ? '' : loose().map(label).join(' ');
-    other = OTHER.test(said) && !STEP.test(said);
-    var u = fields.username;
+  function said(el) {
+    var b = el.form ? buttonFor(el, true) : follow(el, new RegExp(WORDS.source + '|' + OTHER.source, 'i'), true);
+    return b ? label(b) : el.form ? '' : loose().map(label).join(' ');
+  }
+  function isOther(el) { var t = said(el); return OTHER.test(t) && !STEP.test(t); }
+  var candidates = passwords.filter(function (el) { return !isNew(el); });
+  fields.password = candidates.filter(function (el) { return !isOther(el); })[0] || null;
+  var other = !fields.password && candidates.length > 0;
+  if (fields.otp && isOther(fields.otp)) { fields.otp = null; other = true; }
+  var form = fields.password && fields.password.form;
+  var inForm = function (el) { return !form || el.form === form; };
+  var named = shown.filter(function (el) {
+    if (el === fields.otp || isNew(el) || (el.type !== 'text' && el.type !== 'email' && el.type !== 'tel') || !inForm(el)) return false;
+    var h = hints(el), ac = (el.getAttribute('autocomplete') || '').toLowerCase();
+    if (/search|newsletter|subscribe/.test(h)) return false;
+    if (!(ac.indexOf('username') >= 0 || ac === 'email' || el.type === 'email' || /user|e-?mail|log[-_ ]?in|identifier|identifiant|account|courriel/.test(h))) return false;
+    if (fields.password) return true;
+    if (isOther(el)) return false;
     // a lone e-mail field is a sign-in step only if it or its button says so (not "invite a colleague")
-    if (u && !fields.password && !fields.otp && (u.getAttribute('autocomplete') || '').toLowerCase().indexOf('username') < 0 && !/user|log[-_ ]?in|sign[-_ ]?in|identifier|identifiant/.test(hints(u)) && !STEP.test(said)) fields.username = null;
-    if (other) fields.username = fields.password = fields.otp = null;
+    return !!fields.otp || ac.indexOf('username') >= 0 || /user|log[-_ ]?in|sign[-_ ]?in|identifier|identifiant/.test(h) || STEP.test(said(el));
+  });
+  fields.username = named[0] || null;
+  if (!fields.username && fields.password) {
+    // the text field just above the password, in its form
+    var before = shown.slice(0, shown.indexOf(fields.password)).filter(function (el) { return el !== fields.otp && el.type !== 'password' && !isNew(el) && inForm(el); });
+    fields.username = before[before.length - 1] || null;
   }
   var kinds = ['username', 'password', 'otp'].filter(function (k) { return !!fields[k]; });
-  if (cmd.op === 'probe') return { href: location.href, origin: origin, kinds: kinds, notSignIn: newPassword || other };
+  if (cmd.op === 'probe') return { href: location.href, origin: origin, kinds: kinds, notSignIn: newForms.length > 0 || other };
   if (origin !== cmd.origin) return { moved: true, filled: [] };
   var write = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
   var filled = [], last = null;

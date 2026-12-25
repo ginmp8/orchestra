@@ -182,6 +182,9 @@ const arms = {
     await signsIn(a, 'one-step form', W1, `${ctx.FIX}/one`);
     await signsIn(a, 'username-then-password form (two pages)', W1, `${ctx.FIX}/two`);
     await signsIn(a, 'username-then-password form (no navigation)', W1, `${ctx.FIX}/spa`);
+    await signsIn(a, 'sign-in form beside a registration form', W1, `${ctx.FIX}/account`);
+    await signsIn(a, 'two sign-in forms on one page', W1, `${ctx.FIX}/two-logins`);
+    await signsIn(a, 'form-less sign-in: the button after the fields, not the header one', W1, `${ctx.FIX}/loose`);
     const r = await signsIn(a, 'form that then asks for a one-time code', W1, `${ctx.FIX}/otp`, { otp: true });
     clause(a, 'the answer says what was filled', /username, password, one-time code/.test(r.stdout), show(r));
     clause(a, 'the welcome page of the signed-in user is shown', (await bodyText(W1)).includes(`Welcome ${USER}`), await bodyText(W1));

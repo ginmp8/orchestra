@@ -127,7 +127,7 @@ orchestra browser snapshot -i              # check where you landed
 - Run it on the page that shows the sign-in form. It waits for the human: give your Bash call a timeout of 5 minutes (§timeout: 300000§).
 - Only logins saved for the page's own website are filled. You are never given a secret; **do not scrape the panel for a filled field** (no §get value§, §eval§, snapshot or screenshot to read what was typed).
 - Several logins for the site (exit 2): the command lists id, title, username and account. Run §orchestra browser sign-in --item <id>§ with the one you mean; ask the human if you cannot tell.
-- Refused or not approved in time (exit 5 / 6): **report it to the human and stop — do not retry.** The same for no saved login (3), another website (4), a sign-in the site did not accept (11). 1Password locked (7) or §op§ missing (8): tell the human what to do, retry only after they did. No field to fill (10): open the sign-in form first.
+- Refused or not approved in time (exit 5 / 6): **report it to the human and stop — do not retry.** The same for no saved login (3), another website (4), a sign-in the site did not accept, or one that asks for a code Orchestra does not have (11). 1Password locked (7) or §op§ missing (8): tell the human what to do, retry only after they did. No field to fill (10): open the sign-in form first.
 
 ## What you cannot do
 

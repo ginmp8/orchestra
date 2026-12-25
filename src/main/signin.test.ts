@@ -65,6 +65,14 @@ test('a lone e-mail field on the page after the password is another form: signed
   assert.deepEqual(f.fills, [['password']]);
 });
 
+test('a code the item does not hold, asked after the password was sent, is not « no field »', { timeout: 20_000 }, async () => {
+  const f = flow((fills) => probeOf(fills ? ['otp'] : ['username', 'password']));
+  const out = await f.assistee.request(f.req);
+  assert.equal(out.status, 'rejected', out.message);
+  assert.match(out.message, /username, password filled and submitted; the site now asks for one-time code .* do not sign in again/);
+  assert.equal(f.fills.length, 1);
+});
+
 test('an account that could not be searched is named in the answer', { timeout: 20_000 }, async () => {
   const f = flow((fills) => probeOf(fills ? [] : ['username', 'password']), ['broken', 'work']);
   const out = await f.assistee.request(f.req);
