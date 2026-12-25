@@ -18,7 +18,7 @@ export interface StageSpan { stage: Stage; from: string; to: string; by?: string
 
 export interface UnsentFinding { id: string; review: number; /** minutes until an order did carry it; null = never */ sentAfterMin: number | null; /** the later review that closed it; null = still open */ closedByReview: number | null }
 export interface TicketWalk {
-  spans: StageSpan[]; startKnown: boolean; end: 'merged' | 'dropped' | 'open';
+  spans: StageSpan[]; startKnown: boolean; sawHead: boolean; end: 'merged' | 'dropped' | 'open';
   reruns: { red: number; redMs: number; unknown: number };
   unsent: UnsentFinding[];
 }
@@ -28,9 +28,13 @@ const AUTHOR_ORDERS = new Set(['corrections', 'ci', 'sync', 'rebase', 'fix', 'pu
 /** the kinds whose `head` is the ticket's own candidate (an `order connect` names the UPSTREAM's head, a `recheck` the other ticket's) */
 const HEAD_KINDS = new Set(['nominate', 'head', 'pr-open', 'review-brief', 'criteria-ci', 'state', 'record', 'approval-held', 'approval-carried']);
 const HEAD_SKIPS = new Set(['no-pr', 'no-approval', 'no-verdict']);
+/** delivery refusals that say the approved head's CI is not green */
+const CI_REFUSALS = new Set(['ci-red', 'no-checks', 'zero-steps']);
 const s = (v: unknown): string => (v === undefined || v === null ? '' : String(v));
 const list = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : []);
 const followsOf = (v: unknown): string[] => s(v).split(',').map((x) => x.split('=')[0]!.trim()).filter(Boolean);
+/** the loop is gone: it exited, or the host's reaper ended a killed one */
+const isRunEnd = (e: LoopEvent): boolean => e.kind === 'end' && (e.phase === 'exit' || e.step === 'reaper');
 const isMerge = (e: LoopEvent): boolean => e.kind === 'merge' || (e.kind === 'adopt' && e.reason !== 'branch-twin');
 
 /** The journal in time order, without the lines said again. */
@@ -40,13 +44,13 @@ export function ordered(events: readonly LoopEvent[]): LoopEvent[] {
 /** A journal with a PR or a verdict but no wait event at all was written before the loop said its waits: its CI time cannot be told. */
 export const tellsCiWaits = (events: readonly LoopEvent[]): boolean => events.some((e) => e.kind === 'stall-wait-start') || !events.some((e) => e.kind === 'pr-open' || e.kind === 'record');
 
-/** Findings recorded to be fixed that no order carried before the run moved on (next review brief, verdict or merge). */
+/** Findings recorded to be fixed that no order carried before the run moved on: next review brief or verdict, merge, drop, park, or the loop's end (a paused one resumes). */
 function unsentOf(mine: LoopEvent[]): UnsentFinding[] {
   const out: UnsentFinding[] = [];
   mine.forEach((e, i) => {
     if (e.kind !== 'record') return;
     const later = mine.slice(i + 1);
-    const closing = later.findIndex((x) => x.kind === 'record' || x.kind === 'review-brief' || isMerge(x));
+    const closing = later.findIndex((x) => x.kind === 'record' || x.kind === 'review-brief' || x.kind === 'drop' || x.kind === 'park' || isMerge(x) || (isRunEnd(x) && x.exit !== 4));
     if (closing < 0) return; // nothing moved since: the order may still go
     for (const f of list(e.findings)) {
       const [id, , action] = f.split(':');
@@ -67,12 +71,12 @@ export function walkTicket(events: readonly LoopEvent[], ticket: string, now?: s
   const mine = evs.filter((e) => e.ticket === ticket);
   const first = mine.find((e) => e.kind === 'start') ?? mine[0];
   const reruns = { red: 0, redMs: 0, unknown: 0 };
-  if (!first) return { spans: [], startKnown: false, end: 'open', reruns, unsent: [] };
+  if (!first) return { spans: [], startKnown: false, sawHead: false, end: 'open', reruns, unsent: [] };
   const startKnown = first.kind === 'start';
   const startMs = Date.parse(first.ts);
 
   let head: string | null = null, verdict: 'approve' | 'changes' | null = null, order = false, prOpen = false;
-  let rerunning = false, ciMissing = false, parked = false, parkedUp: string | null = null, down = false;
+  let rerunning = false, ciMissing = false, notGreen = false, ciOwed = false, held = false, parked = false, parkedUp: string | null = null, down = false;
   let follows: string[] = [], unmergedUp: string[] = [];
   let pending: Array<{ at: number; checks: string[]; pr: number }> = [];
   const seen = new Set<string>(), waits = new Set<string>(), mergedTickets = new Set<string>();
@@ -84,7 +88,7 @@ export function walkTicket(events: readonly LoopEvent[], ticket: string, now?: s
   const close = (to: string): void => { if (cur && Date.parse(to) > Date.parse(cur.from)) spans.push({ stage: cur.stage, from: cur.from, to, ...(cur.by ? { by: cur.by } : {}) }); cur = null; };
   const toRed = (hit: (p: (typeof pending)[number]) => boolean, at: string): void => { pending = pending.filter((p) => { if (!hit(p)) return true; reruns.red++; reruns.redMs += Date.parse(at) - p.at; return false; }); };
   const newHead = (h: string): void => {
-    head = h; seen.add(h); verdict = null; order = false; rerunning = false; ciMissing = false; parked = false;
+    head = h; seen.add(h); verdict = null; order = false; rerunning = false; ciMissing = false; notGreen = false; ciOwed = false; held = false; parked = false;
     waits.clear(); unmergedUp = []; holds.clear();
     reruns.unknown += pending.length; pending = []; // the re-run of a replaced head: its outcome is never read
   };
@@ -109,7 +113,7 @@ export function walkTicket(events: readonly LoopEvent[], ticket: string, now?: s
     const up = unmergedUp.find((u) => !mergedTickets.has(u));
     if (up) return { stage: 'waiting-ticket', by: up };
     if (!prOpen && !verdict) { const on = nextConnect(i) ?? follows.find((u) => !mergedTickets.has(u)); if (on) return { stage: 'waiting-ticket', by: on }; }
-    if (tellsCi && (waits.size || rerunning || ciMissing)) return { stage: 'waiting-ci' };
+    if (tellsCi && (waits.size || rerunning || ciMissing || notGreen)) return { stage: 'waiting-ci' };
     return { stage: verdict === 'approve' ? 'merging' : 'review' };
   };
 
@@ -119,7 +123,7 @@ export function walkTicket(events: readonly LoopEvent[], ticket: string, now?: s
     if (isMerge(e) && e.ticket) mergedTickets.add(e.ticket);
     if (e.kind === 'point-open') points.set(s(e.point), { about: s(e.ticket), from: s(e.from) });
     if (e.kind === 'point-settle' || e.kind === 'point-decide' || (e.kind === 'recheck' && e.reason === 'gone')) holds.delete(s(e.point));
-    if (e.kind === 'end' && e.phase === 'exit') down = true;
+    if (isRunEnd(e)) down = true;
     else if (down && typeof e.pass === 'number' && e.kind !== 'end' && e.kind !== 'end-notice') down = false; // a loop runs again
     if (e.kind === 'pause' && e.by === 'ci') toRed((p) => list(e.prs).map(Number).includes(p.pr) && p.checks.includes(s(e.check)), e.ts);
 
@@ -130,26 +134,35 @@ export function walkTicket(events: readonly LoopEvent[], ticket: string, now?: s
       switch (e.kind) {
         case 'nominate': case 'head': if (e.follows) follows = followsOf(e.follows); if (e.kind === 'head' && e.reason === 'follows-recorded') follows = followsOf(e.upstream); break;
         case 'pr-open': prOpen = true; break;
-        case 'record': if (!h || h === head) { verdict = e.verdict === 'approve' ? 'approve' : 'changes'; if (verdict === 'approve') order = false; } break;
+        case 'record': if (!h || h === head) { verdict = e.verdict === 'approve' ? 'approve' : 'changes'; held = false; if (verdict === 'approve' && !ciOwed) order = false; } break; // an approval pays no red CI
         case 'approval-carried': if (h && !seen.has(h)) newHead(h); verdict = 'approve'; break;
         case 'approval-held':
           if (h && h !== head) break;
           if (e.reason === 'open-point') { const p = points.get(s(e.point)); holds.set(s(e.point), p ? (p.from === ticket ? p.about : p.from) || undefined : undefined); }
-          else verdict = 'changes';
+          else { held = true; verdict = 'changes'; }
           break;
+        case 'command':
+          if (held && (e.decided || e.settled)) { held = false; verdict = 'approve'; order = false; }
+          if (e.status === 'dropped') end = 'dropped';
+          break;
+        case 'criteria-ci': // the approval waits on its CI proof
+          if (e.reason === 'reread-asked') { verdict = null; order = false; notGreen = false; }
+          else if (e.reason === 'unverifiable') notGreen = true;
+          else if (e.reason === 'read' || e.reason === 'verified') notGreen = false;
+          break;
+        case 'deliver-refused': if (CI_REFUSALS.has(e.reason)) notGreen = true; break;
         case 'order': case 'reorder':
           if (AUTHOR_ORDERS.has(s(e.order))) order = true;
-          if (e.order === 'ci') { toRed((p) => list(e.checks).some((c) => p.checks.includes(c)), e.ts); rerunning = false; }
+          if (e.order === 'ci') { toRed((p) => list(e.checks).some((c) => p.checks.includes(c)), e.ts); rerunning = false; ciOwed = true; }
           break;
-        case 'reread': order = false; verdict = null; break;
+        case 'reread': order = false; verdict = null; notGreen = false; break;
         case 'skip':
           if (e.reason === 'upstream-unmerged') unmergedUp = s(e.upstream).split(',').filter(Boolean);
-          if (e.reason === 'wait-expired') waits.delete(s(e.wait));
           break;
         case 'stall-wait-start': if (CI_WAITS.has(e.reason)) waits.add(s(e.wait)); break;
         case 'stall-wait-end': waits.delete(s(e.wait)); break;
-        case 'ci-rerun': rerunning = true; pending.push({ at: Date.parse(e.ts), checks: list(e.checks), pr: Number(e.pr) }); break;
-        case 'flaky': pending = pending.filter((p) => !list(e.checks).some((c) => p.checks.includes(c))); rerunning = false; order = false; break;
+        case 'ci-rerun': rerunning = true; toRed((p) => list(e.checks).some((c) => p.checks.includes(c)), e.ts); pending.push({ at: Date.parse(e.ts), checks: list(e.checks), pr: Number(e.pr) }); break;
+        case 'flaky': pending = pending.filter((p) => !list(e.checks).some((c) => p.checks.includes(c))); rerunning = false; order = false; ciOwed = false; notGreen = false; break;
         case 'ci-missing': if (e.reason === 'detected') ciMissing = true; else if (e.reason === 'recovered' || e.reason === 'unrecovered') ciMissing = false; break;
         case 'park':
           if (e.reason === 'ci-same-failure-twice') toRed((p) => list(e.checks).some((c) => p.checks.includes(c)), e.ts);
@@ -170,7 +183,7 @@ export function walkTicket(events: readonly LoopEvent[], ticket: string, now?: s
     if (!was || was.stage !== next.stage || was.by !== next.by) { close(e.ts); cur = { ...next, from: e.ts }; }
   }
   if (end === 'open') { const last = evs.at(-1)!.ts; close(now && Date.parse(now) > Date.parse(last) ? now : last); }
-  return { spans, startKnown, end, reruns, unsent: unsentOf(mine) };
+  return { spans, startKnown, sawHead: seen.size > 0, end, reruns, unsent: unsentOf(evs.filter((e) => e.ticket === ticket || isRunEnd(e))) };
 }
 
 /** The frozen interface (v1): one ticket's non-overlapping stage spans from start to merge, or to `now` while unmerged. */
@@ -214,9 +227,11 @@ export function stagesSummary(events: readonly LoopEvent[], tickets: readonly st
     for (const p of w.spans) { const d = Date.parse(p.to) - Date.parse(p.from); ms[p.stage]! += d; if (p.stage === 'waiting-ticket') byMs[p.by ?? '?'] = (byMs[p.by ?? '?'] ?? 0) + d; }
     const minutes = splitTenths(ms) as StageMinutes;
     const started = w.spans.length > 0;
-    const blockedMin = minutes['waiting-ticket'] as number;
+    const blockedMin = minutes['waiting-ticket'] as number; // the split's figure, before any `unknown`
     if (!started) for (const st of STAGES) minutes[st] = 'unknown';
     else {
+      // a journal that missed the start or the end of a ticket (or never saw its head) cannot say a stage did not happen
+      if (!w.startKnown || noMergeLine || (w.end === 'merged' && !w.sawHead)) for (const st of STAGES) if (st !== 'unknown' && !ms[st]) minutes[st] = 'unknown';
       if (!w.startKnown) minutes.writing = 'unknown';
       if (!tellsCi) minutes['waiting-ci'] = 'unknown';
       if (noMergeLine) minutes.merging = 'unknown';
@@ -270,14 +285,14 @@ export function renderTicketStages(t: TicketStageSplit): string[] {
   const l = t.losses;
   return [
     `stages    ${total}${span}: ${stageText(t.minutes, () => '')}`,
-    `losses    ${rerunText(l)} · findings recorded, not sent ${l.unsent.length}${l.unsent.length ? `: ${l.unsent.map((u) => unsentText(u)).join(', ')}` : ''} · blocked by another ticket ${l.blockedMin.toFixed(1)} min${Object.keys(l.blockedBy).length ? ` (${byText(l.blockedBy)})` : ''}`,
+    `losses    ${rerunText(l)} · findings recorded, not sent ${l.unsent.length}${l.unsent.length ? `: ${l.unsent.map((u) => unsentText(u)).join(', ')}` : ''} · blocked by another ticket ${t.minutes['waiting-ticket'] === 'unknown' ? 'unknown' : `${l.blockedMin.toFixed(1)} min`}${Object.keys(l.blockedBy).length ? ` (${byText(l.blockedBy)})` : ''}`,
   ];
 }
 export function renderRunStages(v: StagesSummary): string[] {
   const T = v.total, n = Object.keys(v.tickets).length;
   const L = [
     `  stages        ticket-minutes over ${n} ticket(s): ${stageText(T.minutes, (st) => (T.unknownIn[st] && T.minutes[st] !== 'unknown' ? ` (unknown for ${T.unknownIn[st]} ticket(s))` : ''))}`,
-    `  losses        ${rerunText(T.losses)} · findings recorded, not sent ${T.losses.unsent.length}${T.losses.unsent.length ? `: ${T.losses.unsent.map((u) => unsentText(u, u.ticket)).join(', ')}` : ''} · blocked by another ticket ${T.losses.blockedMin.toFixed(1)} min${Object.keys(T.losses.blockedBy).length ? ` (${byText(T.losses.blockedBy)})` : ''}`,
+    `  losses        ${rerunText(T.losses)} · findings recorded, not sent ${T.losses.unsent.length}${T.losses.unsent.length ? `: ${T.losses.unsent.map((u) => unsentText(u, u.ticket)).join(', ')}` : ''} · blocked by another ticket ${T.minutes['waiting-ticket'] === 'unknown' ? 'unknown' : `${T.losses.blockedMin.toFixed(1)} min`}${Object.keys(T.losses.blockedBy).length ? ` (${byText(T.losses.blockedBy)})` : ''}`,
     `  blocker       ${v.longestBlocker ? `${v.longestBlocker.ticket} blocked the others longest: ${v.longestBlocker.minutes.toFixed(1)} min (${v.longestBlocker.blocked.join(', ')})` : 'no ticket waited on another'}`,
     `  overlap rule  ${OVERLAP_RULE}`,
   ];

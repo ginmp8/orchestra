@@ -160,3 +160,62 @@ test('criterion 8b (must fail): an unknown stage printed as 0', (t) => {
   assert.match(audit(home, ['fx', '--ticket', '12']), /TICKET 12 \[\w+\]\n {2}\(no event\)\n {2}stages {4}unknown — the journal holds no time for this ticket\n {2}losses {4}unknown\n/);
   assert.ok(Object.values(split(home, 'fx').tickets['12']!.minutes).every((v) => v === 'unknown'));
 });
+
+// ── the pre-review's cases: one journal per rule, minutes from 10:00 ───────────────────────────────────────────────
+const at = (min: number): string => new Date(Date.parse('2026-01-02T10:00:00.000Z') + min * 60_000).toISOString();
+const line = (min: number, kind: string, o: Record<string, unknown> = {}): string => JSON.stringify({ kind, ticket: 'T', reason: 'r', pass: 1, step: 'deliver', ...o, ts: at(min) });
+const candidate = [line(0, 'start'), line(10, 'pr-open', { head: 'h1', pr: 1 }), line(10, 'stall-wait-start', { reason: 'review', wait: 'review:T:h1' })];
+const merged = (min: number, head = 'h1'): string => line(min, 'merge', { head, pr: 1 });
+const walk = (t: T, lines: string[], now = 1000): TicketStageSplit => split(journal(t, lines), 'fx', at(now)).tickets.T!;
+
+test('a red CI after the approval is corrections then waiting for CI, never merging', (t) => {
+  const x = walk(t, [...candidate, line(11, 'order', { order: 'ci', checks: ['tests'] }), line(12, 'record', { head: 'h1', verdict: 'approve' }), line(13, 'deliver-refused', { reason: 'ci-red', head: 'h1' }), line(100, 'head', { head: 'h2' }), merged(101, 'h2')]);
+  assert.deepEqual([x.minutes.corrections, x.minutes.merging], [89, 0]);
+  const y = walk(t, [...candidate, line(12, 'record', { head: 'h1', verdict: 'approve' }), line(13, 'deliver-refused', { reason: 'ci-red', head: 'h1' }), merged(60)]);
+  assert.deepEqual([y.minutes['waiting-ci'], y.minutes.merging], [47, 1]);
+  const z = walk(t, [...candidate, line(12, 'record', { head: 'h1', verdict: 'approve' }), line(13, 'criteria-ci', { reason: 'reread-asked', head: 'h1' }), line(40, 'record', { head: 'h1', verdict: 'approve' }), merged(41)]);
+  assert.deepEqual([z.minutes.review, z.minutes.merging], [29, 2]);
+  const w = walk(t, [...candidate, line(12, 'record', { head: 'h1', verdict: 'approve' }), line(13, 'criteria-ci', { reason: 'unverifiable', head: 'h1' }), line(30, 'criteria-ci', { reason: 'read', head: 'h1' }), merged(31)]);
+  assert.deepEqual([w.minutes['waiting-ci'], w.minutes.merging], [17, 2]);
+});
+
+test('a CI wait past its bound still counts: the CI is still running', (t) => {
+  const x = walk(t, [...candidate, line(11, 'record', { head: 'h1', verdict: 'approve' }), line(11, 'stall-wait-start', { reason: 'ci', wait: 'ci:T:h1' }), line(41, 'skip', { reason: 'wait-expired', wait: 'ci:T:h1' }), merged(100)]);
+  assert.deepEqual([x.minutes['waiting-ci'], x.minutes.merging], [89, 0]);
+});
+
+test('a loop ended by the reaper stops the clock; a `state set` to dropped ends the ticket', (t) => {
+  const x = walk(t, [line(0, 'start'), line(20, 'end', { ticket: undefined, phase: 'release', step: 'reaper', pass: null })]);
+  assert.deepEqual([x.minutes.writing, x.minutes.unknown], [20, 980]);
+  const y = walk(t, [...candidate, line(20, 'command', { status: 'dropped', pass: null })]);
+  assert.deepEqual([y.end, y.to, y.minutes.review], ['dropped', at(20), 10]);
+});
+
+test('findings still unsent when the ticket parks or the loop ends are counted; a pause exit is not an end', (t) => {
+  const rec = line(12, 'record', { head: 'h1', verdict: 'changes-requested', review: 1, findings: ['a:MAJOR:fix', 'b:MINOR:fix'] });
+  const end = (exit: number): string => line(14, 'end', { ticket: undefined, phase: 'exit', exit });
+  assert.deepEqual(walk(t, [...candidate, rec, line(13, 'park', { reason: 'disagreement' })]).losses.unsent.map((u) => u.id), ['a', 'b']);
+  assert.deepEqual(walk(t, [...candidate, rec, end(3)]).losses.unsent.map((u) => u.id), ['a', 'b']);
+  assert.equal(walk(t, [...candidate, rec, end(4)]).losses.unsent.length, 0);
+});
+
+test('a check re-run again was still red: each one counts, and their minutes do not overlap', (t) => {
+  const rerun = (min: number): string => line(min, 'ci-rerun', { reason: 'pause-backoff', pr: 1, checks: ['tests'] });
+  const x = walk(t, [...candidate, rerun(12), rerun(14), rerun(19), line(29, 'order', { order: 'ci', checks: ['tests'] })]);
+  assert.deepEqual([x.losses.ciRerunsRed, x.losses.ciRerunsRedMin], [3, 17]);
+});
+
+test('an approval held then lifted by a person is not corrections', (t) => {
+  const x = walk(t, [...candidate, line(12, 'record', { head: 'h1', verdict: 'approve' }), line(13, 'approval-held', { reason: 'blocking-minors', head: 'h1' }), line(14, 'command', { decided: ['a'], pass: null }), line(14, 'stall-wait-start', { reason: 'ci', wait: 'ci:T:h1' }), merged(44)]);
+  assert.deepEqual([x.minutes.corrections, x.minutes['waiting-ci']], [1, 30]);
+});
+
+test('criterion 8b: a journal that never saw the ticket work says unknown for every stage, not 0', (t) => {
+  const home = journal(t, [line(0, 'command', { status: 'started', pass: null }), line(60, 'command', { status: 'merged', pass: null })]);
+  let state = setPlan(newState('fx', { now: NOW, switches: { seatRecords: 'on' } as never }), ['T'], 'declare', NOW);
+  state = applyTicketPatch(applyTicketPatch(state, 'T', { dependsOn: [] }, NOW), 'T', { status: 'merged' }, NOW);
+  writeStateAtomic(stateFile(home, 'fx'), state);
+  const text = audit(home, ['fx']);
+  assert.match(text, /writing unknown · in review unknown · waiting for CI unknown · in corrections unknown · waiting on another ticket unknown · merging unknown · unknown 60\.0\n {2}losses .* blocked by another ticket unknown\n/);
+  assert.doesNotMatch(text, /(writing|in review|waiting for CI|in corrections|another ticket|merging) 0\.0/);
+});
