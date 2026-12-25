@@ -1607,7 +1607,7 @@ async function wakeView(wc: Electron.WebContents): Promise<boolean> {
   return done;
 }
 
-/** Does the Orchestra window paint? A capture only completes when the window is DRAWN: on an undisplayed sway workspace, with DPMS off or under a session lock nothing is, so a `capturePage()` never answers and, while it hangs,
+/** Does the Orchestra window paint? #1159: on 45.8.2 a dark window still delivers frames and input (only CDP captureScreenshot hangs on a bare view), so the gate rarely fires under DPMS / a lock; kept. On 33 a capture only completed when the window was DRAWN: on an undisplayed sway workspace, with DPMS off or under a session lock nothing is, so a `capturePage()` never answers and, while it hangs,
  *  keeps its page SHOWN (unthrottled) until the window paints again. Click / type / wheel / screenshot therefore ask first and are refused fast. Three NOs, none of which a "displayed" can override (review D1: sway says
  *  `visible:true` under DPMS off and a lock): (1) sway says the window is not on a displayed workspace (exact, a few ms, never cached); (2) a MEASURED no-frame — a wake that hung, a capture that got none — younger than
  *  NO_FRAME_TTL_MS and not yet cleared by the probe answering; (3) the app's own 1x1 `capturePage()` does not answer within PAINT_PROBE_MS (a verdict is cached for a burst). At most ONE probe is ever in flight (a stalled one

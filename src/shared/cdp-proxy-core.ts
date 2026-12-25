@@ -53,7 +53,7 @@ export interface CdpPanelPort {
    * bring a background tab to the front and refuse frame-bound commands on a hidden pane.
    */
   beginAction?(tabId: string, kind: 'capture' | 'input' | 'other'): Promise<{ end(): void; touch?(): void }>;
-  /** #406: asked when an `Input.*` command has gone unacknowledged for INPUT_ACK_MS — a refusal text when the whole window paints nothing (DPMS off, a session lock: the dispatch will never be acked), else null (keep waiting). */
+  /** #406: asked when an `Input.*` command has gone unacknowledged for INPUT_ACK_MS — a refusal text when the whole window paints nothing (DPMS off, a session lock on Electron 33: never acked; 45.8.2 acks, #1159), else null (keep waiting). */
   windowDark?(): Promise<string | null>;
   /** #406: a screenshot of a tab that is not on screen (from its frame subscription), as base64; `null` = take the normal chain. */
   captureView?(tabId: string, params: Record<string, unknown>, info?: { deviceMetricsOverride: boolean }): Promise<string | null>;

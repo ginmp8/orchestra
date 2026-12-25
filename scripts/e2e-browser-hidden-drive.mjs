@@ -54,10 +54,6 @@ const MUTANTS = {
     edits: [[new RegExp(`for\\(;!${ID}\\.aborted&&Date\\.now\\(\\)-${ID}<${ID}&&${ID}\\(e\\)&&\\(\\(${ID}=${ID}\\.isLoading\\)!=null&&${ID}\\.call\\(${ID}\\)\\|\\|Date\\.now\\(\\)-e\\.stoppedAt<${ID}\\);\\)await`), 'for(;!1;)await']] },
   'no-still-loading-refusal': { file: 'main', arms: ['navigate'], why: 'a page that never finishes loading is not refused with the true cause: the capture falls through to a misleading "no frame" (F3 must-FAIL)',
     edits: [[new RegExp(`(new Error\\(${ID}\\);)if\\(${ID}\\)throw ${ID}\\(e\\),new Error\\(${ID}\\);(e\\.surface==="visible")`), '$1$2']] },
-  'dark-sway-visible-overrides': { file: 'main', arms: ['dark'], why: 'the D1 bug: sway saying `visible:true` ends the window-paints question — DPMS off / a session lock are not seen, every later action runs against a window that paints nothing (hangs, no fast refusal)',
-    edits: [[new RegExp(`\\)===!1\\|\\|Date\\.now\\(\\)-${ID}<${ID}\\)return!1;if\\(Date\\.now\\(\\)-${ID}\\.at<${ID}\\)return ${ID}\\.ok;`), ')===!1)return!1;return!0;']] },
-  'dark-no-input-ack-bound': { file: 'main', arms: ['dark'], why: 'an Input.* dispatch that is never acknowledged is not bounded: after the display went dark within the linger the wheel hangs to the 6 s client bound instead of being refused with the reason',
-    edits: [[new RegExp(`(${ID})=${ID}\\.startsWith\\("Input\\."\\)&&this\\.port\\.windowDark\\?await this\\.refuseIfDark\\((${ID})\\):await \\2`), '$1=await $2']] },
   'no-offscreen-gate': { file: 'main', arms: ['offscreen'], why: 'the window-paints gate is gone: a click / wheel / screenshot on an undisplayed desktop runs, hangs, and leaves the page unthrottled (F1 must-FAIL = the old behaviour)',
     edits: [[new RegExp(`if\\(${ID}!=="other"&&!await ${ID}\\(\\)\\)throw new Error\\(${ID}\\);`), '']] },
   'no-cover-abort': { file: 'main', arms: ['cover'], why: 'a pulse is not aborted when its cover leaves the screen: the pulsing page shows in the vacated pane (F2 must-FAIL)',
@@ -965,9 +961,8 @@ const ARM_FNS = {
     clause(A, 'ctl/displayed-again-screenshot-works', !again.err, `screenshot after returning to workspace ${JSON.stringify(home)}: ${again.err ?? 'an image'} in ${again.ms} ms`);
   },
 
-  /** D1 (OPS delta review): the window is on a DISPLAYED desktop workspace per sway, yet paints nothing — the output's DPMS is off, or a session lock (swaylock) covers it: the typical away state of a background agent. A hidden tab's capture then never completes.
-   *  Per mode, ≥ RUNS_DARK runs after a displayed control: the FIRST action may take the wake bound, every later one is refused in ≤ 500 ms with the reason, evaluate works, and once the display is back the driven view is at ≤ 2 timers/s
-   *  within linger + 5 s and a screenshot works again. Needs the act arm's population. */
+  /** D1: a DISPLAYED workspace (per sway) whose output is off (DPMS) or locked (swaylock). Electron 33 painted nothing then; 45.8.2 delivers frames and input (#1159), so every action must answer AND take effect,
+   *  or be refused with the reason — never hang — and once the display is back the driven view is at <= 2 timers/s within linger + 5 s. Needs the act arm's population. */
   async dark(ctx) {
     const A = 'dark';
     if (!ctx.ids) throw new Error('the dark arm needs the act arm\'s population');
@@ -1015,23 +1010,35 @@ const ARM_FNS = {
         const first = await timed(i % 2 ? 'Page.captureScreenshot' : 'Input.dispatchMouseEvent', i % 2 ? { format: 'png' } : wheel); // the FIRST miss
         const later = [await timed('Input.dispatchMouseEvent', wheel), await timed('Input.dispatchMouseEvent', { type: 'mousePressed', x: 320, y: 218, button: 'left', clickCount: 1 }), await timed('Input.insertText', { text: 'a' }), await timed('Page.captureScreenshot', { format: 'png' })];
         const ev = await timed('Runtime.evaluate', { expression: '1 + 1', returnByValue: true });
+        // still dark: does an answered action TAKE EFFECT? A colour painted now must be in the capture, a click and a wheel must reach the page
+        const want = PALETTE[(i + 5) % PALETTE.length], hex = want.map((v) => v.toString(16).padStart(2, '0')).join('');
+        const run = async (expression) => (await raw.callOn(sid, 'Runtime.evaluate', { expression, returnByValue: true })).result?.result?.value;
+        await run(`scrollTo(0, 0); __hd.set('#${hex}')`); await sleep(150);
+        const clicksBefore = await run('__hd.mouse()');
+        const shot = await Promise.race([raw.callOn(sid, 'Page.captureScreenshot', { format: 'png' }), sleep(6000).then(() => ({ error: { message: 'NO ANSWER in 6 s' } }))]);
+        let seen = shot.error?.message ?? 'no image';
+        if (shot.result?.data) { const I = decodePng(Buffer.from(shot.result.data, 'base64')); const c = blockColor(I, I.w >> 1, I.h >> 1, 8); seen = near(c, want, 14) ? 'fresh' : `stale ${JSON.stringify(c)}`; }
+        const press = await timed('Input.dispatchMouseEvent', { type: 'mousePressed', x: 320, y: 300, button: 'left', clickCount: 1 });
+        await timed('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 320, y: 300, button: 'left', clickCount: 1 });
+        const turn = await timed('Input.dispatchMouseEvent', wheel);
+        await sleep(400);
+        const effect = { seen, click: press.err ?? ((await run('__hd.mouse()')) > clicksBefore ? 'landed' : 'lost'), wheel: turn.err ?? ((await run('scrollY')) > 0 ? 'landed' : 'lost') };
         raw.close();
         const lit = await M.light(); undoable = lit; const tLit = Date.now();
         await sleep(Math.max(0, tLit + 5600 - Date.now())); // linger 0.6 s + 5 s with the display BACK
         const rate = await rateOf(id);
         const { raw: raw2, timed: timed2 } = await openRaw(W, id); const again = await timed2('Page.captureScreenshot', { format: 'png' }); raw2.close();
-        rows.push({ kind, id, ctl, dark, visibleBySway, first, later, ev, lit, rate, again });
+        rows.push({ kind, id, ctl, dark, visibleBySway, first, later, ev, effect, lit, rate, again });
       }
       rowsOf[mode] = rows;
       const n = rows.length, reason = /not painting|screen is off|locked/;
-      clause(A, `ctl/${mode}-the-window-really-paints-nothing-while-sway-says-visible`, n >= RUNS_DARK && rows.every((r) => r.dark && r.visibleBySway === true), `${n} runs: ${M.why} took effect in ${rows.filter((r) => r.dark).length}/${n} (output power / grim black), sway's get_tree visible:true in ${rows.filter((r) => r.visibleBySway === true).length}/${n} — the state the old gate could not see`);
+      clause(A, `ctl/${mode}-the-display-is-dark-while-sway-says-visible`, n >= RUNS_DARK && rows.every((r) => r.dark && r.visibleBySway === true), `${n} runs: ${M.why} took effect in ${rows.filter((r) => r.dark).length}/${n} (output power / grim black), sway's get_tree visible:true in ${rows.filter((r) => r.visibleBySway === true).length}/${n} (Electron 33 painted nothing then; 45.8.2 still delivers frames and input)`);
       clause(A, `ctl/${mode}-displayed-wheel-and-screenshot-work`, n >= RUNS_DARK && rows.every((r) => r.ctl.every((x) => !x.err && x.ms < 3000)), `${n} runs: wheel median ${median(rows.map((r) => r.ctl[0].ms))} ms · screenshot median ${median(rows.map((r) => r.ctl[1].ms))} ms; failures ${rows.filter((r) => r.ctl.some((x) => x.err)).length}`);
       clause(A, `ctl/${mode}-display-comes-back`, n >= RUNS_DARK && rows.every((r) => r.lit), `${rows.filter((r) => r.lit).length}/${n} runs: the display was restored`);
-      // the sequence per run is [first, wheel, click, type, screenshot]; the FIRST MISS is the first one that errors (an action that still answers while dark — a probe or a wake served from an alive frame — is a "fooled" pass, counted, not failed)
-      const seq = (r) => [r.first, ...r.later], missIdx = (r) => seq(r).findIndex((x) => x.err);
-      const fooled = rows.map((r) => Math.max(0, missIdx(r))), all = rows.flatMap(seq);
-      clause(A, `${mode}-first-miss-refused-with-the-reason-not-hung`, n >= RUNS_DARK && rows.every((r) => missIdx(r) >= 0 && reason.test(seq(r)[missIdx(r)].err) && seq(r)[missIdx(r)].ms <= 2500), `${n} runs: the first action that errored did so in ${rows.map((r) => seq(r)[missIdx(r)]?.ms ?? 'NEVER').join(', ')} ms with the reason (limit 2500; ${fooled.filter((k) => k > 0).length}/${n} runs still answered ≥ 1 action before it, ${fooled.reduce((a, b) => a + b, 0)} answered actions in all; slowest answered-while-dark ${Math.max(0, ...rows.flatMap((r) => seq(r).slice(0, Math.max(0, missIdx(r))).map((x) => x.ms)))} ms)`);
-      clause(A, `${mode}-after-the-first-miss-every-action-is-refused-in-500ms-with-the-reason`, n >= RUNS_DARK && rows.every((r) => seq(r).slice(missIdx(r) + 1).every((x) => x.err && reason.test(x.err) && x.ms <= 500)), `${n} runs: the ${rows.reduce((a, r) => a + Math.max(0, seq(r).length - missIdx(r) - 1), 0)} actions after each run's first miss: slowest ${Math.max(0, ...rows.flatMap((r) => seq(r).slice(missIdx(r) + 1).map((x) => x.ms)))} ms, median ${median(rows.flatMap((r) => seq(r).slice(missIdx(r) + 1).map((x) => x.ms)))}; not refused-with-reason in time: ${rows.flatMap((r) => seq(r).slice(missIdx(r) + 1)).filter((x) => !(x.err && reason.test(x.err) && x.ms <= 500)).length}`);
+      const seq = (r) => [r.first, ...r.later], all = rows.flatMap(seq), ok = (x) => !x.err || reason.test(x.err);
+      clause(A, `${mode}-every-action-in-the-dark-answers-or-is-refused-with-the-reason`, n >= RUNS_DARK && all.every((x) => ok(x) && x.ms <= 2500), `${all.length} actions over ${n} runs: ${all.filter((x) => !x.err).length} answered, ${all.filter((x) => x.err).length} refused, slowest ${Math.max(...all.map((x) => x.ms))} ms (limit 2500)`);
+      const took = (v, good) => v === good || reason.test(v), bad = rows.filter((r) => !(took(r.effect.seen, 'fresh') && took(r.effect.click, 'landed') && took(r.effect.wheel, 'landed')));
+      clause(A, `${mode}-an-answered-action-in-the-dark-takes-effect`, n >= RUNS_DARK && !bad.length, `${n - bad.length}/${n} runs: the capture shows a colour painted after the display went dark, the click and the wheel reach the page${bad.slice(0, 3).map((r) => ` · ${r.kind} id${r.id} ${JSON.stringify(r.effect)}`).join('')}`);
       clause(A, `${mode}-no-action-hangs-to-the-6s-bound`, n >= RUNS_DARK && all.every((x) => x.ms < 3000), `${all.length} actions over ${n} runs: slowest ${Math.max(...all.map((x) => x.ms))} ms (a hung dispatch is cut at 6000 ms by the client)`);
       if (mode === 'dpms') { // the race a gate cannot see: the display goes dark within the lease's linger of an action, so the next wheel is dispatched under a cached "paints" verdict and a lease already held — only the ack bound can refuse it
         const race = [];
@@ -1063,7 +1070,7 @@ const ARM_FNS = {
           raw.close(); undoable = await M.light();
           vrows.push({ ctl, dark, first, second });
         }
-        clause(A, `${mode}-the-humans-own-tab-screenshot-is-refused-with-the-reason-not-hung`, vrows.length >= 4 && vrows.every((r) => !r.ctl.err && r.dark && r.first.err && reason.test(r.first.err) && r.first.ms <= 2500 && r.second.err && reason.test(r.second.err) && r.second.ms <= 500), `${vrows.length} runs: the active tab's screenshot with the display dark: first ${vrows.map((r) => r.first.ms).join(', ')} ms (limit 2500), then ${vrows.map((r) => r.second.ms).join(', ')} ms (limit 500), reason in every refusal: ${vrows.every((r) => r.first.err && reason.test(r.first.err) && r.second.err && reason.test(r.second.err))}`);
+        clause(A, `${mode}-the-humans-own-tab-screenshot-answers-or-is-refused-with-the-reason`, vrows.length >= 4 && vrows.every((r) => !r.ctl.err && r.dark && [r.first, r.second].every((x) => (!x.err || reason.test(x.err)) && x.ms <= 2500)), `${vrows.length} runs: the active tab's screenshot with the display dark: first ${vrows.map((r) => r.first.ms).join(', ')} ms, then ${vrows.map((r) => r.second.ms).join(', ')} ms (limit 2500), refused: ${vrows.flatMap((r) => [r.first, r.second]).filter((x) => x.err).length}`);
       }
       clause(A, `${mode}-evaluate-still-works`, n >= RUNS_DARK && rows.every((r) => !r.ev.err), `${rows.filter((r) => !r.ev.err).length}/${n} Runtime.evaluate answered (median ${median(rows.map((r) => r.ev.ms))} ms)`);
       clause(A, `${mode}-driven-view-throttled-again-within-linger-plus-5s-of-the-display-coming-back`, n >= RUNS_DARK && rows.every((r) => r.rate <= 2), `timers/s of the driven page 5.6 s after the display was restored: ${rows.map((r) => r.rate).join(', ')} (limit 2)`);

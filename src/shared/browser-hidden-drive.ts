@@ -55,7 +55,7 @@ export const DEVICE_METRICS_MESSAGE =
   'bring the tab to the front with `orchestra browser tab <ref>` and retry, or clear the emulation.';
 export const PAINT_PROBE_MS = 300; // the app window's own 1x1 capturePage() must answer within this, else the window paints nothing (an undisplayed sway workspace: it never answers)
 export const PAINT_VERDICT_TTL_MS = 750; // a burst of actions probes once
-export const INPUT_ACK_MS = 1000; // an Input.* command on a tab nobody sees that has not been acknowledged by then: ask whether the whole window paints (measured: a normal ack takes ≤ 450 ms, under DPMS off it never comes)
+export const INPUT_ACK_MS = 1000; // an Input.* command on a tab nobody sees that has not been acknowledged by then: ask whether the whole window paints (measured: a normal ack takes ≤ 450 ms, under DPMS off it never came on 33; 45.8.2 acks, #1159)
 export const NO_FRAME_TTL_MS = 10_000; // a MEASURED no-frame (a hung wake, a capture that got none, a UI probe that never answered) keeps the window "not painting" this long — sway's `visible:true` never overrides it; the probe's answer clears it earlier
 export const LOAD_SETTLE_MAX_MS = 6000; // how long a surfaced tab waits for a loading document before refusing with the true cause
 export const NEEDS_FIRST_PAINT_MESSAGE =

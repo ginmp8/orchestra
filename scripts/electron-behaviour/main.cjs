@@ -1,7 +1,7 @@
 // #1159: bare-Electron probe of the behaviours the code relies on. One scenario per start (PROBE_SCEN), one JSON line `PROBE {…}` on stdout.
 // No product code: it measures the Electron binary that runs it. Asserted by criterion 7 of scripts/electron-upgrade/upgrade.rig.test.mjs.
 'use strict';
-const { app, BrowserWindow, WebContentsView, View, session, safeStorage } = require('electron');
+const { app, BrowserWindow, WebContentsView, View, session, safeStorage, nativeImage } = require('electron');
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -169,6 +169,50 @@ const scenarios = {
     return out;
   },
 
+  // a window nothing displays (DPMS off; another sway workspace): is a frame still delivered, is it FRESH, does input land?
+  async 'dark-window'() {
+    const { execFileSync } = require('node:child_process');
+    const sway = (...a) => execFileSync('swaymsg', a, { encoding: 'utf8' });
+    const base = await serve(page('<style>body{margin:0;height:3000px;background:#c81e8a}</style><script>window.__c = 0; addEventListener("mousedown", () => window.__c++)</script>'));
+    const w = mkWin();
+    const view = new WebContentsView();
+    w.contentView.addChildView(view);
+    view.setBounds({ x: 0, y: 0, width: 800, height: 600 });
+    const wc = view.webContents;
+    await wc.loadURL(base);
+    wc.debugger.attach('1.3');
+    await sleep(800);
+    const bounded = (p, ms = 3000) => Promise.race([p, sleep(ms).then(() => 'hangs')]);
+    let n = 0;
+    const act = async () => {
+      const green = (n++ % 2) === 0; // a colour painted AFTER the display went dark tells a fresh frame from an old one
+      await wc.executeJavaScript(`document.body.style.background = '${green ? '#1e8a3c' : '#1e3cc8'}'; scrollTo(0, 0); window.__c = 0`);
+      const want = green ? [30, 138, 60] : [30, 60, 200];
+      await sleep(600);
+      const fresh = (img) => { const b = img.toBitmap(); const px = [b[2], b[1], b[0]]; return px.every((v, i) => Math.abs(v - want[i]) < 30) ? 'fresh' : `stale ${px}`; };
+      const capture = await bounded(wc.capturePage().then(fresh, (e) => e.message));
+      const shot = await bounded(wc.debugger.sendCommand('Page.captureScreenshot', { format: 'png' }).then((r) => fresh(nativeImage.createFromBuffer(Buffer.from(r.data, 'base64'))), (e) => e.message));
+      const mouse = (type, extra) => wc.debugger.sendCommand('Input.dispatchMouseEvent', { type, x: 100, y: 100, ...extra });
+      await bounded(mouse('mousePressed', { button: 'left', clickCount: 1 }));
+      await bounded(mouse('mouseReleased', { button: 'left', clickCount: 1 }));
+      await bounded(mouse('mouseWheel', { deltaX: 0, deltaY: 200 }));
+      await sleep(700);
+      const { clicks, scrolled } = await wc.executeJavaScript('({ clicks: window.__c, scrolled: scrollY > 0 })');
+      return { capture, shot, clicks, scrolled };
+    };
+    const out = { displayed: await act() };
+    sway('output', '*', 'dpms', 'off');
+    await sleep(2500);
+    out.dpmsOff = [await act(), await act()];
+    sway('output', '*', 'dpms', 'on');
+    await sleep(800);
+    sway('workspace', '9');
+    await sleep(2500);
+    out.undisplayed = [await act(), await act()];
+    sway('workspace', '1');
+    return out;
+  },
+
   // every override an agent can leave: set each one, detach(), and see which is still in force (same document, then new ones)
   async 'detach-overrides'() {
     let hits = 0;
@@ -319,4 +363,4 @@ app.whenReady().then(async () => {
     app.exit(1);
   }
 });
-setTimeout(() => { out({ scen: SCEN, error: 'timeout 40s' }); app.exit(1); }, 40_000);
+setTimeout(() => { out({ scen: SCEN, error: 'timeout 90s' }); app.exit(1); }, 90_000);
