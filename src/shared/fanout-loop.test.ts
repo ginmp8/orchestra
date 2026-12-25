@@ -233,12 +233,13 @@ test('decision 8 (#607, composed): red CI → one re-run → the author is told 
   assert.deepEqual(r.violations, []);
 });
 
-test('decision 8 (#607, composed): a flaky red goes green on the re-run → merged, listed as flaky in the report, nobody was told', async () => {
+test('decision 8 (#607, composed): a flaky red goes green on the re-run → merged, listed as flaky in the report, the author told with the re-run then to ignore it', async () => {
   const r = await go('ci-flaky');
   assert.equal(r.result.exit, 0);
   assert.deepEqual(r.result.report.merged, ['T1', 'T2', 'T3']);
   assert.deepEqual(r.result.report.flaky, ['T1/test']);
-  assert.equal(r.world.events.filter((e) => e.ev === 'ci-told').length, 0);
+  assert.equal(r.world.events.filter((e) => e.ev === 'ci-told').length, 1);
+  assert.equal(r.world.events.filter((e) => e.ev === 'ci-cleared').length, 1);
   assert.deepEqual(r.violations, []);
 });
 

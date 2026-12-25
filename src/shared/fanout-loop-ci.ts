@@ -193,7 +193,8 @@ export async function stepCi(ctx: CiCtx): Promise<CiResult> {
     const pending = r.checks.length === 0 || r.checks.some((c) => c.status === 'pending' || stale(c));
     if (pending) { // #823: a COMPLETED red on the current head reaches its author now, not when the whole run is over (813's red typecheck sat untold for 30+ min behind 11 queued jobs) — except where a rule says wait
       const early = r.checks.filter((c) => c.status === 'red' && !stale(c) && !rc.env.some((e) => e.name === c.name) && !rc.flaky.includes(c.name) && (redOn.get(c.name) ?? 0) < 2);
-      if (early.length === 0 || rc.told || (rc.notice && rc.rerun) || carried(id)) continue; // #1151: the author already has this head's red, its re-run decides
+      if (rc.notice && rc.rerun) continue; // #1151: the author already has this head's red, its re-run decides
+      if (early.length === 0 || rc.told || carried(id)) continue;
       const names = early.map((c) => c.name).sort();
       const fp = situationFingerprint({ openFindings: early.map(failureSignature), tree: 'ci' });
       if (rc.seen.includes(fp) || (rc.tells[names.join(',')] ?? 0) >= CI_TELLS_MAX) continue; // the same failure again: the settled path parks it, early or not
@@ -255,7 +256,7 @@ export async function stepCi(ctx: CiCtx): Promise<CiResult> {
       try { await deps.forge.rerun(r.pr, names); res.reran.push(id); deps.log(`ci: ${id} #${r.pr}: re-run ${names.join(', ')}`, { kind: 'ci-rerun', ticket: id, reason: 'red-first-time', pr: r.pr, checks: names }); }
       catch (e) { deps.log(`ci: ${id} #${r.pr}: re-run failed (${(e as Error).message}) — retried next pass`, { kind: 'error', ticket: id, reason: 'ci-rerun-failed', pr: r.pr, error: (e as Error).message }); state = ctx.update((s) => withCi(s, id, (x) => ({ ...x, reruns: x.reruns - 1, rerun: null }), deps.now())); continue; }
       // #1151: the author hears of the red in the same pass. Not for a check red on several pull requests (the environment's, step 2), nor a failure it was already told (that one parks once confirmed).
-      const mine = own.filter((c) => (redOn.get(c.name) ?? 0) < 2);
+      const mine = own.filter((c) => redOn.get(c.name) === 1); // red on this pull request only
       const told = mine.map((c) => c.name).sort();
       if (mine.length === 0 || !t.implementer || rc.seen.includes(situationFingerprint({ openFindings: mine.map(failureSignature), tree: 'ci' })) || (rc.tells[told.join(',')] ?? 0) >= CI_TELLS_MAX) continue;
       try { await deps.fleet.wake(t.implementer, renderCiMessage(r.pr, r.head, mine, 'rerunning')); }
