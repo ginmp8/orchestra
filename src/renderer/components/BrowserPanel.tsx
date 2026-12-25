@@ -438,8 +438,8 @@ export function BrowserPanel({ workspaceId, isActive }: Props) {
           className="browser-profile-btn"
           title={
             profileId
-              ? `Profile “${profileName}” — signed in, shared by every workspace. Click to browse ephemerally.`
-              : `Ephemeral browsing — signed out, nothing is kept. Click to return to the “${principal?.name ?? 'Principal'}” profile.`
+              ? `Profile “${profileName}” — signed in, shared by every workspace. Click to change.`
+              : 'Ephemeral browsing — signed out, nothing is kept. Click to change.'
           }
           aria-label={`Browser profile: ${profileName}`}
           aria-expanded={profileBarOpen}
