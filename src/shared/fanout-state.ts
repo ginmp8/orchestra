@@ -249,11 +249,13 @@ export interface PauseRecord { at: string; reason: string; check: string | null;
 /** #655 — an automatic pause that lifted itself: the report says how long the run waited. */
 export interface WaitRecord { at: string; until: string; ms: number; check: string | null; prs: number[]; reruns: number }
 
-/** #607 — what `stepCi` remembers between two (disposable) passes: the ONE re-run per head, the author told, the flaky checks (report), the checks the run attributed to the environment. `head` resets `rerun`/`told`/`env`, never `reruns`/`seen`/`tells`/`flaky`. */
+/** #607 — what `stepCi` remembers between two (disposable) passes: the ONE re-run per head, the author told, the flaky checks (report), the checks the run attributed to the environment. `head` resets `rerun`/`told`/`notice`/`env`, never `reruns`/`seen`/`tells`/`flaky`. */
 export interface CiRecord {
   head: string;
   rerun: { at: string; names: string[]; jobs: Record<string, string> } | null;
   told: { at: string; names: string[] } | null;
+  /** #1151 — a red sent WITH its re-run, not yet judged: who got it and each check's failure signature (the same red again sends nothing; green = « flaky, ignore it ») */
+  notice: { at: string; ws: string; sigs: Record<string, string> } | null;
   /** re-runs made for this ticket IN TOTAL (never reset: one automatic re-run per ticket) */
   reruns: number;
   /** fingerprints (check names + normalised log tail) of the reds the author was told; cleared by a green */
@@ -808,7 +810,7 @@ export function findingOf(v: unknown, where: string): FindingRecord {
 function ciRecordOf(v: unknown, where: string): CiRecord {
   const at = `${where}: ci`;
   if (!isObj(v)) throw new FanoutStateError(`${at} must be an object`);
-  refuseUnknown(v, new Set(['head', 'rerun', 'told', 'reruns', 'seen', 'tells', 'flaky', 'env']), at);
+  refuseUnknown(v, new Set(['head', 'rerun', 'told', 'notice', 'reruns', 'seen', 'tells', 'flaky', 'env']), at);
   if (typeof v.head !== 'string' || !HEX_SHA.test(v.head)) throw new FanoutStateError(`${at}.head must be a 7-40 lowercase hex sha`);
   const names = (x: unknown, k: string): string[] => { if (!Array.isArray(x) || x.some((d) => typeof d !== 'string' || !d.trim() || d.length > 200 || CTRL.test(d))) throw new FanoutStateError(`${at}.${k} must be an array of check names`); return x as string[]; };
   let rerun: CiRecord['rerun'] = null;
@@ -828,6 +830,15 @@ function ciRecordOf(v: unknown, where: string): CiRecord {
     refuseUnknown(v.told, new Set(['at', 'names']), `${at}.told`);
     told = { at: isoOf(v.told.at, `${at}.told.at`), names: names(v.told.names, 'told.names') };
   }
+  let notice: CiRecord['notice'] = null;
+  if (v.notice !== null && v.notice !== undefined) {
+    if (!isObj(v.notice) || !isObj(v.notice.sigs)) throw new FanoutStateError(`${at}.notice must be {at, ws, sigs} or null`);
+    refuseUnknown(v.notice, new Set(['at', 'ws', 'sigs']), `${at}.notice`);
+    if (typeof v.notice.ws !== 'string' || !v.notice.ws) throw new FanoutStateError(`${at}.notice.ws must be a workspace id`);
+    const sigs: Record<string, string> = {};
+    for (const [k, x] of Object.entries(v.notice.sigs)) { if (typeof x !== 'string' || !x) throw new FanoutStateError(`${at}.notice.sigs[${k}] must be a failure signature`); sigs[k] = x; }
+    notice = { at: isoOf(v.notice.at, `${at}.notice.at`), ws: v.notice.ws, sigs };
+  }
   if (v.reruns !== undefined && (!Number.isInteger(v.reruns) || (v.reruns as number) < 0)) throw new FanoutStateError(`${at}.reruns must be a count`);
   const tells: Record<string, number> = {};
   if (v.tells !== undefined) {
@@ -842,7 +853,7 @@ function ciRecordOf(v: unknown, where: string): CiRecord {
     if (e.job !== null && (typeof e.job !== 'string' || !e.job)) throw new FanoutStateError(`${at}.env[${i}].job must be a job id or null`);
     return { name: e.name, job: e.job as string | null, reran: e.reran === true };
   });
-  return { head: v.head, rerun, told, reruns: (v.reruns as number | undefined) ?? 0, seen: names(v.seen ?? [], 'seen'), tells, flaky: names(v.flaky ?? [], 'flaky'), env };
+  return { head: v.head, rerun, told, notice, reruns: (v.reruns as number | undefined) ?? 0, seen: names(v.seen ?? [], 'seen'), tells, flaky: names(v.flaky ?? [], 'flaky'), env };
 }
 
 function choiceVerdictsOf(v: unknown, where: string): Record<string, string> {
