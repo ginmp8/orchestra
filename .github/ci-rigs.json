@@ -19132,9 +19132,8 @@
   {
    "id": "test:human-waits",
    "command": "pnpm run test:human-waits",
-   "class": "RUNS_IN_CI",
-   "wallSec": 120,
-   "group": 26,
+   "class": "LOCAL_ONLY",
+   "reason": "#1135 measured on the local built app only (headless sway, the real `claude` on a local fake API, 31 s); never run on the hosted runner — promote once a runner run is green. The node --test arms (real session queue, CLI, hooks socket) run in the suite shards.",
    "paths": [
     "@bundle:app",
     "@bundle:cli",

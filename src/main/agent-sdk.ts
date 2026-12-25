@@ -1307,8 +1307,8 @@ async function* promptStream(session: Session): AsyncGenerator<SDKUserMessage> {
     settleDelivery(msg.uuid, true);
     if (humanTurn) markPauseHumanTurn(session.wsId); // the pause trap's turn-start observer lets exactly this start through
     session.lastTurnInput = queueEntryText(msg); // #789
-    session.turnStartedAt = Date.now(); // #747: the turn really starts here — read by the Boucle's turn reading (`sdkTurnClock`), whatever the spool says
     turnWatcher?.turnStarted(session.wsId); // #1135
+    session.turnStartedAt = Date.now(); // #747: the turn really starts here — read by the Boucle's turn reading (`sdkTurnClock`), whatever the spool says
     yield msg;
   }
 }
