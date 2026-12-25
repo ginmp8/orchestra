@@ -237,7 +237,9 @@
 .sidebar .empty-repos-actions .repo-scripts-btn { opacity: 1; width: 22px; height: 22px; }
 
 /* ── « T'attend » (#1135, variant A of prototype/en-attente) ─────────────── */
-.sidebar .waiting-section { font-size: var(--sb-font); color: var(--o-fg); border-bottom: 1px solid var(--border); }
+/* Outside .ws-list: always in view. Its rows scroll on their own past 40vh, so the list below keeps room. */
+.sidebar .waiting-section { flex: none; font-size: var(--sb-font); color: var(--o-fg); border-bottom: 1px solid var(--border); }
+.sidebar .waiting-rows { max-height: 40vh; overflow-y: auto; scrollbar-width: thin; }
 .sidebar .waiting-section button { font: inherit; background: none; border: 0; box-shadow: none; transform: none; color: inherit; cursor: pointer; }
 .sidebar .waiting-section button:focus-visible { outline: 2px solid var(--yellow); outline-offset: 1px; }
 .sidebar .waiting-head { display: flex; align-items: center; gap: 8px; padding: 4px 14px 6px; font-weight: 600; color: var(--yellow); }

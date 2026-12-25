@@ -289,6 +289,7 @@ test('4. on upgrade the former single link of the conversation is dropped withou
   await dm('a fresh subject', fresh);
   await until(() => linkedTo(fresh) !== undefined, 'a new workspace');
   assert.notEqual(linkedTo(fresh), ws);
+  await until(() => fake.reactionsOn(DM, fresh).includes('white_check_mark'), 'its reply'); // else it lands in test 5's count
 });
 
 test('5. only the conversation between the owner and the bot may start or continue work; any other direct message starts nothing', async () => {

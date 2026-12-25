@@ -66,7 +66,7 @@ export const MUTANTS = [
   ['R06-sleeping-always-offers-mail', LP, [["${deps.signal && signalOk ? ' or next mail' : ''}`);", " or next mail`);"]]],
   ['R07-no-state-line', LP, [["    if (sum) deps.log(`pass ${pass} state — ${sum.line}`);\n", ""]]],
   ['R08-the-state-line-has-no-head', LP, [["`${id} ${t.status}@${t.head ? t.head.slice(0, 8) : 'none'} waits", "`${id} ${t.status}@none waits"]]],
-  ['R09-the-state-line-names-nobody', LP, [["waits ${c.state}${who ? ` ${who}` : ''}`;", "waits ${c.state}`;"]]],
+  ['R09-the-state-line-names-nobody', LP, [["waits ${c.state}${who ? ` ${who}` : ''}${why", "waits ${c.state}${why"]]],
   ['R10-a-held-ticket-names-no-upstream', LP, [["['upstream', 'connect-wait', 'connect', 'nomination'].includes(c.state) && open.length ?", "false ?"]]],
   ['R11-the-settled-tickets-are-not-counted', LP, [["${done > 0 ? ` · ${done} merged or parked` : ''}`", "`"]]],
   ['R12-the-end-line-has-no-bill', LP, [["    deps.log(timer.line(pass, end, calls));", "    deps.log(timer.line(pass, end));"]]],

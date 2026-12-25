@@ -3,6 +3,7 @@
 // Accès mobile path: the first answer wins, a second is refused). WHO may answer is the owner check of `decideSlackEvent`
 // (c1) reached through the `ownerAllows` port; which workspace a thread is bound to is `resolveFilLie` (c2) through
 // `filLieKeyOf`. Electron-free: every effect is a port, so the fake-Slack tests drive the real bridge.
+import { askWaitId, questionLine } from '../shared/human-waits-projection.ts';
 import { ASK_USER_QUESTION } from '../shared/ask-user-question.ts';
 import { parseAskUserQuestion, type AskQuestion } from '../shared/ask-user-question.ts';
 import { formatSlackAnswerHint, formatSlackPermission, formatSlackQuestion, parseSlackAnswer, parseSlackPermission, SLACK_ALREADY_ANSWERED_NOTE, type SlackAnswerWhere } from '../shared/slack-question.ts';
@@ -87,6 +88,8 @@ interface PendingQuestion {
   requestId: string;
   wsId: string;
   questions: AskQuestion[];
+  /** #1140: what the owner is asked, for the list of the waits sent to him. */
+  line: string;
   /** #458: a tool permission (no questions): answered `oui` / `non`. */
   permission?: boolean;
   /** #1081: the owner thread opened for it (absent: posted in a fil lié). */
@@ -111,6 +114,8 @@ export function createSlackQuestionBridge(ports: SlackQuestionPorts) {
   const seen = new Set<string>();
   /** requestId → the key it was posted under: a settle is forgotten by what was stored, not by a fresh `filLieKeyOf` lookup. */
   const keyOfRequest = new Map<string, string>();
+  /** #1140: the « T'attend » rows of the questions answered here — their end was not made in Orchestra. */
+  const answeredIds = new Set<string>();
   /** #1081: requests whose owner thread is being opened: `settled` = answered in Orchestra before Slack answered. */
   const opening = new Map<string, { settled: boolean }>();
   const SEEN_MAX = 500;
@@ -135,8 +140,8 @@ export function createSlackQuestionBridge(ports: SlackQuestionPorts) {
   };
 
   /** Post a new question where its workspace asks: its fil lié, else (#1081, listening) a new owner thread, else nowhere. */
-  function ask(wsId: string, requestId: string, questions: AskQuestion[], permission: boolean, body: (where: SlackAnswerWhere) => string): void {
-    const entry: PendingQuestion = { requestId, wsId, questions, ...(permission ? { permission: true } : {}) };
+  function ask(wsId: string, requestId: string, questions: AskQuestion[], permission: boolean, line: string, body: (where: SlackAnswerWhere) => string): void {
+    const entry: PendingQuestion = { requestId, wsId, questions, line, ...(permission ? { permission: true } : {}) };
     const failed = (e: unknown): void => ports.log?.(`slack ${permission ? 'permission' : 'question'} post failed: ${e instanceof Error ? e.message : String(e)}`);
     const add = (key: string): void => {
       keyOfRequest.set(requestId, key);
@@ -236,14 +241,14 @@ export function createSlackQuestionBridge(ports: SlackQuestionPorts) {
   function onAgentEvent(wsId: string, event: AgentEvent): void {
     if (event.type === 'permission-request' && event.name !== ASK_USER_QUESTION && ports.answerPermission) {
       if (seen.has(event.requestId)) return;
-      ask(wsId, event.requestId, [], true, (where) => formatSlackPermission(event.title ?? event.name, where));
+      ask(wsId, event.requestId, [], true, `Autoriser ${event.title ?? event.name}`, (where) => formatSlackPermission(event.title ?? event.name, where));
       return;
     }
     if (event.type === 'permission-request' && event.name === ASK_USER_QUESTION) {
       if (seen.has(event.requestId)) return;
       const parsed = parseAskUserQuestion(ASK_USER_QUESTION, event.input);
       if (!parsed) return;
-      ask(wsId, event.requestId, parsed.questions, false, (where) => formatSlackQuestion(parsed.questions, where));
+      ask(wsId, event.requestId, parsed.questions, false, questionLine(event.input), (where) => formatSlackQuestion(parsed.questions, where));
       return;
     }
     if (event.type === 'answerable-resolved' && event.kind === 'permission') {
@@ -287,8 +292,10 @@ export function createSlackQuestionBridge(ports: SlackQuestionPorts) {
           return { ok: true, handled: true, outcome: 'unclear' };
         }
         head.fromSlack = true; // the resolution event fires inside the call
+        answeredIds.add(askWaitId({ workspaceId: head.wsId, requestId: head.requestId }));
         const done = ports.answerPermission!(head.wsId, head.requestId, verdict);
         if (done.ok) return { ok: true, handled: true, outcome: 'answered' };
+        answeredIds.delete(askWaitId({ workspaceId: head.wsId, requestId: head.requestId }));
         drop(op.key, head.requestId);
         ports.log?.(`slack permission answer refused: ${done.error}`);
         sawStale = true;
@@ -301,8 +308,10 @@ export function createSlackQuestionBridge(ports: SlackQuestionPorts) {
         return { ok: true, handled: true, outcome: 'unclear' };
       }
       head.fromSlack = true;
+      answeredIds.add(askWaitId({ workspaceId: head.wsId, requestId: head.requestId }));
       const applied = ports.answer(head.wsId, head.requestId, parsed.answers);
       if (applied.ok) return { ok: true, handled: true, outcome: 'answered' }; // the SDK's `answerable-resolved` moves it to `settled`
+      answeredIds.delete(askWaitId({ workspaceId: head.wsId, requestId: head.requestId }));
       drop(op.key, head.requestId);
       ports.log?.(`slack answer refused: ${applied.error}`);
       sawStale = true;
@@ -322,7 +331,21 @@ export function createSlackQuestionBridge(ports: SlackQuestionPorts) {
     return { ok: true, handled: false, outcome: 'no-pending' };
   }
 
-  return { onAgentEvent, answerFromSlack, heldPosts, sweep, pendingCount: (key: string) => pending.get(key)?.length ?? 0 };
+  /** #1140: the questions posted to the owner and still parked, the oldest of each thread. One that died with its turn AHEAD of a live
+   *  one is dropped, so a reply there answers the live one. */
+  const sent = (parked: (wsId: string, requestId: string) => boolean): { key: string; wsId: string; requestId: string; line: string }[] =>
+    [...pending].flatMap(([key, list]) => {
+      const at = list.findIndex((p) => parked(p.wsId, p.requestId));
+      if (at < 0) return [];
+      for (const dead of list.slice(0, at)) drop(key, dead.requestId);
+      const { wsId, requestId, line } = list[at];
+      return [{ key, wsId, requestId, line }];
+    });
+
+  /** #1140: a newer wait is said in this thread — a reply there answers IT, never the question settled before. */
+  const supersede = (key: string): void => void settled.delete(key);
+
+  return { onAgentEvent, answerFromSlack, heldPosts, sweep, sent, supersede, answeredHere: (waitId: string) => answeredIds.has(waitId), pendingCount: (key: string) => pending.get(key)?.length ?? 0 };
 }
 
 export type SlackQuestionBridge = ReturnType<typeof createSlackQuestionBridge>;

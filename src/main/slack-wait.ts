@@ -1,15 +1,17 @@
 // #1138 (spec #1134) — a sure wait of « T'attend » as ONE thread of the owner's direct messages with the bot: posted once (retried like a
 // question, #1081; WHEN is the send rule of #1139), remembered in the fil lié table, its owner reply passed on to the agent, the message marked when the wait ended in
-// Orchestra. The waits themselves are the store's (`human-waits.ts`, #1135): nothing of them is copied here. Electron-free: every effect is
+// Orchestra. #1140: once the owner answered in a thread, the workspace's next wait is said there. The waits themselves are the store's (`human-waits.ts`, #1135): nothing of them is copied here. Electron-free: every effect is
 // a port.
 
-import type { HumanWait } from '../shared/human-waits.ts';
+import type { HumanWait, HumanWaitEnd } from '../shared/human-waits.ts';
+import type { SentWait } from '../shared/slack-held.ts';
 import type { SlackBotSettings } from '../shared/slack-bot.ts';
 import { formatSlackOwnerThread } from '../shared/slack-question.ts';
 import { formatSlackWait, isBareApproval, shouldPostWait, SLACK_WAIT_CHANGED_NOTE, SLACK_WAIT_GONE_NOTE, SLACK_WAIT_SETTLED_NOTE, WAIT_THREAD_KINDS } from '../shared/slack-wait.ts';
 import type { RepoEntry } from '../shared/types.ts';
 import { askWaitId } from '../shared/human-waits-projection.ts';
-import { filLieKeysOfWorkspace, questionThreads, recordFilLie, resolveFilLie, setFilLieWaitSettled, setFilLieWaitShown, waitThreads, type FilLieWait } from './slack-fil-lie.ts';
+import { filLieKeysOfWorkspace, recordFilLie, resolveFilLie, setFilLieWait, setFilLieWaitSettled, setFilLieWaitShown, waitThreads, type FilLieWait } from './slack-fil-lie.ts';
+import { continuedWaitThread, noteWaitAnsweredInSlack, noteWaitSettledElsewhere } from './slack-held.ts';
 import { OWNER_POST_RETRY_MS, type OwnerThread } from './slack-question.ts';
 import type { PendingSend } from './wait-send.ts';
 
@@ -22,6 +24,10 @@ export interface SlackWaitPorts {
   mayPost?(sendId: string): boolean;
   /** #1139: something is owed: the sender looks again. `again` = this send did not happen and may be tried again. */
   owed?(again?: string[]): void;
+  /** #1140: this row is a question the owner answered in its Slack thread. */
+  answeredInSlack(waitId: string): boolean;
+  /** #1140: a wait was just said in the earlier thread `key`. */
+  reused?(key: string): void;
   settings(): SlackBotSettings;
   /** Undefined = deleted. */
   workspace(id: string): { name: string; repo: RepoEntry | undefined; startedFromSlack: boolean } | undefined;
@@ -46,18 +52,7 @@ export interface SlackWaitPorts {
 /** What a thread reply to a wait thread means: refused (a note was posted), or delivered — tell how the send went. */
 export type SlackWaitReply = { refused: string } | { delivered(): void; failed(): void };
 
-/** One wait told to the owner and still open: its thread (`key`) is where a message meant for it goes. */
-export interface SentWait {
-  key: string;
-  workspaceId: string;
-  waitId: string;
-  name: string;
-  line: string;
-}
-
 export interface SlackWaits {
-  /** #1139/#1140: the waits of EVERY kind told to the owner and still open, oldest first. */
-  sent(): SentWait[];
   /** Post one wait as the root of its own thread (no-op when it may not be posted, or already was). `tried` = its first attempt is over. */
   postWaitThread(wait: HumanWait, tried?: () => void): Promise<void>;
   /** #1139: what is owed and not said yet, for the sender: each leaves when the send rule allows it. */
@@ -66,6 +61,10 @@ export interface SlackWaits {
   sweep(): void;
   /** An owner message (`ts`) in the thread `key`; undefined = nothing particular (not a wait thread, or an ordinary later message). */
   reply(key: string, text: string, ts: string): SlackWaitReply | undefined;
+  /** #1140: the waits posted and still open, oldest first. */
+  sent(): SentWait[];
+  /** #1140: a wait ended; answered anywhere but in its thread, the next one opens a new thread. */
+  ended(wait: HumanWait, how: HumanWaitEnd): void;
 }
 
 /** One wait and its thread: a workspace's wait that opened at that instant (a re-judged one keeps its age). */
@@ -97,9 +96,9 @@ export function createSlackWaits(ports: SlackWaitPorts): SlackWaits {
     if (!ports.connected()) return; // the next connection marks them
     for (const t of waitThreads()) {
       if (t.wait.settled || openWait(t.workspaceId, t.wait.openedAt)) continue;
-      const [, channel, ts] = t.key.split(':');
+      const [, channel, root] = t.key.split(':');
       setFilLieWaitSettled(t.key, 'orchestra');
-      ports.markAnswered({ key: t.key, channel, ts, text: t.wait.text });
+      ports.markAnswered({ key: t.key, channel, ts: t.wait.messageTs ?? root, text: t.wait.text });
     }
   }
 
@@ -126,6 +125,14 @@ export function createSlackWaits(ports: SlackWaitPorts): SlackWaits {
     return formatSlackWait({ line: wait.line, question, lastMessage, workspaceId: wait.workspaceId, mobileBase: ports.mobileBase(), changed });
   }
 
+  /** #1140: the thread the owner last answered this workspace in, while it can take the next wait. */
+  function continuedThread(workspaceId: string): string | undefined {
+    const key = continuedWaitThread(workspaceId);
+    const link = key ? resolveFilLie(key) : undefined;
+    if (!link || link.workspaceId !== workspaceId || !(link.wait || link.question)) return undefined;
+    return link.wait && openWait(workspaceId, link.wait.openedAt) ? undefined : key;
+  }
+
   async function postWaitThread(wait: HumanWait, tried?: () => void): Promise<void> {
     const id = sendId(wait);
     if (posting.has(id) || posted(wait) || !eligible(wait)) return;
@@ -140,8 +147,18 @@ export function createSlackWaits(ports: SlackWaitPorts): SlackWaits {
         if (!now || !eligible(now)) return;
         if (!mayPost(id)) return void (held = true);
         const text = formatSlackOwnerThread(ports.workspace(now.workspaceId)?.name ?? now.workspaceId, said);
-        const root = await ports.postRoot(text);
-        recordFilLie(root.key, now.workspaceId, { wait: { id: now.id, openedAt: now.openedAt, text, line: now.line } });
+        const kept = { id: now.id, openedAt: now.openedAt, text, line: now.line };
+        // The ONE way out, a new thread or the continued one: whatever holds a post back (#1139) belongs above.
+        const key = continuedThread(now.workspaceId);
+        if (key) {
+          // `changedTs`: an « ok » written before this message approved the earlier request.
+          const { ts } = await ports.postInThread(key.split(':')[2], text);
+          setFilLieWait(key, { ...kept, messageTs: ts, changedTs: ts });
+          ports.reused?.(key);
+        } else {
+          const root = await ports.postRoot(text);
+          recordFilLie(root.key, now.workspaceId, { wait: kept });
+        }
         markEnded(); // it may have ended while Slack was answering
       }, tried);
     } finally {
@@ -211,39 +228,22 @@ export function createSlackWaits(ports: SlackWaitPorts): SlackWaits {
     return out;
   }
 
-  /** The human wrote to the workspace from Slack: these threads are answered there, their waits end once the text is delivered. */
-  function answeredHere(threads: { key: string; wait: HumanWait; before: FilLieWait['settled'] }[], text: string): SlackWaitReply | undefined {
+  /** The human wrote to the workspace in its wait thread `key`: `threads` are answered there, their waits end once the text is delivered. */
+  function answeredHere(key: string, workspaceId: string, threads: { key: string; wait: HumanWait; before: FilLieWait['settled'] }[], text: string): SlackWaitReply | undefined {
     if (!threads.length) return undefined;
     // Marked BEFORE the send: the send itself ends the wait, and that end must not read as « answered in Orchestra ».
     for (const t of threads) setFilLieWaitSettled(t.key, 'slack');
     return {
-      delivered: () => threads.forEach((t) => void ports.answered(t.wait.id, text)),
+      delivered: () => {
+        threads.forEach((t) => void ports.answered(t.wait.id, text));
+        noteWaitAnsweredInSlack(workspaceId, key); // #1140: after the ends above, which read as made elsewhere when no thread held the wait
+      },
       failed: () => threads.forEach((t) => setFilLieWaitSettled(t.key, t.before)),
     };
   }
 
-  function sent(): SentWait[] {
-    const open = ports.waits();
-    const threads = [
-      ...waitThreads().flatMap((t) => {
-        const wait = t.wait.settled ? undefined : openWait(t.workspaceId, t.wait.openedAt);
-        return wait ? [{ key: t.key, wait, line: t.wait.line }] : [];
-      }),
-      // A formal question and a permission are told in their question thread, open as long as their row is.
-      ...questionThreads().flatMap((t) => {
-        const id = askWaitId(t);
-        const wait = open.find((w) => w.id === id);
-        return wait ? [{ key: t.key, wait, line: wait.line }] : [];
-      }),
-    ];
-    return threads
-      .sort((a, b) => a.wait.openedAt - b.wait.openedAt)
-      .map(({ key, wait, line }) => ({ key, workspaceId: wait.workspaceId, waitId: wait.id, name: ports.workspace(wait.workspaceId)?.name ?? wait.workspaceId, line }));
-  }
-
   return {
     postWaitThread,
-    sent,
     pending,
     sweep() {
       markEnded();
@@ -254,7 +254,7 @@ export function createSlackWaits(ports: SlackWaitPorts): SlackWaits {
     reply(key, text, ts) {
       const link = resolveFilLie(key);
       // A settled question or permission thread: nothing parked takes this « ok », and it must not reach the agent as a new message.
-      if (link?.question && isBareApproval(text) && !ports.waits().some((w) => w.id === askWaitId({ workspaceId: link.workspaceId, requestId: link.question! }))) {
+      if (link?.question && !link.wait && isBareApproval(text) && !ports.waits().some((w) => w.id === askWaitId({ workspaceId: link.workspaceId, requestId: link.question! }))) {
         ports.note(key, SLACK_WAIT_SETTLED_NOTE);
         return { refused: 'the wait is already settled' };
       }
@@ -270,7 +270,7 @@ export function createSlackWaits(ports: SlackWaitPorts): SlackWaits {
       if (before || !wait) {
         // Words of their own reach the agent, and answer whatever it waits for now.
         if (!isBareApproval(text)) {
-          return answeredHere(waitThreads().flatMap((t) => {
+          return answeredHere(key, link.workspaceId, waitThreads().flatMap((t) => {
             const open = t.workspaceId === link.workspaceId && !t.wait.settled ? openWait(t.workspaceId, t.wait.openedAt) : undefined;
             // A gate is ruled on in its own thread only: other words must not resolve it.
             return open && open.kind !== 'gate' ? [{ key: t.key, wait: open, before: t.wait.settled }] : [];
@@ -286,7 +286,26 @@ export function createSlackWaits(ports: SlackWaitPorts): SlackWaits {
         updateNow(key);
         return { refused: 'the request of this wait changed' };
       }
-      return answeredHere([{ key, wait, before }], text);
+      return answeredHere(key, link.workspaceId, [{ key, wait, before }], text);
+    },
+    sent() {
+      return waitThreads()
+        .flatMap((t) => {
+          // By id, whatever the kind: every wait that has a thread was sent.
+          const open = t.wait.settled ? undefined : ports.waits().find((w) => w.id === t.wait.id && w.workspaceId === t.workspaceId);
+          if (!open) return [];
+          return [{ key: t.key, workspaceId: t.workspaceId, waitId: open.id, name: ports.workspace(t.workspaceId)?.name ?? t.workspaceId, line: t.wait.line, openedAt: open.openedAt }];
+        })
+        .sort((a, b) => a.openedAt - b.openedAt)
+        .map(({ openedAt: _, ...w }) => w);
+    },
+    ended(wait, how) {
+      // Every kind: a formal question, a permission or a gate answered in Orchestra is an answer there too. A stop ends on its own.
+      if (how !== 'answered' && how !== 'dismissed') return;
+      // Answered from Slack: a wait thread is marked BEFORE the send, a question remembers it.
+      if (ports.answeredInSlack(wait.id)) return;
+      if (waitThreads().some((t) => same(wait, t.workspaceId, t.wait.openedAt) && t.wait.settled === 'slack')) return;
+      noteWaitSettledElsewhere(wait.workspaceId);
     },
   };
 }

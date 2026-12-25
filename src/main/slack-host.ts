@@ -15,6 +15,7 @@ import { CLOSE_INHERITED_FDS } from '../shared/acces-mobile';
 import { projectSlackRepos } from '../shared/slack-repo';
 import { createSlackRoutes, type SlackRoutes, type SlackRoutesDeps } from './slack-routes';
 import { configureFilLie, filLieKeyOfWorkspace, questionKeysOfWorkspace, resolveFilLie } from './slack-fil-lie';
+import { configureSlackHeld } from './slack-held';
 import { spaceLabel } from '../shared/space-name';
 import { configureSlackEcoutes, listSlackEcoutes } from './slack-ecoute';
 import { slackThreadPrompt, threadMessagesFrom, type SlackContextDeps } from './slack-demande';
@@ -35,6 +36,7 @@ import { createWaitSender, type WaitSender } from './wait-send';
 import { focusSettling, onSeenChange } from './hostd-focus';
 import { getActiveWorkspaceId } from './hibernation-activity';
 import { createSlackWaits, type SlackWaits } from './slack-wait';
+import type { SentWait } from '../shared/slack-held';
 import { listHumanWaits, onHumanWaitsChange, settleHumanWait } from './human-waits';
 import { emptySession, foldEvents } from '../shared/agent-events';
 import { isBareApproval, shouldPostWait, SLACK_WAIT_TAIL } from '../shared/slack-wait';
@@ -234,6 +236,8 @@ function getWaits(): SlackWaits {
       for (const id of again ?? []) waitSender?.forget(id);
       waitSender?.poke();
     },
+    answeredInSlack: (id) => getQuestions().answeredHere(id),
+    reused: (key) => getQuestions().supersede(key),
     settings,
     workspace: (id) => {
       const ws = store.getWorkspace(id);
@@ -260,8 +264,15 @@ export function sweepSlackWaits(): void {
   } else waitSender?.poke(); // a wait that opens in front of the human is noted as seen even while Slack is down
 }
 
-/** #1139: the waits of every kind told to the owner and still open. */
-export const sentSlackWaits = () => getWaits().sent();
+/** #1139/#1140: every wait told to the owner and still open: the wait threads, then the questions asked in a thread (#1081, a fil lié). */
+export const sentSlackWaits = (): SentWait[] => {
+  const parked = (wsId: string, requestId: string): boolean => (sdkLiveAnswerables(wsId) ?? []).some((e) => e.requestId === requestId);
+  const questionWaits = getQuestions().sent(parked).map((q) => {
+    const ws = store.getWorkspace(q.wsId);
+    return { key: q.key, workspaceId: q.wsId, waitId: q.requestId, name: ws ? spaceLabel(ws) : q.wsId, line: q.line };
+  });
+  return [...getWaits().sent(), ...questionWaits];
+};
 
 /** A switch of the direct messages changed: what it held back is offered again, questions and permissions included. */
 export function slackSwitchesChanged(): void {
@@ -408,6 +419,7 @@ function getRoutes(): SlackRoutes {
     onDemande: (at) => demandeListener?.(at),
     waitReply: (key, text, ts) => getWaits().reply(key, text, ts),
     mayAskOwner,
+    sentWaits: sentSlackWaits,
     answerFromSlack: (i) => (answerPort ? answerPort(i) : getQuestions().answerFromSlack(i)),
     turnInput: sdkLastTurnInput, // #1075: read while the `turn-end` is broadcast, before the next queued turn starts
     setDmCoverage: (c) => {
@@ -582,8 +594,12 @@ export function startSlackBotHost(): void {
   registerSlackEcoute();
   quitting = false;
   getWaitSender(); // dated at boot: what was already waiting then gets the app time to say what is in front of the human
-  unwatchWaits ??= onHumanWaitsChange((c) => {
-    if (c.type === 'settled' && c.how === 'dismissed') dismissedAsks.add(c.wait.id);
+  configureSlackHeld(path.join(slackDir(), 'held.json')); // #1140: before any end of a wait is noted, process or not
+  unwatchWaits ??= onHumanWaitsChange((change) => {
+    if (change.type === 'settled') {
+      if (change.how === 'dismissed') dismissedAsks.add(change.wait.id);
+      getWaits().ended(change.wait, change.how); // #1140: connected or not
+    }
     sweepSlackWaits();
   });
   void reconcile();
