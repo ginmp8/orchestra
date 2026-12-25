@@ -8,7 +8,6 @@ import { CLOSURE_REGISTRY_ENTRIES } from './cli-registry-closure.ts';
 import { FLEET_REGISTRY_ENTRIES } from './cli-registry-fleet.ts';
 import { SETTINGS_ACCOUNT_REGISTRY_ENTRIES } from './cli-registry-settings.ts';
 import { WATCH_REGISTRY_ENTRIES } from './cli-registry-agent-wait.ts';
-import { WAIT_REGISTRY_ENTRIES } from './cli-registry-waits.ts';
 import { AGENT_ANSWER_ENTRIES } from './cli-registry-agent-answer.ts';
 
 /** `json` (#899) = any JSON value the handler takes as-is (a settings patch, an account list); the CLI parses it, the route does not check its shape. `workspace` / `workspace[]` are resolved by the HOST (id, branch name or handle), never by the CLI. */
@@ -47,8 +46,8 @@ export const NOUN_HELP: Readonly<Record<string, string>> = {
   bus: 'The fleet bus: snapshot, runs, switches',
   watch: 'Stream host pushes as NDJSON: orchestra watch <word…> [--ws X]; agent wait is `agent wait`',
   run: 'A run: pause, resume, release',
+  wait: 'What waits for you (« T\'attend »): list, settle, say one was missed',
   gate: 'Human decision gates',
-  wait: '« T\'attend »: the workspaces waiting for you',
   repo: 'Repos: add, remove, sync, branches, setup scripts',
   account: 'Accounts: list, set, migrate, usage',
   settings: 'Every setting: list, get, set',
@@ -87,7 +86,6 @@ const e = (
 export const CLI_REGISTRY: readonly CliRegistryEntry[] = [
   ...FLEET_REGISTRY_ENTRIES, // #901 — run, gate, bus, resources, insights, sandbox, app, log
   ...SETTINGS_ACCOUNT_REGISTRY_ENTRIES, // #899: nouns `settings` + `account`
-  ...WAIT_REGISTRY_ENTRIES, // #1137: noun `wait`
   e('workspace', 'list', 'listWorkspaces', 'List every workspace (id, name, branch, status)', { writes: false }),
   e('workspace', 'create-scratch', 'createScratchWorkspace', 'Create a scratch workspace (no repo, no branch)', { writes: true }),
   e('workspace', 'create-orchestrator', 'createOrchestratorWorkspace', 'Create an orchestrator workspace (its own run)', { writes: true }),
@@ -117,6 +115,20 @@ export const CLI_REGISTRY: readonly CliRegistryEntry[] = [
     target: true,
     args: [{ name: 'parent', type: 'workspace', required: false, positional: false, default: null }],
   }),
+  e('workspace', 'exclude-judging', 'setJudgingExcluded', 'Keep a workspace\'s messages from the « T\'attend » judge (--excluded=false lets them through)', {
+    writes: true,
+    target: true,
+    args: [{ name: 'excluded', type: 'boolean', required: false, positional: false, default: true }],
+  }),
+  e('wait', 'list', 'listHumanWaits', 'What waits for you (« T\'attend »), oldest first', { writes: false }),
+  e('wait', 'settle', 'settleHumanWait', 'End a wait: « rien à faire » (--how dismissed) or answered', {
+    writes: true,
+    args: [
+      { name: 'id', type: 'string', required: true, positional: true },
+      { name: 'how', type: 'string', required: false, positional: false, default: 'dismissed' },
+    ],
+  }),
+  e('wait', 'missed', 'markMissedWait', '« Il m\'attendait »: list a workspace the judge missed, and count one miss for its last turn', { writes: true, target: true }),
   e('workspace', 'seen', 'markSeen', 'Mark a workspace seen (clears its unread bell)', { writes: true, target: true }),
   e('workspace', 'unread', 'setUnread', 'Mark a workspace unread (--unread=false clears it)', {
     writes: true,

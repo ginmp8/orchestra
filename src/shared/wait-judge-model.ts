@@ -1,7 +1,8 @@
 // #1137 — the model that judges a turn end (« T'attend »): the human's choice, Haiku 5.5 by default. Pure.
 import { MODEL_CHOICES } from '../renderer/components/agent/model-util.ts';
+import { JUDGE_MODEL } from './wait-judge.ts';
 
-export const DEFAULT_JUDGE_MODEL = 'claude-haiku-5-5';
+export const DEFAULT_JUDGE_MODEL: string = JUDGE_MODEL;
 
 /** What Claude Code accepts short, beside the full ids of the switcher's list. */
 export const JUDGE_MODEL_ALIASES: readonly string[] = ['haiku', 'sonnet', 'opus', 'fable'];

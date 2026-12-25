@@ -1,4 +1,4 @@
-// #1045 (spec #1044) — the ONE list of Orchestra's 56 features and of the parts (host / frontend methods, CLI verbs, phone and Slack operations) that make each one.
+// #1045 (spec #1044) — the ONE list of Orchestra's 57 features and of the parts (host / frontend methods, CLI verbs, phone and Slack operations) that make each one.
 // `act` = a deliberate use, counted; `background` = never counted (a method that serves both a gesture and a refresh is background); `plumbing` = no feature, left out of the report.
 // feature-catalogue.test.ts fails when a method, a verb or an operation belongs to none. See docs/codebase-map/feature-report.md.
 
@@ -171,10 +171,10 @@ export const FEATURE_CATALOGUE: readonly Feature[] = [
   feature(56, 'slack-listen', 'Écoute Slack',
     { host: 'stopSlackEcoute', cli: 'slack open, slack ecoute-stop' },
     { host: 'slackEcoutes', cli: 'slack add, slack list, slack close, slack ecoutes, watch slack-ecoutes', slack: '/slack/ecoute /slack/awaited /slack/dm' }),
-  // #1134: added after the spec's 56 — the waits of « T'attend »; #1137 counts the judge's errors here.
-  feature(57, 'waiting-list', "T'attend",
-    { host: 'markMissedWait setWaitJudgeModel', cli: 'wait missed, settings set-wait-judge-model' },
-    { host: 'waitJudgeModel', cli: 'settings wait-judge-model' }),
+  // #1135: « il m'attend » and « rien à faire » are its uses; listing and the judging settings' reads are refreshes. #1137 counts the judge's errors here.
+  feature(57, 'waiting-list', 'T\'attend',
+    { host: 'settleHumanWait setWaitJudgeEnabled setJudgingExcluded markMissedWait setWaitJudgeModel', cli: 'wait settle, wait missed, settings set-wait-judge, settings set-wait-judge-model, workspace exclude-judging' },
+    { host: 'listHumanWaits waitJudgeEnabled waitJudgeModel', cli: 'wait list, settings wait-judge, settings wait-judge-model, watch human-waits-update' }),
   // ── Mécanismes: firings and effects, never an emploi — every part here is background
   feature(45, 'veille', 'Veille'),
   feature(46, 'reveil', 'Réveil'),

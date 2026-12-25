@@ -11,6 +11,7 @@ import type { SlackBotSettings, SlackBotSetResult, SlackBotSettingsView } from '
 import type { SlackEcouteSnapshot } from './slack-ecoute-view.ts';
 import type { EffortDefaults } from './effort-defaults.ts';
 import type { HumanGateView, HumanGateResolveResult } from './human-gates.ts';
+import type { HumanWait, HumanWaitEnd } from './human-waits.ts';
 import type { PauseMode } from './pause-lifecycle.ts';
 import type { PauseUiOverview, PauseUiReleaseResult, PauseUiWriteResult } from './pause-ui.ts';
 import type { MemoryBannerState } from './memory-banner.ts';
@@ -716,6 +717,16 @@ export interface OrchestraAPI {
   /** Patch the effort defaults; resolves with the normalized, persisted value. */
   setEffortDefaults: (next: Partial<EffortDefaults>) => Promise<EffortDefaults>;
   /** The Bloc HTML switch (#418, ADR 0011): ON unless the human turned it off. */
+  /** « T'attend » (#1135): the open waits, oldest first; a change pushes the whole set. */
+  listHumanWaits: () => Promise<HumanWait[]>;
+  /** End one wait (« rien à faire » by default). `ok:false` when it was already ended. */
+  settleHumanWait: (id: string, how?: HumanWaitEnd) => Promise<{ ok: boolean }>;
+  onHumanWaitsUpdate: (cb: (waits: HumanWait[]) => void) => () => void;
+  /** Judging of turn ends — OFF by default. */
+  waitJudgeEnabled: () => Promise<boolean>;
+  setWaitJudgeEnabled: (next: boolean) => Promise<boolean>;
+  /** Keep one workspace's messages from the judge. */
+  setJudgingExcluded: (id: string, excluded: boolean) => Promise<void>;
   blocHtmlEnabled: () => Promise<boolean>;
   /** Persist the switch; resolves with the stored value. Sessions started afterwards follow it; a running turn is untouched. */
   setBlocHtmlEnabled: (next: boolean) => Promise<boolean>;

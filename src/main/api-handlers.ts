@@ -167,6 +167,8 @@ import { isScratchLike } from '../shared/types.ts';
 import { normalizeModelDefaults } from '../shared/model-defaults.ts';
 import { memoryGuardView, setMemoryGuardSettings } from './memory-guard-settings.ts';
 import { isBlocHtmlEnabled, setBlocHtmlEnabled } from './bloc-html-setting.ts';
+import { listHumanWaits, settleHumanWait } from './human-waits';
+import { setJudgingExcluded } from './wait-judge-host';
 import { cleanupReport, getCleanupDelayDays, setCleanupDelayDays } from './workspace-cleanup.ts';
 import { getVagueDelays, setVagueDelays } from './vague-delays-setting.ts';
 import { getCongeDelayHours, setCongeDelayHours } from './conge-delay-setting.ts';
@@ -440,6 +442,11 @@ export const METHOD_IPC_CHANNELS: Record<keyof ApiHandlerTable, string> = {
   setSlackBotToken: 'settings:setSlackBotToken',
   slackEcoutes: 'slack:ecouteList',
   stopSlackEcoute: 'slack:ecouteStop',
+  listHumanWaits: 'waits:list',
+  settleHumanWait: 'waits:settle',
+  waitJudgeEnabled: 'settings:waitJudgeEnabled',
+  setWaitJudgeEnabled: 'settings:setWaitJudgeEnabled',
+  setJudgingExcluded: 'waits:setJudgingExcluded',
   refreshTickets: 'tickets:refresh',
   removeTicket: 'tickets:remove',
   spawnFromTicket: 'tickets:spawn',
@@ -1300,6 +1307,16 @@ export const apiHandlers: ApiHandlerTable = {
   setSlackBotToken: async (kind, token) => setSlackBotToken(kind, token),
   slackEcoutes: async () => slackEcouteViews().snapshot(),
   stopSlackEcoute: async (id) => slackEcouteViews().stop(String(id)),
+
+  // « T'attend » (#1135): the waits, the judging switch (OFF by default) and the per-workspace exclusion.
+  listHumanWaits: async () => listHumanWaits(),
+  settleHumanWait: async (id, how) => settleHumanWait(String(id), how ?? 'dismissed'),
+  waitJudgeEnabled: async () => store.getWaitJudgeEnabled(),
+  setWaitJudgeEnabled: async (next) => {
+    await store.setWaitJudgeEnabled(next === true);
+    return store.getWaitJudgeEnabled();
+  },
+  setJudgingExcluded: async (id, excluded) => setJudgingExcluded(id, excluded),
 
   refreshTickets: async () => refreshPinnedTickets(),
 

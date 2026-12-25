@@ -402,14 +402,17 @@ default; reaches only the human (tailnet identity + token).
 _Avoid_: remote (that is the Docker sandbox), mobile app, API
 
 **En attente** (waiting):
-A workspace whose agent is blocked on the human's answer (an AskUserQuestion,
-a needs-input notice) — the yellow dot. Distinct from **non lu**.
+A workspace whose agent cannot go on without the human — a question, a
+validation or an action only the human can do — however it asks: a formal
+question, a permission request, or plain words at the end of its turn. An
+optional offer after finished work is not one. Reading it does not end it: the
+human's answer, the agent going on without needing it, or « rien à faire »
+does. Distinct from **non lu**.
 _Avoid_: idle, finished, blocked (a held run is something else)
 
 **Non lu** (unread):
 A workspace whose turn finished while the human was not looking — the bell.
-Looking at its conversation, on the desktop or through the accès mobile,
-clears it and resolves an en attente workspace to idle.
+Looking at the conversation clears it, and never ends an **en attente**.
 _Avoid_: waiting (that is en attente), new
 
 ### Accounts
