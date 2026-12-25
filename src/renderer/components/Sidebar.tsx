@@ -1967,6 +1967,8 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
           </div>
         </div>
       </div>
+      {/* « T'attend » (#1135): above the scroller, so it stays in view whatever the list shows. */}
+      <WaitingSection onOpen={setActive} />
       {/* Scrolling moves every row, so a popover anchored to a measured rect
           would float over unrelated content. Drop it immediately rather than
           re-measuring mid-scroll. */}
@@ -1980,8 +1982,6 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
             No agents running. Click <strong>+ New</strong> above to start a workspace, a scratch session, or an orchestrator.
           </div>
         )}
-        {/* « T'attend » (#1135): at the top — the first thing seen. */}
-        <WaitingSection onOpen={setActive} />
         {orchestratorTrees.length > 0 && (
           <div className="repo-section orchestrator-section">
             <div className="repo-header">
