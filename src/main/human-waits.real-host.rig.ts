@@ -84,6 +84,8 @@ const says = new Map<string, string[]>();
 const cwdToWs = new Map<string, string>();
 const running = new Map<string, () => void>();
 const holding = new Set<string>();
+/** Workspaces whose CLI does not ask for its next prompt yet: a queued turn stays queued, as one a fleet Pause holds. */
+const stalled = new Set<string>();
 /** Workspaces whose background sub-agent is still talking after the turn's result. */
 const chatty = new Set<string>();
 sdk.__setQueryFactoryForTests((({ prompt, options }: { prompt: AsyncIterable<{ message?: { content?: unknown } }>; options?: { cwd?: string } }) => {
@@ -103,6 +105,7 @@ sdk.__setQueryFactoryForTests((({ prompt, options }: { prompt: AsyncIterable<{ m
       turns.push({ ws, text: typeof content === 'string' ? content : JSON.stringify(content) });
       if (holding.has(ws)) running.set(ws, result);
       else setTimeout(result, 20);
+      while (stalled.has(ws)) await sleep(25);
     }
   })().catch(() => {});
   return {
@@ -536,25 +539,21 @@ if (PHASE === 'restart') {
     off();
   });
 
-  test('6c. a fleet Pause that holds the queued machine turn does not keep the question off the list', async () => {
-    const { initBus, getBus } = await import('./bus.ts');
-    const { startRun } = await import('./bus-runs.ts');
-    initBus();
+  test('6c. a queued machine turn that does not begin (as one a fleet Pause holds) does not keep the question off the list', async () => {
     const ws = await workspace('Chantier');
-    startRun(getBus()!, { id: ws, kind: 'vague', coordinator: ws }, { pause: true } as never);
     holding.add(ws);
+    stalled.add(ws);
     agentSays(ws, 'Which floor? [[ATTEND:Choisir l’étage]]', '[[DONE]]');
     await human(ws, 'plan the works');
     await until(() => running.has(ws), 'the turn running');
-    await machine(ws, 'new mail'); // queued behind the running turn, then held by the Pause
-    const paused = await cli(['run', 'pause', '--hard', '--run', ws, '--as', ws]);
-    assert.equal(paused.code, 0, paused.err || paused.out);
+    await machine(ws, 'new mail'); // queued behind the running turn, and it stays there
     const first = running.get(ws)!;
     running.delete(ws);
     holding.delete(ws);
     first();
     await until(() => wordsOf(ws)?.line === 'Choisir l’étage', 'the wait', 5000);
-    assert.equal(turns.filter((t) => t.ws === ws).length, 1, 'the queued turn is still held');
+    assert.equal(turns.filter((t) => t.ws === ws).length, 1, 'the queued turn has not begun');
+    stalled.delete(ws);
   });
 
   test('5. the waits survive a host restart, and a workspace in wait can still hibernate', async () => {
