@@ -50,6 +50,7 @@
   "src/main/browser-forward.test.ts",
   "src/main/browser-popups-wiring.test.ts",
   "src/main/browser-profiles-wiring.test.ts",
+  "src/main/chrome-sync-settings.test.ts",
   "src/main/browser-reliquats-wiring.test.ts",
   "src/main/browser-single-attacher.test.ts",
   "src/main/browser-tab-memory.test.ts",
