@@ -1,5 +1,5 @@
 // The debugger seat (#398): one attach per contents, shared by every proxy holder; the last holder leaving starts the
-// grace period (#395), after which the agent's overrides are reset and the debugger detaches.
+// grace period (#395), after which the debugger detaches.
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -10,9 +10,8 @@ import {
 function fakeWc() {
   const handlers: Record<string, Array<(...a: any[]) => void>> = {};
   const w = {
-    attached: false, attaches: 0, detaches: 0, destroyed: false, sent: [] as string[], ua: 'UA/normal',
+    attached: false, attaches: 0, detaches: 0, destroyed: false, sent: [] as string[],
     isDestroyed: () => w.destroyed,
-    getUserAgent: () => w.ua,
     debugger: {
       attach: () => { if (w.attached) throw new Error('Another debugger is already attached to this WebContents.'); w.attached = true; w.attaches++; },
       detach: () => { w.attached = false; w.detaches++; for (const f of [...(handlers.detach ?? [])]) f({}, 'client disconnected'); },
@@ -48,7 +47,7 @@ test('N holders share ONE attach; the last release (grace 0) detaches', () => {
   assert.equal(seatRelease(host(w), 0), 'detached');
   assert.deepEqual([w.attached, w.detaches], [false, 1]);
   assert.equal(w.listeners('detach'), 0, 'the seat leaves no listener behind');
-  assert.deepEqual(w.sent, [], 'grace 0 detaches without the reset commands');
+  assert.deepEqual(w.sent, [], 'grace 0 detaches and writes nothing');
 });
 
 test('re-acquiring after the last release attaches again (no stale seat)', () => {
@@ -94,7 +93,7 @@ test('force-detach on a destroyed contents never throws', () => {
   assert.doesNotThrow(() => seatForceDetach(host(w)));
 });
 
-test('grace: the last release keeps the debugger, then resets the agent\'s overrides and detaches', async (t) => {
+test('grace: the last release keeps the debugger, then detaches and writes nothing to the tab (detach drops every override on Electron 45)', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const w = fakeWc();
   seatAcquire(host(w));
@@ -103,13 +102,10 @@ test('grace: the last release keeps the debugger, then resets the agent\'s overr
   t.mock.timers.tick(14_999);
   assert.equal(w.attached, true);
   t.mock.timers.tick(1);
-  await flush();
-  assert.deepEqual([w.attached, w.detaches], [false, 1], 'detached when the grace is over');
-  assert.ok(w.sent.includes('Emulation.clearDeviceMetricsOverride') && w.sent.includes('Fetch.disable'), `reset commands sent: ${w.sent.length}`);
-  assert.ok(w.sent.length >= 10, 'the whole reset list ran before the detach');
+  assert.deepEqual([w.attached, w.detaches, w.sent], [false, 1, []], 'detached when the grace is over');
 });
 
-test('grace: a holder coming back inside it cancels the reset and the detach', async (t) => {
+test('grace: a holder coming back inside it cancels the detach', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const w = fakeWc();
   seatAcquire(host(w));
@@ -119,26 +115,7 @@ test('grace: a holder coming back inside it cancels the reset and the detach', a
   assert.deepEqual([seatPending(host(w)), w.attaches], [false, 1]);
   t.mock.timers.tick(60_000);
   await flush();
-  assert.deepEqual([w.attached, w.detaches, w.sent], [true, 0, []], 'no reset, no detach while a holder is in');
-  seatRelease(host(w), 0);
-});
-
-test('grace: a holder arriving while the resets are in flight keeps the debugger', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const w = fakeWc();
-  let gate!: () => void;
-  const hold = new Promise<void>((r) => (gate = r));
-  w.debugger.sendCommand = async (m: string) => { w.sent.push(m); await hold; return {}; };
-  seatAcquire(host(w));
-  seatRelease(host(w), 1000);
-  t.mock.timers.tick(1000);
-  await flush();
-  assert.ok(w.sent.length >= 1, 'the reset started');
-  seatAcquire(host(w)); // the agent is back mid-reset
-  gate();
-  await flush(); await flush();
-  assert.deepEqual([w.attached, w.detaches], [true, 0], 'the late holder kept the debugger');
-  assert.equal(w.sent.length, 1, 'and the rest of the reset list was NOT sent over the returning holder\'s state');
+  assert.deepEqual([w.attached, w.detaches, w.sent], [true, 0, []], 'no detach while a holder is in');
   seatRelease(host(w), 0);
 });
 
@@ -155,7 +132,7 @@ test('grace: a second release restarts the clock; force-detach cancels it', asyn
   assert.equal(seatPending(host(w)), false);
   t.mock.timers.tick(5000);
   await flush();
-  assert.deepEqual([w.detaches, w.sent], [1, []], 'the timer died with the force-detach: no reset on a closed tab');
+  assert.deepEqual([w.detaches, w.sent], [1, []], 'the timer died with the force-detach');
 });
 
 test('the trace says every transition with the debugger\'s own isAttached', () => {
@@ -189,37 +166,6 @@ test('the channel sends through the debugger without attaching; subscribe/onDeta
   offD();
   seatRelease(host(w), 0);
   assert.deepEqual(reasons, []);
-});
-
-test('grace over, NO agent session held the seat: it detaches WITHOUT writing the reset commands to the human\'s tab', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const w = fakeWc();
-  const lines: string[] = [];
-  setSeatTrace((l) => lines.push(l));
-  try {
-    seatAcquire(host(w), 'seat[w1] t1');
-    assert.equal(seatRelease(host(w), 15_000, false), 'pending');
-    t.mock.timers.tick(15_000);
-    await flush();
-  } finally {
-    setSeatTrace(null);
-  }
-  assert.deepEqual([w.attached, w.detaches, w.sent], [false, 1, []], 'design mode / legacy tools alone leave nothing to undo');
-  assert.ok(lines.some((l) => /grace-over plain/.test(l)) && lines.every((l) => !/grace-over reset/.test(l)), lines.join(' | '));
-});
-
-test('the agent mark is sticky: an agent release, then an in-process holder coming and going, still resets', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const w = fakeWc();
-  seatAcquire(host(w));
-  seatRelease(host(w), 1000, true); // the agent's last session leaves
-  t.mock.timers.tick(500);
-  seatAcquire(host(w));
-  seatRelease(host(w), 1000, false); // design mode pokes the tab inside the grace
-  t.mock.timers.tick(1000);
-  await flush();
-  assert.ok(w.sent.includes('Emulation.clearDeviceMetricsOverride'), 'the agent\'s leftovers are still undone');
-  assert.equal(w.attached, false);
 });
 
 test('an external detach removes the seat\'s own listener (no listener per re-attach cycle)', () => {

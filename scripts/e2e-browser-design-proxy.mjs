@@ -492,7 +492,7 @@ const ARM_FNS = {
     o3.close();
     await ui.eval(`window.orchestra.archiveWorkspace(${sel(W3.id)}).then(() => true)`);
     await waitFor(() => /cdp proxy for [^\n]*b398-three closed/.test(appLog(ctx).slice(log0)), 15000, 'the archived workspace\'s proxy to close').catch(() => {});
-    await sleep(GRACE_MS + 1500); // a grace timer left running on the destroyed tab would fire (reset a closed view) inside this window
+    await sleep(GRACE_MS + 1500); // a grace timer left running on the destroyed tab would fire (on a closed view) inside this window
     lines = seatLines(ctx, W3, log0);
     const tail = appLog(ctx).slice(log0);
     clause(A, 'archive-while-armed-leaves-no-seat-timer-or-proxy', fmtLines(lines) === 'acquire:attached/true force-detached/false' && /cdp proxy for [^\n]*b398-three closed/.test(tail) && !/\[ERROR\]/.test(tail), `seat: ${fmtLines(lines)}; proxy closed: ${/cdp proxy for [^\n]*b398-three closed/.test(tail)}; ERROR lines since arming: ${(tail.match(/\[ERROR\][^\n]*/g) ?? []).slice(0, 2).join(' | ') || 'none'}`);

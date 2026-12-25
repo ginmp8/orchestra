@@ -91,9 +91,9 @@ export function makePanelPort(wsId: string): CdpPanelPort {
       seatAcquire(live, `seat[${wsId.slice(0, 8)}] ${tabId}`);
       return channel;
     },
-    release: (tabId, agentTouched) => {
+    release: (tabId) => {
       const live = bp.tabContents(wsId, tabId);
-      if (live) seatRelease(live, RELEASE_GRACE_MS, agentTouched ?? true);
+      if (live) seatRelease(live, RELEASE_GRACE_MS);
     },
     // Agent tab operations go through the panel's POLICY-CHECKED entry points (#397): the cap and close ownership are the
     // human strip's own pure rules (browser-tab-policy.ts), a refusal rides the CDP error to agent-browser, and the focus
