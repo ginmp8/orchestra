@@ -185,6 +185,7 @@ import {
 } from '../shared/plugin-skills';
 import { isLoopRun } from '../shared/fanout-member';
 import { loopMemberSkillsOf } from './loop-member-skills-scan';
+import { closeMemberCommands, noteMemberCommand } from './member-commands.ts';
 import { pollMcpAuth } from './mcp-auth-poll.ts';
 import { rememberBuiltinCommands, rememberedBuiltinCommands } from './builtin-commands.ts';
 
@@ -742,6 +743,7 @@ function emitFrom(session: Session, msg: SdkMessage): AgentEvent[] {
     }
     emit(session.wsId, ev);
     emitted.push(ev);
+    noteMemberCommand(session, session.wsId, ev); // #1156: what a Boucle member's shell commands cost
     // Loop tracking: the SDK path is the only one that sees a tool call's full
     // INPUT, so it alone can catch `ScheduleWakeup({stop: true})` — the /loop
     // skill's own termination. The SET side ('ScheduleWakeup' fired at all)
@@ -1671,6 +1673,7 @@ async function consume(session: Session): Promise<void> {
       }
     }
   } finally {
+    closeMemberCommands(session, endedByInterrupt || session.interruptRequested === true); // #1156
     clearBootStall(session);
     // #227: a session that ended before its claimed brief's first turn produced anything is a FAILED START — unwind the brief (owed
     // again); unless it was stopped on purpose, persist the reason (the Agent view row re-renders after reload); tell spawn's wait.
