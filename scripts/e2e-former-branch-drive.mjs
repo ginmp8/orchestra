@@ -141,7 +141,7 @@ function seedWorld(home) {
   const repo = { path: repoDir, name: 'efb-repo', defaultBranch: 'main', scripts: {}, accountId: account.id };
   const dir = path.join(home, 'userData', 'orchestra'); fs.mkdirSync(dir, { recursive: true });
   const storeFile = path.join(dir, 'store.json');
-  fs.writeFileSync(storeFile, JSON.stringify({ repos: [repo], workspaces: [ops, c1, d1, h1, a1, a2], accounts: [account], selfTuneRuns: [] }, null, 2));
+  fs.writeFileSync(storeFile, JSON.stringify({ repos: [repo], workspaces: [ops, c1, d1, h1, a1, a2], accounts: [account] }, null, 2));
   const stubDir = path.join(home, 'stub-bin'); fs.mkdirSync(stubDir, { recursive: true });
   const stubLog = path.join(home, 'stub-argv.log');
   fs.writeFileSync(path.join(stubDir, 'claude'), `#!/bin/sh\necho "$$ $*" >> '${stubLog}'\nsleep 3600\n`, { mode: 0o755 });

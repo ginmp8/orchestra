@@ -15,7 +15,6 @@ import { SignInBanner } from './components/SignInBanner';
 import { HostLinkBanner } from './components/HostLinkBanner';
 import { AppUpdateBanner } from './components/AppUpdateBanner';
 import { SandboxControlBar } from './components/SandboxControlBar';
-import { InsightsView } from './components/Insights';
 import { reportGesture } from './usage-gestures';
 import { JumpPalette } from './components/JumpPalette';
 import { ResourcesView } from './components/ResourcesView';
@@ -109,7 +108,6 @@ export function App() {
   const workspaces = useStore((s) => s.workspaces);
   const repos = useStore((s) => s.repos);
   const activeId = useStore((s) => s.activeId);
-  const insightsOpen = useStore((s) => s.insightsOpen);
   const helpOpen = useStore((s) => s.helpOpen);
   const setHelpOpen = useStore((s) => s.setHelpOpen);
   const view = useStore((s) => s.view);
@@ -844,7 +842,7 @@ export function App() {
                     {/* Hide the native view (isActive=false) whenever a full-page
                         overlay covers the pane row — the WebContentsView
                         composits ABOVE the DOM and would otherwise show through
-                        Insights/Resources/Help — and whenever a modal overlay
+                        Resources/Bus/Help — and whenever a modal overlay
                         (dialog / settings modal / jump palette) is up, which
                         would otherwise render invisibly BEHIND the view. */}
                     <BrowserPanel
@@ -852,7 +850,6 @@ export function App() {
                       workspaceId={active.id}
                       isActive={
                         browserOpen &&
-                        !insightsOpen &&
                         !helpOpen &&
                         page === 'workspaces' &&
                         !overlayUp
@@ -864,16 +861,14 @@ export function App() {
             </div>
           </>
         )}
-        {/* Insights & Improvements pane and the full-page Resources view are
-            both overlays (absolute, above the pane row) rather than route
-            swaps: unmounting the workspace tree would drop every kept-alive
-            Agent view's scroll state. The store keeps them mutually
-            exclusive, so at most one renders. */}
-        {loaded && insightsOpen && <InsightsView />}
+        {/* The full-page surfaces are overlays (absolute, above the pane row)
+            rather than route swaps: unmounting the workspace tree would drop
+            every kept-alive Agent view's scroll state. The store keeps them
+            mutually exclusive, so at most one renders. */}
         {loaded && page === 'resources' && <ResourcesView />}
         {/* Read-only fleet-bus projection (#118) — same overlay contract. */}
         {loaded && page === 'bus' && <BusPane pauseSlot={<BusPauseSection />} />}
-        {/* Help / feature guide pane — same overlay contract as Insights. */}
+        {/* Help / feature guide pane — same overlay contract. */}
         {loaded && helpOpen && <HelpView />}
       </main>
       {/* Jump Palette overlay — fixed-position, so it sits above both columns. */}

@@ -85,7 +85,7 @@ initPlatform({
 // a fresh install has no store.json (load() then leaves loadedFromDisk=false); the fleet this rig seeds is an EXISTING install
 const STORE_FILE = path.join(tmpHome, '.orchestra', 'userData', 'orchestra', 'store.json');
 fs.mkdirSync(path.dirname(STORE_FILE), { recursive: true });
-fs.writeFileSync(STORE_FILE, JSON.stringify({ repos: [], workspaces: [], accounts: [], selfTuneRuns: [] }));
+fs.writeFileSync(STORE_FILE, JSON.stringify({ repos: [], workspaces: [], accounts: [] }));
 const { store } = await import(`${REPO}/src/main/store.ts`);
 await store.load?.();
 const busMod = await import(`${REPO}/src/main/bus.ts`);

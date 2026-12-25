@@ -57,7 +57,7 @@ function buildWorld(armDir) {
   const account = { id: 'rig-341', label: 'rig 341 (scratch)', configDir: cfg, env: { ANTHROPIC_API_KEY: 'sk-ant-dummy-341', ANTHROPIC_BASE_URL: api.url, HTTPS_PROXY: api.proxyUrl, HTTP_PROXY: api.proxyUrl, NO_PROXY: '127.0.0.1,localhost' } };
   const mk = (k, i, extra = {}) => ({ id: `ws-341-${k}`, name: `cmd-${k}`, repoPath: repo, worktreePath: wts[k], branch: `cmd-${k}`, baseBranch: 'master', createdAt: Date.now() - (2 - i) * 60000, status: 'idle', agent: 'claude', accountId: account.id, ...extra });
   const workspaces = [mk('hist', 0, { sdkSessionId: HIST_SID, hasInput: true }), mk('live', 1)];
-  fs.writeFileSync(path.join(ohome, 'userData', 'orchestra', 'store.json'), JSON.stringify({ repos: [{ path: repo, name: 'repo341', defaultBranch: 'master', scripts: {}, accountId: account.id }], workspaces, accounts: [account], selfTuneRuns: [] }, null, 2));
+  fs.writeFileSync(path.join(ohome, 'userData', 'orchestra', 'store.json'), JSON.stringify({ repos: [{ path: repo, name: 'repo341', defaultBranch: 'master', scripts: {}, accountId: account.id }], workspaces, accounts: [account] }, null, 2));
   return { home, ohome, cfg, repo, bin, workspaces, account, realClaude, histTranscript: path.join(projDir, `${HIST_SID}.jsonl`) };
 }
 

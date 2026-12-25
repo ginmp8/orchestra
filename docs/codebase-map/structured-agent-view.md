@@ -2017,7 +2017,7 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   (`agent:sdkDefaultModel`), `agentSkills` (`agent:skills`),
   `agentSdkOpenTaskTranscript` (`agent:sdkOpenTaskTranscript`) — opens a finished
   task's `output_file` transcript with the OS handler (`platform.openPath`, guarded
-  to a real file; returns `false` when missing), like `openSelfTuneReport`.
+  to a real file; returns `false` when missing).
 - **`agent-sdk.ts` sets `agentProgressSummaries: true`** in the `query` options so
   the SDK emits one-line `task_progress.summary` strings for running subagents
   (drives the card summary line; fork reuses the subagent's model + prompt cache,

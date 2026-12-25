@@ -177,7 +177,7 @@ const ID = { lead: `rqL${T}`, ops: `rqO${T}`, other: `rqX${T}`, a: `rqA${T}`, b:
 const GHOST = `rqZ${T}`; // a workspace id the store does NOT know
 const STORE_FILE = path.join(home, 'userData', 'orchestra', 'store.json');
 fs.mkdirSync(path.dirname(STORE_FILE), { recursive: true });
-fs.writeFileSync(STORE_FILE, JSON.stringify({ repos: [], workspaces: [], accounts: [], selfTuneRuns: [] }));
+fs.writeFileSync(STORE_FILE, JSON.stringify({ repos: [], workspaces: [], accounts: [] }));
 await store.load?.();
 const git = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_AUTHOR_NAME: 'rig', GIT_AUTHOR_EMAIL: 'r@r', GIT_COMMITTER_NAME: 'rig', GIT_COMMITTER_EMAIL: 'r@r' } }).trim();
 const WT = Object.fromEntries(Object.entries(ID).map(([k]) => [k, path.join(base, `wt-${k}`)]));

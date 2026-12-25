@@ -33,7 +33,6 @@ reads them transiently to query usage.
   untouched. Applied by SDK sessions in `buildSdkEnv` (`agent-sdk.ts`) — the only agent launch
   path since #233 (the terminal-PTY env resolvers and `startPty`'s strip-env option went with the
   agent-PTY launcher).
-  NOT applied to self-tune runs (`self-tune.ts` passes only `configDirEnv`).
   UI: the "Extra env" textarea in `AccountsSettings` (`KEY=value` lines,
   `parseEnvLines`/`formatEnvLines`).
 
@@ -73,7 +72,7 @@ reads them transiently to query usage.
   via `ensureSessionInner`, plus the probe / `/status` / `!cmd` callers) calls `applyArtifactEnv(env, account)` (`accounts.ts`) AFTER the account
   env: sets `=1` unless the account has `artifact: false` (Accounts dialog checkbox "Artifact tool"; only a literal `false` is stored) or the env
   already carries a non-blank value (ambient or the account's own `env` — an explicit `0` wins). No-account (default login) is always ON unless
-  ambient. Not set in `self-tune.ts` (headless `claude -p` pipeline, no agent). Tests `shared/artifact-env.test.ts` +
+  ambient. Tests `shared/artifact-env.test.ts` +
   `main/artifact-env-wiring.test.ts`, mutants `node scripts/artifact-env-mutants.mjs`.
 - **Scratch default:** scratch/orchestrator sessions have no repo to take an
   account from, so creation pins the one account flagged `scratchDefault: true`
@@ -134,7 +133,7 @@ reads them transiently to query usage.
   HOME, a poisoned stamp whose scratch HOME was deleted, a dangling link) is no
   evidence ⇒ re-home like master; ELOOP/EACCES stay refused. This protects a live
   config dir from a fake-HOME app whose readable-but-skeletal `~/.claude`
-  (self-tune `ensureFoldTargets`, `claude -p`) a "source has entries?" test cannot
+  (e.g. left by a `claude -p`) a "source has entries?" test cannot
   tell apart; a first sync on a fresh account still writes + stamps. (3)
   `syncMcpServers` (`:489`) keeps injected servers + manifest list when
   `~/.claude.json` is missing/unparseable. (4) FULL PRUNE (#235 residual/C10,

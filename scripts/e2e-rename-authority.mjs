@@ -106,7 +106,7 @@ function seedWorld(armDir) {
   const list = git(repoDir, ['worktree', 'list', '--porcelain'], fakeHome);
   for (const wt of Object.values(wts)) if (!list.includes(`worktree ${fs.realpathSync(wt)}`)) throw new Error(`seed worktree not registered: ${wt}`);
   const dir = path.join(ohome, 'userData', 'orchestra'); fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'store.json'), JSON.stringify({ repos: [{ path: repoDir, name: 'rd-repo', defaultBranch: 'main', accountId: account.id }], workspaces: wss, accounts: [account], selfTuneRuns: [] }, null, 2));
+  fs.writeFileSync(path.join(dir, 'store.json'), JSON.stringify({ repos: [{ path: repoDir, name: 'rd-repo', defaultBranch: 'main', accountId: account.id }], workspaces: wss, accounts: [account] }, null, 2));
   const stubDir = path.join(armDir, 'stub-bin'); fs.mkdirSync(stubDir, { recursive: true });
   fs.symlinkSync(fs.realpathSync(path.join(LIVE_HOME, '.local/bin/claude')), path.join(stubDir, 'claude')); // the REAL claude CLI (read-only link); its API is the local fake
   return { fakeHome, ohome, cfg, account, wts, repoDir, stubDir, storeFile: path.join(dir, 'store.json') };

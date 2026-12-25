@@ -86,7 +86,7 @@ const world = (() => {
   return { d, fakeHome, ohome, cfg, repo, accounts: [{ id: 'acc-slack', label: 'slack-rig', configDir: cfg, env: fakeEnv }], repos: [{ path: repo, name: 'slack-rig-repo', defaultBranch: 'main', accountId: 'acc-slack' }] };
 })();
 const storeDir = path.join(world.ohome, 'userData', 'orchestra'); fs.mkdirSync(storeDir, { recursive: true });
-fs.writeFileSync(path.join(storeDir, 'store.json'), JSON.stringify({ repos: world.repos, workspaces: [], accounts: world.accounts, selfTuneRuns: [], accesMobile: { enabled: false, tailnetHost: 'rig-box.tail-net.ts.net', servePort: 8445 } }, null, 2));
+fs.writeFileSync(path.join(storeDir, 'store.json'), JSON.stringify({ repos: world.repos, workspaces: [], accounts: world.accounts, accesMobile: { enabled: false, tailnetHost: 'rig-box.tail-net.ts.net', servePort: 8445 } }, null, 2));
 const stubDir = path.join(world.d, 'bin'); fs.mkdirSync(stubDir, { recursive: true });
 fs.symlinkSync(fs.realpathSync(path.join(LIVE_HOME, '.local/bin/claude')), path.join(stubDir, 'claude'));
 const cdpPort = await freePort();

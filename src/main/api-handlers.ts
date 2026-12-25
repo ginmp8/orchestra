@@ -106,14 +106,6 @@ import {
 } from './activity';
 import { snapshotSyncStates, syncAllRepos, syncOneRepo } from './repo-sync';
 import { addQueuedPrompt, removeQueuedPrompt, flushQueuedPrompts } from './prompt-queue';
-import {
-  getSelfTuneOutput,
-  getSelfTuneRuns,
-  listSelfTuneReports,
-  openSelfTuneReport,
-  readSelfTuneLessons,
-  startSelfTuneRun,
-} from './self-tune';
 import { dispatchLoginUrlRequest } from './login-url';
 import { commitAccounts } from './accounts-admin';
 import {
@@ -463,12 +455,6 @@ export const METHOD_IPC_CHANNELS: Record<keyof ApiHandlerTable, string> = {
   runScriptScrollback: 'scripts:runScrollback',
   runScriptStatus: 'scripts:runStatus',
   noAgentPane: 'noagent:pane',
-  listSelfTuneRuns: 'selfTune:list',
-  startSelfTune: 'selfTune:run',
-  getSelfTuneOutput: 'selfTune:output',
-  listSelfTuneReports: 'selfTune:reports',
-  openSelfTuneReport: 'selfTune:openReport',
-  readSelfTuneLessons: 'selfTune:lessons',
 };
 
 /** External-URL opens. Its own scope so `[open-url]` lines can be grepped out
@@ -1055,8 +1041,7 @@ export const apiHandlers: ApiHandlerTable = {
   agentSdkDefaultModel: async (wsId) => sdkDefaultModel(wsId),
 
   // Open a finished background-task's transcript file (the SDK
-  // `task_notification.output_file`) with the OS handler, mirroring how
-  // self-tune reports open. Returns false when the path is missing or not a
+  // `task_notification.output_file`) with the OS handler. Returns false when the path is missing or not a
   // real file (a stale/incomplete task) so the caller can no-op quietly rather
   // than surfacing an error. Guarded to a regular file to avoid opening a
   // directory or a non-existent path the renderer happened to hold.
@@ -1413,18 +1398,4 @@ export const apiHandlers: ApiHandlerTable = {
   runScriptStatus: async (id) => (store.getWorkspace(id)?.noAgent === true ? noAgentRunner().running(id) : isRunning(`${id}:run`)),
 
   noAgentPane: async (id, phaseOnly) => (store.getWorkspace(id)?.noAgent === true ? noAgentPaneReader().read(id, noAgentRunner().recordOf(id), noAgentRunner().running(id), { phaseOnly: phaseOnly === true }) : null),
-
-  // ---------- Insights & Improvements (monthly self-tune) ----------
-
-  listSelfTuneRuns: async () => getSelfTuneRuns(),
-
-  startSelfTune: async () => startSelfTuneRun('manual'),
-
-  getSelfTuneOutput: async (runId) => getSelfTuneOutput(runId),
-
-  listSelfTuneReports: async () => listSelfTuneReports(),
-
-  openSelfTuneReport: (loginId) => openSelfTuneReport(loginId),
-
-  readSelfTuneLessons: async () => readSelfTuneLessons(),
 };

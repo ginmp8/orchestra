@@ -175,7 +175,7 @@ function seedWorld(run) {
   const account = { id: 'rig-fuse407-acct', label: 'rig (scratch config dir)', configDir: w['claude-config'] };
   const ws = { id: 'ws-fuse-1', name: 'fuse-1', repoPath: w.repo, worktreePath: wt, branch: 'e2e/fuse-1', baseBranch: 'main', createdAt: Date.now(), status: 'idle', agent: 'claude', accountId: account.id };
   const dir = path.join(w.oh, 'userData', 'orchestra'); fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'store.json'), JSON.stringify({ repos: [{ path: w.repo, name: 'fuse-repo', defaultBranch: 'main', accountId: account.id }], workspaces: [ws], accounts: [account], selfTuneRuns: [] }, null, 2));
+  fs.writeFileSync(path.join(dir, 'store.json'), JSON.stringify({ repos: [{ path: w.repo, name: 'fuse-repo', defaultBranch: 'main', accountId: account.id }], workspaces: [ws], accounts: [account] }, null, 2));
   // `claude --version` (the app probes it at start) must EXIT: a stub that sleeps outlives the app, keeps its inherited chromium shm fds alive and filled the member's 6 GB memory scope (measured: 187 leaked stubs = 5.3 GB shmem, the kernel killed the driver)
   fs.writeFileSync(path.join(w['stub-bin'], 'claude'), '#!/bin/sh\ncase "$1" in --version) echo "0.0.0 (cookie-fuse stub)"; exit 0;; esac\nexec sleep 3600\n', { mode: 0o755 });
   w.ws = ws; w.partitions = path.join(w.oh, 'userData', 'Partitions'); w.logFile = path.join(w.oh, 'logs', 'orchestra.log');

@@ -129,7 +129,7 @@ const ACCOUNT = { id: 'rig-c10', label: 'mc', configDir: login };
 const seedInherit = ARM === 'ui_deselect' || ARM === 'ui_normal_save' || ARM === 'ui_configdir_swap' || ARM === 'torn_json_boot' || ARM === 'torn_json_ui_save' || ARM === 'alias_skills_ui_save' ? FULL : ARM === 'boot_absent_seeded' ? undefined : ARM === 'boot_vanished_only' ? { skills: ['gone'] } : {};
 fs.mkdirSync(path.join(userData, 'orchestra'), { recursive: true });
 fs.writeFileSync(path.join(userData, 'orchestra', 'store.json'), JSON.stringify({
-  repos: [], workspaces: [], selfTuneRuns: [],
+  repos: [], workspaces: [],
   accounts: [{ ...ACCOUNT, ...(seedInherit === undefined ? {} : { inherit: seedInherit }) }],
 }, null, 2));
 

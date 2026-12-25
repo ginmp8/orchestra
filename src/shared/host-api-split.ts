@@ -172,11 +172,7 @@ export const HOST_API_METHODS: readonly string[] = [
   'setRepoScripts',
   'retrySetup',
   'readSetupLog',
-  'listSelfTuneRuns',
-  'startSelfTune',
-  'getSelfTuneOutput',
-  'listSelfTuneReports',
-  'readSelfTuneLessons',];
+];
 
 /** Request/response members kept in the app: interactive PTYs (`ptyWrite`/`ptyResize`, and the terminals that start them), the browser panel (`browser*`, #843 does the agent side),
  *  voice, the Bloc HTML guard, native dialogs and the questions about the app itself (`getAppVersion` would answer the DAEMON's).
@@ -218,7 +214,6 @@ export const FRONTEND_ONLY_REASONS: Readonly<Record<string, string>> = {
   runScriptStop: 'an interactive terminal drawn in the window; an agent runs the repo\'s run script itself in its shell',
   runScriptScrollback: 'an interactive terminal drawn in the window; an agent runs the repo\'s run script itself in its shell',
   runScriptStatus: 'an interactive terminal drawn in the window; an agent runs the repo\'s run script itself in its shell',
-  openSelfTuneReport: 'opens the report in the human\'s browser; `orchestra insights reports` lists the files',
   voiceAvailable: 'the window\'s microphone; an agent has no voice',
   voiceStart: 'the window\'s microphone; an agent has no voice',
   voicePcm: 'the window\'s microphone; an agent has no voice',
@@ -240,8 +235,6 @@ export const HOST_PUSH_SUBSCRIPTIONS: readonly string[] = [
   'onVagueMarks',
   'onSlackEcoutes',
   'onHumanWaitsUpdate',
-  'onSelfTuneUpdate',
-  'onSelfTuneOutput',
   'onTicketsUpdate',
   'onInboxUpdate',
   'onWorkspaceUpdate',

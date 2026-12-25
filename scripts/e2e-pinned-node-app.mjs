@@ -159,7 +159,7 @@ function seedWorld(home) {
   const repo = { path: repoDir, name: 'pn-repo', defaultBranch: 'main', scripts: {}, accountId: account.id };
   const dir = path.join(home, 'userData', 'orchestra');
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'store.json'), JSON.stringify({ repos: [repo], workspaces, accounts: [account], selfTuneRuns: [] }, null, 2));
+  fs.writeFileSync(path.join(dir, 'store.json'), JSON.stringify({ repos: [repo], workspaces, accounts: [account] }, null, 2));
   return { fakeHome, account, workspaces };
 }
 

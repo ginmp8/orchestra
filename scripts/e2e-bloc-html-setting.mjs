@@ -101,7 +101,7 @@ function seedWorld(armDir) {
   const account = { id: 'rig-bhs', label: 'rig (scratch config dir)', configDir: cfg };
   const dir = path.join(ohome, 'userData', 'orchestra'); fs.mkdirSync(dir, { recursive: true });
   const storeFile = path.join(dir, 'store.json');
-  if (!fs.existsSync(storeFile)) fs.writeFileSync(storeFile, JSON.stringify({ repos: [], workspaces: [], accounts: [account], selfTuneRuns: [] }, null, 2));
+  if (!fs.existsSync(storeFile)) fs.writeFileSync(storeFile, JSON.stringify({ repos: [], workspaces: [], accounts: [account] }, null, 2));
   const stored = () => { try { return JSON.parse(fs.readFileSync(storeFile, 'utf8')).blocHtmlEnabled; } catch { return 'unreadable'; } };
   return { fakeHome, ohome, cfg, stored };
 }
@@ -231,7 +231,7 @@ function seedConvWorld(armDir) {
   const account = { id: 'rig-bhs', label: 'rig (scratch config dir)', configDir: cfg };
   const ws = { id: WS, name: 'bhs-1', repoPath: repoDir, worktreePath: wtDir, branch: 'e2e/bhs-1', baseBranch: 'main', createdAt: Date.now(), status: 'idle', agent: 'claude', accountId: account.id };
   const dir = path.join(ohome, 'userData', 'orchestra'); fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'store.json'), JSON.stringify({ repos: [{ path: repoDir, name: 'bhs-repo', defaultBranch: 'main', accountId: account.id }], workspaces: [ws], accounts: [account], selfTuneRuns: [] }, null, 2));
+  fs.writeFileSync(path.join(dir, 'store.json'), JSON.stringify({ repos: [{ path: repoDir, name: 'bhs-repo', defaultBranch: 'main', accountId: account.id }], workspaces: [ws], accounts: [account] }, null, 2));
   const stubDir = path.join(armDir, 'stub-bin'); fs.mkdirSync(stubDir, { recursive: true });
   fs.writeFileSync(path.join(stubDir, 'claude'), '#!/bin/sh\necho BHS-STUB-CLAUDE "$@"\nsleep 3600\n', { mode: 0o755 });
   return { fakeHome, ohome, cfg, stubDir };

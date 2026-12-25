@@ -99,7 +99,7 @@ pattern.
   `flex: 0 0 ${browserWidth}px`. Agent navigation auto-opens the pane **for the
   navigating workspace only** (any `browser:event` with a real URL adds that
   wsId to the set — revealed when the user is or switches there). Its
-  `isActive` is gated off when a full-page overlay (Insights / Resources /
+  `isActive` is gated off when a full-page overlay (Bus / Resources /
   Help) covers the pane row, because a `WebContentsView` composits **above**
   the DOM and would otherwise show through — and also whenever a **modal
   overlay** is up (`overlayUp`, a MutationObserver watching for

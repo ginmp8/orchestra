@@ -106,7 +106,7 @@ const wsRow = (id, extra = {}) => { const wt = path.join(tmpHome, 'wt', id); fs.
 const workspaces = [wsRow(RUN, { noAgent: true, runCommand, ownsRun: true, kind: 'orchestrator' }), wsRow(M1, { parentId: RUN }), wsRow(R1, { parentId: RUN })];
 const storeDir = path.join(tmpHome, 'orchestra');
 fs.mkdirSync(storeDir, { recursive: true });
-fs.writeFileSync(path.join(storeDir, 'store.json'), JSON.stringify({ repos: [{ path: repo, name: 'rig-repo', defaultBranch: 'main' }], workspaces, accounts: [], selfTuneRuns: [], busSwitches: { wake: true, askGate: true, liveness: true, fencing: true, capability: true, receipts: true, pause: true, dockerRelay: false, memoryCap: false } }, null, 2));
+fs.writeFileSync(path.join(storeDir, 'store.json'), JSON.stringify({ repos: [{ path: repo, name: 'rig-repo', defaultBranch: 'main' }], workspaces, accounts: [], busSwitches: { wake: true, askGate: true, liveness: true, fencing: true, capability: true, receipts: true, pause: true, dockerRelay: false, memoryCap: false } }, null, 2));
 // the members' session keys — written the way the host registers them (hash only); the clear keys stay in the rig
 const KEYS = { [M1]: mintSessionKey(), [R1]: mintSessionKey() };
 { const reg = createSessionKeyRegistry(path.join(OHOME, 'session-keys.json'), { warn: () => {} }); for (const [id, k] of Object.entries(KEYS)) reg.register(id, k); }

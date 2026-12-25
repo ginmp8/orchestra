@@ -10,7 +10,7 @@ Orchestra runs parallel Claude Code agents in isolated git worktrees — each on
 | [Review & ship](review-and-ship.md) | Diff review, PR tracking, merge & release tracking, base sync |
 | [Accounts & usage](accounts-and-usage.md) | Multiple Claude logins, usage bars, the prompt queue |
 | [Remote sandbox agents](sandbox.md) | Agents that keep working in Docker with the laptop closed |
-| [Integrations & extras](integrations.md) | Linear badges, Insights & Improvements self-tune, chime, scripts |
+| [Integrations & extras](integrations.md) | Linear badges, chime, scripts |
 | [CLI reference](cli.md) | The `orchestra` command, for humans and for agents |
 | [Self-improvement](self-improvement.md) | Orchestra modifying Orchestra: the app as its own best project |
 

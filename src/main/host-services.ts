@@ -69,7 +69,6 @@ import { startMemoryAlert, stopMemoryAlert } from './memory-alert-host';
 import { startMemoryBanner, stopMemoryBanner } from './memory-banner-host';
 import { startAppUpdate, stopAppUpdate } from './app-update-host';
 import { bootFallbackKills } from '../shared/resource-monitor';
-import { sweepStaleSelfTuneRuns } from './self-tune';
 import { METHOD_IPC_CHANNELS } from './api-handlers';
 import { log } from './logger';
 
@@ -269,9 +268,6 @@ export async function startHostServices(): Promise<void> {
       startResourceMonitor();
       startDockerSweep(); // #696: containers of deleted workspaces; after store.load() for the same reason
     });
-  // Insights & Improvements: manual-only since 2026-09-30 (no auto-run) —
-  // just sweep a run left `running` by a previous session.
-  sweepStaleSelfTuneRuns();
   // Periodic fail-safe snapshots of every sandbox-hosted workspace — the
   // container is the only copy of unpushed work, so a dead sandbox must cost
   // at most one backup interval.

@@ -48,7 +48,7 @@ const mk = (tag, extra = {}) => {
 const A = mk('att-a'), B = mk('att-b'), C = mk('att-c'), D = mk('att-d', { parentId: 'ws-att-a' });
 const ID = { A: A.id, B: B.id, C: C.id, D: D.id };
 const storeDir = path.join(home, 'userData', 'orchestra'); fs.mkdirSync(storeDir, { recursive: true });
-fs.writeFileSync(path.join(storeDir, 'store.json'), JSON.stringify({ repos: [{ path: repoDir, name: 'att-repo', defaultBranch: 'main', accountId: account.id }], workspaces: [A, D, B, C], accounts: [account], selfTuneRuns: [] }, null, 2));
+fs.writeFileSync(path.join(storeDir, 'store.json'), JSON.stringify({ repos: [{ path: repoDir, name: 'att-repo', defaultBranch: 'main', accountId: account.id }], workspaces: [A, D, B, C], accounts: [account] }, null, 2));
 
 // ── launch (allowlist env, own compositor) ─────────────────────────────────────────────────────────
 const port = await new Promise((res, rej) => { const s = net.createServer(); s.on('error', rej); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
