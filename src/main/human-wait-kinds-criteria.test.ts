@@ -27,6 +27,7 @@ for (const [n, what] of [
   [8, 'a workspace asking a formal question never has a second row for the words of the same turn'],
   [9, 'must fail: reading a workspace removes its row; a row left after its question was answered'],
   [10, '« rien à faire » on an open question does not bring its row back; an archived workspace waits for nothing'],
+  [11, 'an MCP question survives a daemon restart and leaves no stale record'],
 ] as const) {
   test(`${n}. ${what}`, () => passed(n));
 }

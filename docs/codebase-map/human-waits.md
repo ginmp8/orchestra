@@ -50,7 +50,9 @@ Formal questions, permission requests, gates to the human and stopped turns are 
 | The judge skips the turn that asked a formal question (`askedFormalQuestionThisTurn`) | `main/wait-judge-host.ts` |
 | Real-flow rig (only the SDK `query` and the judge's `claude` are fake), run by `main/human-wait-kinds-criteria.test.ts`; built app: `scripts/e2e-human-wait-kinds.mjs` | `scripts/human-wait-kinds.rig.ts` |
 
-- A usage limit that resumes by itself opens no `stopped` row, nor does the app's own stop; a member with a live parent opens none for its stops
+- A formal-question turn's mark is cleared at its end (`noteTurnOver`), not at the next start. Elicitations and user dialogs are written to
+  `parked-requests.json` as `elicitation:<id>` / `user-dialog:<id>`, so their row survives a restart.
+- A usage limit that resumes by itself opens no `stopped` row, nor does the app's own stop (`appStop` on `noteTurnError`); a member with a live parent opens none for its stops
   (its formal questions and permissions do).
 - « rien à faire » on a request still open is remembered in memory only: a daemon restart lists it again.
 - A bus that cannot be read keeps the gate rows (unknown is not answered).

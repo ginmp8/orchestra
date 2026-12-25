@@ -25,7 +25,7 @@ import type {
   UserDialogResult,
 } from '@anthropic-ai/claude-agent-sdk';
 import { platform } from './platform';
-import { openOnClient, noteParked, noteSettled } from './host-clients';
+import { openOnClient, noteParked, noteSettled, parkedRequestIds } from './host-clients';
 import { isPackaged } from './native-pin.ts';
 import { store } from './store';
 import { agentIsCalling } from './call-author.ts';
@@ -96,7 +96,7 @@ import {
 import { makeKeeperSpawn, killKeeper, killKeeperIf, probeKeeper, readTrackedKeeperPid, keeperPidState } from './keeper-client';
 import { mintSessionKey } from './session-identity.ts';
 import { configureTurnErrorRetry, noteExternalSend, noteTurnError, noteTurnOk } from './turn-error-retry.ts';
-import { noteTurnResumed, noteTurnStarted, noteTurnStopped, syncHumanWaits } from './human-wait-sources.ts';
+import { noteTurnOver, noteTurnResumed, noteTurnStarted, noteTurnStopped, syncHumanWaits } from './human-wait-sources.ts';
 import { permissionLine, oneLine, questionLine, type OpenAsk } from '../shared/human-waits-projection.ts';
 import { registerSessionKey } from './session-identity-host.ts';
 import { SESSION_KEY_ENV } from '../shared/session-identity.ts';
@@ -565,6 +565,8 @@ interface Session {
   /** #252 D1b: a CLI-started turn (no app-yielded turn in flight) was already reported to the pause
    *  observer — once per turn, reset at its `result`. */
   unexplainedTurnSeen?: boolean;
+  /** #1136: a CLI-started turn's first MAIN-thread message was seen (a background sub-agent's sets only the flag above). */
+  mainTurnSeen?: boolean;
   /** #1078: the CLI has named the sent message a frame answers; and, while consume() handles one, the `result` ends another turn than the gated one. */
   cliNamesTurns?: boolean;
   resultOfAnotherTurn?: boolean;
@@ -1167,11 +1169,13 @@ function makeOnUserDialog(session: Session) {
     return new Promise<UserDialogResult | null>((resolve) => {
       const settle = (result: UserDialogResult) => {
         session.liveAnswerables.delete(`user-dialog:${requestId}`);
+        noteSettled(session.wsId, `user-dialog:${requestId}`);
         syncHumanWaits();
         resumeRunning(session.wsId);
         resolve(result);
       };
       session.pendingDialogs.set(requestId, settle);
+      noteParked(session.wsId, `user-dialog:${requestId}`); // #1136: its row must survive a restart
       syncHumanWaits();
       // An interrupt kills the turn the dialog belongs to. `cancelled` is the
       // right answer HERE (unlike the undeclared-kind path): the dialog really
@@ -1206,11 +1210,13 @@ function makeOnElicitation(session: Session) {
     return new Promise<ElicitationResult | null>((resolve) => {
       const settle = (result: ElicitationResult) => {
         session.liveAnswerables.delete(`elicitation:${requestId}`);
+        noteSettled(session.wsId, `elicitation:${requestId}`);
         syncHumanWaits();
         resumeRunning(session.wsId);
         resolve(result);
       };
       session.pendingElicitations.set(requestId, settle);
+      noteParked(session.wsId, `elicitation:${requestId}`); // #1136: its row must survive a restart
       syncHumanWaits();
       // On abort, `cancel` is the MCP-level "dismissed without answering" —
       // the shape the server expects when the user never got to decide.
@@ -1399,7 +1405,10 @@ async function consume(session: Session): Promise<void> {
       if (session.turnGate === null && !session.unexplainedTurnSeen && !session.stopping && (msg.type === 'assistant' || msg.type === 'stream_event')) {
         session.unexplainedTurnSeen = true;
         notifyTurnStart(session.wsId);
-        if (!msg.parent_tool_use_id) noteTurnStarted(session.wsId); // #1136: once per CLI-started turn
+      }
+      if (session.turnGate === null && !session.mainTurnSeen && !session.stopping && (msg.type === 'assistant' || msg.type === 'stream_event') && !msg.parent_tool_use_id) {
+        session.mainTurnSeen = true;
+        noteTurnStarted(session.wsId); // #1136: once per CLI-started turn
       }
       // #1135: main-thread output with no turn of ours in flight = a newer turn (a background sub-agent's messages are not one).
       if (session.turnGate === null && !session.stopping && (msg.type === 'assistant' || msg.type === 'stream_event') && !msg.parent_tool_use_id) {
@@ -1451,6 +1460,7 @@ async function consume(session: Session): Promise<void> {
         // no-result fall-through kill. See Session.sawResult.
         session.sawResult = true;
         session.unexplainedTurnSeen = false;
+        session.mainTurnSeen = false;
         // Turn boundary — the interrupt (if any) is fully accounted for, so
         // reset the flag: it must not linger and mislabel/suppress a FUTURE
         // turn's genuine error as interrupt fallout. (emitFrom already ran for
@@ -1493,6 +1503,10 @@ async function consume(session: Session): Promise<void> {
           resolve({ action: 'cancel' });
           session.pendingElicitations.delete(id);
         }
+        // #1136: the turn is over, so nothing of it is parked (one parked before a restart and never re-sent included), and its formal-question mark goes.
+        for (const key of parkedRequestIds(session.wsId)) if (SIDE_REQUEST.test(key) && !session.liveAnswerables.has(key)) noteSettled(session.wsId, key);
+        noteTurnOver(session.wsId);
+        syncHumanWaits();
         // #69: an `error_max_turns` result needs no special handling HERE —
         // MEASURED, the cap is per-TURN and the session recovers on its own
         // (4 of 4 queued prompts ran, alternating exhaust/succeed). The turn
@@ -1506,7 +1520,7 @@ async function consume(session: Session): Promise<void> {
           if ((msg as { is_error?: boolean }).is_error === true && errEv) {
             if (errEv.apiErrorStatus !== 429) {
               settleErroredTurn(session.wsId);
-              noteTurnError(session.wsId, { message: errEv.message, apiErrorStatus: errEv.apiErrorStatus, input: session.resultOfAnotherTurn ? null : (session.lastTurnInput ?? null) });
+              noteTurnError(session.wsId, { message: errEv.message, apiErrorStatus: errEv.apiErrorStatus, input: session.resultOfAnotherTurn ? null : (session.lastTurnInput ?? null), appStop: session.stopping });
             }
           } else if ((msg as { is_error?: boolean }).is_error !== true) {
             noteTurnOk(session.wsId);
@@ -2100,6 +2114,7 @@ async function ensureSessionInner(wsId: string): Promise<Session> {
                 // detector (no app turnGate), so the pause interrupt must not read it as idle, and the observer must see it.
                 if (turnInFlight) {
                   live.unexplainedTurnSeen = true;
+                  live.mainTurnSeen = true; // the turn is the one running before: not a new start
                   notifyTurnStart(wsId);
                 }
               }
@@ -4174,8 +4189,8 @@ export function sdkSlashCommands(wsId: string): string[] | undefined {
   return sessions.get(wsId)?.slashCommands;
 }
 
-/** #1136: the app is stopping this session: the turn it cuts is not a stop on an error. */
-export const sdkIsStopping = (wsId: string): boolean => sessions.get(wsId)?.stopping === true;
+/** `liveAnswerables` keys that are also their parked-record id (a permission's is its bare requestId). */
+const SIDE_REQUEST = /^(elicitation|user-dialog):/;
 
 /** #1136: the formal questions and permission requests parked in every live session, as « T'attend » rows. */
 export function sdkOpenAsks(): OpenAsk[] {
@@ -4194,7 +4209,9 @@ export function sdkOpenAsks(): OpenAsk[] {
 /** A session that ends takes its parked requests with it (its CLI is stopped): forget them. Never called on a detach (the CLI waits on). */
 function dropParkedAsks(session: Session): void {
   for (const requestId of session.pending.keys()) noteSettled(session.wsId, requestId);
+  for (const key of session.liveAnswerables.keys()) if (SIDE_REQUEST.test(key)) noteSettled(session.wsId, key);
   session.liveAnswerables.clear();
+  noteTurnOver(session.wsId);
   syncHumanWaits();
 }
 

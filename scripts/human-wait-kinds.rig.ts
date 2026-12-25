@@ -7,11 +7,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'human-waits-'));
+// Set = a second daemon over the same home, for the restart arm of test 11.
+const restarted = process.env.WAITS_RIG_RESTART;
+const root = restarted ?? fs.mkdtempSync(path.join(os.tmpdir(), 'human-waits-'));
 for (const k of Object.keys(process.env)) if (k.startsWith('ORCHESTRA_')) delete process.env[k];
 process.env.ORCHESTRA_HOME = path.join(root, '.orchestra');
 process.env.HOME = root;
@@ -21,7 +23,7 @@ fs.mkdirSync(process.env.ORCHESTRA_HOME, { recursive: true });
 // The judge's model (#1135): a `claude` that counts its calls and always answers « attend ».
 const bin = path.join(root, 'bin');
 const CALLS = path.join(root, 'judge-calls');
-fs.mkdirSync(bin);
+fs.mkdirSync(bin, { recursive: true });
 fs.writeFileSync(path.join(bin, 'claude'), `#!${process.execPath}
 if (process.argv.includes('--version')) { console.log('2.1.355 (Claude Code)'); process.exit(0); }
 process.stdin.resume();
@@ -56,11 +58,22 @@ const { markWorkspaceSeen } = await import('../src/main/mark-seen.ts');
 const { registerSessionKey } = await import('../src/main/session-identity-host.ts');
 const { withWaitGlyph } = await import('../src/renderer/sidebar-tree.ts');
 const { statusGlyphTitle } = await import('../src/renderer/status-glyph-title.ts');
+const hostClients = await import('../src/main/host-clients.ts');
+
+if (restarted) {
+  wiring.startProductionHumanWaitSources();
+  console.log(JSON.stringify(waits.listHumanWaits().map((w) => [w.workspaceId, w.kind])));
+  process.exit(0);
+}
 
 // ---------- the fake SDK: the CLI side of a session ----------
 
 type CanUseTool = (name: string, input: Record<string, unknown>, o: { toolUseID: string; requestId: string; signal: AbortSignal }) => Promise<{ behavior: string }>;
 const canUseTools = new Map<string, CanUseTool>();
+type OnElicitation = (request: Record<string, unknown>, o: { requestId: string; signal: AbortSignal }) => Promise<unknown>;
+const elicitations = new Map<string, OnElicitation>();
+/** A message the CLI sends on its own, outside any turn we asked for. */
+const pushes = new Map<string, (m: unknown) => void>();
 const cwdToWs = new Map<string, string>();
 /** How the next turns of a workspace end; absent = the turn stays running until `end(ws, …)`. */
 const running = new Map<string, (end: string) => void>();
@@ -69,6 +82,7 @@ let turns = 0;
 sdk.__setQueryFactoryForTests((({ prompt, options }: { prompt: AsyncIterable<unknown>; options?: { cwd?: string; canUseTool?: CanUseTool } }) => {
   const ws = cwdToWs.get(options?.cwd ?? '') ?? '?';
   if (options?.canUseTool) canUseTools.set(ws, options.canUseTool);
+  if ((options as { onElicitation?: OnElicitation }).onElicitation) elicitations.set(ws, (options as { onElicitation: OnElicitation }).onElicitation);
   const out: unknown[] = [];
   let notify: (() => void) | null = null;
   const push = (m: unknown): void => { out.push(m); notify?.(); notify = null; };
@@ -84,6 +98,7 @@ sdk.__setQueryFactoryForTests((({ prompt, options }: { prompt: AsyncIterable<unk
       result({ is_error: true, api_error_status: 429, result: 'Usage limit reached' });
     }
   };
+  pushes.set(ws, push);
   push({ type: 'system', subtype: 'init', session_id: `s-${ws}`, tools: [], slash_commands: [] });
   void (async () => {
     for await (const _m of prompt) {
@@ -98,9 +113,10 @@ sdk.__setQueryFactoryForTests((({ prompt, options }: { prompt: AsyncIterable<unk
         await new Promise<void>((r) => { notify = r; });
       }
     },
-    close: () => { closed = true; notify?.(); },
+    close: () => { setTimeout(() => { closed = true; notify?.(); }, 100); }, // what the CLI already wrote is still read
     // As the CLI does: an interrupted turn ends on an error result.
-    interrupt: async () => { if (running.delete(ws)) result({ subtype: 'error_during_execution', is_error: true }); },
+    // The real CLI answers the interrupt FIRST, then sends the cut turn's error result.
+    interrupt: async () => { if (running.delete(ws)) setTimeout(() => result({ subtype: 'error_during_execution', is_error: true }), 10); },
     request: async () => ({ subtype: 'success' }),
     setModel: async () => {}, setPermissionMode: async () => {}, applyFlagSettings: async () => {},
     mcpServerStatus: async () => [], supportedCommands: async () => [], supportedModels: async () => [],
@@ -148,6 +164,18 @@ const kinds = (ws: Ws): string[] => rows(ws).map((w) => w.kind);
 const record = (ws: Ws) => store.getWorkspace(ws.id)!;
 
 let req = 0;
+let said = 0;
+/** A main-thread message (`parent` null) or a background sub-agent's. */
+const says = async (ws: Ws, parent: string | null): Promise<void> => {
+  pushes.get(ws.id)!({ type: 'assistant', session_id: `s-${ws.id}`, uuid: `a-${++said}`, parent_tool_use_id: parent, message: { id: `m-${said}`, role: 'assistant', content: [{ type: 'text', text: 'still working' }] } });
+  await sleep(100);
+};
+/** The CLI starts a turn by itself (a task notification) while a background sub-agent was the last to speak. */
+async function cliTurnAfterSubagent(ws: Ws): Promise<void> {
+  await says(ws, 'toolu_background');
+  await says(ws, null);
+}
+
 /** The CLI asks: the call stays parked until someone answers, as in a real session. */
 function ask(ws: Ws, name = 'AskUserQuestion', input: Record<string, unknown> = { questions: [{ question: 'Which branch?', header: 'Branch', options: [{ label: 'main' }, { label: 'dev' }] }] }): { requestId: string; signal: AbortController } {
   const requestId = `req-${++req}`;
@@ -240,7 +268,7 @@ test('3. a turn stopped on an error or its turn limit opens a row with no model 
   await sleep(150);
   assert.deepEqual(rows(cut), []);
 
-  await turn(failed); // the agent goes on: its stop is over
+  await cliTurnAfterSubagent(failed); // the agent goes on by itself: its stop is over
   await until(() => rows(failed).length === 0, 'the stop row gone');
   assert.equal(judgeCalls(), 0, 'no model call');
 });
@@ -325,6 +353,18 @@ test('8. a workspace asking a formal question never has a second row for the wor
   await until(() => rows(ws).length === 1, 'the words row');
   assert.deepEqual([kinds(ws), judgeCalls() - before], [['words'], 1]);
   assert.match(rows(ws)[0].id, /^[0-9a-f]{8}$/);
+
+  const later = await workspace();
+  await turn(later);
+  const q2 = ask(later);
+  await until(() => rows(later).length === 1, 'the question row');
+  assert.equal(sdk.sdkAnswerAskUserQuestion(later.id, q2.requestId, { 'Which branch?': ['main'] }).ok, true);
+  await end(later, 'ok');
+  const judged = judgeCalls();
+  await cliTurnAfterSubagent(later);
+  pushes.get(later.id)!({ type: 'result', subtype: 'success', session_id: `s-${later.id}`, is_error: false, num_turns: 1, duration_ms: 1, total_cost_usd: 0, result: 'Which one do you want?' });
+  await until(() => rows(later).length === 1, 'the words of a later turn');
+  assert.deepEqual([kinds(later), judgeCalls() - judged], [['words'], 1]);
 });
 
 test('9. must fail: reading a workspace removes its row; a row left after its question was answered', async () => {
@@ -355,4 +395,22 @@ test('10. « rien à faire » on a question still open does not bring its row ba
   await store.upsertWorkspace({ ...record(ws), archived: true });
   sources.syncHumanWaits();
   assert.deepEqual(rows(ws), []);
+});
+
+test('11. an MCP question parked when the daemon restarts keeps its row, and leaves no stale record behind', async () => {
+  const ws = await workspace();
+  await turn(ws);
+  const signal = new AbortController();
+  void elicitations.get(ws.id)!({ serverName: 'calendar', message: 'Which calendar?', mode: 'form', requestedSchema: { type: 'object', properties: {} } }, { requestId: 'el-1', signal: signal.signal });
+  await until(() => rows(ws).length === 1, 'the row');
+  await sleep(300); // persisted
+  const second = spawnSync(process.execPath, ['--experimental-strip-types', '--no-warnings', '--import', './scripts/.r2-register.mjs', 'scripts/human-wait-kinds.rig.ts'], {
+    cwd: ROOT, encoding: 'utf8', timeout: 60_000, env: { ...process.env, NODE_TEST_CONTEXT: undefined, WAITS_RIG_RESTART: root },
+  });
+  const listed = JSON.parse(second.stdout.trim().split('\n').at(-1)!) as Array<[string, string]>;
+  assert.deepEqual(listed.filter(([id]) => id === ws.id), [[ws.id, 'formal-question']], 'still listed by the new daemon');
+
+  hostClients.noteParked(ws.id, 'elicitation:never-redelivered'); // parked before a restart, and the CLI never sent it again
+  await end(ws, 'ok');
+  assert.deepEqual(hostClients.parkedRequestIds(ws.id), [], 'the turn is over: nothing is parked');
 });

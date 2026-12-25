@@ -57,13 +57,13 @@ export function createTurnErrorHost(deps: TurnErrorDeps) {
   }
 
   /** A turn ended on an error (`result is_error`). Transient → one ladder step; anything else ends the story of this failure run. */
-  function noteTurnError(wsId: string, e: { message: string; apiErrorStatus: number | null; input: string | null }): void {
+  function noteTurnError(wsId: string, e: { message: string; apiErrorStatus: number | null; input: string | null; appStop?: boolean }): void {
     const now = deps.now();
     const prior = failures.get(wsId);
     if (!isTransientTurnError(e)) {
       if (prior?.timer) deps.clearTimer(prior.timer);
       failures.delete(wsId);
-      deps.stopped?.(wsId);
+      if (!e.appStop) deps.stopped?.(wsId);
       return;
     }
     const input = prior?.input || e.input || '';
@@ -92,7 +92,7 @@ export function createTurnErrorHost(deps: TurnErrorDeps) {
     // The last retry failed (or there is no input to send again): ERRORED, and the coordinator hears at once.
     f.erroredSince = now;
     counters.errored++;
-    deps.stopped?.(wsId);
+    if (!e.appStop) deps.stopped?.(wsId);
     deps.journal({ type: 'turn-errored', ws: wsId, at: now, retries: f.retries, status: e.apiErrorStatus, message: e.message.slice(0, 200) });
     escalateOne(wsId, f, now);
   }

@@ -17,8 +17,6 @@ export interface HumanWaitPorts {
   openAsks(): OpenAsk[];
   /** A request parked before a restart, not re-raised yet: its CLI still waits. */
   stillParked(wait: HumanWait): boolean;
-  /** The app is stopping this workspace's session (restart, account move, hibernation). */
-  stopping(wsId: string): boolean;
   /** Open gates to the human; null = the bus cannot be read (nothing is settled on that). */
   openGates(): OpenGate[] | null;
 }
@@ -86,13 +84,17 @@ export function syncHumanWaits(): void {
 /** A turn was handed to the agent: it is not stopped any more, and it has asked nothing yet. */
 export function noteTurnStarted(wsId: string): void {
   turnStarts.set(wsId, Date.now());
-  formalTurns.delete(wsId);
   noteTurnResumed(wsId);
 }
 
 /** The agent went on (a turn ended cleanly, or the conversation was cleared): the stop is over. */
 export function noteTurnResumed(wsId: string): void {
   if (ports) settle(stopWaitId(wsId), 'termine');
+}
+
+/** A turn is over (a result, or its session ended): the next one has asked nothing yet. Cleared here, not at the next start. */
+export function noteTurnOver(wsId: string): void {
+  formalTurns.delete(wsId);
 }
 
 /** True when this turn asked a formal question: its final words are not judged into a second row. */
@@ -102,7 +104,7 @@ export function askedFormalQuestionThisTurn(wsId: string): boolean {
 
 /** A turn stopped on an error nobody retries, or on its turn limit. No model call. A usage limit resumes by itself: no wait. */
 export function noteTurnStopped(wsId: string, stop: TurnStop = 'error'): void {
-  if (!ports || ports.stopping(wsId)) return;
+  if (!ports) return;
   const ws = store.getWorkspace(wsId);
   if (!ws || ws.archived || ws.lastStopReason === 'usage_limit') return;
   if (hasLiveParent(ws, (id) => store.getWorkspace(id))) return; // its parent handles the rest
