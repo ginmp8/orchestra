@@ -164,7 +164,7 @@ export async function stepCi(ctx: CiCtx): Promise<CiResult> {
   if (shared.length > 0) {
     const [name, hit] = shared[0];
     const prs = hit.map((h) => h.pr).sort((a, b) => a - b);
-    const reason = `check "${name}" is red on ${prs.map((n) => `#${n}`).join(', ')}${shared.length > 1 ? ` (also: ${shared.slice(1).map(([n]) => `"${n}"`).join(', ')})` : ''} — red again after its re-run: the environment, not a ticket; no author was told, the run waits and re-runs`;
+    const reason = `check "${name}" is red on ${prs.map((n) => `#${n}`).join(', ')}${shared.length > 1 ? ` (also: ${shared.slice(1).map(([n]) => `"${n}"`).join(', ')})` : ''} — red again after its re-run: the environment, not a ticket; the run waits and re-runs`;
     state = ctx.update((s) => {
       let n = pauseRun(s, { reason, check: name, prs, auto: { tries: 0, nextAt: new Date(Date.parse(deps.now()) + pauseBackoffMs(0)).toISOString() } }, deps.now());
       // the mark goes to EVERY ticket red on a blamed check — a dependent whose red is only carried too (it never counted toward the pause): whatever turns green later is the environment, not a flaky test
@@ -182,7 +182,7 @@ export async function stepCi(ctx: CiCtx): Promise<CiResult> {
 
   // how many open PRs show each check red: the SAME check red on several is the environment's business (step 2, after a re-run) — never told early
   const redOn = new Map<string, number>();
-  for (const r of rows) for (const n of new Set(r.checks.filter((c) => c.status === 'red').map((c) => c.name))) redOn.set(n, (redOn.get(n) ?? 0) + 1);
+  for (const r of rows.filter((x) => !carried(x.id))) for (const n of new Set(r.checks.filter((c) => c.status === 'red').map((c) => c.name))) redOn.set(n, (redOn.get(n) ?? 0) + 1);
 
   // 3. each settled ticket.
   for (const r of rows) {
@@ -217,8 +217,8 @@ export async function stepCi(ctx: CiCtx): Promise<CiResult> {
       if (flaky.length > 0) { res.flaky.push(...flaky.map((n) => `${id}:${n}`)); deps.log(`ci: ${id} #${r.pr}: ${flaky.join(', ')} green on the re-run — flaky`, { kind: 'flaky', ticket: id, reason: 'green-on-rerun', pr: r.pr, checks: flaky }); }
       const notice = rc.notice;
       if (notice) { // #1151: ONE message to ignore the red it was told about; an unreachable author is retried next pass
-        const env = Object.keys(notice.sigs).filter((n) => rc.env.some((e) => e.name === n));
-        const gone = Object.keys(notice.sigs).filter((n) => !env.includes(n));
+        const gone = Object.keys(notice.sigs).filter((n) => rc.flaky.includes(n) || flaky.includes(n)); // not listed flaky = the environment's, also on a retry (its mark is dropped by then)
+        const env = Object.keys(notice.sigs).filter((n) => !gone.includes(n));
         if (t.implementer === notice.ws && deps.fleet.live(notice.ws)) {
           try { await deps.fleet.wake(notice.ws, renderCiCleared(r.pr, r.head, gone, env)); }
           catch (e) { deps.log(`ci: ${id} #${r.pr}: author not reachable (${(e as Error).message}) — next pass`, { kind: 'error', ticket: id, reason: 'ci-author-not-reachable', pr: r.pr, actor: notice.ws, error: (e as Error).message }); continue; }
@@ -285,7 +285,7 @@ export async function stepCi(ctx: CiCtx): Promise<CiResult> {
       const seenFp = situationFingerprint({ openFindings: own.map(failureSignature), tree: 'ci' });
       state = ctx.update((s) => withCi(listCleared(s), id, (x) => ({ ...x, told: { at: notice.at, names: still }, seen: uniq([...x.seen, seenFp]), tells: { ...x.tells, [still.join(',')]: (x.tells[still.join(',')] ?? 0) + 1 } }), deps.now()));
       logCleared();
-      deps.log(`ci: ${id} #${r.pr}: ${still.join(', ')} red again with the failure the author already has — nothing sent`, { kind: 'skip', ticket: id, reason: 'ci-red-already-told', pr: r.pr, checks: still });
+      deps.log(`ci: ${id} #${r.pr}: ${still.join(', ')} red again with the failure the author already has — nothing sent`, { kind: 'skip', ticket: id, reason: 'ci-red-already-told', pr: r.pr, head: r.head.slice(0, 12), checks: still });
       continue;
     }
 

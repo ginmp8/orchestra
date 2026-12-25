@@ -85,6 +85,7 @@ test('#1151 c6: a red carried from an upstream sends nothing', async () => {
   const { journal, world } = await loop({ ci: { T1: ['red:test', 'green'], T2: ['red:test', 'green'] }, tickets: [ticket('T1'), ticket('T2', ['T1'])], timing: { ciMs: 30 * 60_000 } });
   const carried = journal.filter((e) => e.kind === 'skip' && e.reason === 'ci-red-carried-from-upstream' && e.ticket === 'T2');
   assert.ok(carried.length > 0, 'the carried red did happen');
+  assert.equal(world('ci-told', 'T1').length, 1, 'the upstream author is told of its own red');
   const [upstreamMerge] = world('merge', 'T1');
   assert.ok(world('ci-told', 'T2').every((e) => Number(e.t) >= Number(upstreamMerge.t)), 'nothing sent while the red was carried');
 });

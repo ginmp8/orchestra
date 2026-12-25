@@ -471,6 +471,7 @@ test('MAJOR 2: a stack A→B→C with the same red on all three is A\'s fault �
   const r = await w.pass();
   assert.equal(r.paused, false);
   assert.deepEqual(w.reruns.map((x) => x.n), [1]);
+  assert.deepEqual(w.wakes.map((x) => x.ws), ['ws-A'], '#1151: the carried reds of B and C do not make A\'s own red « shared »: A is told with its re-run');
   w.script[1] = [red('unit', { jobId: 'u2' })];
   await w.pass();
   assert.deepEqual(w.wakes.map((x) => x.ws), ['ws-A']);
