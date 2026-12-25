@@ -115,6 +115,7 @@ const api: OrchestraAPI = {
   saveAccountBaseUrl: (accountId, url) => ipcRenderer.invoke('accounts:saveBaseUrl', accountId, url),
   clearAccountApiKey: (accountId) => ipcRenderer.invoke('accounts:clearApiKey', accountId),
   setRepoAccount: (repoPath, accountId) => ipcRenderer.invoke('repos:setAccount', repoPath, accountId),
+  setRepoSlackWaitMessages: (repoPath, on) => ipcRenderer.invoke('repos:setSlackWaitMessages', repoPath, on),
   migrateWorkspaceAccount: (id, accountId) =>
     ipcRenderer.invoke('workspaces:migrateAccount', id, accountId),
   getAccountUsage: (accountId) => ipcRenderer.invoke('accounts:usage', accountId),

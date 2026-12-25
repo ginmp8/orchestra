@@ -176,7 +176,7 @@ import { getCongeDelayHours, setCongeDelayHours } from './conge-delay-setting.ts
 import { getWaitJudgeModel, setWaitJudgeModel } from './wait-judge-model-setting.ts';
 import { markMissedWait } from './wait-miss.ts';
 import { accesMobileView, regenerateAccesMobileToken, setAccesMobileSettings } from './acces-mobile-host.ts';
-import { setSlackBotSettings, setSlackBotToken, slackBotSettingsView, slackEcouteViews } from './slack-host.ts';
+import { setSlackBotSettings, setSlackBotToken, slackBotSettingsView, slackEcouteViews, sweepSlackWaits } from './slack-host.ts';
 import { markWorkspaceSeen } from './mark-seen.ts';
 import { normalizeEffortDefaults, EFFORT_LEVELS } from '../shared/effort-defaults.ts';
 import { sandboxPausedMessage } from '../shared/sandbox-pause.ts';
@@ -313,6 +313,7 @@ export const METHOD_IPC_CHANNELS: Record<keyof ApiHandlerTable, string> = {
   saveAccountBaseUrl: 'accounts:saveBaseUrl',
   clearAccountApiKey: 'accounts:clearApiKey',
   setRepoAccount: 'repos:setAccount',
+  setRepoSlackWaitMessages: 'repos:setSlackWaitMessages',
   migrateWorkspaceAccount: 'workspaces:migrateAccount',
   getAccountUsage: 'accounts:usage',
   getAllAccountUsage: 'accounts:usageAll',
@@ -654,6 +655,15 @@ export const apiHandlers: ApiHandlerTable = {
   clearAccountApiKey: async (accountId) => {
     await clearAccountApiKeySecret(accountId);
     void refreshAccountsNow();
+  },
+
+  setRepoSlackWaitMessages: async (repoPath, on) => {
+    if (!store.repos.some((r) => r.path === repoPath)) throw new Error('unknown repo');
+    if (typeof on !== 'boolean') throw new Error('on must be true or false');
+    await store.updateRepo(repoPath, { slackWaitMessages: on ? undefined : false });
+    platform.broadcast('repos:update', store.repos);
+    sweepSlackWaits(); // a wait held back by this switch is posted now
+    return store.repos.find((r) => r.path === repoPath)!;
   },
 
   setRepoAccount: async (repoPath, accountId) => {

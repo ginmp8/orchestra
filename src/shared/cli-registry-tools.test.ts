@@ -15,11 +15,11 @@ const ts = createRequire(import.meta.url)('typescript') as typeof import('typesc
 /** The ticket's list, verbatim: repo (add, remove, list, reorder, sync base, branches, default branch, setup scripts get / set, retry setup, setup log, sync states),
  *  review (diff stats, worktree sizes, review diff, staged diff, apply review patch, send review to an agent, find / fix CI checks, branches of a workspace, switch branch),
  *  ticket (list, refresh, remove, spawn from a ticket). */
-const REPO = ['addRepo', 'removeRepo', 'listRepos', 'reorderRepos', 'syncRepoBase', 'listRepoBranches', 'setRepoDefaultBranch', 'getRepoScripts', 'setRepoScripts', 'retrySetup', 'readSetupLog', 'listRepoSyncStates'];
+const REPO = ['addRepo', 'removeRepo', 'listRepos', 'reorderRepos', 'syncRepoBase', 'listRepoBranches', 'setRepoDefaultBranch', 'getRepoScripts', 'setRepoScripts', 'retrySetup', 'readSetupLog', 'listRepoSyncStates', 'setRepoSlackWaitMessages'];
 const REVIEW = ['getDiffStats', 'getWorktreeSizes', 'getReviewDiff', 'getStagedDiff', 'applyReviewPatch', 'sendReviewToAgent', 'findChecks', 'fixChecks', 'listBranches', 'switchBranch'];
 const TICKET = ['listTickets', 'refreshTickets', 'removeTicket', 'spawnFromTicket'];
 const MINE = [...REPO, ...REVIEW, ...TICKET];
-const WRITES = ['addRepo', 'removeRepo', 'reorderRepos', 'syncRepoBase', 'setRepoDefaultBranch', 'setRepoScripts', 'retrySetup', 'applyReviewPatch', 'sendReviewToAgent', 'fixChecks', 'switchBranch', 'refreshTickets', 'removeTicket', 'spawnFromTicket'];
+const WRITES = ['setRepoSlackWaitMessages', 'addRepo', 'removeRepo', 'reorderRepos', 'syncRepoBase', 'setRepoDefaultBranch', 'setRepoScripts', 'retrySetup', 'applyReviewPatch', 'sendReviewToAgent', 'fixChecks', 'switchBranch', 'refreshTickets', 'removeTicket', 'spawnFromTicket'];
 
 function apiParams(): Map<string, string[]> {
   const sf = ts.createSourceFile('ipc.ts', fs.readFileSync(path.join(root, 'src/shared/ipc.ts'), 'utf8'), ts.ScriptTarget.Latest, true);
