@@ -77,6 +77,8 @@ interface StoreShape {
   vagueDelays?: { asleepMin?: unknown; humanMin?: unknown };
   /** #351 — hours before the host gives a forgotten Congé; 0 = off, absent → 24. Raw, shared/conge-auto.ts normalizes. */
   congeDelayHours?: unknown;
+  /** #1137: the judging model; absent = the default. */
+  waitJudgeModel?: unknown;
 }
 
 const DEFAULT: StoreShape = { repos: [], workspaces: [], accounts: [] };
@@ -470,6 +472,16 @@ class Store {
 
   async setModelDefaults(next: ModelDefaults): Promise<void> {
     this.data.modelDefaults = next;
+    await this.save();
+  }
+
+  /** #1137: the judging model, raw; callers read it through shared/wait-judge-model.ts. */
+  getWaitJudgeModel(): unknown {
+    return this.data.waitJudgeModel;
+  }
+
+  async setWaitJudgeModel(next: string): Promise<void> {
+    this.data.waitJudgeModel = next;
     await this.save();
   }
 

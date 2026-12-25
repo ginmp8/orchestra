@@ -8,6 +8,7 @@ import { CLOSURE_REGISTRY_ENTRIES } from './cli-registry-closure.ts';
 import { FLEET_REGISTRY_ENTRIES } from './cli-registry-fleet.ts';
 import { SETTINGS_ACCOUNT_REGISTRY_ENTRIES } from './cli-registry-settings.ts';
 import { WATCH_REGISTRY_ENTRIES } from './cli-registry-agent-wait.ts';
+import { WAIT_REGISTRY_ENTRIES } from './cli-registry-waits.ts';
 import { AGENT_ANSWER_ENTRIES } from './cli-registry-agent-answer.ts';
 
 /** `json` (#899) = any JSON value the handler takes as-is (a settings patch, an account list); the CLI parses it, the route does not check its shape. `workspace` / `workspace[]` are resolved by the HOST (id, branch name or handle), never by the CLI. */
@@ -47,6 +48,7 @@ export const NOUN_HELP: Readonly<Record<string, string>> = {
   watch: 'Stream host pushes as NDJSON: orchestra watch <word…> [--ws X]; agent wait is `agent wait`',
   run: 'A run: pause, resume, release',
   gate: 'Human decision gates',
+  wait: '« T\'attend »: the workspaces waiting for you',
   repo: 'Repos: add, remove, sync, branches, setup scripts',
   account: 'Accounts: list, set, migrate, usage',
   settings: 'Every setting: list, get, set',
@@ -85,6 +87,7 @@ const e = (
 export const CLI_REGISTRY: readonly CliRegistryEntry[] = [
   ...FLEET_REGISTRY_ENTRIES, // #901 — run, gate, bus, resources, insights, sandbox, app, log
   ...SETTINGS_ACCOUNT_REGISTRY_ENTRIES, // #899: nouns `settings` + `account`
+  ...WAIT_REGISTRY_ENTRIES, // #1137: noun `wait`
   e('workspace', 'list', 'listWorkspaces', 'List every workspace (id, name, branch, status)', { writes: false }),
   e('workspace', 'create-scratch', 'createScratchWorkspace', 'Create a scratch workspace (no repo, no branch)', { writes: true }),
   e('workspace', 'create-orchestrator', 'createOrchestratorWorkspace', 'Create an orchestrator workspace (its own run)', { writes: true }),

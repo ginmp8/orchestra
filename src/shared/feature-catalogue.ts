@@ -45,7 +45,7 @@ const partsOf = (act: Parts, background: Parts): FeaturePart[] =>
   );
 
 const groupOf = (n: number): Feature['group'] =>
-  n === 56 ? 'Services' : n <= 8 ? 'Workspaces' : n <= 21 ? 'Conversation' : n <= 27 ? 'Code' : n <= 33 ? 'Fleet' : n <= 44 ? 'Services' : n <= 51 ? 'Mécanismes' : 'Filets de sécurité';
+  n === 57 ? 'Conversation' : n === 56 ? 'Services' : n <= 8 ? 'Workspaces' : n <= 21 ? 'Conversation' : n <= 27 ? 'Code' : n <= 33 ? 'Fleet' : n <= 44 ? 'Services' : n <= 51 ? 'Mécanismes' : 'Filets de sécurité';
 
 /** `n` = the spec's number (#1044), which also gives the group. */
 const feature = (n: number, id: string, name: string, act: Parts = {}, background: Parts = {}): Feature => ({
@@ -171,6 +171,10 @@ export const FEATURE_CATALOGUE: readonly Feature[] = [
   feature(56, 'slack-listen', 'Écoute Slack',
     { host: 'stopSlackEcoute', cli: 'slack open, slack ecoute-stop' },
     { host: 'slackEcoutes', cli: 'slack add, slack list, slack close, slack ecoutes, watch slack-ecoutes', slack: '/slack/ecoute /slack/awaited /slack/dm' }),
+  // #1134: added after the spec's 56 — the waits of « T'attend »; #1137 counts the judge's errors here.
+  feature(57, 'waiting-list', "T'attend",
+    { host: 'markMissedWait setWaitJudgeModel', cli: 'wait missed, settings set-wait-judge-model' },
+    { host: 'waitJudgeModel', cli: 'settings wait-judge-model' }),
   // ── Mécanismes: firings and effects, never an emploi — every part here is background
   feature(45, 'veille', 'Veille'),
   feature(46, 'reveil', 'Réveil'),

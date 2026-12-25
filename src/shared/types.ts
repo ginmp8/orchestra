@@ -354,6 +354,12 @@ export interface Workspace {
    * workspace's stall age jump backwards to `createdAt`, which for an old
    * workspace reads as a stall of days. */
   lastTurnStartAt?: number;
+  /** #1137: epoch ms the last turn ended (running → idle) — the turn a « il m'attendait » is counted against. */
+  lastTurnEndAt?: number;
+  /** #1137: the `lastTurnEndAt` a miss was already counted for. */
+  missCountedTurn?: number;
+  /** #1137: the wait « il m'attendait » opened: its « rien à faire » is not the judge's wrong alert. */
+  missedWaitId?: string;
   /** How many peer messages are parked on disk for this workspace, in
    * `~/.orchestra/inbox/<id>.txt` (issue #88). Maintained by the main process
    * (inbox-tray.ts), which already reads that file to drive the inbox tray.
