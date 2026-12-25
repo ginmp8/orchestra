@@ -90,6 +90,7 @@
   "src/main/hostd-terminals.test.ts",
   "src/main/hostd-wiring.test.ts",
   "src/main/human-gates.test.ts",
+  "src/main/human-wait-kinds-criteria.test.ts",
   "src/main/inbox-tray-rmw.test.ts",
   "src/main/keyring-wiring.test.ts",
   "src/main/liveness-dropped-posttool.test.ts",
