@@ -52,7 +52,7 @@ Formal questions, permission requests, gates to the human and stopped turns are 
 
 - A formal-question turn's mark is cleared at its end (`noteTurnOver`), not at the next start. Elicitations and user dialogs are written to
   `parked-requests.json` as `elicitation:<id>` / `user-dialog:<id>`, so their row survives a restart.
-- A usage limit that resumes by itself opens no `stopped` row, nor does the app's own stop (`appStop` on `noteTurnError`); a member with a live parent opens none for its stops
+- A usage limit that resumes by itself opens no `stopped` row, nor does the app's own stop (`appStop` on `noteTurnError`), except the one `failFirstTurn` makes after a refused opening task; a member with a live parent opens none for its stops
   (its formal questions and permissions do).
 - « rien à faire » on a request still open is remembered in memory only: a daemon restart lists it again.
 - A bus that cannot be read keeps the gate rows (unknown is not answered).

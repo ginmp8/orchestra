@@ -1429,6 +1429,8 @@ async function consume(session: Session): Promise<void> {
       // the first non-error output delivers the brief; the turn's ERRORED END (`result is_error` — the synthetic API-error assistant
       // message before it is neither output nor the end) leaves it owed. A user-requested interrupt is not a failed start.
       const briefUndecided = session.openingBrief !== undefined && session.briefOutcome === undefined;
+      // #1136: read before failFirstTurn — its own stop of a failed first turn is not the app cutting the turn.
+      const appStop = session.stopping;
       if (briefUndecided || !session.firstOutputSeen) {
         const sig = classifyTurnMessage(msg as unknown as Parameters<typeof classifyTurnMessage>[0]);
         if (sig.kind === 'output') {
@@ -1527,7 +1529,7 @@ async function consume(session: Session): Promise<void> {
           if ((msg as { is_error?: boolean }).is_error === true && errEv) {
             if (errEv.apiErrorStatus !== 429) {
               settleErroredTurn(session.wsId);
-              noteTurnError(session.wsId, { message: errEv.message, apiErrorStatus: errEv.apiErrorStatus, input: session.resultOfAnotherTurn ? null : (session.lastTurnInput ?? null), appStop: session.stopping });
+              noteTurnError(session.wsId, { message: errEv.message, apiErrorStatus: errEv.apiErrorStatus, input: session.resultOfAnotherTurn ? null : (session.lastTurnInput ?? null), appStop });
             }
           } else if ((msg as { is_error?: boolean }).is_error !== true) {
             noteTurnOk(session.wsId);

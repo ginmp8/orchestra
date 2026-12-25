@@ -77,6 +77,8 @@ const pushes = new Map<string, (m: unknown) => void>();
 const cwdToWs = new Map<string, string>();
 /** How the next turns of a workspace end; absent = the turn stays running until `end(ws, …)`. */
 const running = new Map<string, (end: string) => void>();
+/** Workspaces whose CLI sends `init` only after its first prompt, as a fresh one does: an opening task is still owed then. */
+const lateInit = new Set<string>();
 let turns = 0;
 
 sdk.__setQueryFactoryForTests((({ prompt, options }: { prompt: AsyncIterable<unknown>; options?: { cwd?: string; canUseTool?: CanUseTool } }) => {
@@ -99,9 +101,11 @@ sdk.__setQueryFactoryForTests((({ prompt, options }: { prompt: AsyncIterable<unk
     }
   };
   pushes.set(ws, push);
-  push({ type: 'system', subtype: 'init', session_id: `s-${ws}`, tools: [], slash_commands: [] });
+  const init = (): void => push({ type: 'system', subtype: 'init', session_id: `s-${ws}`, tools: [], slash_commands: [] });
+  if (!lateInit.has(ws)) init();
   void (async () => {
     for await (const _m of prompt) {
+      if (lateInit.delete(ws)) init();
       turns++;
       running.set(ws, end);
     }
@@ -148,10 +152,10 @@ async function workspace(extra: Record<string, unknown> = {}): Promise<Ws> {
   return { id, key };
 }
 /** A turn is running in `ws`'s session. */
-async function turn(ws: Ws): Promise<void> {
+async function turn(ws: Ws, text = 'go on'): Promise<void> {
   const before = turns;
   running.delete(ws.id);
-  await sdk.sdkSend(ws.id, 'go on', undefined, undefined, undefined, false, false, 'human');
+  await sdk.sdkSend(ws.id, text, undefined, undefined, undefined, false, false, 'human');
   await until(() => turns > before && running.has(ws.id) && canUseTools.has(ws.id), `a turn of ${ws.id}`);
 }
 const end = async (ws: Ws, how: string): Promise<void> => {
@@ -261,6 +265,14 @@ test('3. a turn stopped on an error or its turn limit opens a row with no model 
   await turn(child);
   await end(child, 'refused');
   assert.deepEqual(rows(child), [], "a spawned agent's stop is its parent's");
+
+  // An opening task refused on its first turn with nobody waiting on it: the app stops that session itself, the row still opens.
+  const owed = await workspace({ lastTask: 'do the thing' });
+  lateInit.add(owed.id);
+  await turn(owed, 'do the thing');
+  await end(owed, 'refused');
+  assert.equal(record(owed).sdkStartErrors?.length, 1, 'the failed-first-turn path ran');
+  assert.deepEqual(kinds(owed), ['stopped']);
 
   const cut = await workspace();
   await turn(cut);
