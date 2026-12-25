@@ -220,7 +220,20 @@ if (DAEMON) {
   }
   let msgN = 0;
   const nextTs = (): string => `1900000${String(++msgN).padStart(3, '0')}.000100`;
-  const replies = (rootPost: { ts: string }, text: string, user = OWNER): Promise<void> => fake.deliver(fake.dm({ user, channel: DM, text, ts: nextTs(), threadTs: rootPost.ts }));
+  const written: { ts: string; user: string; text: string; thread_ts: string }[] = [];
+  /** A message in a thread; like Slack, the thread then holds it beside the bot's own posts — what the agent's prompt is built from. */
+  const replies = (rootPost: { ts: string }, text: string, user = OWNER, ts = nextTs()): Promise<void> => {
+    written.push({ ts, user, text, thread_ts: rootPost.ts });
+    fake.setThread(DM, [...fake.posts().filter((p) => p.ts).map((p) => ({ ts: p.ts, bot_id: 'B0BOT0001', text: p.text, thread_ts: p.thread_ts ?? p.ts })), ...written]);
+    return fake.deliver(fake.dm({ user, channel: DM, text, ts, threadTs: rootPost.ts }));
+  };
+  /** The turn of `ws` whose request is `text`: the thread shown as context before it, and the owner's messages in that context. */
+  async function contextOf(ws: Ws, text: string): Promise<{ context: string; owner: string[] }> {
+    const request = `the only instruction)\n\n${text}`;
+    await until(() => turnsOf(ws).some((t) => t.text.endsWith(request)), `the turn asking « ${text} »`);
+    const context = turnsOf(ws).find((t) => t.text.endsWith(request))!.text.slice(0, -request.length);
+    return { context, owner: [...context.matchAll(/· owner · [^\n]*\n`{3,}text\n([\s\S]*?)\n`{3,}/g)].map((m) => m[1]) };
+  }
   const notesIn = (rootPost: { ts: string }): string[] => fake.posts().filter((p) => p.thread_ts === rootPost.ts).map((p) => p.text);
   const marks = (rootPost: { ts: string }): string[] => fake.calls.filter((c) => c.method === 'chat.update' && c.body.ts === rootPost.ts).map((c) => String(c.body.text));
   const postedAll = (): number => fake.calls.filter((c) => c.method === 'chat.postMessage').length;
@@ -349,7 +362,7 @@ if (DAEMON) {
     const second = await waitPost(ws, 2);
     const before = turnsOf(ws).length;
     let notes = 0;
-    for (const word of ['ok', 'oui', 'go', 'send ok', 'Vas-y !', '👍']) {
+    for (const word of ['ok', 'oui', 'go', 'send ok', 'Vas-y !', '👍', '+1', 'vas-y envoie-le']) {
       await replies(old, word);
       notes += 1;
       await until(() => notesIn(old).filter((t) => /déjà réglée/.test(t)).length === notes, `the note for « ${word} »`);
@@ -359,10 +372,14 @@ if (DAEMON) {
     assert.ok(isOpen(ws), 'the new wait is untouched');
     assert.equal(marks(second).length, 0);
     await replies(old, 'ok, but rename the file first');
-    await until(() => turnsOf(ws).some((t) => t.text.includes('ok, but rename the file first')), 'any other text reaches the agent');
+    const first = await contextOf(ws, 'ok, but rename the file first'); // any other text reaches the agent
+    assert.match(first.context, /Valider le brouillon/, 'the thread is shown as context');
+    assert.deepEqual(first.owner, [], 'no refused approval comes back as context');
     await until(() => !isOpen(ws), 'and answers what the agent waits for now');
     await sleep(400);
     assert.equal(marks(second).length, 0, 'answered in Slack, not in Orchestra');
+    await replies(old, 'and keep a copy');
+    assert.deepEqual((await contextOf(ws, 'and keep a copy')).owner, ['ok, but rename the file first'], 'only the bare approvals are left out');
 
     // A thread settled by the Slack answer itself: the second « ok » is not passed on either.
     const twice = await workspace('Twice ok');
@@ -464,7 +481,7 @@ if (DAEMON) {
     assert.match(update[0].text, /Shall I also delete the old data\?/);
     assert.equal(waitPosts(ws).length, 1, 'no second thread');
     // Written before the update, delivered after it: still approves nothing.
-    await fake.deliver(fake.dm({ user: OWNER, channel: DM, text: 'go', ts: `${p.ts.split('.')[0]}.000101`, threadTs: p.ts }));
+    await replies(p, 'go', OWNER, `${p.ts.split('.')[0]}.000101`);
     await until(() => refused() === 2, 'the older « go » is refused');
     await sleep(300);
     assert.equal(turnsOf(ws).length, before + 1, 'only the turn that asked again ran');
@@ -476,6 +493,7 @@ if (DAEMON) {
     await endsWaiting(ws, 'Supprimer les anciennes données', { message: 'Shall I also delete the old data?' });
     const asked = turnsOf(ws).length;
     await replies(p, 'ok');
+    assert.deepEqual((await contextOf(ws, 'ok')).owner, [], 'the refused ones are not shown with the answer');
     await until(() => turnsOf(ws).length === asked + 1 && !isOpen(ws), 'the « ok » written after the update is the answer');
     assert.equal(marks(p).length, 0);
   });

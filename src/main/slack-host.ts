@@ -14,7 +14,7 @@ import { serveRpc, type RpcWire } from '../shared/acces-mobile-rpc';
 import { CLOSE_INHERITED_FDS } from '../shared/acces-mobile';
 import { projectSlackRepos } from '../shared/slack-repo';
 import { createSlackRoutes, type SlackRoutes, type SlackRoutesDeps } from './slack-routes';
-import { configureFilLie, filLieKeyOfWorkspace, questionKeysOfWorkspace } from './slack-fil-lie';
+import { configureFilLie, filLieKeyOfWorkspace, questionKeysOfWorkspace, resolveFilLie } from './slack-fil-lie';
 import { spaceLabel } from '../shared/space-name';
 import { configureSlackEcoutes, listSlackEcoutes } from './slack-ecoute';
 import { slackThreadPrompt, threadMessagesFrom, type SlackContextDeps } from './slack-demande';
@@ -34,7 +34,7 @@ import { createSlackQuestionBridge, type SlackQuestionBridge } from './slack-que
 import { createSlackWaits, type SlackWaits } from './slack-wait';
 import { listHumanWaits, onHumanWaitsChange, settleHumanWait } from './human-waits';
 import { emptySession, foldEvents } from '../shared/agent-events';
-import { SLACK_WAIT_TAIL } from '../shared/slack-wait';
+import { isBareApproval, SLACK_WAIT_TAIL } from '../shared/slack-wait';
 import { getSlackTokens, setSlackToken, slackTokensSet, type SlackTokenKind } from './secrets';
 import { slackTokenVerdict } from '../shared/host-sidecars';
 import { dispatchSpawnRequest, unarchiveWorkspace } from './workspaces';
@@ -202,6 +202,8 @@ function mobileBase(): string {
 const contextDeps: SlackContextDeps = {
   ownerId: () => settings().slackUserId,
   readThread: async (key) => threadMessagesFrom(await askSlackProcess('read-thread', { key })),
+  // #1138: a bare approval of a wait thread approves only when it is the demande itself — a refused one must not come back as context.
+  hidden: (key, m) => !!resolveFilLie(key)?.wait && m.user === settings().slackUserId && isBareApproval(m.text ?? ''),
 };
 
 /** #815: `orchestra slack read` (hooks socket) → this workspace's fil lié thread, through the Slack process. Off / not running ⇒ 'unavailable'. */

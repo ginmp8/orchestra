@@ -49,11 +49,11 @@ export function formatSlackWait(i: { line: string; lastMessage: string | undefin
   return [`:hourglass_flowing_sand: ${i.changed ? 'La demande a changé : ' : ''}*${line}*`, ...(tail ? [slackMrkdwnFrom(tail)] : []), `_Réponds dans ce fil._${link ? ` · ${link}` : ''}`].join('\n\n');
 }
 
-const APPROVAL_CORE = new Set(['ok', 'okay', 'okey', 'oki', 'k', 'oui', 'ouais', 'yes', 'yep', 'yeah', 'go', 'send', 'envoie', 'vasy', 'allez', 'approved', 'approve', 'lgtm', 'valide', 'valid', 'parfait', 'nickel', 'daccord', 'dac', 'cestbon', 'ship', 'sure', 'fonce', 'banco', 'approuve', 'proceed']);
-const APPROVAL_FILLER = new Set(['it', 'ahead', 'merci', 'thanks', 'stp', 'please', 'svp', 'alors', 'then', 'tres', 'bien', 'super', 'for', 'me', 'je', 'cest', 'pour', 'moi']);
+const APPROVAL_CORE = new Set(['ok', 'okay', 'okey', 'oki', 'k', 'oui', 'ouais', 'yes', 'yep', 'yeah', 'go', 'send', 'envoie', 'vasy', 'allez', 'approved', 'approve', 'lgtm', 'valide', 'valid', 'parfait', 'nickel', 'daccord', 'dac', 'cestbon', 'ship', 'sure', 'fonce', 'banco', 'approuve', 'proceed', '+1', 'confirme', 'confirmed']);
+const APPROVAL_FILLER = new Set(['it', 'ahead', 'merci', 'thanks', 'stp', 'please', 'svp', 'alors', 'then', 'tres', 'bien', 'super', 'for', 'me', 'je', 'cest', 'pour', 'moi', 'le', 'la', 'les', 'y']);
 const APPROVAL_EMOJI = /^(?:\+1|thumbsup|white_check_mark|heavy_check_mark|ok_hand|rocket)$/;
 /** Says nothing either way: dropped, and no approval on its own. */
-const SMILE_EMOJI = /^(?:slightly_smiling_face|smile|smiley|blush|grinning|wink|pray)$/;
+const SMILE_EMOJI = /^(?:slightly_smiling_face|smile|smiley|blush|grinning|wink|pray|tada|raised_hands|clap|muscle|fire|heart)$/;
 
 /** A reply that only approves (« ok », « oui », « go », « send ok »…): every word of it says yes. Anything more is a message. */
 export function isBareApproval(text: string): boolean {
@@ -67,12 +67,14 @@ export function isBareApproval(text: string): boolean {
     .replace(/\bcest bon\b/g, 'cestbon')
     .replace(/\bca marche\b/g, 'ok')
     .replace(/\bdo it\b/g, 'go')
+    .replace(/\bcest parti\b/g, 'ok')
+    .replace(/\bfais[\s-]+le\b/g, 'go')
     .replace(/[:;]-?\)/g, ' ');
   let emoji = false;
   t = t
     .replace(/:([a-z0-9_+-]+?)(?:::skin-tone-\d)?:/g, (all, name: string) => (APPROVAL_EMOJI.test(name) ? ((emoji = true), ' ') : SMILE_EMOJI.test(name) ? ' ' : all))
     .replace(/[\u{1F44D}\u{2705}\u{1F44C}\u{1F680}\u{2714}]/gu, () => ((emoji = true), ' '))
-    .replace(/[\u{1F600}\u{1F601}\u{1F604}\u{1F609}\u{1F60A}\u{1F642}\u{1F64F}\u{1F3FB}-\u{1F3FF}\u{FE0F}]/gu, '');
+    .replace(/[\u{1F600}\u{1F601}\u{1F604}\u{1F609}\u{1F60A}\u{1F642}\u{1F64F}\u{1F389}\u{1F64C}\u{1F44F}\u{1F4AA}\u{1F525}\u{2764}\u{1F3FB}-\u{1F3FF}\u{FE0F}]/gu, '');
   const words = t.split(/[\s.,;!…()-]+/).filter(Boolean);
   if (!words.length) return emoji;
   return words.every((w) => APPROVAL_CORE.has(w) || APPROVAL_FILLER.has(w)) && (emoji || words.some((w) => APPROVAL_CORE.has(w)));

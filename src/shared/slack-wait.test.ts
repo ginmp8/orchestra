@@ -18,8 +18,8 @@ test('shouldPostWait: the messages on globally and for the repo, a sure wait in 
 });
 
 test('isBareApproval: only a reply whose every word approves', () => {
-  for (const yes of ['ok', 'OK.', 'oui', 'Oui !', 'go', 'send ok', 'SEND OK', 'ok go', 'vas-y', 'Vas y', 'c’est bon', "d'accord", 'ok merci', 'yes please', 'lgtm', 'validé', '👍', '👍🏽', ':+1:', ':white_check_mark:', '<@U0BOT0001> ok', 'approuvé', 'je valide', 'c’est ok', 'ok pour moi', 'ça marche', 'do it', 'proceed', 'ok 🙂', 'ok :)', 'ok :slightly_smiling_face:']) assert.equal(isBareApproval(yes), true, yes);
-  for (const no of ['', 'non', 'no', 'ok, but rename the file first', 'oui mais demain', 'go through the list again', 'send it to the other team', 'merci', 'why?', ':-1:', '👎', 'ok?  and the tests', 'it', '🙂', 'ok 👎', 'ok :thumbsdown:', 'pas ok', 'je ne valide pas', 'do it tomorrow']) assert.equal(isBareApproval(no), false, no);
+  for (const yes of ['ok', 'OK.', 'oui', 'Oui !', 'go', 'send ok', 'SEND OK', 'ok go', 'vas-y', 'Vas y', 'c’est bon', "d'accord", 'ok merci', 'yes please', 'lgtm', 'validé', '👍', '👍🏽', ':+1:', ':white_check_mark:', '<@U0BOT0001> ok', 'approuvé', 'je valide', 'c’est ok', 'ok pour moi', 'ça marche', 'do it', 'proceed', 'ok 🙂', 'ok :)', 'ok :slightly_smiling_face:', '+1', 'envoie-le', 'vas-y envoie-le', 'c’est parti', 'ok 🎉', 'ok :tada:', 'fais-le', 'allez-y', 'confirmé']) assert.equal(isBareApproval(yes), true, yes);
+  for (const no of ['', 'non', 'no', 'ok, but rename the file first', 'oui mais demain', 'go through the list again', 'send it to the other team', 'merci', 'why?', ':-1:', '👎', 'ok?  and the tests', 'it', '🙂', 'ok 👎', 'ok :thumbsdown:', 'pas ok', 'je ne valide pas', 'do it tomorrow', '-1', '+1 but later', 'le', '🎉', 'envoie-le à Alice', 'c’est parti en vacances']) assert.equal(isBareApproval(no), false, no);
 });
 
 test('slackWaitTail: the end of a long message, at a boundary, code fences kept balanced', () => {
