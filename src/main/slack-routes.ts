@@ -19,8 +19,8 @@ import { isSlackTs } from '../shared/slack-thread-prompt.ts';
 import type { RpcHandlers } from '../shared/acces-mobile-rpc.ts';
 import { countRemote, recordRemoteEmploi } from './feature-remote.ts';
 import { createSlackEcouteCatchup } from './slack-ecoute-catchup.ts';
-import { formatSlackHeldChoices, formatSlackHeldHint, heldPrompt, parseSlackHeldChoice, slackWaitLabel, SLACK_HELD_DONE_NOTE, SLACK_HELD_GONE_NOTE, SLACK_HELD_NOT_PASSED_NOTE, type SentWait } from '../shared/slack-held.ts';
-import { heldMessage, noteWaitAnsweredInSlack, setHeldMessage } from './slack-held.ts';
+import { formatSlackHeldChoices, formatSlackHeldHint, parseSlackHeldChoice, slackWaitLabel, SLACK_HELD_DONE_NOTE, SLACK_HELD_GONE_NOTE, SLACK_HELD_NOT_PASSED_NOTE, type SentWait } from '../shared/slack-held.ts';
+import { heldMessage, noteWaitAnsweredInSlack, reopenHeldStart, setHeldMessage } from './slack-held.ts';
 
 const SLACK_TS = /^\d{1,12}\.\d{1,9}$/;
 export const SLACK_PROMPT_MAX = 32_000;
@@ -70,7 +70,7 @@ export interface SlackRoutesDeps {
   /** THE human-click spawn path (`dispatchSpawnRequest({…, origin:'human'})`): top-level, repo's Compte, default model + effort. */
   spawn: (input: { repoPath: string; task: string }) => Promise<{ ok: boolean; id?: string; error?: string; startError?: string; failed?: true }>;
   /** #815: the demande's prompt with its Slack thread as labelled context (first demande = whole thread, later = since the bot's last reply). Absent ⇒ the bare request. */
-  threadPrompt?: (input: { key: string; ts: string; prompt: string; lastReplyTs?: string }) => Promise<string>;
+  threadPrompt?: (input: { key: string; ts: string; prompt: string; lastReplyTs?: string; shared?: string }) => Promise<string>;
   /** The composer's send (`sdkSend(…, 'human')`). */
   send: (workspaceId: string, text: string) => Promise<void>;
   /** The fil lié workspace: live, archived (a later demande unarchives it, #814) or gone (deleted: a new workspace takes over). */
@@ -321,10 +321,13 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
     push({ id: nextId++, key, channel: where.channel, ...(where.threadTs ? { threadTs: where.threadTs } : {}), text: reply.text, reaction: reply.reaction, reactionTs: target.ts });
   }
 
-  function postNote(key: string, text: string): boolean {
+  /** `durable`: offered again to every Slack process / app start until Slack confirms it, like an agent's own post. */
+  function postNote(key: string, text: string, durable = false): boolean {
     const where = parseFilLieKey(key);
     if (!where) return false;
-    push({ id: nextId++, key, channel: where.channel, ...(where.threadTs ? { threadTs: where.threadTs } : {}), text, reaction: 'white_check_mark', reactionTs: '', note: true });
+    const at = { id: nextId++, key, channel: where.channel, ...(where.threadTs ? { threadTs: where.threadTs } : {}), text };
+    if (durable) setStoredAgentPosts([...storedAgentPosts(), { ...at, at: now() }]);
+    push({ ...at, reaction: 'white_check_mark', reactionTs: '', note: true });
     return true;
   }
 
@@ -356,7 +359,8 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
     if (!fl) return { ok: false, error: 'not linked' };
     if (announce) deps.onDemande?.(now());
     // Every later demande of a fil lié goes through continueFilLie (#814, c6): same workspace / unarchived / re-created when deleted.
-    const prompt = deps.threadPrompt ? await deps.threadPrompt({ key: c.key, ts: c.ts, prompt: c.prompt, lastReplyTs: fl.lastReplyTs }) : c.prompt; // #815: the thread's context since the last reply
+    const shared = typeof body.shared === 'string' && body.shared ? { shared: body.shared } : {}; // #1140: a held message's forward is in no thread of this fil lié
+    const prompt = deps.threadPrompt ? await deps.threadPrompt({ key: c.key, ts: c.ts, prompt: c.prompt, lastReplyTs: fl.lastReplyTs, ...shared }) : c.prompt; // #815: the thread's context since the last reply
     const recreating = !starting.has(c.key);
     if (recreating) starting.add(c.key); // a re-created workspace's first turn may end before the fil lié is re-pointed: keep it (earlyTurnEnds)
     try {
@@ -440,10 +444,10 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
     if (!held) {
       const waits = body.threaded === true ? [] : (deps.sentWaits?.() ?? []);
       if (!waits.length) return { ok: true, taken: false };
-      const shared = typeof body.shared === 'string' && body.shared ? body.shared.slice(0, SLACK_PROMPT_MAX - c.prompt.length) : undefined;
+      const shared = typeof body.shared === 'string' && body.shared ? body.shared.slice(0, SLACK_PROMPT_MAX) : undefined;
       // Stored BEFORE the question is posted: a choice can never arrive for a message nothing holds.
       setHeldMessage({ key: c.key, ts: c.ts, text: c.prompt, ...(shared ? { shared } : {}), options: waits, at: now() });
-      postNote(c.key, formatSlackHeldChoices(waits.map(slackWaitLabel)));
+      postNote(c.key, formatSlackHeldChoices(waits.map(slackWaitLabel)), true);
       return { ok: true, taken: true };
     }
     // The held message itself again (Slack redelivered it to a restarted process): neither a choice nor a second question.
@@ -457,20 +461,22 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
       postNote(c.key, formatSlackHeldHint(held.options.length));
       return { ok: true, taken: true };
     }
-    const wait = choice.kind === 'wait' ? held.options[choice.index] : undefined;
-    if (wait && deps.workspaceState(wait.workspaceId) !== 'live') {
+    const offered = choice.kind === 'wait' ? held.options[choice.index] : undefined;
+    // Read again: a wait settled since the question (its thread may now hold another one) takes nothing.
+    const wait = offered && deps.sentWaits?.().find((w) => w.waitId === offered.waitId);
+    if (offered && (!wait || deps.workspaceState(wait.workspaceId) !== 'live')) {
       postNote(c.key, SLACK_HELD_GONE_NOTE);
       return { ok: true, taken: true };
     }
     // Claimed synchronously, before any await: a held message goes ONE way, ONCE (a crash after this loses it, never doubles it).
-    setHeldMessage({ ...held, done: true });
+    setHeldMessage({ ...held, done: choice.kind });
     if (!wait) return { ok: true, taken: true, picked: 'new', start: { key: held.key, ts: held.ts, text: held.text } };
     // 👀 before the delivery: the turn's reply swaps it, and must not run ahead of it.
     await request('eyes', { channel: where.channel, ts: held.ts }).catch(() => {});
     let sent: { ok?: boolean; handled?: boolean; outcome?: string; error?: string };
     try {
       // The SAME door as a reply written in the wait's thread: whatever that path does with an answer (and refuses) applies.
-      sent = (await handlers.call('/slack/answer', { user: body.user, key: wait.key, text: heldPrompt(held.text, held.shared), ts: held.ts, fallbackSend: true })) as typeof sent;
+      sent = (await handlers.call('/slack/answer', { user: body.user, key: wait.key, text: held.text, ...(held.shared ? { shared: held.shared } : {}), ts: held.ts, fallbackSend: true })) as typeof sent;
     } catch (e) {
       sent = { ok: false, error: e instanceof Error ? e.message : String(e) };
     }
@@ -485,6 +491,7 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
     if (sent.handled) {
       await unmark(sent.outcome === 'answered' ? 'white_check_mark' : 'none');
       if (sent.outcome !== 'answered') {
+        setHeldMessage(held);
         postNote(c.key, SLACK_HELD_NOT_PASSED_NOTE);
         return { ok: true, taken: true };
       }
@@ -540,13 +547,16 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
         case '/slack/start': {
           const gate = ownerGate(body);
           if (!gate.ok) return gate;
-          return countRemote(deps.featureHome, 'slack', '/slack/start', () => startFilLie(body));
+          const res = await countRemote(deps.featureHome, 'slack', '/slack/start', () => startFilLie(body));
+          if (!res.ok && !res.failed && typeof body.key === 'string') reopenHeldStart(body.key); // #1140
+          return res;
         }
         case '/slack/refused': {
           // #1047: the process refused the owner's demande at the repo step — no `/slack/start` ever comes, so it is counted here.
           const gate = ownerGate(body);
           if (!gate.ok) return gate;
           recordRemoteEmploi(deps.featureHome, 'slack', '/slack/start', body.failed === true ? 'failed' : 'refused');
+          if (body.failed !== true && typeof body.key === 'string') reopenHeldStart(body.key); // #1140
           return { ok: true };
         }
         case '/slack/hold': {

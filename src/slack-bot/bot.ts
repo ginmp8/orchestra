@@ -329,7 +329,7 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
         broke = true;
         res = { ok: false, error: e instanceof Error ? e.message : String(e) };
       }
-      if (!asked) await d.rpc.call('/slack/refused', { user, failed: broke }).catch(() => {});
+      if (!asked) await d.rpc.call('/slack/refused', { user, key: decision.key, failed: broke }).catch(() => {});
     } else {
       try {
         res = (await d.rpc.call('/slack/send', { key: decision.key, prompt: decision.prompt, ts: decision.ts, user }, SPAWN_TIMEOUT_MS)) as { ok?: boolean; error?: string };

@@ -27,14 +27,14 @@ export function threadMessagesFrom(raw: unknown): SlackThreadMessage[] {
  * `prompt` is the owner's request (mention already stripped by the core). `lastReplyTs` set = a later demande. A thread Slack cannot be read
  * for never blocks the demande: the prompt says so and names `orchestra slack read`.
  */
-export async function slackThreadPrompt(i: { key: string; ts: string; prompt: string; lastReplyTs?: string }, deps: SlackContextDeps): Promise<string> {
+export async function slackThreadPrompt(i: { key: string; ts: string; prompt: string; lastReplyTs?: string; shared?: string }, deps: SlackContextDeps): Promise<string> {
   let messages: SlackThreadMessage[] | undefined;
   try {
     messages = await deps.readThread(i.key);
   } catch {
     messages = undefined;
   }
-  return buildDemandePrompt({ request: i.prompt, requestTs: i.ts, ownerId: deps.ownerId(), messages, lastReplyTs: i.lastReplyTs });
+  return buildDemandePrompt({ request: i.prompt, requestTs: i.ts, ownerId: deps.ownerId(), messages, lastReplyTs: i.lastReplyTs, shared: i.shared });
 }
 
 /** #814's `wholeThreadPrompt(key, ts, prompt)`: the first-demande form, whatever the fil lié says (a re-created workspace needs the whole thread). */

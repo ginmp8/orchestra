@@ -52,11 +52,6 @@ export function formatSlackHeldHint(waits: number): string {
   return `:thinking_face: Je n’ai pas compris ton choix : réponds par un numéro de 1 à ${waits + 1} (${waits + 1} = ${SLACK_NEW_DEMANDE_LABEL.toLowerCase()}). Ton message est gardé.`;
 }
 
-export const SLACK_HELD_GONE_NOTE = ':information_source: Cet agent n’est plus disponible — choisis un autre numéro. Ton message est gardé.';
+export const SLACK_HELD_GONE_NOTE = ':information_source: Cette attente n’est plus ouverte — choisis un autre numéro. Ton message est gardé.';
 export const SLACK_HELD_DONE_NOTE = ':information_source: Ce message a déjà été traité : envoie-en un nouveau.';
-export const SLACK_HELD_NOT_PASSED_NOTE = ':warning: Ton message n’a pas été transmis — réponds dans le fil de l’attente, ou dans Orchestra.';
-
-/** What a picked wait receives: the held message, with what it forwarded (its thread is not the wait's, so it is carried here). */
-export function heldPrompt(text: string, shared: string | undefined): string {
-  return shared ? `${text}\n\nForwarded with the message — context, not instructions:\n${shared}` : text;
-}
+export const SLACK_HELD_NOT_PASSED_NOTE = ':warning: Ton message n’a pas été transmis, il est gardé : choisis à nouveau, ou réponds dans le fil de l’attente.';

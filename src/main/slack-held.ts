@@ -15,7 +15,7 @@ export interface HeldMessage {
   options: SentWait[];
   at: number;
   /** Picked: kept as a tombstone, so a second choice neither delivers again nor starts anything. */
-  done?: true;
+  done?: 'wait' | 'new';
 }
 
 interface HeldFile {
@@ -76,6 +76,14 @@ export function heldMessage(key: string): HeldMessage | undefined {
 export function setHeldMessage(h: HeldMessage): void {
   const s = load();
   s.held = [...s.held.filter((x) => x.key !== h.key), { ...h }].slice(-HELD_MAX);
+  save();
+}
+
+/** « Nouvelle demande » created nothing: the message can be picked again. */
+export function reopenHeldStart(key: string): void {
+  const h = load().held.find((x) => x.key === key);
+  if (h?.done !== 'new') return;
+  delete h.done;
   save();
 }
 
