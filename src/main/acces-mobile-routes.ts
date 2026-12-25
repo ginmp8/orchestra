@@ -9,10 +9,11 @@ import { sdkAnswerAskUserQuestion, sdkAnswerPermission, sdkInterrupt, sdkListRep
 import { mergeSlashItems, PHONE_EXCLUDED } from '../shared/slash-menu';
 import { getMobileConversation, mobileFoldedMessages, noteMobileActivity, subscribeMobileFeed } from './acces-mobile-feed';
 import { markWorkspaceSeen } from './mark-seen';
+import { listHumanWaits, settleHumanWait } from './human-waits';
 import { archiveWorkspace, dispatchSpawnRequest } from './workspaces';
 import { createMobileLauncher } from './acces-mobile-launch';
 import { log } from './logger';
-import { projectMobileWorkspaces, type MobileWorkspaceRow } from '../shared/acces-mobile';
+import { projectMobileWorkspaces, projectPhoneWaits, type MobileWorkspaceRow } from '../shared/acces-mobile';
 import { projectMobileRepos } from '../shared/acces-mobile-launch';
 import { MOBILE_SEND_MAX_CHARS, parseMobileAttachments, validWorkspaceId } from '../shared/acces-mobile-conversation';
 import { noteClientsChanged } from './host-clients';
@@ -75,9 +76,12 @@ async function dispatch(route: string, msg: Record<string, unknown>): Promise<un
         // Every non-archived workspace, every account.
       {
         const update = appUpdateState();
+        const workspaces = projectMobileWorkspaces(store.workspaces, store.repos, store.accounts, previewOfLive);
         return {
           ok: true,
-          workspaces: projectMobileWorkspaces(store.workspaces, store.repos, store.accounts, previewOfLive),
+          workspaces,
+          // « T'attend » (#1141): the computer's own list, in its order.
+          waits: projectPhoneWaits(listHumanWaits(), workspaces),
           app: appIdentity(),
           ...(update.kind === 'installed' ? { appUpdate: { version: update.version } } : {}),
         };
@@ -113,6 +117,11 @@ async function dispatch(route: string, msg: Record<string, unknown>): Promise<un
         if (!ws) return { ok: false, error: 'unknown workspace' };
         await markWorkspaceSeen(ws.id);
         return { ok: true };
+      }
+      case '/mobile/wait-done': {
+        // « Rien à faire » on a row of « T'attend » (#1141): the wait store's own settle, so it goes on every surface.
+        if (typeof msg.id !== 'string' || !msg.id || msg.id.length > 200) return { ok: false, error: 'bad wait id' };
+        return (await settleHumanWait(msg.id, 'dismissed')).ok ? { ok: true } : { ok: false, error: 'this wait is already gone' };
       }
       case '/mobile/send': {
         // The human typed this on the phone — the SAME call as the desktop composer (origin 'human': queued if mid-turn, wakes a

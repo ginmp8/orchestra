@@ -8,8 +8,11 @@ import {
   isPageSite,
   decideAttach,
   decideDelete,
+  adoptMainProfile,
   effectiveProfileId,
+  EPHEMERAL_CHOICE,
   ephemeralPartition,
+  mainProfile,
   isBrowserProfileId,
   isHumanProfileCaller,
   normalizeBrowserProfiles,
@@ -79,36 +82,54 @@ test('partitions: ephemeral has NO persist: prefix, a profile ALWAYS has; the id
   assert.throws(() => partitionFor('ws1', 'whatever'), /not a browser profile id/);
 });
 
-test('effectiveProfileId: a dangling id reads as ephemeral, a live one stays', () => {
-  assert.equal(effectiveProfileId(A, profiles), A);
-  assert.equal(effectiveProfileId('bp-eeeeeeeeeeee', profiles), undefined);
-  assert.equal(effectiveProfileId(undefined, profiles), undefined);
-  assert.equal(effectiveProfileId(A, []), undefined);
+test('mainProfile: the oldest, whatever the list order; ties keep the first; none when empty', () => {
+  assert.equal(mainProfile([profiles[1], profiles[0]])?.id, A);
+  assert.equal(mainProfile([{ ...profiles[1], createdAt: 1 }, profiles[0]])?.id, B);
+  assert.equal(mainProfile([]), undefined);
 });
 
-test('decideAttach: attach, switch, same (no-op), detach, unknown', () => {
-  assert.deepEqual(decideAttach({ profiles, current: undefined, target: A }), { ok: true, profileId: A, changed: true });
-  assert.deepEqual(decideAttach({ profiles, current: A, target: B }), { ok: true, profileId: B, changed: true });
-  assert.deepEqual(decideAttach({ profiles, current: A, target: A }), { ok: true, profileId: A, changed: false });
-  assert.deepEqual(decideAttach({ profiles, current: A, target: null }), { ok: true, profileId: undefined, changed: true });
-  assert.deepEqual(decideAttach({ profiles, current: undefined, target: null }), { ok: true, profileId: undefined, changed: false });
-  // a recorded-but-deleted profile is already ephemeral: detaching it changes nothing to rebuild
-  assert.deepEqual(decideAttach({ profiles, current: 'bp-eeeeeeeeeeee', target: null }), { ok: true, profileId: undefined, changed: false });
-  const r = decideAttach({ profiles, current: undefined, target: 'bp-eeeeeeeeeeee' });
-  assert.equal(r.ok, false);
-  assert.equal((r as { reason: string }).reason, 'unknown-profile');
+test('adoptMainProfile: none ⇒ one "Principal"; one or several ⇒ the OLDEST is renamed (same id); a second run changes nothing', () => {
+  const deps = { mintId: () => 'bp-cccccccccccc', now: () => 42 };
+  assert.deepEqual(adoptMainProfile([], deps), { profiles: [{ id: 'bp-cccccccccccc', name: 'Principal', createdAt: 42 }], changed: true });
+  const one = adoptMainProfile([profiles[0]], deps);
+  assert.deepEqual(one, { profiles: [{ id: A, name: 'Principal', createdAt: 1 }], changed: true });
+  const several = adoptMainProfile([profiles[1], profiles[0]], deps);
+  assert.deepEqual(several, { profiles: [profiles[1], { id: A, name: 'Principal', createdAt: 1 }], changed: true });
+  for (const done of [one, several]) assert.deepEqual(adoptMainProfile(done.profiles, deps), { profiles: done.profiles, changed: false });
 });
 
-test('decideDelete: lists exactly the workspaces carrying the profile; unknown is refused', () => {
-  const workspaces = [
-    { id: 'w1', browserProfileId: A },
-    { id: 'w2' },
-    { id: 'w3', browserProfileId: B },
-    { id: 'w4', browserProfileId: A },
-  ];
-  assert.deepEqual(decideDelete({ profiles, workspaces, profileId: A }), { ok: true, detach: ['w1', 'w4'] });
-  assert.deepEqual(decideDelete({ profiles, workspaces, profileId: B }), { ok: true, detach: ['w3'] });
-  assert.deepEqual(decideDelete({ profiles, workspaces: [], profileId: A }), { ok: true, detach: [] });
+test('adoptMainProfile: a younger profile already called "principal" is renamed, names stay unique', () => {
+  const got = adoptMainProfile(
+    [profiles[0], { id: B, name: 'principal', createdAt: 2 }, { id: 'bp-cccccccccccc', name: 'Principal (2)', createdAt: 3 }],
+    { mintId: () => B, now: () => 0 },
+  );
+  assert.deepEqual(got.profiles.map((p) => p.name), ['Principal', 'Principal (3)', 'Principal (2)']);
+});
+
+test('effectiveProfileId: the profil principal unless navigation éphémère was chosen — no choice, another or a dangling id included', () => {
+  for (const recorded of [undefined, A, B, 'bp-eeeeeeeeeeee']) assert.equal(effectiveProfileId(recorded, profiles), A, String(recorded));
+  assert.equal(effectiveProfileId(EPHEMERAL_CHOICE, profiles), undefined);
+  assert.equal(effectiveProfileId(undefined, []), undefined);
+  assert.equal(isBrowserProfileId(EPHEMERAL_CHOICE), false, 'the recorded choice can never name a partition');
+});
+
+test('decideAttach: navigation éphémère is recorded, the profil principal records nothing, any other profile is refused', () => {
+  const eph = { ok: true, profileId: undefined, record: EPHEMERAL_CHOICE };
+  assert.deepEqual(decideAttach({ profiles, current: undefined, target: null }), { ...eph, changed: true });
+  assert.deepEqual(decideAttach({ profiles, current: EPHEMERAL_CHOICE, target: null }), { ...eph, changed: false });
+  assert.deepEqual(decideAttach({ profiles, current: EPHEMERAL_CHOICE, target: A }), { ok: true, profileId: A, record: undefined, changed: true });
+  assert.deepEqual(decideAttach({ profiles, current: undefined, target: A }), { ok: true, profileId: A, record: undefined, changed: false });
+  for (const target of [B, 'bp-eeeeeeeeeeee']) {
+    const r = decideAttach({ profiles, current: undefined, target });
+    assert.equal(!r.ok && r.reason, 'unknown-profile', target);
+  }
+});
+
+test('decideDelete: never the profil principal; another profile lists the records that still name it', () => {
+  const workspaces = [{ id: 'w1', browserProfileId: B }, { id: 'w2' }, { id: 'w3', browserProfileId: EPHEMERAL_CHOICE }];
+  const main = decideDelete({ profiles, workspaces, profileId: A });
+  assert.equal(!main.ok && main.reason, 'main-profile');
+  assert.deepEqual(decideDelete({ profiles, workspaces, profileId: B }), { ok: true, forget: ['w1'] });
   assert.equal(decideDelete({ profiles, workspaces, profileId: 'bp-eeeeeeeeeeee' }).ok, false);
 });
 

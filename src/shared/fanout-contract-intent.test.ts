@@ -146,6 +146,7 @@ test('R2 the plan step may CONFIRM: the text stands, the consumer is ordered to 
   assert.deepEqual([p.status, p.settled?.how, p.contract!.phase, p.contract!.answer!.decision], ['settled', 'decided', 'confirmed', 'confirm']);
   const order = String(r.world.events.find((e) => e.ev === 'contract-order')?.text ?? '');
   assert.match(order, /^CONTRACT c-rma CONFIRMED/);
+  assert.deepEqual(st.tickets.T2.rounds![1]!.sent?.findings, ['contract-c-rma'], '#1152: what the order repeated counts as sent to that author');
   assert.ok(journal.some((e) => e.kind === 'order' && e.order === 'contract' && e.reason === 'contract-confirmed'));
 });
 test('R2 while the point waits the consumer is HELD (approval, gate, deliver) and the OWNER is not; a contract point is in no deadlock cycle and no reviewer can mark it addressed', () => {

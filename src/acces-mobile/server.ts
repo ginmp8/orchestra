@@ -98,7 +98,7 @@ export const MAX_STREAMS = 8;
 /** At most this many sends / answers / launches waiting on main at once (each may wait 45 s on a cold session start) — #338 review m1, #375. */
 export const MAX_WRITES_IN_FLIGHT = 4;
 /** The only paths a POST may reach. Every other method / path pair is a 405. */
-const POST_PATHS = new Set(['/api/seen', '/api/send', '/api/answer', '/api/permission', '/api/launch', '/api/interrupt', '/api/rewind-preview', '/api/rewind', '/api/rewind-cancel', '/api/archive', '/api/relaunch', '/api/bloc']);
+const POST_PATHS = new Set(['/api/seen', '/api/send', '/api/answer', '/api/permission', '/api/launch', '/api/interrupt', '/api/rewind-preview', '/api/rewind', '/api/rewind-cancel', '/api/archive', '/api/relaunch', '/api/bloc', '/api/wait-done']);
 /** Main routes bounded by MAX_WRITES_IN_FLIGHT (they act on an agent session — a rewind preview may wake one). */
 const WRITE_ROUTES = new Set(['/mobile/send', '/mobile/answer', '/mobile/permission', '/mobile/launch', '/mobile/interrupt', '/mobile/rewind-preview', '/mobile/rewind', '/mobile/rewind-cancel', '/mobile/archive', '/mobile/relaunch']);
 
@@ -106,6 +106,7 @@ const WRITE_ROUTES = new Set(['/mobile/send', '/mobile/answer', '/mobile/permiss
 const ACT_ROUTES: Record<string, string> = {
   '/api/send': '/mobile/send', '/api/answer': '/mobile/answer', '/api/permission': '/mobile/permission', '/api/launch': '/mobile/launch', '/api/interrupt': '/mobile/interrupt',
   '/api/rewind-preview': '/mobile/rewind', '/api/rewind': '/mobile/rewind', '/api/archive': '/mobile/archive', '/api/relaunch': '/mobile/relaunch',
+  '/api/wait-done': '/mobile/wait-done',
 };
 
 /** Constant-time compare on fixed-length digests (lengths never leak, unequal lengths never throw). */
@@ -264,6 +265,10 @@ export function createAccesMobileServer(opts: AccesMobileServerOptions): http.Se
     if (pathOnly === '/api/seen' && method === 'POST') {
       const id = wsId();
       return id ? relay('/mobile/seen', { id }) : refuse(400, 'bad-id');
+    }
+    if (pathOnly === '/api/wait-done' && method === 'POST') {
+      const id = query.get('wait');
+      return id && id.length <= 200 ? relay('/mobile/wait-done', { id }) : refuse(400, 'bad-id');
     }
     /** The body is read ONLY after identity + token passed: JSON, capped at `maxBytes` (a readable 413, then a bounded drain — see
      *  refusedDrainStep). Bytes are counted per chunk (a 20 MB send must not rescan its whole prefix on every chunk). */

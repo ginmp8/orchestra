@@ -118,6 +118,7 @@ import { dispatchLoginUrlRequest } from './login-url';
 import { commitAccounts } from './accounts-admin';
 import {
   sdkSend,
+  noteHumanAnswer,
   sdkRunBash,
   sdkStatus,
   sdkInterrupt,
@@ -167,9 +168,13 @@ import { isScratchLike } from '../shared/types.ts';
 import { normalizeModelDefaults } from '../shared/model-defaults.ts';
 import { memoryGuardView, setMemoryGuardSettings } from './memory-guard-settings.ts';
 import { isBlocHtmlEnabled, setBlocHtmlEnabled } from './bloc-html-setting.ts';
+import { listHumanWaits, settleHumanWait } from './human-waits';
+import { setJudgingExcluded } from './wait-judge-host';
 import { cleanupReport, getCleanupDelayDays, setCleanupDelayDays } from './workspace-cleanup.ts';
 import { getVagueDelays, setVagueDelays } from './vague-delays-setting.ts';
 import { getCongeDelayHours, setCongeDelayHours } from './conge-delay-setting.ts';
+import { getWaitJudgeModel, setWaitJudgeModel } from './wait-judge-model-setting.ts';
+import { markMissedWait } from './wait-miss.ts';
 import { accesMobileView, regenerateAccesMobileToken, setAccesMobileSettings } from './acces-mobile-host.ts';
 import { setSlackBotSettings, setSlackBotToken, slackBotSettingsView, slackEcouteViews } from './slack-host.ts';
 import { markWorkspaceSeen } from './mark-seen.ts';
@@ -420,6 +425,9 @@ export const METHOD_IPC_CHANNELS: Record<keyof ApiHandlerTable, string> = {
   setBlocHtmlEnabled: 'settings:setBlocHtmlEnabled',
   vagueDelays: 'settings:vagueDelays',
   setVagueDelays: 'settings:setVagueDelays',
+  waitJudgeModel: 'settings:waitJudgeModel',
+  setWaitJudgeModel: 'settings:setWaitJudgeModel',
+  markMissedWait: 'wait:missed',
   congeDelayHours: 'settings:congeDelayHours',
   setCongeDelayHours: 'settings:setCongeDelayHours',
   memoryGuard: 'settings:memoryGuard',
@@ -435,6 +443,11 @@ export const METHOD_IPC_CHANNELS: Record<keyof ApiHandlerTable, string> = {
   setSlackBotToken: 'settings:setSlackBotToken',
   slackEcoutes: 'slack:ecouteList',
   stopSlackEcoute: 'slack:ecouteStop',
+  listHumanWaits: 'waits:list',
+  settleHumanWait: 'waits:settle',
+  waitJudgeEnabled: 'settings:waitJudgeEnabled',
+  setWaitJudgeEnabled: 'settings:setWaitJudgeEnabled',
+  setJudgingExcluded: 'waits:setJudgingExcluded',
   refreshTickets: 'tickets:refresh',
   removeTicket: 'tickets:remove',
   spawnFromTicket: 'tickets:spawn',
@@ -876,7 +889,11 @@ export const apiHandlers: ApiHandlerTable = {
 
   // ---------- Prompt queue (usage-limited accounts) ----------
 
-  queuePrompt: (id, text) => addQueuedPrompt(id, text),
+  queuePrompt: async (id, text) => {
+    const ws = await addQueuedPrompt(id, text);
+    noteHumanAnswer(id, text); // #1135: a prompt parked for a usage limit is the human's answer already
+    return ws;
+  },
 
   removeQueuedPrompt: (id, promptId) => removeQueuedPrompt(id, promptId),
 
@@ -1270,6 +1287,9 @@ export const apiHandlers: ApiHandlerTable = {
   // Vague endormie delays (#429): live settings — the sweep reads them at every pass, a write asks for a pass at once (no restart).
   vagueDelays: async () => getVagueDelays(),
   setVagueDelays: async (next) => setVagueDelays(next),
+  waitJudgeModel: async () => getWaitJudgeModel(),
+  setWaitJudgeModel: async (model) => setWaitJudgeModel(model),
+  markMissedWait: async (workspaceId) => markMissedWait(workspaceId),
   congeDelayHours: async () => getCongeDelayHours(),
   setCongeDelayHours: async (hours) => setCongeDelayHours(hours),
 
@@ -1292,6 +1312,16 @@ export const apiHandlers: ApiHandlerTable = {
   setSlackBotToken: async (kind, token) => setSlackBotToken(kind, token),
   slackEcoutes: async () => slackEcouteViews().snapshot(),
   stopSlackEcoute: async (id) => slackEcouteViews().stop(String(id)),
+
+  // « T'attend » (#1135): the waits, the judging switch (OFF by default) and the per-workspace exclusion.
+  listHumanWaits: async () => listHumanWaits(),
+  settleHumanWait: async (id, how) => settleHumanWait(String(id), how ?? 'dismissed'),
+  waitJudgeEnabled: async () => store.getWaitJudgeEnabled(),
+  setWaitJudgeEnabled: async (next) => {
+    await store.setWaitJudgeEnabled(next === true);
+    return store.getWaitJudgeEnabled();
+  },
+  setJudgingExcluded: async (id, excluded) => setJudgingExcluded(id, excluded),
 
   refreshTickets: async () => refreshPinnedTickets(),
 

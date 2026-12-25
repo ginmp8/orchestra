@@ -969,9 +969,9 @@ export function sendGateResolutionRewake(
  * traffic), the app's user is the single top of every tree and every human-
  * directed gate is theirs to answer. So this is a bare cross-run read, scoped
  * only by the EXACT recipient (a NULL-recipient gate — addressed to nobody —
- * never appears, same as the other reads). This is the read behind the #161
- * "Asks" sidebar tray (surface B) and the per-workspace inline row (surface A
- * filters this by `asked_by`).
+ * never appears, same as the other reads). This is the read behind a gate's
+ * « T'attend » row and the per-workspace inline row (which filters this by
+ * `asked_by`).
  */
 // #437: a gate sitting in a CLOSED run (its coordinator archived / deleted) is not listed — nobody is left to be re-woken by the ruling; it returns with the run on unarchive.
 export function openGatesForRecipientAllRuns(

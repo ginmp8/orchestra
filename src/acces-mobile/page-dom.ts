@@ -41,8 +41,11 @@ export const row = (id: string, over: Partial<Row> = {}): Row => ({ id, name: id
 /** Run the real page against `rows` (what /api/workspaces answers) and return the DOM it drew, plus a way to tap and re-render. */
 export interface Post { url: string; auth: string; answer: (status: number, body: unknown) => void; fail: () => void }
 
-export async function drawList(rows: Row[], opts: { wide?: boolean } = {}) {
+export interface Wait { id: string; workspaceId: string; name: string; line: string; sure: boolean; openedAt: number }
+
+export async function drawList(rows: Row[], opts: { wide?: boolean; waits?: Wait[] } = {}) {
   let current = rows;
+  let currentWaits = opts.waits ?? [];
   let stream: ((m: unknown) => void) | null = null;
   const els: Record<string, El> = {};
   const get = (id: string): El => (els[id] ??= new El());
@@ -64,7 +67,7 @@ export async function drawList(rows: Row[], opts: { wide?: boolean } = {}) {
     fetch: (url: string, init: { method?: string; headers?: Record<string, string> } = {}) =>
       init.method === 'POST'
         ? new Promise((res, rej) => posts.push({ url, auth: init.headers?.Authorization ?? '', answer: (status, body) => res({ ok: status >= 200 && status < 300, status, json: async () => body }), fail: () => rej(new TypeError('Load failed')) }))
-        : Promise.resolve({ ok: true, status: 200, json: async () => ({ ok: true, workspaces: current }) }),
+        : Promise.resolve({ ok: true, status: 200, json: async () => ({ ok: true, workspaces: current, waits: currentWaits }) }),
     setInterval: () => 0,
     navigator: { standalone: false, serviceWorker: { register: () => Promise.resolve() } },
   };
@@ -87,6 +90,9 @@ export async function drawList(rows: Row[], opts: { wide?: boolean } = {}) {
     needsMe: () => { get('needsMe').checked = true; get('needsMe').on.change?.(); },
     posts,
     setRows: (next: Row[]) => { current = next; },
+    setWaits: (next: Wait[]) => { currentWaits = next; },
+    /** The « T'attend » rows drawn, top to bottom. */
+    waitRows: () => all(list, (e) => e.tag === 'li' && e.dataset.wait !== undefined),
     location,
     /** A finger on the row: down at (x0, y0), moved through each [dx, dy], up. Returns how many touchmoves called preventDefault. */
     swipe: (li: El, moves: [number, number][], x0 = 300, y0 = 100) => {
