@@ -219,3 +219,52 @@ test('criterion 8b: a journal that never saw the ticket work says unknown for ev
   assert.match(text, /writing unknown · in review unknown · waiting for CI unknown · in corrections unknown · waiting on another ticket unknown · merging unknown · unknown 60\.0\n {2}losses .* blocked by another ticket unknown\n/);
   assert.doesNotMatch(text, /(writing|in review|waiting for CI|in corrections|another ticket|merging) 0\.0/);
 });
+
+// ── review round 1 ────────────────────────────────────────────────────────────────────────────────────────────────
+/** a dummy scenario, patched, through the real loop */
+async function patchedRun(t: T, name: string, patch: (s: any) => void): Promise<{ home: string; run: string; events: LoopEvent[] }> {
+  const home = mkHome(t);
+  const json = JSON.parse(fs.readFileSync(path.join(here, '..', 'shared', 'fanout-loop-scenarios', `${name}.json`), 'utf8'));
+  patch(json);
+  const scenario = parseScenario(json);
+  await runDummyLoop({ home, scenario, options: { stallMs: 30 * 60_000, maxPasses: 1500 } });
+  const run = scenario.run ?? 'dummy-run';
+  return { home, run, events: readEvents(eventsFile(home, run)).events };
+}
+const spansOf = (x: TicketStageSplit, stage: string): string[] => x.spans.filter((p) => p.stage === stage).map((p) => `${p.from.slice(11, 16)}-${p.to.slice(11, 16)}`);
+
+test('an approved ticket behind an unmerged upstream is waiting on it, also on a later head', async (t) => {
+  const r = await patchedRun(t, 'upstream-moves', (s) => { s.timing.ciMs = 2_400_000; s.agents.T1.implementer.push({ do: 'fix', afterMs: 900_000 }); s.agents.T2.implementer.push({ do: 'connect' }); });
+  const x = split(r.home, r.run).tickets.T2!;
+  const approve = r.events.filter((e) => e.kind === 'record' && e.ticket === 'T2').at(-1)!.ts;
+  const merge = r.events.find((e) => e.kind === 'merge' && e.ticket === 'T1')!.ts;
+  const last = x.spans.filter((p) => p.stage === 'waiting-ticket').at(-1)!;
+  assert.deepEqual([last.from, last.to, last.by], [approve, merge, 'T1']);
+  assert.ok(x.spans.every((p) => p.stage !== 'merging' || p.from >= merge), 'never merging while the upstream is unmerged');
+  assert.ok(x.losses.blockedBy.T1! >= (Date.parse(merge) - Date.parse(approve)) / 60_000);
+  // an old journal that never said `upstream-unmerged`: the connect order and the upstream's merge line are enough
+  const old = journal(t, r.events.filter((e) => e.reason !== 'upstream-unmerged').map((e) => JSON.stringify(e)));
+  assert.deepEqual(spansOf(split(old, 'fx').tickets.T2!, 'waiting-ticket'), spansOf(x, 'waiting-ticket'));
+});
+
+test('a re-run that turns green with no flaky line stops counting as waiting for CI', async (t) => {
+  const r = await patchedRun(t, 'ci-env', (s) => { s.agents = { T1: { reviewer: [{ do: 'approve', afterMs: 2_400_000 }] } }; });
+  const lift = r.events.find((e) => e.kind === 'lift')!.ts;
+  const approve = r.events.find((e) => e.kind === 'record' && e.ticket === 'T1')!.ts;
+  const inReview = split(r.home, r.run).tickets.T1!.spans.filter((p) => p.stage === 'review').at(-1)!;
+  assert.deepEqual([inReview.from, inReview.to], [lift, approve]);
+  // the loop says the green of a check it blamed on the environment
+  assert.ok(r.events.some((e) => e.kind === 'skip' && e.reason === 'ci-rerun-green'));
+  const x = walk(t, [...candidate, line(12, 'ci-rerun', { reason: 'environment', pr: 1, checks: ['tests'] }), line(20, 'skip', { reason: 'ci-rerun-green', pr: 1, checks: ['tests'] }), line(50, 'record', { head: 'h1', verdict: 'approve' }), merged(51)]);
+  assert.deepEqual([x.minutes['waiting-ci'], x.minutes.review, x.losses.ciRerunsRed], [8, 32, 0]);
+});
+
+test('a CI wait open when the loop exited is not carried into the next loop', (t) => {
+  const x = walk(t, [...candidate, line(11, 'stall-wait-start', { reason: 'ciwait', wait: 'ciwait:T:h1' }), line(20, 'end', { ticket: undefined, phase: 'exit', exit: 4 }), line(30, 'review-brief', { head: 'h1' }), line(90, 'record', { head: 'h1', verdict: 'approve' }), merged(91)]);
+  assert.deepEqual([x.minutes['waiting-ci'], x.minutes.review], [9, 61]);
+});
+
+test('a crashed loop, which writes only the release line, stops the clock', (t) => {
+  const x = walk(t, [...candidate, line(20, 'end', { ticket: undefined, phase: 'release', step: 'finish', exit: 1 })]);
+  assert.deepEqual([x.minutes.review, x.minutes.unknown], [10, 980]);
+});

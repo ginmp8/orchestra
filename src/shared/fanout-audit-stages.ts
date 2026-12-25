@@ -2,7 +2,7 @@
 //
 // THE OVERLAP RULE (one minute, one stage). Before the first candidate the ticket is `writing`, whatever else happens. From then on, when several hold at once, the first of this list counts:
 //   1. `corrections`    — the author owes a new head: an order in hand, or changes requested on the current head
-//   2. `waiting-ticket` — held by another ticket: no PR before its CONNECT, an upstream not merged, an open point, parked behind an upstream
+//   2. `waiting-ticket` — held by another ticket: no PR before its CONNECT, approved (or refused delivery) with an upstream not merged, an open point, parked behind an upstream
 //   3. `waiting-ci`     — a CI wait, an automatic re-run, or a head with no run
 //   4. `merging`        — approved, only the merge is left
 //   5. `review`         — a candidate with no verdict yet
@@ -34,7 +34,7 @@ const s = (v: unknown): string => (v === undefined || v === null ? '' : String(v
 const list = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : []);
 const followsOf = (v: unknown): string[] => s(v).split(',').map((x) => x.split('=')[0]!.trim()).filter(Boolean);
 /** the loop is gone: it exited, or the host's reaper ended a killed one */
-const isRunEnd = (e: LoopEvent): boolean => e.kind === 'end' && (e.phase === 'exit' || e.step === 'reaper');
+const isRunEnd = (e: LoopEvent): boolean => e.kind === 'end' && (e.phase === 'exit' || e.step === 'reaper' || (e.phase === 'release' && e.step === 'finish')); // a crashed loop writes only the release
 const isMerge = (e: LoopEvent): boolean => e.kind === 'merge' || (e.kind === 'adopt' && e.reason !== 'branch-twin');
 
 /** The journal in time order, without the lines said again. */
@@ -77,8 +77,9 @@ export function walkTicket(events: readonly LoopEvent[], ticket: string, now?: s
 
   let head: string | null = null, verdict: 'approve' | 'changes' | null = null, order = false, prOpen = false;
   let rerunning = false, ciMissing = false, notGreen = false, ciOwed = false, held = false, parked = false, parkedUp: string | null = null, down = false;
-  let follows: string[] = [], unmergedUp: string[] = [];
-  let pending: Array<{ at: number; checks: string[]; pr: number }> = [];
+  let follows: string[] = [], saidHeld = false;
+  const upstreams = new Set<string>(); // every ticket the journal says this one builds on: kept across heads (the loop says `upstream-unmerged` once per process)
+  let pending: Array<{ at: number; checks: string[]; pr: number; lifted?: boolean }> = [];
   const seen = new Set<string>(), waits = new Set<string>(), mergedTickets = new Set<string>();
   const holds = new Map<string, string | undefined>(); // open point → the ticket on its other side
   const points = new Map<string, { about: string; from: string }>();
@@ -89,8 +90,8 @@ export function walkTicket(events: readonly LoopEvent[], ticket: string, now?: s
   const toRed = (hit: (p: (typeof pending)[number]) => boolean, at: string): void => { pending = pending.filter((p) => { if (!hit(p)) return true; reruns.red++; reruns.redMs += Date.parse(at) - p.at; return false; }); };
   const newHead = (h: string): void => {
     head = h; seen.add(h); verdict = null; order = false; rerunning = false; ciMissing = false; notGreen = false; ciOwed = false; held = false; parked = false;
-    waits.clear(); unmergedUp = []; holds.clear();
-    reruns.unknown += pending.length; pending = []; // the re-run of a replaced head: its outcome is never read
+    waits.clear(); saidHeld = false; holds.clear();
+    reruns.unknown += pending.filter((p) => !p.lifted).length; pending = []; // the re-run of a replaced head: its outcome is never read
   };
 
   /** The CONNECT the loop sends this ticket later, before any PR: what a candidate with no PR was waiting on. */
@@ -110,7 +111,7 @@ export function walkTicket(events: readonly LoopEvent[], ticket: string, now?: s
     if (!head) return { stage: startKnown ? 'writing' : 'unknown' };
     if (order || verdict === 'changes') return { stage: 'corrections' };
     if (holds.size) return { stage: 'waiting-ticket', by: [...holds.values()][0] };
-    const up = unmergedUp.find((u) => !mergedTickets.has(u));
+    const up = verdict === 'approve' || saidHeld ? [...upstreams].find((u) => !mergedTickets.has(u)) : undefined;
     if (up) return { stage: 'waiting-ticket', by: up };
     if (!prOpen && !verdict) { const on = nextConnect(i) ?? follows.find((u) => !mergedTickets.has(u)); if (on) return { stage: 'waiting-ticket', by: on }; }
     if (tellsCi && (waits.size || rerunning || ciMissing || notGreen)) return { stage: 'waiting-ci' };
@@ -123,8 +124,12 @@ export function walkTicket(events: readonly LoopEvent[], ticket: string, now?: s
     if (isMerge(e) && e.ticket) mergedTickets.add(e.ticket);
     if (e.kind === 'point-open') points.set(s(e.point), { about: s(e.ticket), from: s(e.from) });
     if (e.kind === 'point-settle' || e.kind === 'point-decide' || (e.kind === 'recheck' && e.reason === 'gone')) holds.delete(s(e.point));
-    if (isRunEnd(e)) down = true;
+    if (isRunEnd(e)) { down = true; waits.clear(); } // the next loop opens its own waits
     else if (down && typeof e.pass === 'number' && e.kind !== 'end' && e.kind !== 'end-notice') down = false; // a loop runs again
+    if (e.kind === 'lift' && e.by === 'ci') { // a blamed check is green again: its re-runs are over (still red here = counted at the next re-run or order)
+      pending = pending.map((p) => (!e.check || p.checks.includes(s(e.check)) ? { ...p, lifted: true } : p));
+      if (pending.every((p) => p.lifted)) rerunning = false;
+    }
     if (e.kind === 'pause' && e.by === 'ci') toRed((p) => list(e.prs).map(Number).includes(p.pr) && p.checks.includes(s(e.check)), e.ts);
 
     if (own) {
@@ -132,7 +137,7 @@ export function walkTicket(events: readonly LoopEvent[], ticket: string, now?: s
       const carries = h && (HEAD_KINDS.has(e.kind) || (e.kind === 'skip' && HEAD_SKIPS.has(e.reason)));
       if (carries && !seen.has(h) && e.kind !== 'approval-carried') newHead(h);
       switch (e.kind) {
-        case 'nominate': case 'head': if (e.follows) follows = followsOf(e.follows); if (e.kind === 'head' && e.reason === 'follows-recorded') follows = followsOf(e.upstream); break;
+        case 'nominate': case 'head': if (e.follows) follows = followsOf(e.follows); if (e.kind === 'head' && e.reason === 'follows-recorded') follows = followsOf(e.upstream); for (const u of [...follows, ...(e.kind === 'head' ? followsOf(e.upstream) : [])]) upstreams.add(u); break;
         case 'pr-open': prOpen = true; break;
         case 'record': if (!h || h === head) { verdict = e.verdict === 'approve' ? 'approve' : 'changes'; held = false; if (verdict === 'approve' && !ciOwed) order = false; } break; // an approval pays no red CI
         case 'approval-carried': if (h && !seen.has(h)) newHead(h); verdict = 'approve'; break;
@@ -153,11 +158,13 @@ export function walkTicket(events: readonly LoopEvent[], ticket: string, now?: s
         case 'deliver-refused': if (CI_REFUSALS.has(e.reason)) notGreen = true; break;
         case 'order': case 'reorder':
           if (AUTHOR_ORDERS.has(s(e.order))) order = true;
+          if (e.order === 'connect' && e.upstream) upstreams.add(s(e.upstream));
           if (e.order === 'ci') { toRed((p) => list(e.checks).some((c) => p.checks.includes(c)), e.ts); rerunning = false; ciOwed = true; }
           break;
         case 'reread': order = false; verdict = null; notGreen = false; break;
         case 'skip':
-          if (e.reason === 'upstream-unmerged') unmergedUp = s(e.upstream).split(',').filter(Boolean);
+          if (e.reason === 'upstream-unmerged') { saidHeld = true; for (const u of followsOf(e.upstream)) upstreams.add(u); }
+          if (e.reason === 'ci-rerun-green') { pending = pending.filter((p) => !list(e.checks).some((c) => p.checks.includes(c))); rerunning = false; ciOwed = false; notGreen = false; }
           break;
         case 'stall-wait-start': if (CI_WAITS.has(e.reason)) waits.add(s(e.wait)); break;
         case 'stall-wait-end': waits.delete(s(e.wait)); break;
