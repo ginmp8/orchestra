@@ -176,6 +176,18 @@ export const MUTANTS = {
     find: /(        releaseTurnGate\(session\);\n)(?=        \/\/ #317)/g,
     replace: '$1        void session.q.getContextUsage().catch(() => {});\n',
   },
+  // In-flight rig (inflight.mjs, #1213): history as before — `queued_command` lines ignored.
+  'inflight-history-ignores-attachments': {
+    file: '/src/shared/agent-transcript.ts',
+    find: /if \(a\?\.type !== 'queued_command' \|\| a\.isMeta === true\) continue;/g,
+    replace: 'continue;',
+  },
+  // In-flight rig: the watchdog's recovery judged against an empty history, as before — read messages are sent again.
+  'inflight-recycle-empty-history': {
+    file: '/src/main/session-watchdog.ts',
+    find: /recoverPendingPrompts\(wsId, await sdkHistory\(wsId\)\.catch\(\(\) => \[\]\)\)/g,
+    replace: 'recoverPendingPrompts(wsId, [])',
+  },
   // Rewind rig (rewind.mjs): the pre-fix cut — resume at the PREVIOUS USER PROMPT, which drops that prompt's reply.
   'rewind-cut-at-prev-prompt': {
     file: '/src/main/agent-sdk.ts',

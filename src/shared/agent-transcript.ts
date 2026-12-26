@@ -21,8 +21,11 @@
  *   • `type:"system", subtype:"local_command"` lines are the OUTPUT of a built-in
  *     slash command (`/recap`, `/usage`, …) — `<local-command-stdout>…` content,
  *     rendered as the same `command-output` notice the live stream yields (#341).
- *   • Bookkeeping line types (`mode`, `attachment`, `file-history-*`,
- *     `ai-title`, `pr-link`, …) are skipped by only matching user/assistant/system.
+ *   • An IN-FLIGHT message (#1213, read during a turn) is an `attachment` line of
+ *     type `queued_command` (send uuid in `source_uuid`); messages that arrived
+ *     too late are MERGED into one `user` line (`mergedSendUuids`).
+ *   • Other bookkeeping line types (`mode`, other attachments, `queue-operation`,
+ *     `file-history-*`, `ai-title`, …) render nothing.
  *
  * Pure data-in/data-out (no node/electron imports) so `node --test` covers it.
  */
@@ -91,6 +94,22 @@ interface TranscriptEnvelope {
    *  entry, so the abandoned turns stay in the file as a dead branch — see
    *  {@link rewoundUuids}. */
   parentUuid?: string | null;
+  /** A `user` line that opened a turn with SEVERAL waiting messages: the send uuids of all but the last (`uuid`). */
+  mergedSendUuids?: unknown;
+  /** `queue-operation` lines only: the CLI's own queue bookkeeping (`enqueue` carries the message's text). */
+  operation?: string;
+  /** `attachment` lines only. */
+  attachment?: {
+    type?: string;
+    /** `queued_command`: the message, as the content it was sent with. */
+    prompt?: unknown;
+    /** `queued_command`: the uuid the message was sent with. */
+    source_uuid?: string;
+    /** `prompt` for a message; `task-notification` for a task notice. */
+    commandMode?: string;
+    isMeta?: boolean;
+    origin?: { kind?: string; from?: string; name?: string };
+  };
   /** ISO-8601 wall-clock time the line was written — the REAL historical time
    *  of the message. Recovered so backfilled bubbles/turn dividers show when
    *  the conversation actually happened, not when the workspace was reopened. */
@@ -160,7 +179,8 @@ function isTypedPrompt(e: TranscriptEnvelope): boolean {
  *  previously hanging off X stay on disk as a dead branch the model no longer
  *  sees. Only the rewind signature counts — X is a typed prompt (the pre-fix cut)
  *  or X's first child is (the fixed cut, `rewindCutFromTranscript`); other forks
- *  (parallel tool results, a resume after a kill mid-tool) are left alone. */
+ *  (parallel tool results, a resume after a kill mid-tool) are left alone.
+ *  A resume writes its `SessionStart` hook attachments BETWEEN X and the new prompt (#1213): they are walked over. */
 export function rewoundUuids(entries: readonly TranscriptEnvelope[]): Set<string> {
   const byId = new Map<string, TranscriptEnvelope>();
   const children = new Map<string, TranscriptEnvelope[]>();
@@ -169,8 +189,14 @@ export function rewoundUuids(entries: readonly TranscriptEnvelope[]): Set<string
     if (e.isSidechain === true || typeof e.uuid !== 'string' || !e.uuid) continue;
     const p = typeof e.parentUuid === 'string' && e.parentUuid ? e.parentUuid : null;
     if (p && isTypedPrompt(e)) {
-      const earlier = children.get(p) ?? [];
-      const x = byId.get(p);
+      let head = e;
+      let at: string = p;
+      for (let h = byId.get(at); h?.type === 'attachment' && h.attachment?.type?.startsWith('hook_') && h.parentUuid; h = byId.get(at)) {
+        head = h;
+        at = h.parentUuid;
+      }
+      const earlier = (children.get(at) ?? []).filter((k) => k !== head);
+      const x = byId.get(at);
       if (earlier.length > 0 && ((x && isTypedPrompt(x)) || isTypedPrompt(earlier[0]))) {
         const stack = [...earlier];
         while (stack.length) {
@@ -209,10 +235,35 @@ export function rewindCutFromTranscript(
     } catch {
       continue;
     }
-    if (e?.uuid !== rewindId || e.type !== 'user' || e.isSidechain === true) continue;
+    const holds = e?.uuid === rewindId || (Array.isArray(e?.mergedSendUuids) && e.mergedSendUuids.includes(rewindId));
+    if (!holds || e.type !== 'user' || e.isSidechain === true) continue;
     return { found: true, cut: typeof e.parentUuid === 'string' && e.parentUuid ? e.parentUuid : null };
   }
   return { found: false };
+}
+
+/** The content of each message of a `user` line the CLI merged from `count` waiting ones; null when it cannot be told apart.
+ *  Block content: a message is its attachments then its text block. String content: the CLI's `enqueue` lines hold the texts. */
+function splitMerged(content: unknown, count: number, enqueued: readonly string[]): unknown[] | null {
+  if (Array.isArray(content)) {
+    const groups: TranscriptBlock[][] = [];
+    let open: TranscriptBlock[] = [];
+    for (const b of content as TranscriptBlock[]) {
+      open.push(b);
+      if (b?.type === 'text') {
+        groups.push(open);
+        open = [];
+      }
+    }
+    if (open.length) groups.push(open);
+    return groups.length === count ? groups : null;
+  }
+  if (typeof content !== 'string') return null;
+  for (let end = enqueued.length; end >= count; end--) {
+    const parts = enqueued.slice(end - count, end);
+    if (parts.join('\n') === content) return parts;
+  }
+  return null;
 }
 
 /** Convert raw transcript JSONL text into an ordered AgentEvent list. Unparsable
@@ -272,7 +323,7 @@ export function transcriptToEvents(
    *  user-message bubble was emitted (the image-attachment anchor). */
   const pushUserText = (
     text: string,
-    extra: { rewindId?: string; images?: AgentImage[]; origin?: string },
+    extra: { rewindId?: string; sourceUuids?: string[]; images?: AgentImage[]; origin?: string },
   ): boolean => {
     // INTER-AGENT DELIVERIES ALREADY ON DISK (issue #56). The live path now tags
     // peer messages structurally at the dispatcher, but the ~1141 already
@@ -307,6 +358,66 @@ export function transcriptToEvents(
     return true;
   };
 
+  /** One message's content (a user line's, or a `queued_command` prompt): its tool results, then its text/images as a bubble. */
+  const pushContent = (
+    content: unknown,
+    extra: { rewindId?: string; sourceUuids?: string[]; origin?: string },
+    synthetic: boolean,
+  ): void => {
+    if (typeof content === 'string') {
+      if (!synthetic && content.trim()) pushUserText(content, extra);
+      return;
+    }
+    if (!Array.isArray(content)) return;
+    const blocks = content as TranscriptBlock[];
+    // Reconstruct pasted images so a reopened workspace shows them instead of
+    // silently dropping them (the live echo carried them via makeUserMessage,
+    // but the on-disk backfill used to skip `image` blocks entirely). The SDK
+    // serializes a user turn as `[...image blocks, text block]`; we gather the
+    // images and attach them to the turn's user-message.
+    const images: AgentImage[] = [];
+    for (const b of blocks) {
+      const att = attachmentFromBlock(b); // image OR pasted PDF document
+      if (att) images.push(att);
+    }
+    let imagesAttached = false;
+    // Attach the images to the FIRST text block so they render on the same
+    // bubble; emit any remaining text blocks plain.
+    for (const b of blocks) {
+      if (b?.type === 'tool_result' && typeof b.tool_use_id === 'string') {
+        out.push(
+          st(ctx, {
+            type: 'tool-result',
+            toolUseId: b.tool_use_id,
+            content: normalizeResultContent(b.content),
+            // Observed serialized both as a boolean and (in at least one
+            // real file) as the string "true"/"false".
+            isError: b.is_error === true || b.is_error === 'true',
+            // The `tool_result_meta` sidecar is LIVE-STREAM ONLY: it is a
+            // wrapper-level display field that is never replayed to the
+            // model and, measured over 300 on-disk transcripts (47 of which
+            // contain tool_use_id as a positive control), is never persisted
+            // — 0 files carry it. So a reopened workspace cannot recover the
+            // classification and correctly falls back to a plain "failed"
+            // card. Do NOT string-match the result prose to fake it here.
+            nonExecutionKind: null,
+            userFeedback: null,
+          }),
+        );
+      } else if (!synthetic && b?.type === 'text' && typeof b.text === 'string' && b.text.trim()) {
+        const emitted = pushUserText(b.text, {
+          ...(!imagesAttached && images.length > 0 ? { images } : {}),
+          ...extra,
+        });
+        if (emitted) imagesAttached = true;
+      }
+    }
+    // An image-only turn (no caption) still renders a bubble with the images.
+    if (!synthetic && !imagesAttached && images.length > 0) {
+      out.push(st(ctx, { type: 'user-message', text: '', images, ...extra }));
+    }
+  };
+
   const entries: TranscriptEnvelope[] = [];
   for (const raw of jsonl.split('\n')) {
     const line = raw.trim();
@@ -323,9 +434,15 @@ export function transcriptToEvents(
   const cutAt = pendingRewindCut ? entries.findIndex((e) => e.uuid === pendingRewindCut) : -1;
   if (cutAt >= 0) entries.length = cutAt + 1;
 
+  /** Texts the CLI queued, in order (`splitMerged`). */
+  const enqueued: string[] = [];
   for (const entry of entries) {
     // Task-subagent lines share the file; only the main chain is our transcript.
     if (entry.isSidechain === true) continue;
+    if (entry.type === 'queue-operation') {
+      if (entry.operation === 'enqueue' && typeof entry.content === 'string') enqueued.push(entry.content);
+      continue;
+    }
     if (typeof entry.uuid === 'string' && rewound.has(entry.uuid)) continue;
     if (typeof entry.timestamp === 'string') {
       const t = Date.parse(entry.timestamp);
@@ -359,68 +476,31 @@ export function transcriptToEvents(
       // id rides only on the text/image bubbles below.)
       const rewindId = typeof entry.uuid === 'string' && entry.uuid ? entry.uuid : undefined;
       const origin = originLabel(entry.origin);
-      if (typeof content === 'string') {
-        if (!synthetic && content.trim()) {
-          pushUserText(content, { ...(rewindId ? { rewindId } : {}), ...(origin ? { origin } : {}) });
-        }
-      } else if (Array.isArray(content)) {
-        const blocks = content as TranscriptBlock[];
-        // Reconstruct pasted images so a reopened workspace shows them instead of
-        // silently dropping them (the live echo carried them via makeUserMessage,
-        // but the on-disk backfill used to skip `image` blocks entirely). The SDK
-        // serializes a user turn as `[...image blocks, text block]`; we gather the
-        // images and attach them to the turn's user-message.
-        const images: AgentImage[] = [];
-        for (const b of blocks) {
-          const att = attachmentFromBlock(b); // image OR pasted PDF document
-          if (att) images.push(att);
-        }
-        let imagesAttached = false;
-        // Attach the images to the FIRST text block so they render on the same
-        // bubble; emit any remaining text blocks plain.
-        for (const b of blocks) {
-          if (b?.type === 'tool_result' && typeof b.tool_use_id === 'string') {
-            out.push(
-              st(ctx, {
-                type: 'tool-result',
-                toolUseId: b.tool_use_id,
-                content: normalizeResultContent(b.content),
-                // Observed serialized both as a boolean and (in at least one
-                // real file) as the string "true"/"false".
-                isError: b.is_error === true || b.is_error === 'true',
-                // The `tool_result_meta` sidecar is LIVE-STREAM ONLY: it is a
-                // wrapper-level display field that is never replayed to the
-                // model and, measured over 300 on-disk transcripts (47 of which
-                // contain tool_use_id as a positive control), is never persisted
-                // — 0 files carry it. So a reopened workspace cannot recover the
-                // classification and correctly falls back to a plain "failed"
-                // card. Do NOT string-match the result prose to fake it here.
-                nonExecutionKind: null,
-                userFeedback: null,
-              }),
-            );
-          } else if (!synthetic && b?.type === 'text' && typeof b.text === 'string' && b.text.trim()) {
-            const emitted = pushUserText(b.text, {
-              ...(!imagesAttached && images.length > 0 ? { images } : {}),
-              ...(rewindId ? { rewindId } : {}),
-              ...(origin ? { origin } : {}),
-            });
-            if (emitted) imagesAttached = true;
-          }
-        }
-        // An image-only turn (no caption) still renders a bubble with the images.
-        if (!synthetic && !imagesAttached && images.length > 0) {
-          out.push(
-            st(ctx, {
-              type: 'user-message',
-              text: '',
-              images,
-              ...(rewindId ? { rewindId } : {}),
-              ...(origin ? { origin } : {}),
-            }),
-          );
-        }
-      }
+      const merged = Array.isArray(entry.mergedSendUuids) ? entry.mergedSendUuids.filter((u): u is string => typeof u === 'string') : [];
+      const parts = merged.length ? splitMerged(content, merged.length + 1, enqueued) : null;
+      const sent = merged.length && rewindId ? [...merged, rewindId] : [];
+      // Only the FIRST bubble of a merged line carries the line's rewind target: the others have no restore point of their own.
+      (parts ?? [content]).forEach((part, i) => {
+        const ids = parts ? sent.slice(i, i + 1) : sent;
+        pushContent(part, {
+          ...(rewindId && i === 0 ? { rewindId } : {}),
+          ...(ids.length ? { sourceUuids: ids } : {}),
+          ...(origin ? { origin } : {}),
+        }, synthetic);
+      });
+      continue;
+    }
+
+    // An IN-FLIGHT message, at the point the agent read it: never a rewind target (no `rewindId`).
+    if (entry.type === 'attachment') {
+      const a = entry.attachment;
+      if (a?.type !== 'queued_command' || a.isMeta === true) continue;
+      if ((a.commandMode && a.commandMode !== 'prompt') || a.origin?.kind === 'task-notification') continue;
+      const origin = originLabel(a.origin);
+      pushContent(a.prompt, {
+        ...(typeof a.source_uuid === 'string' && a.source_uuid ? { sourceUuids: [a.source_uuid] } : {}),
+        ...(origin ? { origin } : {}),
+      }, false);
       continue;
     }
 
