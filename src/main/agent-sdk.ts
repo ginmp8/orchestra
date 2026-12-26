@@ -1385,7 +1385,11 @@ function releaseTurnGate(session: Session): void {
 
 /** #1212: the held turn is over or abandoned — a message it never read gets a 'dropped' receipt. */
 function forgetTurnMessages(session: Session): void {
-  for (const [uuid, m] of session.gateTurnMessages) if (m.awaiting) settleDelivery(uuid, false);
+  for (const [uuid, m] of session.gateTurnMessages) {
+    if (!m.awaiting) continue;
+    rollbackWakeForWithdrawnTurn(session.wsId, m.input); // #172: a wake order dropped unread fires again
+    settleDelivery(uuid, false);
+  }
   session.gateTurnMessages.clear();
 }
 
@@ -1455,7 +1459,13 @@ function carryUnreadMessages(session: Session, unread: TurnMessages): boolean {
     turnWatcher?.turnStarted(session.wsId);
   }
   session.turnStartedAt = Date.now();
+  showHeldTurnRunning(session);
   return true;
+}
+
+/** #1212: the last `result` closed the view's turn (`turn-end`) while the CLI still owes one: put `running` and its elapsed clock back. */
+function showHeldTurnRunning(session: Session): void {
+  emit(session.wsId, stamp(session.ctx, { type: 'session/attach' as const, turnInFlight: true }));
 }
 
 /** #1135: a person's answer is still to be read — queued, or handed to the running turn (#1212). */
@@ -1638,9 +1648,14 @@ async function consume(session: Session): Promise<void> {
         // #1078: the gated turn has not ended — releasing it would hand the next one over early and bind a reply to the wrong turn.
         if (session.resultOfAnotherTurn) {
           session.resultOfAnotherTurn = false;
+          // #1212: a turn that slipped in before a carried one closed the view again.
+          if (session.gateTurnMessages.size > 0 && [...session.gateTurnMessages.values()].every((m) => m.awaiting)) showHeldTurnRunning(session);
           continue;
         }
-        for (const u of settled.keys()) settleDelivery(u, true);
+        for (const [u, m] of settled) {
+          m.awaiting = false;
+          settleDelivery(u, true);
+        }
         if (carryUnreadMessages(session, unread)) continue;
         releaseTurnGate(session);
         // #317: no getContextUsage() here — its count_tokens burst holds the NEXT prompt in the CLI
@@ -4090,9 +4105,11 @@ type ControlRequester = {
 function releaseCancelledTurn(session: Session, receipt: unknown): void {
   const cancelled = (receipt as { cancelled?: string[] } | undefined)?.cancelled ?? [];
   const gone = new Set<string>();
+  let neverStarted = true; // only a carried turn is made of awaiting messages alone: an opener is never awaiting
   for (const uuid of cancelled) {
     const m = session.gateTurnMessages.get(uuid);
     if (!m) continue;
+    neverStarted &&= m.awaiting;
     for (const id of [uuid, ...m.absorbed]) gone.add(id);
     if (m.awaiting) rollbackWakeForWithdrawnTurn(session.wsId, m.input); // #172: a wake order cancelled unread fires again
     settleDelivery(uuid, false);
@@ -4103,6 +4120,10 @@ function releaseCancelledTurn(session: Session, receipt: unknown): void {
     const keep = pending.filter((p) => !gone.has(p.id));
     return keep.length === pending.length ? null : keep;
   });
+  // #1212: the last human message may have left the set — then this is no longer a human turn for the Pause.
+  const byHuman = turnIsHuman(session.gateTurnMessages);
+  if (session.gateTurnHuman && !byHuman) markPauseHumanTurnEnd(session.wsId);
+  session.gateTurnHuman = byHuman;
   const [head] = session.gateTurnMessages.keys();
   if (head) {
     session.gateTurnUuid = head;
@@ -4110,6 +4131,10 @@ function releaseCancelledTurn(session: Session, receipt: unknown): void {
   }
   session.lastTurnInput = undefined; // none of them ran: neither a Slack reply's input nor a retry's
   releaseTurnGate(session);
+  if (neverStarted) {
+    // the view was told it runs (`carryUnreadMessages`) and no `result` will ever come
+    emit(session.wsId, stamp(session.ctx, { type: 'turn-end' as const, isError: false, stopReason: 'interrupted' as AgentStopReason, numTurns: 0, costUsd: null, usage: null, resultText: null, sessionId: session.persistedSessionId ?? '', durationMs: null }));
+  }
 }
 
 /** Stop means stop: when the CLI advertises `interrupt_cancel_queued_v1`, the

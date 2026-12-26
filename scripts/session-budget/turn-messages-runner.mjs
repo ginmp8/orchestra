@@ -70,13 +70,24 @@ if (!fs.existsSync(keeperSrc)) throw new Error('dist-electron/keeper.js missing 
 fs.mkdirSync(path.join(orchHome, 'bin'), { recursive: true });
 fs.copyFileSync(keeperSrc, path.join(orchHome, 'bin', 'keeper.js'));
 
+const WS = 'ws-turn-messages';
+const COORD = 'ws-turn-coordinator';
+const { emptySession, foldEvent } = await import(`${REPO}/src/shared/agent-events.ts`);
+/** What the window and the phone show: the SAME fold over the events the host emitted. */
+const view = () => {
+  const v = events.reduce(foldEvent, emptySession(WS));
+  return { running: v.running, turnStartedAt: v.turnStartedAt ?? null };
+};
 const { initPlatform } = await import(`${REPO}/src/main/platform/index.ts`);
 const turnEnds = [];
 let onTurnEnd = () => {};
+const events = [];
 initPlatform({
   kind: 'headless-turn-messages-rig',
-  broadcast: (channel, _wsId, ev) => {
-    if (channel !== 'agent:event' || ev?.type !== 'turn-end') return;
+  broadcast: (channel, wsId, ev) => {
+    if (channel !== 'agent:event' || !ev) return;
+    if (wsId === WS) events.push(ev);
+    if (ev.type !== 'turn-end') return;
     turnEnds.push({ isError: ev.isError === true, stopReason: ev.stopReason, at: Date.now() });
     // after the whole `result` branch, before the next stream message is consumed
     const n = turnEnds.length;
@@ -97,21 +108,19 @@ await store.load?.();
 const sdk = await import(`${REPO}/src/main/agent-sdk.ts`);
 const keeper = await import(`${REPO}/src/main/keeper-client.ts`);
 
-const WS = 'ws-turn-messages';
-const COORD = 'ws-turn-coordinator';
 const paused = arm.startsWith('pause-');
 let db = null;
-if (paused) {
+if (paused || arm === 'wake-dropped') {
   const busMod = await import(`${REPO}/src/main/bus.ts`);
   const busRuns = await import(`${REPO}/src/main/bus-runs.ts`);
   const { DEFAULT_BUS_SWITCHES } = await import(`${REPO}/src/shared/bus-switches.ts`);
   busMod.initBus();
   db = busMod.getBus();
   if (!db || !String(busMod.busPath()).startsWith(root)) throw new Error('turn-messages-runner: no scratch bus');
-  busRuns.startRun(db, { id: COORD, kind: 'vague', coordinator: COORD }, { ...DEFAULT_BUS_SWITCHES, pause: true });
+  busRuns.startRun(db, { id: COORD, kind: 'vague', coordinator: COORD }, { ...DEFAULT_BUS_SWITCHES, pause: true, wake: true });
   await store.upsertWorkspace({ id: COORD, name: COORD, kind: 'scratch', repoPath: '', worktreePath: root, status: 'idle', createdAt: Date.now() - 3600_000 });
 }
-await store.upsertWorkspace({ id: WS, name: WS, kind: 'scratch', repoPath: '', worktreePath: repoDir, status: 'idle', createdAt: Date.now() - 3600_000, hasInput: true, ...(paused ? { parentId: COORD } : {}) });
+await store.upsertWorkspace({ id: WS, name: WS, kind: 'scratch', repoPath: '', worktreePath: repoDir, status: 'idle', createdAt: Date.now() - 3600_000, hasInput: true, ...(db ? { parentId: COORD } : {}) });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const deadline = Date.now() + timeoutMs;
@@ -126,7 +135,7 @@ const pending = () => (store.getWorkspace(WS)?.sdkPendingPrompts ?? []).map((p) 
 const toolRunning = () => (sdk.sdkPauseActivity(WS)?.openTools.length ?? 0) > 0;
 const state = () => ({
   turn: sdk.sdkRunningTurn(WS), gateHeld: sdk.sdkGateProbe(WS)?.gateHeld ?? null, human: sdk.sdkHumanTurnInFlight(WS),
-  pending: pending(), pendingIds: (store.getWorkspace(WS)?.sdkPendingPrompts ?? []).map((p) => p.id), queued: sdk.sdkQueueList(WS).length, queuedHuman: sdk.sdkQueuedHumanPrompts(WS), turnEnds: turnEnds.length,
+  view: view(), pending: pending(), pendingIds: (store.getWorkspace(WS)?.sdkPendingPrompts ?? []).map((p) => p.id), queued: sdk.sdkQueueList(WS).length, queuedHuman: sdk.sdkQueuedHumanPrompts(WS), turnEnds: turnEnds.length,
 });
 const midTurn = () => sdk.__setMidTurnPriorityForTests(() => 'next');
 const receipts = {};
@@ -203,6 +212,24 @@ try {
     await until(() => turnEnds.length >= 1, 'the turn end');
     await sleep(2000);
     out.end = state();
+  } else if (arm === 'wake-dropped') {
+    // The production wake path: bus mail → the sweep → `sdkStartAndDeliver` → the running turn.
+    const busMod = await import(`${REPO}/src/main/bus.ts`);
+    const wake = await import(`${REPO}/src/main/bus-wake.ts`);
+    const delivery = await import(`${REPO}/src/main/sdk-delivery.ts`);
+    sendAwaiting('P1', 'HANG');
+    await until(() => requests().length >= 1, 'the hung request');
+    midTurn();
+    wake.setWakeRoster(() => [{ reader: WS, wakeable: true, runId: COORD }]);
+    wake.setWakeDeliver((id, text) => delivery.sdkStartAndDeliver(id, text));
+    wake.__freezeSwitchForTests(true);
+    busMod.send(db, { runId: COORD, sender: COORD, recipient: WS, kind: 'status', body: 'MARK-P2 new mail' });
+    await wake.sweepBusWake();
+    await handedOver(2);
+    out.mid = { ...state(), marked: !!wake.__peekWakeLedgerForTests(WS) };
+    sdk.__backdateStreamForTests(WS, 11 * 60_000);
+    out.released = sdk.sdkReleaseStrandedGate(WS, sdk.sdkRunningTurn(WS));
+    out.end = { ...state(), marked: !!wake.__peekWakeLedgerForTests(WS) };
   } else if (arm === 'crash') {
     sendAwaiting('P1', 'HANG');
     await until(() => requests().length >= 1, 'the hung request');
@@ -239,6 +266,11 @@ try {
       midTurn();
       sendAwaiting('P2', 'the human, during the pause', 'human');
       await handedOver(2);
+    }
+    if (arm === 'pause-takeback') {
+      midTurn();
+      sendAwaiting('P2', 'the human, not read in time', 'human', 1000);
+      await until(() => receipts.P2 !== null, 'the receipt');
     }
     out.before = state();
     out.sweep = await sweepPauseTrap(buildPauseTrapDeps());
