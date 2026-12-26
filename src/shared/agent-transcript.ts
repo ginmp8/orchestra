@@ -189,22 +189,25 @@ export function rewoundUuids(entries: readonly TranscriptEnvelope[]): Set<string
     if (e.isSidechain === true || typeof e.uuid !== 'string' || !e.uuid) continue;
     const p = typeof e.parentUuid === 'string' && e.parentUuid ? e.parentUuid : null;
     if (p && isTypedPrompt(e)) {
+      // The fork is at the direct parent (old behaviour), or below the resume's hook lines: each level up is tried.
       let head = e;
       let at: string = p;
-      for (let h = byId.get(at); h?.type === 'attachment' && h.attachment?.type?.startsWith('hook_') && h.parentUuid; h = byId.get(at)) {
-        head = h;
-        at = h.parentUuid;
-      }
-      const earlier = (children.get(at) ?? []).filter((k) => k !== head);
-      const x = byId.get(at);
-      if (earlier.length > 0 && ((x && isTypedPrompt(x)) || isTypedPrompt(earlier[0]))) {
-        const stack = [...earlier];
-        while (stack.length) {
-          const k = stack.pop()!;
-          if (dead.has(k.uuid!)) continue;
-          dead.add(k.uuid!);
-          stack.push(...(children.get(k.uuid!) ?? []));
+      for (;;) {
+        const x = byId.get(at);
+        const earlier = (children.get(at) ?? []).filter((k) => k !== head);
+        if (earlier.length > 0 && ((x && isTypedPrompt(x)) || isTypedPrompt(earlier[0]))) {
+          const stack = [...earlier];
+          while (stack.length) {
+            const k = stack.pop()!;
+            if (dead.has(k.uuid!)) continue;
+            dead.add(k.uuid!);
+            stack.push(...(children.get(k.uuid!) ?? []));
+          }
+          break;
         }
+        if (x?.type !== 'attachment' || !x.attachment?.type?.startsWith('hook_') || !x.parentUuid) break;
+        head = x;
+        at = x.parentUuid;
       }
     }
     byId.set(e.uuid, e);

@@ -768,4 +768,6 @@ test('rewound branch: SessionStart hook lines written between the cut and the ne
   const after = [...chain, hook('h1', 'r1'), hook('h2', 'h1'), user('t3', 'h2', 'three')];
   assert.deepEqual([...rewoundUuids(after)].sort(), ['q', 't2']);
   assert.deepEqual([...rewoundUuids([...chain, hook('h1', 'q'), user('t3', 'h1', 'three')])], [], 'a plain resume abandons nothing');
+  const stop = [...chain.slice(0, 2), hook('s', 'r1'), user('t2', 's', 'two')];
+  assert.deepEqual([...rewoundUuids([...stop, user('t3', 's', 'three')])], ['t2'], 'a cut that IS a hook line still forks there');
 });
