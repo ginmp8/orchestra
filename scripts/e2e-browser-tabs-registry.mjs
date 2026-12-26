@@ -6,6 +6,7 @@
 //   --mutant <name>  rebuilds the probe bundle with one clause broken; the probe arm must go RED on
 //          the named clause while its controls stay GREEN (exit 0 only then).
 // Usage (via scripts/e2e-browser-tabs-registry.sh): <app-dir> --live-cfg <live claude dir> [--arm app,probe] [--mutant destroy-active-only|no-detach-prev|skip-hide] [--out dir]
+import './lib/rig-supervise.mjs';
 import { execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';

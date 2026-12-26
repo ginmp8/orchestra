@@ -139,6 +139,26 @@ The package ships a pinned Node (linux arm64 + x64) as `resources/pinned-node/{n
 
 `pnpm run test:electron-upgrade` (`scripts/electron-upgrade/upgrade.rig.test.mjs`): the previous release writes data and a keeper, the packaged app of the tree opens them, one test per criterion of the update. LOCAL_ONLY — the runner cannot open a keyring-backed packaged app. Run it before shipping an Electron change; point `PREV` at the release it updates from.
 
+## Rig shutdown (#1178) — how a rig closes its Electron
+
+A badly stopped Electron writes a 0.6–3.3 GB core. One shared way, enforced by `scripts/check-rig-electron.mjs` (in `check:repo`):
+
+- **Supervisor** `scripts/lib/rig-run.py` — a subreaper in its own session. However the rig ends (ok, red, SIGTERM/SIGINT/SIGKILL), it closes its descendants: Electron mains by SIGTERM (bounded 10 s, `ORCHESTRA_RIG_TERM_MS`, then SIGKILL and it says so), then everything else (detached keepers and loops included), the compositor and the private bus LAST. A Chromium `--type=` process never gets SIGTERM.
+- **Entry**: a node rig's first import is `lib/rig-supervise.mjs`; a shell rig sources `lib/rig-supervise.sh` (`e2e-contained-rig.sh` does). Libraries never import it — the rig that imports their `launchApp` does.
+- **Mid-rig stop**: `closeApp(app)` (`scripts/lib/rig-app.mjs`). Only SIGKILL may go to a process group; no rig stops its compositor itself.
+- Tests: `src/shared/rig-shutdown.test.ts` (fake processes), `src/shared/rig-electron-check.test.ts`, `pnpm run test:rig-shutdown` (real Electron: the old orders still crash).
+
+**Electron crash causes seen in rig dumps (2026-12-24/26):**
+
+| dump | cause | state |
+|---|---|---|
+| SIGTRAP `GPU process isn't usable` (most) | SIGTERM to the app's process group (same stack offsets on 45.8.2) | closed by the above |
+| SIGTRAP `Failed to shutdown` after `Fatal Wayland communication error` | compositor stopped before the app (on 45.8.2's minimal app: exit 1, no dump) | closed |
+| SIGTRAP `D-Bus connection was disconnected` | private bus stopped before the app | closed |
+| SIGSEGV, `electron --ozone-platform=headless` / `<binary> cli …` | Electron **33** started with no display (headless start with `ELECTRON_OZONE_PLATFORM_HINT=wayland`, or a `cli` call with no ozone flag); ~1000 came from orphan rig loops restarting it | 45.8.2 does not segfault; the orphans are what the supervisor kills |
+| SIGSEGV in `xkb_state_update_mask` (45.8.2) | keyboard modifiers from a rig's virtual keyboard | not reproduced |
+| SIGBUS of GPU / network-service processes | **not found**; seen only in processes run from an AppImage mount | — |
+
 ## Cookie-encryption fuse (#407) — measured, NOT flipped (ADR 0010, `browser-panel.md` § At rest)
 
 - **State of the shipped binary:** `EnableCookieEncryption` is **disabled** (Electron 45.8.2; `package.json` `build` has no `electronFuses`). `afterPack` reads it on every

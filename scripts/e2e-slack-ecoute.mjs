@@ -1,6 +1,7 @@
 // #1079 — see and stop the écoutes Slack, on the BUILT app (real daemon, real Slack process) inside the contained rig's own headless sway, against a fake Slack.
 // Arms, one per acceptance criterion: row-logo · hover-bubble · composer-strip · sidebar-list · stop · disconnected · woken-turn; a screenshot for
 // several / one / disconnected / stopped; #1082: dm-not-covered · settings-user-token · dm-covered. The écoutes are written in the host's store file (made-up people and channels only). Usage: scripts/e2e-slack-ecoute.sh <app-dir> [--out <dir>]
+import './lib/rig-supervise.mjs';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';

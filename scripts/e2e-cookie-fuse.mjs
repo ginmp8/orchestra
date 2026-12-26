@@ -16,6 +16,7 @@
 // of (a) and the oracle's own predicate must read RED on it. Raw records: one JSON per line (--jsonl); the verdict is src/shared/cookie-fuse-verdict.ts.
 //
 // Usage (via scripts/e2e-cookie-fuse.sh): <off-dir> <on-dir> --live-home <real $HOME> [--runs 3] [--arms w,a,d,c,c2,gnome] [--jsonl file] [--meta file] [--label name] | --preflight-only
+import './lib/rig-supervise.mjs';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -32,6 +33,7 @@ import {
 } from '../src/shared/keyring-rig-world.ts';
 import { computeVerdict, statsOf } from '../src/shared/cookie-fuse-verdict.ts';
 import { createRequire } from 'node:module';
+import { closeApp } from './lib/rig-app.mjs';
 const { readFuseWireFile } = createRequire(import.meta.url)('./lib/fuse-wire.cjs');
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -222,12 +224,14 @@ function secretsOwnerPid(b) {
   return m ? +m[1] : null;
 }
 const groupAlive = (pid) => { try { process.kill(-pid, 0); return true; } catch { return false; } };
-function killGroup(g, sig) { if (g && isAlive(g.pid, g.start)) { try { process.kill(-g.pid, sig); } catch {} } }
+function killGroup(g) { if (g && isAlive(g.pid, g.start)) { try { process.kill(-g.pid, 'SIGKILL'); } catch {} } }
 async function reapBoot(b) {
   try { if (b.hasBus) for (const p of busPeerPids(b)) track(b.w, p); } catch {}
   if (b.busProc) for (const p of descendantsOf(b.busProc.pid)) track(b.w, p);
   if (b.appProc) for (const p of descendantsOf(b.appProc.pid)) track(b.w, p);
-  for (const sig of ['SIGTERM', 'SIGKILL']) { killGroup(b.appProc, sig); killGroup(b.busProc, sig); for (const [pid, st] of b.w.tracked) signalIfSame(pid, st, sig); await sleep(sig === 'SIGTERM' ? 1500 : 300); }
+  if (b.appProc && isAlive(b.appProc.pid, b.appProc.start)) await closeApp(b.appProc.pid); // the app BEFORE its bus: Electron aborts when the bus goes away under it
+  for (const sig of ['SIGTERM', 'SIGKILL']) { for (const [pid, st] of b.w.tracked) signalIfSame(pid, st, sig); await sleep(sig === 'SIGTERM' ? 1500 : 300); }
+  killGroup(b.busProc);
   // Electron helpers re-exec with a clean environ and outlive a killed app: select by THIS boot's unique --user-data-dir on the command line (identity, not a name grep)
   const mark = `--user-data-dir=${path.join(b.w.oh, 'userData')}`;
   for (const p of fs.readdirSync('/proc').filter((n) => /^\d+$/.test(n))) { try { if (fs.readFileSync(`/proc/${p}/cmdline`, 'utf8').includes(mark)) { const s = procStat(+p); if (s) signalIfSame(+p, s.start, 'SIGKILL'); } } catch {} }
@@ -245,7 +249,7 @@ function scopeSurvivors(marks) {
   return out;
 }
 let activeBoot = null;
-for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { const b = activeBoot; if (b) { killGroup(b.appProc, 'SIGKILL'); killGroup(b.busProc, 'SIGKILL'); for (const [pid, st] of b.w.tracked) signalIfSame(pid, st, 'SIGKILL'); } process.exit(130); });
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { const b = activeBoot; if (b) { killGroup(b.appProc); killGroup(b.busProc); for (const [pid, st] of b.w.tracked) signalIfSame(pid, st, 'SIGKILL'); } process.exit(130); });
 
 let BOOT_SEQ = 0;
 async function startPrivateWorld(w, keyring, desktopKey) {

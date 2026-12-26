@@ -4,6 +4,7 @@
 //
 // DISPLAY DISCIPLINE: refuses unless handed a marker-verified headless-sway display in RIG_WAYLAND, and refuses if X11 DISPLAY is set.
 
+import '../lib/rig-supervise.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

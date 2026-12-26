@@ -1,6 +1,7 @@
 // #1135 — the « T'attend » section on the BUILT app (real daemon, real `claude` for the agents AND for the judge) inside the contained rig's own headless
 // sway, against a LOCAL FAKE Anthropic API (zero tokens). Clauses are named after the ticket's acceptance criteria (C1–C4, C11, C14). Invented names only.
 // Usage: scripts/e2e-human-waits.sh <app-dir> [--out <dir>]
+import './lib/rig-supervise.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { contain, launch, sleep, waitFor, md5 } from './lib/bloc-rig.mjs';

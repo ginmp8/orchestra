@@ -23,6 +23,7 @@
 //
 // Usage: node scripts/verify-149-wake-latency.mjs
 
+import './lib/rig-supervise.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -56,7 +57,6 @@ function cleanup() {
   for (const c of children) {
     try { c.kill('SIGKILL'); } catch { /* gone */ }
   }
-  if (swayPid) { try { process.kill(swayPid, 'SIGKILL'); } catch { /* gone */ } }
   if (!process.env.KEEP_WORK) fs.rmSync(WORK, { recursive: true, force: true });
   else console.log(`  (kept rig dir: ${WORK})`);
 }

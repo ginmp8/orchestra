@@ -16,6 +16,7 @@
 // stay running; the host-wide container list is only REPORTED before/after. SIGINT/SIGTERM tear the rig down; a SIGKILL leaks only prefixed containers (`docker rm -f $(docker ps -aq --filter label=g10rig)`).
 // Output: `OK|RED <check> — detail` lines, `PC-MEASURE {json}`, final `COMPOSED-DRIVE PASS|FAIL|VOID`. Exit 0 PASS · 1 FAIL · 3 VOID.
 
+import './lib/rig-supervise.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';

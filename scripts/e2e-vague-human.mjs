@@ -8,6 +8,7 @@
 // What is NOT here: the OS toast itself (no notification daemon in the rig's private bus) — the call is proven by the app log line written just before it and by `humanAt` on disk; see the report.
 //
 // Usage (via scripts/e2e-vague-human.sh): <app-dir> --live-home <real $HOME> [--out dir] [--label name]
+import './lib/rig-supervise.mjs';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';

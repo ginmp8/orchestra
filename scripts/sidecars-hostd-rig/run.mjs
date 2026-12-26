@@ -10,6 +10,7 @@
 //   stopstart    criterion 4+5 stop the daemon ⇒ the SAME slack + phone steps fail (must-FAIL), nothing left running; start it ⇒ both answer again
 //   locked       criterion 5  Slack tokens stored but undecryptable (a keyring that is not open) ⇒ no process, `bus-status` reads « jetons Slack manquants »
 // Exit: 0 every arm passed · 1 an arm FAILED · 3 VOID (host below the bar, tooling missing).
+import '../lib/rig-supervise.mjs';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';

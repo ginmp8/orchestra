@@ -20,6 +20,7 @@
 // Boots with `env -i` and NO DISPLAY/WAYLAND_DISPLAY (ledger #123 §Briefing),
 // so no window can reach the user's screen.
 
+import './lib/rig-supervise.mjs';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';

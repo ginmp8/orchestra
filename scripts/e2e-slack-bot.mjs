@@ -16,6 +16,7 @@
 //               rig runs its own PRIVATE session bus + unlocked gnome-keyring (scratch HOME + XDG_RUNTIME_DIR) — never the human's keyring
 //   off-again/* turning it off in Settings ⇒ the process is gone and Slack sees no connection
 // Usage: scripts/e2e-slack-bot.sh <app-dir> [--out <dir>]
+import './lib/rig-supervise.mjs';
 import { execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';

@@ -16,6 +16,7 @@
 //   watchdog-mount    a COPY whose watchdog fails a frame 6 s after MOUNT, `load` ignored, the report's clear one task late (the #415 behaviour, review M3) → W1 must go RED
 // A mutant passes only if its named clause is RED, every control GREEN and its OTHER clauses GREEN (allowed follow-ons listed). The mutation is ONE regex (counted == 1) on a disposable COPY;
 // the built dir is md5-compared before/after.
+import './lib/rig-supervise.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { contain, launch, sleep, waitFor, events, fence, md5, treeHash, walk } from './lib/bloc-rig.mjs';

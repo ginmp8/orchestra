@@ -1,6 +1,7 @@
 // #1136 — every kind of « T'attend » row on the BUILT app (real daemon, real `claude`) inside the contained rig's own headless sway, against a LOCAL
 // FAKE Anthropic API (zero tokens). Invented names only.
 // Usage: scripts/e2e-human-waits.sh <app-dir> [--out <dir>]
+import './lib/rig-supervise.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { contain, launch, sleep, waitFor, md5 } from './lib/bloc-rig.mjs';

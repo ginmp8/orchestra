@@ -6,6 +6,7 @@
 //   silent-idle  same without `worker_done`: the policy escalates ONCE once silent past the window — CLEAN iff exactly 1 staleness row (« the sweep CAN escalate this roster » — the zero's positive control)
 //   hung         the child starts a foreground command and the HARNESS freezes its CLI (SIGSTOP: alive, status running, no result, no exit — the #90 wedge): MUST escalate « hung mid-call » — CLEAN iff ≥ 1 hung row
 // `--switch off` freezes `liveness` OFF on the run (counted, not fired): the hung control must then go DIRTY — the control can say FAIL. Prints `LIVSOAK-RESULT {json}` and `LIVSOAK <CLEAN|DIRTY>` (the arm's own expectation met or not).
+import '../lib/rig-supervise.mjs';
 import fs from 'node:fs';
 import { initBase, preflight, liveSnapshot, hostNow, startApi, makeRig, seedRuns, startBusReader, launchApp, census, kindOf, memberOfCwd, teardown, say, sleep } from './lib.mjs';
 import { fleetSpec } from './ids.mjs';

@@ -9,6 +9,7 @@
 // Usage (via scripts/e2e-browser-cli.sh): <app-dir> --live-home <real $HOME> [--arm a,b] [--list] [--mutant <name>] [--out dir]
 //   --mutant <name>: patch the BUILT bundle in place (byte-exact backup, `cmp`-verified restore), run, and require the mutant's arms RED
 //   (and every control GREEN). Without it the run must be all green.
+import './lib/rig-supervise.mjs';
 import { execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -20,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocket as WS } from 'ws';
 import { abLayout } from '../src/main/agent-browser-daemon.ts';
 import { privateRuntimeDir } from './lib/rig-runtime.mjs';
+import { closeApp } from './lib/rig-app.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const argv = process.argv.slice(2);
@@ -303,9 +305,7 @@ async function main() {
     clause('rig', 'completed', false, `ABORTED: ${e.stack || e}`);
   } finally {
     ui?.close();
-    try { process.kill(-app.pid, 'SIGTERM'); } catch {}
-    await sleep(2000);
-    try { process.kill(-app.pid, 'SIGKILL'); } catch {}
+    await closeApp(app);
     try { fixture.kill('SIGKILL'); } catch {}
     { // daemons a refused-then-leaked mutant run may have left (they carry no ORCHESTRA_HOME), then the scratch socket dir — only ever THIS ORCHESTRA_HOME's hashed one
       const l = abLayout(world.ohome, process.env.XDG_RUNTIME_DIR);

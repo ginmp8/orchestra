@@ -1,6 +1,7 @@
 // #1046 — what the window counts, read back from `orchestra feature report --json`. The BUILT app (a client) + its daemon in a contained sway, real clicks, the real `claude` CLI
 // against the local fake Anthropic API (zero tokens), a fake parakeet binary and Chromium's fake microphone. One clause per acceptance criterion (C1…C6).
 // Run: pnpm run test:window-usage   (--idle-ms <n> shortens C2's 10 minutes while developing; the criterion run is the default).
+import './lib/rig-supervise.mjs';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';

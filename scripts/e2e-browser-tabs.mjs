@@ -18,6 +18,7 @@
 // scripts/e2e-browser-tabs-mutants.mjs.
 //
 // Usage (via scripts/e2e-browser-tabs.sh): <app-dir> --live-home <real $HOME> [--out dir] [--label name] [--arms tabs,urlbar,cap,paint,reopen,ws,restore,last,down]
+import './lib/rig-supervise.mjs';
 import { execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -26,6 +27,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { handedEnvProblems, privateRuntimeDir } from './lib/rig-runtime.mjs';
+import { closeApp } from './lib/rig-app.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const argv = process.argv.slice(2);
@@ -251,9 +253,7 @@ async function teardown(b, how) {
     try { process.kill(-b.app.pid, 'SIGKILL'); } catch {}
     await waitFor(() => !pidAlive(b.app.pid), 15000, 'SIGKILLed app to be gone');
   }
-  try { process.kill(-b.app.pid, 'SIGTERM'); } catch {}
-  await sleep(1500);
-  try { process.kill(-b.app.pid, 'SIGKILL'); } catch {}
+  await closeApp(b.app);
   for (const p of procsByHome(b.world.ohome)) { try { process.kill(p, 'SIGKILL'); } catch {} } // keeper + stub claude outlive the app by design
   await sleep(500);
   const left = procsByHome(b.world.ohome);

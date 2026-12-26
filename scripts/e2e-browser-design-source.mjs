@@ -7,6 +7,7 @@
 //   --mutant <name>  runs the SAME arms against a COPY of the built app whose dist-electron chunk has ONE clause broken; the run must
 //                    go RED on the named clauses while every ctl/ clause stays green (exit 0 only then). <app-dir> is never written.
 // Usage (via scripts/e2e-browser-design-source.sh): <app-dir> --live-cfg <dir> --real-home <dir> [--arm react18,react19,hostile,ui] [--mutant name] [--out dir]
+import './lib/rig-supervise.mjs';
 import { execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';

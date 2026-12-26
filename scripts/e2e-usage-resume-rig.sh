@@ -16,6 +16,7 @@
 #   scripts/e2e-usage-resume-rig.sh selftest   # pre-flight arms only; no app boot
 #   scripts/e2e-usage-resume-rig.sh drive      # full drive (requires selftest to pass)
 
+. "$(dirname "${BASH_SOURCE[0]}")/lib/rig-supervise.sh"
 set -uo pipefail
 
 RIG_PID=$$
@@ -195,7 +196,6 @@ start_sway() {
 }
 
 teardown() {
-  [ -n "$SWAY_PID" ] && kill "$SWAY_PID" 2>/dev/null
   [ -n "$SWAY_CFG" ] && rm -f "$SWAY_CFG"
 }
 

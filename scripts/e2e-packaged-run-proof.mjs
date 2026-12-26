@@ -1,6 +1,7 @@
 // #442 prep (D) — driver of scripts/e2e-packaged-run-proof.sh. Run ONLY through that wrapper (it provides the private sway + env).
 // Observes the packaged app on a synthetic pre-update ORCHESTRA_HOME; reads the result off DISK (store.json + bus.sqlite, readonly)
 // and off the rendered UI (CDP body text + screenshot). Never touches ~/.claude*, ~/.orchestra, or the live bus.
+import './lib/rig-supervise.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

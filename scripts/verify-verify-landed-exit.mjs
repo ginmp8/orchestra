@@ -29,6 +29,7 @@
  * rig needs no repo, no worktrees and no Orchestra state — it isolates exactly
  * the axis under test (the CLI's exit path) from git and from the store.
  */
+import './lib/rig-supervise.mjs';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';

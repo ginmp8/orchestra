@@ -9,12 +9,14 @@
 // a STATE here, so the scratch app pauses nothing.
 //
 // Usage (via scripts/e2e-memory-guard-ui.sh): <app-dir> --live-home <real $HOME> [--out dir] [--label name]
+import './lib/rig-supervise.mjs';
 import { execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { closeApp } from './lib/rig-app.mjs';
 
 const argv = process.argv.slice(2);
 const flag = (n, d) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : d; };
@@ -300,9 +302,7 @@ async function main() {
     clause('rig/completed', false, `ABORTED: ${e.stack || e}`);
   } finally {
     cdp?.close();
-    try { process.kill(-app.pid, 'SIGTERM'); } catch {}
-    await sleep(2000);
-    try { process.kill(-app.pid, 'SIGKILL'); } catch {}
+    await closeApp(app);
     for (const p of listProcsByHome(world.ohome)) { try { process.kill(p, 'SIGKILL'); } catch {} }
     await sleep(500);
     const left = listProcsByHome(world.ohome);

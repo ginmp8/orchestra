@@ -8,6 +8,7 @@
 //   --mutant <name>: patch the BUILT chunk in place (byte-exact backup, `cmp`-verified restore); the NAMED clause(s) must go red and every ctl/* stay green.
 //   --merged n,n: treat those tickets as merged (to drive a candidate tree whose merge commit is not on HEAD yet). Default: `git log --grep '^Merge #n'` in <app-dir>.
 // Helpers are copied from scripts/e2e-browser-cli.mjs / e2e-browser-tabs.mjs (those are scripts with top-level side effects, not importable).
+import './lib/rig-supervise.mjs';
 import { execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -17,6 +18,7 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { abLayout } from '../src/main/agent-browser-daemon.ts';
 import { privateRuntimeDir } from './lib/rig-runtime.mjs';
+import { closeApp } from './lib/rig-app.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const argv = process.argv.slice(2);
@@ -248,9 +250,7 @@ async function startApp(ctx, tag) {
 }
 async function stopApp(ctx) {
   ctx.ui?.close();
-  try { process.kill(-ctx.app.pid, 'SIGTERM'); } catch { /* gone */ }
-  await sleep(2000);
-  try { process.kill(-ctx.app.pid, 'SIGKILL'); } catch { /* gone */ }
+  await closeApp(ctx.app);
 }
 
 async function restartApp(ctx, tag) { ctx.ui.close(); await stopApp(ctx); await sleep(1500); await startApp(ctx, tag); }

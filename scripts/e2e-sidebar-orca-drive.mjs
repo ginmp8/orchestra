@@ -3,6 +3,7 @@
 // ONE sliding selection frame around the selected tree, the coordinator rollup glyph, root-only unseen-done bell,
 // title-only rows (status note in the tooltip), no PR / agent-count badges (absorbs e2e-sidebar-declutter-drive).
 // Run through scripts/e2e-sidebar-orca-drive.sh <app-dir>. Helpers COPIED from e2e-sidebar-declutter-drive.mjs.
+import './lib/rig-supervise.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import net from 'node:net';

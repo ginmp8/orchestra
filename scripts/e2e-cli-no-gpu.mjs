@@ -4,6 +4,7 @@
 // ANGLE / EGL / viz / X-display line anywhere. MUST-FAIL control: the SAME command with ORCHESTRA_CLI_KEEP_CHROMIUM=1 prints those lines — else the rig is VOID (a dead instrument, never a PASS).
 // Needs `vite build` (dist-electron/main.js) + node_modules/electron; run it as `pnpm run test:cli-no-gpu`. A missing precondition is a NAMED failure (exit 2), never a skip.
 // `run status` under the packaged binary on a daemon host: `pnpm run test:run-status-hostd` (#967).
+import './lib/rig-supervise.mjs';
 import { spawn, execSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';

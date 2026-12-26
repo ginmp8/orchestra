@@ -1,6 +1,7 @@
 // #460 rig — the fleet host's systemd USER unit, against a REAL `systemctl --user` (unique unit names `orchestra-hostd-test-<8 hex>.service`, a stale-unit sweep, everything removed in `after`).
 // The unit text is renderHostdUnit's; the host of the unit-text arms is scripts/hostd-unit/host-standin.mjs; the `REAL Electron daemon` arms run the built bundle (`vite build`). Run: `pnpm run test:hostd-unit`.
 // Criteria: 1 KillMode (+ must-FAIL arm) · 2 no display / headless · 3 agent env == app env · 4 logout (linger) · 6 CLI starts the daemon (unit, vouched verb from a cold daemon, foreground fallback) · 7 foreground mode.
+import '../lib/rig-supervise.mjs';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';

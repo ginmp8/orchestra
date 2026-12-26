@@ -3,6 +3,7 @@
 // collects its SPIKE_RESULT json, then prints the matrix + a verdict per arm. At most one Electron at a time.
 // Usage (via the .sh): spike-hidden-view.sh <repo-dir> [--arms a,b,…|all] [--n 5] [--window 8] [--out dir] [--resume] [--summarize-only] [--markdown]
 //   knobs: --mutant noflip (instrument self-test, must turn the control red) · --leak-sampler (grim all through the hidden phase) · --skip screencast,framesub (no phase-2 instruments) · --p2-ms 0 (capture right after the throttling toggle)
+import './lib/rig-supervise.mjs';
 import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';

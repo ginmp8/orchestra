@@ -7,6 +7,7 @@
 //   auto     a member hits a simulated usage limit → the host pauses the OPS run (hard) → still paused after a tick → `migrate-account` (simulated account switch) → auto Reprise → all accused
 // Per cycle: time to all-paused, time to all-resumed, lost work (each pause ref holds the member's uncommitted diff, every branch intact), self-restarts (must be 0), accusés. Bars in bars.mjs — never lowered.
 // Verdicts: PASS · FAIL (a measured RED, kept even if the host later dips) · VOID (host below the 6 GB bar with NOTHING red yet: no verdict, re-run) — a cycle that ABORTS reports `cycle_aborted`, never bars painted "NOT MEASURED".
+import '../lib/rig-supervise.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';

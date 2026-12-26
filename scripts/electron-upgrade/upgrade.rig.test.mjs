@@ -2,6 +2,7 @@
 // #1159 — the Electron update, one test per acceptance criterion:  pnpm run test:electron-upgrade [-- --app <dir>/orchestra] [--old <dir>/orchestra] [--base <scratch>]
 // The PREVIOUS release (v0.5.495, Electron 33) writes a store, a bus, a profil navigateur sign-in, encrypted secrets and starts a keeper; this tree's PACKAGED app then opens
 // the SAME data. Real keepers and `claude` CLI against a local fake API, a private gnome-keyring, inside the contained sway rig (the human's runtime dir hidden).
+import '../lib/rig-supervise.mjs';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

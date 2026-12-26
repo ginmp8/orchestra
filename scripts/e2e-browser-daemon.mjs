@@ -4,6 +4,7 @@
 // Arms: no-app (« open Orchestra », no hang) → attached (own workspace's page: open / snapshot / click / screenshot) → detached (« open Orchestra » again).
 // Must-FAIL: `--mutant daemon-serves-locally` patches the built bundle so the daemon serves the panel itself — `attached` must read RED, controls GREEN.
 // Usage (via scripts/e2e-browser-daemon.sh): <app-dir> --live-home <real $HOME> [--mutant <name>] [--list]
+import './lib/rig-supervise.mjs';
 import { execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -13,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocket as WS } from 'ws';
 import { abLayout } from '../src/main/agent-browser-daemon.ts';
 import { privateRuntimeDir } from './lib/rig-runtime.mjs';
+import { closeApp } from './lib/rig-app.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const argv = process.argv.slice(2);
@@ -121,7 +123,6 @@ async function main() {
   if ('DISPLAY' in baseEnv || baseEnv.WAYLAND_DISPLAY !== RIG_WAYLAND) refuse('child env would reach the human display');
   { const bus = baseEnv.DBUS_SESSION_BUS_ADDRESS, p = bus.startsWith('unix:path=') ? bus.slice(10) : ''; if (!p || !p.startsWith(RIG_DIR + path.sep) || fs.existsSync(p)) refuse(`child D-Bus address '${bus}' is not the rig's private nonexistent bus`); }
   const start = (tag, extra) => { const logf = path.join(dir, `${tag}.log`); const fd = fs.openSync(logf, 'w'); const p = spawn(path.join(APP_DIR, 'node_modules/electron/dist/electron'), [APP_DIR, '--ozone-platform=wayland'], { cwd: APP_DIR, env: { ...baseEnv, ...extra }, stdio: ['ignore', fd, fd], detached: true }); console.log(`[rig] ${tag} pid ${p.pid} log ${logf}`); return { p, logf }; };
-  const stop = (h, sig = 'SIGTERM') => { try { process.kill(-h.p.pid, sig); } catch {} };
   const exited = (h) => h.p.exitCode !== null || h.p.signalCode !== null;
   const agentCli = (W, args, timeoutMs = 60000) => new Promise((resolve) => {
     const env = { PATH: `${path.dirname(process.execPath)}:/usr/bin:/bin`, HOME: world.fakeHome, ORCHESTRA_HOME: world.ohome, ORCHESTRA_WS_ID: W.id, ORCHESTRA_SESSION_KEY: W.key, ORCHESTRA_AGENT_TMPDIR: path.join(world.fakeHome, 'agent-tmp', W.name), LANG: 'C.UTF-8' };
@@ -189,8 +190,7 @@ async function main() {
     // ── 3. the app goes away mid-session: back to « open Orchestra » ──
     {
       const A = 'detached';
-      stop(appH); await sleep(4000);
-      if (!exited(appH)) { stop(appH, 'SIGKILL'); await sleep(1000); }
+      await closeApp(appH.p);
       let r = null;
       for (let i = 0; i < 10; i++) { r = await agentCli(W1, ['snapshot', '-i'], 40000); if (r.code !== 0 && /open Orchestra/.test(r.stderr)) break; await sleep(1500); }
       clause(A, 'refused-naming-open-orchestra-after-the-app-quit', r.code !== 0 && /open Orchestra/.test(r.stderr), show(r));
@@ -200,9 +200,7 @@ async function main() {
     clause('rig', 'completed', false, `ABORTED: ${e.stack || e}`);
   } finally {
     ui?.close();
-    for (const h of [appH, daemon]) if (h) stop(h);
-    await sleep(2500);
-    for (const h of [appH, daemon]) if (h) stop(h, 'SIGKILL');
+    for (const h of [appH, daemon]) if (h) await closeApp(h.p);
     try { fixture.kill('SIGKILL'); } catch {}
     { const l = abLayout(world.ohome, process.env.XDG_RUNTIME_DIR);
       for (const p of fs.readdirSync('/proc').filter((n) => /^\d+$/.test(n))) { try { if (fs.readFileSync(`/proc/${p}/environ`, 'utf8').split('\0').includes(`AGENT_BROWSER_SOCKET_DIR=${l.socketDir}`)) process.kill(+p, 'SIGKILL'); } catch {} }

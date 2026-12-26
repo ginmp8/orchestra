@@ -10,6 +10,7 @@
 // Then `orchestra workspace peers` (caller OPS) must show the `ex` column, the app is RESTARTED over the same home, and both again hold.
 // Helpers (Cdp, containment, live-dir snapshot) are COPIED from e2e-agent-view-removal.mjs, whose review history they carry.
 
+import './lib/rig-supervise.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import net from 'node:net';

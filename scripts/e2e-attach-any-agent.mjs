@@ -2,6 +2,7 @@
 // #439 — drive the BUILT app: attach and detach under ANY agent, by drag-and-drop in the sidebar and by the built CLI, against the app's real bus
 // (scratch ORCHESTRA_HOME) and real workspace store. State assertions (workspaces:list, bus.sqlite read-only, the CLI's own replies) AND screenshots.
 // Run through scripts/e2e-attach-any-agent.sh (own sway, env allowlist, scratch account dir).
+import './lib/rig-supervise.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import net from 'node:net';

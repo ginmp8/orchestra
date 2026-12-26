@@ -8,6 +8,7 @@
 //   node scripts/pause-canary/liveness-soak.mjs --app <dir>/orchestra [--runs 10] [--window-s 780] [--base ~/.cache/pc-438] [--out <dir>] [--no-controls]
 // `--app` = the packaged app of THIS tree (`node scripts/pause-canary/run.mjs --shape plain --exercise dure --cycles 1` builds it under <base>/apps/src-<stamp>).
 // Exit 0 SOAK CLEAN (every unmutated run CLEAN, every control as expected) · 1 DIRTY/ERROR · 3 VOID (host below the bar).
+import '../lib/rig-supervise.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

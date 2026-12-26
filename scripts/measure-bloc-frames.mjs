@@ -4,6 +4,7 @@
 //   node … measure-bloc-frames.mjs <app-dir> --live-home <home> --out <dir> --plan <runs.jsonl> [--evidence <file.jsonl>]   (run via scripts/measure-bloc-frames.sh)
 //   node … measure-bloc-frames.mjs --summary <evidence.jsonl>                                                              (no rig: medians per cell)
 // A plan line: {"id":"cell-idle-20-r0","mode":"cell","kind":"idle|busy|big|none","n":20,"rep":0}  or  {"id":"sib-r0","mode":"siblings","rep":0}. Resumable: ids already in --evidence are skipped.
+import './lib/rig-supervise.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { contain, launch, sleep, waitFor, sampleTree, pssKB, CLK_TCK, events, fence, md5, treeHash } from './lib/bloc-rig.mjs';

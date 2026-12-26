@@ -23,6 +23,7 @@
 // Usage: node scripts/verify-disk-guard-ui.mjs [--outdir <dir>]
 // Exit: 0 = both arms captured and every claim held.
 
+import './lib/rig-supervise.mjs';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -404,16 +405,6 @@ try {
   console.error('[ui-rig] error:', e);
   failures += 1;
 } finally {
-  if (sway?.swayPid) {
-    try {
-      process.kill(-sway.swayPid, 'SIGTERM');
-    } catch {
-      try {
-        process.kill(sway.swayPid, 'SIGTERM');
-      } catch { /* already gone */ }
-    }
-    log('sent SIGTERM to sway pid', sway.swayPid, '— re-verify in the NEXT shell call');
-  }
   for (const p of created) {
     // Only paths THIS process created, and only under the two prefixes it
     // creates under. Never anything it merely found.

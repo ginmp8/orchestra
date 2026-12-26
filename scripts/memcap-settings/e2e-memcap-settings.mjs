@@ -8,6 +8,7 @@
 // State assertions AND decoded screenshots. Containment as scripts/pause-ui: scratch ORCHESTRA_HOME/HOME/CLAUDE_CONFIG_DIR, nothing live touched; every scope and process of the rig is stopped BY NAME / IDENTITY at the end and the survivors printed (G5).
 // Usage (via the .sh): <app-dir | --packaged <bin>> --live-home <real $HOME> [--out dir] [--label name] [--expect-red]
 //   --expect-red  the must-FAIL arm: against a build WITHOUT the feature (master) every G-clause must be RED and every ctl/* clause GREEN.
+import '../lib/rig-supervise.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';

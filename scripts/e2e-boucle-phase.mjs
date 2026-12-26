@@ -3,6 +3,7 @@
 //   ctl/*     app identity (url + served bundle md5 + version), scratch env, account pin
 //   phase/*   différée → en cours N/M → arrêtée (A), en cours → terminée (B), no note for C; each text read from the DOM AFTER the state change, a screenshot per state
 // Usage: scripts/e2e-boucle-phase.sh <app-dir> [--out <dir>]
+import './lib/rig-supervise.mjs';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';

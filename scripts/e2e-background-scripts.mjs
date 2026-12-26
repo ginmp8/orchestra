@@ -1,6 +1,7 @@
 // A script the agent left in the background stays visible: the BUILT app + daemon, the REAL claude CLI, the local fake Anthropic API (zero tokens).
 // strip + sidebar count appear → survive a window reload → survive a daemon kill + keeper reattach (name, command and real start kept) → « Arrêter » ends the process.
 // Run: pnpm run test:background-scripts, or on a built tree: E2E_RIG_BASE=$HOME/.cache/e2e-background-scripts scripts/e2e-contained-rig.sh node scripts/e2e-background-scripts.mjs "$PWD" --live-home "$HOME" [--out <dir>]
+import './lib/rig-supervise.mjs';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
