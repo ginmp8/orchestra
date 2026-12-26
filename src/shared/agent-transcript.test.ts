@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { transcriptToEvents, HISTORY_SEQ_BASE, rewindCutFromTranscript, rewoundUuids } from './agent-transcript.ts';
 import { foldEvents, emptySession, type NormalizeContext } from './agent-events.ts';
 import type { AgentEvent } from './types.ts';
@@ -729,4 +730,42 @@ test('transcript: a reasoning summary is restored with its duration; an empty th
   assert.equal(s.messages.length, 3);
   const m = s.messages[1];
   assert.deepEqual([m.reasoning, m.reasoningMs, m.messageId, m.thinking], ['Checking.\n\n', 4_000, 'm1', false]);
+});
+
+// #1213 — the captured in-flight transcript (the whole reopened flow: src/main/inflight-history.test.ts).
+const inflight = (): string => fs.readFileSync(new URL('./fixtures/inflight-transcript.jsonl', import.meta.url), 'utf8');
+const sent = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+
+test('transcript: in-flight and merged messages carry their send uuids, only an opening one a rewindId', () => {
+  const users = transcriptToEvents(inflight(), ctx()).flatMap((e) => (e.type === 'user-message' && e.origin !== 'task notification' ? [e] : []));
+  const ids = users.map((e) => [e.rewindId ?? null, e.sourceUuids ?? null]);
+  assert.deepEqual(ids.slice(2, 5), [[null, [sent(2)]], [null, [sent(3)]], [null, [sent(4)]]]);
+  assert.deepEqual(ids.slice(6, 9), [[sent(10), [sent(8)]], [null, [sent(9)]], [null, [sent(10)]]], 'merged: the first keeps the line\'s rewind target');
+});
+
+test('transcript: merged STRING messages are told apart by the queued texts; unknown ones stay one message', () => {
+  const merged = { type: 'user', uuid: 'b', mergedSendUuids: ['a'], message: { role: 'user', content: 'one\nstill one\ntwo' } };
+  const queued = (content: string) => ({ type: 'queue-operation', operation: 'enqueue', content });
+  const read = (jsonl: unknown[]) => transcriptToEvents(lines(jsonl), ctx()).flatMap((e) => (e.type === 'user-message' ? [[e.text, e.sourceUuids]] : []));
+  assert.deepEqual(read([queued('one\nstill one'), queued('two'), merged]), [['one\nstill one', ['a']], ['two', ['b']]]);
+  assert.deepEqual(read([merged]), [['one\nstill one\ntwo', ['a', 'b']]], 'every send uuid still counts as read');
+});
+
+test('rewind cut: a merged message\'s own send uuid resolves to the line that holds it', () => {
+  assert.deepEqual(rewindCutFromTranscript(inflight(), sent(8)), rewindCutFromTranscript(inflight(), sent(10)));
+  assert.equal(rewindCutFromTranscript(inflight(), sent(8)).found, true);
+});
+
+test('rewound branch: SessionStart hook lines written between the cut and the new prompt are walked over', () => {
+  const user = (uuid: string, parentUuid: string | null, content: string) => ({ type: 'user', uuid, parentUuid, message: { role: 'user', content } });
+  const hook = (uuid: string, parentUuid: string) => ({ type: 'attachment', uuid, parentUuid, attachment: { type: 'hook_success' } });
+  const chain = [
+    user('t1', null, 'one'),
+    { type: 'assistant', uuid: 'r1', parentUuid: 't1', message: { content: [{ type: 'text', text: 'r1' }] } },
+    user('t2', 'r1', 'two'),
+    { type: 'attachment', uuid: 'q', parentUuid: 't2', attachment: { type: 'queued_command', prompt: 'in flight', source_uuid: 's' } },
+  ];
+  const after = [...chain, hook('h1', 'r1'), hook('h2', 'h1'), user('t3', 'h2', 'three')];
+  assert.deepEqual([...rewoundUuids(after)].sort(), ['q', 't2']);
+  assert.deepEqual([...rewoundUuids([...chain, hook('h1', 'q'), user('t3', 'h1', 'three')])], [], 'a plain resume abandons nothing');
 });
