@@ -1,7 +1,7 @@
 // #1206: where the relaunched window goes under sway, as pure data.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseRelaunchPlace, serializeRelaunchPlace, swayPlaceCommands, swayPlaceOf } from './window-relaunch.ts';
+import { awaitHost, parseRelaunchPlace, serializeRelaunchPlace, swayPlaceCommands, swayPlaceOf } from './window-relaunch.ts';
 
 const tree = {
   type: 'root',
@@ -43,4 +43,16 @@ test('the place rides the relaunch in an env var; absent = an ordinary start', (
   assert.equal(parseRelaunchPlace(undefined), null);
   assert.equal(parseRelaunchPlace(''), null);
   assert.deepEqual(parseRelaunchPlace('not json'), { workspace: null });
+});
+
+test('a window relaunched by the daemon waits for the restarting daemon instead of starting a second one', () => {
+  const run = (liveAfter: number, ms: number) => {
+    let t = 0, peeks = 0;
+    const got = awaitHost(() => (++peeks > liveAfter ? 'client' : 'free'), (v) => v === 'client', ms, () => t, () => { t += 250; });
+    return { got, peeks, waited: t };
+  };
+  assert.deepEqual(run(0, 20_000), { got: 'client', peeks: 1, waited: 0 }, 'a live daemon: no wait');
+  assert.deepEqual(run(3, 20_000), { got: 'client', peeks: 4, waited: 750 }, 'the daemon comes back: taken');
+  assert.deepEqual(run(999, 1_000), { got: 'free', peeks: 5, waited: 1_000 }, 'it never does: the window goes on and starts one');
+  assert.deepEqual(run(999, 0), { got: 'free', peeks: 1, waited: 0 }, 'an ordinary start never waits');
 });

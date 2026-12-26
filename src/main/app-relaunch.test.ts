@@ -96,4 +96,5 @@ test('host wiring: app-update-host binds createRelauncher, the phone route relau
   assert.match(index, /addHostRequestHandlers\(\{ \[WINDOW_RELAUNCH_METHOD\]: relaunchThisWindow \}\)/);
   assert.match(index, /if \(relaunched\) await applyRelaunchPlace\(relaunched\);\n\s*mainWindow = new BrowserWindow\(\{\n\s*show: !relaunched,/);
   assert.match(index, /if \(relaunched\) win\.showInactive\(\);/);
+  assert.match(index, /expectHostMs: relaunchPlace \? 20_000 : 0,/);
 });

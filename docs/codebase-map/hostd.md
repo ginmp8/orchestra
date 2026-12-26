@@ -285,6 +285,7 @@ The daemon's `relaunchApp` restarts only its own process: the window saw the lin
 - **Window first** — reverse call `app.relaunch` (`WINDOW_RELAUNCH_METHOD`) → `relaunchThisWindow` in the app (its own `relaunchApp`, `exec` form; `requireUpdate` looks at the image THIS process runs), then the daemon. No window attached ⇒ nothing asked, none opened.
 - **Window kept** (older than #1206, refusal, frozen 6 s) ⇒ `{ok, warning, window:{version, error}}`; nothing relaunched at all ⇒ `{ok:false}`. Its version comes from the attach hello (`AttachServer.client()`). The phone keeps the warning on screen.
 - **Desktop and focus** — `window-place.ts` records the window's sway workspace into `ORCHESTRA_RELAUNCH_PLACE`; the new process sets `no_focus` + `assign [pid=…]` before its window maps and `showInactive`s. No sway = inactive only. Without `SWAYSOCK` the window lands on the focused workspace and takes the focus.
+- The relaunched window waits up to 20 s for the restarting daemon before starting one (`awaitHost`, `ensureDaemonForApp` `expectHostMs`).
 - The window's own banner is unchanged: its `relaunchInstalled` call (recognised by the attach transport's `hostd` event) restarts the daemon only.
 - `orchestra app update` adds `running: {daemon, window}` (`window: null` = no window open).
 

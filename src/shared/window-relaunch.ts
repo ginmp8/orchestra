@@ -45,3 +45,10 @@ export function swayPlaceCommands(place: RelaunchPlace, pid: number): string[] {
   else if (ws && !/["\\;,\n\r]/.test(ws)) out.push(`assign ${match} workspace "${ws}"`);
   return out;
 }
+
+/** `peek` until it reads live, for at most `ms`: a window the daemon relaunched starts while that daemon restarts. */
+export function awaitHost<V>(peek: () => V, isLive: (v: V) => boolean, ms: number, now: () => number, nap: () => void): V {
+  let v = peek();
+  for (const end = now() + ms; !isLive(v) && now() < end; v = peek()) nap();
+  return v;
+}

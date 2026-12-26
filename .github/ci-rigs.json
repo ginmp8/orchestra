@@ -12364,7 +12364,7 @@
   },
   {
    "id": "scripts/e2e-relaunch-window.sh",
-   "command": "pnpm run build:bundles && bash scripts/e2e-relaunch-window.sh",
+   "command": "pnpm run build:bundles && pnpm run build:bus-abi && bash scripts/e2e-relaunch-window.sh",
    "class": "LOCAL_ONLY",
    "reason": "#1206 drives the BUILT app, its daemon and a relaunch of both in the contained rig's own headless sway (needs swaymsg + foot; chromium for the old-window arm); never run on the hosted runner — promote once a runner run is green.",
    "paths": [
@@ -12373,6 +12373,7 @@
     "@bundle:keeper",
     "@bundle:acces-mobile",
     "@bundle:slack-bot",
+    "scripts/build-bus-abi.mjs",
     "scripts/disk-guard.cjs",
     "scripts/e2e-contained-rig.sh",
     "scripts/e2e-relaunch-window.mjs",

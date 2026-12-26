@@ -712,6 +712,7 @@ if (!ORCHESTRA_CLI_MODE) {
           lockDeps,
           log: (l) => log.info(l),
           command: APPIMAGE_PATH ? { exec: APPIMAGE_PATH, args: [] } : { exec: process.execPath, args: [app.getAppPath()] },
+          expectHostMs: relaunchPlace ? 20_000 : 0,
         });
         if (d.ok) {
           attachAsClient = true;
