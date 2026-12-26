@@ -91,9 +91,9 @@ test('#134 D1 — a coordinator (OPS or LEAD) is its OWN run', () => {
 });
 
 test('#134 D1 — canOrchestrate is the CAPABILITY flag, not the kind alone (a promoted worktree)', () => {
-  // The OPS has kind==='worktree' — keying on kind==='orchestrator' alone would
+  // The OPS has kind==='worktree' — keying on `delegates` alone would
   // walk PAST it to the LEAD. The capability flag is what makes it the anchor.
-  const kindOnlyWrong = OPS.kind === 'orchestrator';
+  const kindOnlyWrong = (OPS as { delegates?: boolean }).delegates === true;
   assert.equal(kindOnlyWrong, false, 'the OPS is NOT kind coordinator — it is a promoted worktree');
   assert.equal(nearestCoordinatorId(IMPL, WAVE), 'ops', 'yet the member still anchors on it (via the flag)');
 });

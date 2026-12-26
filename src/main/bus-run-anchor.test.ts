@@ -67,7 +67,7 @@ function anchorInfoOf(ws: WaveNode, lookup: (id: string) => WaveNode | undefined
   const anchorId = nearestCoordinatorId(ws, lookup);
   const anchorWs = anchorId === ws.id ? ws : lookup(anchorId);
   const isOrch = anchorWs
-    ? anchorWs.kind === 'orchestrator' || anchorWs.ownsRun === true
+    ? anchorWs.delegates === true || anchorWs.ownsRun === true
     : false;
   return {
     wsId: ws.id,

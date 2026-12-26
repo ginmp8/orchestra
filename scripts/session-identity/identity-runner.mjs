@@ -351,7 +351,7 @@ if (!resuming) {
   // restart_window: the member IS a coordinator (its own coordinator anchor) whose run has `fencing` ON and was already replaced once (generation 1),
   // so a session spawned now bakes generation 1 — what a 2nd replacement's zombie carries (master only fences from the 2nd replacement on).
   const coordinator = arm === 'restart_window';
-  await store.upsertWorkspace({ id: MEMBER, name: coordinator ? 'scratch · si member' : 'scratch · si member', branch: 'si-member', kind: coordinator ? 'orchestrator' : 'scratch', repoPath: '', worktreePath: repoDir, parentId: LEAD, status: 'idle', createdAt: now, hasInput: true });
+  await store.upsertWorkspace({ id: MEMBER, name: 'scratch · si member', branch: 'si-member', kind: 'scratch', ...(coordinator ? { delegates: true } : {}), repoPath: '', worktreePath: repoDir, parentId: LEAD, status: 'idle', createdAt: now, hasInput: true });
   if (arm === 'same_turn' || arm === 'app_closed') {
     const kidDir = path.join(root, 'kid'); fs.mkdirSync(kidDir, { recursive: true });
     await store.upsertWorkspace({ id: KID, name: 'scratch · si kid', branch: 'si-kid', kind: 'scratch', repoPath: '', worktreePath: kidDir, status: 'idle', createdAt: now });

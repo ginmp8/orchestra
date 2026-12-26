@@ -104,7 +104,7 @@ function move(w: World, id: string, parentId: string | null, subtree: string[] =
     const childless = !recs.some((r) => r.parentId === id);
     if (parentId) {
       // the link-only ownership clear of dispatchAttachRequest (#434)
-      if (rec.ownsRun === true && rec.kind !== 'orchestrator' && childless) delete rec.ownsRun;
+      if (rec.ownsRun === true && rec.delegates !== true && childless) delete rec.ownsRun;
       rec.parentId = parentId;
     } else delete rec.parentId;
   });
