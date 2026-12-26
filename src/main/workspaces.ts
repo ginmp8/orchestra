@@ -44,11 +44,7 @@ import {
   renameWorktreeBranch,
   switchWorktreeBranch,
 } from './git';
-import {
-  isRunning,
-  stopPty,
-  clearScrollback,
-} from './pty';
+import { clearScrollback } from './pty';
 import { expandConfigDir, planAccountMigration, scratchDefaultAccountId } from '../shared/accounts';
 import { loginFailureHint, resolveChildAccount } from '../shared/spawn-account';
 import { sanitizeStatusText } from '../shared/status-text.ts';
@@ -760,14 +756,12 @@ export async function archiveWorkspace(id: string, opts: { byConge?: { busSeq: (
     if (ws.archived) continue;
     forgetWorkspaceProbes(ws.id);
     log.info(`archiving workspace ${ws.branch} (${ws.id})`);
-    // Soft archive: stop the Run/nvim terminals (the agent session is stopped below) but keep the
+    // Soft archive: stop the agent session (below) but keep the
     // workspace record (flagged archived) and the worktree. The sidebar hides
     // archived workspaces from the main list and surfaces them under a
     // dedicated Archived section where they can be restored or hard-deleted.
     closeSlackEcoutesOf(ws.id); // #1075: an archived workspace listens to nothing — BEFORE the stop, so no message wakes a session being torn down
     await stopNoAgentCommand(ws.id); // #612: its detached command is its only process — an archive stops it
-    stopPty(`${ws.id}:run`);
-    stopPty(`${ws.id}:nvim`);
     // Tear down the embedded browser panel as well. Its content is a native
     // WebContentsView composited ABOVE the renderer, so it is invisible to both
     // React and CSS: an archived workspace that still has one attached paints an
@@ -895,12 +889,10 @@ async function teardownWorkspace(ws: Workspace, opts: DeleteOptions = {}): Promi
   const docker = await removeWorkspaceContainers(dockerApi, id, { removeNamedVolumes: opts.removeNamedVolumes });
   if (cleanupReportIsNoteworthy(docker)) log.info(`delete ${id}: docker — ${formatCleanupReport(docker).join(' | ')}`);
   opts.onDockerReport?.(docker);
-  // Hard delete: the agent session is stopped above; now the Run/nvim terminals, then the user's archive script (best-effort),
+  // Hard delete: the agent session is stopped above; now the user's archive script (best-effort),
   // the git worktree and the leftover `logs/<id>.log` (the pre-#233 agent-PTY log — nothing writes it now). The archive script
   // runs BEFORE worktree removal so it can still see the files / cwd.
   await stopNoAgentCommand(id, 'deleted'); // #612: a no-agent workspace's detached command (no-op for any other)
-  stopPty(`${id}:run`);
-  stopPty(`${id}:nvim`);
   removeAgentTmpDir(id);
   destroyBrowserPanel(id); // #396: every delete path (socket `orchestra workspace delete`, bulk, repo removal) — its tabs and popup windows must not outlive it
 
@@ -1122,8 +1114,6 @@ export async function pruneOrphanedWorkspaces(): Promise<void> {
       // Orphaned: git no longer tracks this worktree. Tear the record down. The session stop runs in the
       // BACKGROUND (a kill can take seconds and this runs before first paint); launches are refused at once.
       pendingStops.push(stopStructuredSession(ws.id).then(() => removeAgentTmpDir(ws.id)));
-      stopPty(`${ws.id}:run`);
-      stopPty(`${ws.id}:nvim`);
       clearScrollback(ws.id);
 
       // Remove the leftover husk (gitignored .claude/.orchestra survive a
@@ -1194,17 +1184,6 @@ export async function runSetupScript(id: string): Promise<void> {
   };
   await store.upsertWorkspace(done);
   platform.broadcast('workspace:update', done);
-}
-
-/** Re-allocate a port for an existing workspace that doesn't have one yet
- * (legacy workspaces created before scripts existed). Idempotent. */
-export async function ensureWorkspacePort(id: string): Promise<Workspace | undefined> {
-  const ws = store.getWorkspace(id);
-  if (!ws || typeof ws.port === 'number') return ws;
-  const updated: Workspace = { ...ws, port: store.allocatePort() };
-  await store.upsertWorkspace(updated);
-  platform.broadcast('workspace:update', updated);
-  return updated;
 }
 
 // ---------- Branch rename ----------
@@ -1389,9 +1368,9 @@ export interface SetBaseResult {
  * `baseBranch` is captured once at spawn (the branch the worktree was created
  * from) and never updated, so a workspace spawned off an exploratory branch
  * keeps pointing at it long after that branch is subsumed by master. This
- * matters beyond the toolbar label: `baseBranch` is the ref the Diff view, the
+ * matters beyond the toolbar label: `baseBranch` is the ref the
  * diff stats and the "merge into X" instruction all compute against
- * (`api-handlers.ts` getDiff/getDiffStats, activity.ts getRefShas), so a stale
+ * (`api-handlers.ts` getDiffStats, activity.ts getRefShas), so a stale
  * base silently shows the wrong changeset and merge target.
  *
  * This only edits stored state — it does NOT rebase the worktree. Callers who
@@ -2272,7 +2251,7 @@ export interface AdoptRepoResult {
  * The agent's transcript directory is keyed by the mangled worktree path, so the
  * conversation would be orphaned by the move — it is carried across explicitly,
  * along with `.claude/` and `.orchestra/`, so an adopting session keeps its
- * history. The agent's SDK session and the Run/nvim PTYs are stopped first (#378).
+ * history. The agent's SDK session is stopped first (#378).
  * Idempotent. Never throws; answers `{ ok }`. */
 export async function dispatchAdoptRepoRequest(input: {
   id?: string;
@@ -2333,10 +2312,8 @@ export async function dispatchAdoptRepoRequest(input: {
     );
 
     // The agent's cwd is about to change — stop its SDK session (awaited, fail closed: nothing moves under a live
-    // agent; a self-adopt cuts the caller's own CLI, the move completes) and the Run/nvim terminals.
+    // agent; a self-adopt cuts the caller's own CLI, the move completes).
     await stopAgentSessionForMove(id, 'adopt-repo');
-    stopPty(`${id}:run`);
-    stopPty(`${id}:nvim`);
 
     await createWorktree(repoPath, branch, baseBranch, newWorktreePath);
 
@@ -3410,27 +3387,20 @@ async function freeBranchName(repoPath: string, desired: string, current: string
 }
 
 /** Switch the workspace to an existing branch. The worktree dir stays put —
- * branch is just a property. On success, stops the agent session and the nvim
- * PTY so they restart against the new branch's files (any in-memory state from
- * the old branch would be stale); nvim gets a `pty:restart`, the agent session
- * restarts lazily on the next send. */
+ * branch is just a property. On success, stops the agent session
+ * so it restarts against the new branch's files (any in-memory state from
+ * the old branch would be stale), lazily, on the next send. */
 export async function switchWorkspaceBranch(id: string, branch: string): Promise<Workspace> {
   const ws = store.getWorkspace(id);
   if (!ws) throw new Error('workspace not found');
   if (ws.branch === branch) return ws;
 
-  // Run the git switch FIRST, while the agent session and nvim PTY are still alive. If it
+  // Run the git switch FIRST, while the agent session is still alive. If it
   // fails — e.g. the branch is already checked out in another worktree, or the
   // working tree would be clobbered — we throw without tearing anything down,
   // so the live session keeps running and the BranchPicker surfaces the error.
-  // Stopping nvim before a switch that might fail leaves the pane attached
-  // to a dead process with no restart, which silently bricks terminal input.
   await switchWorktreeBranch(ws.worktreePath, branch);
 
-  // Switch landed — now recycle the nvim PTY so it respawns against the new branch.
-  const nvimId = `${id}:nvim`;
-  const restartNvim = isRunning(nvimId);
-  stopPty(nvimId);
   // The STRUCTURED session is a live subprocess with the OLD branch baked into
   // its env (ORCHESTRA_BRANCH) and its context: stop it so the next send starts
   // against the new branch. Lazy restart (the renderer's next send re-opens it)
@@ -3452,7 +3422,6 @@ export async function switchWorkspaceBranch(id: string, branch: string): Promise
   };
   await store.upsertWorkspace(updated);
   platform.broadcast('workspace:update', updated);
-  if (restartNvim) platform.broadcast('pty:restart', nvimId);
   return updated;
 }
 

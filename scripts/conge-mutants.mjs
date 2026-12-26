@@ -39,7 +39,6 @@ export const MUTANTS = [
   ['M17-paused-worker-unarchived', CO, [["if (pauseRefusal(ws, 'auto') !== null) return; // a Pause", "// a Pause"]]],
   ['M18-reliquats-not-waited', CO, [["if (!settled || !stillFree(id)) return;", "if (!stillFree(id)) return;"]]],
   ['M19-background-task-ignored', CO, [["if (sdkHasBackgroundTasks(w.id)) return", "if (false as boolean && sdkHasBackgroundTasks(w.id)) return"]]],
-  ['M20-run-terminal-ignored', CO, [["if (isRunning(`${w.id}:run`) || appTerminalLive(`${w.id}:run`)) return", "if (false as boolean && isRunning(`${w.id}:run`)) return"]]],
   ['M35-descendant-background-task-ignored', CO, [["sdkHasBackgroundTasks(w.id)) return", "sdkHasBackgroundTasks(id)) return"]]],
   ['M36-descendant-reliquats-not-waited', CO, [["for (const w of [ws, ...liveDescendants(id, store.workspaces)]) if (!w.host", "for (const w of [ws]) if (!w.host"]]],
   ['M37-subtree-not-released', WS, [["if (given?.conge && ws.id !== given.id && isAgentSpawned(ws)) {", "if (false as boolean && given?.conge && isAgentSpawned(ws)) {"]]],

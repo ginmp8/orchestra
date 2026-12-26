@@ -395,7 +395,7 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
   {
     section: 'Workspaces',
     name: 'Agent view',
-    definition: "The pane that shows a workspace's agent session (messages, tool cards, diffs, permission prompts) rendered from the Claude Agent SDK. The only way to see or drive an agent; its tab is labelled \"Agent\".",
+    definition: "The pane that shows a workspace's agent session (messages, tool cards, diffs, permission prompts) rendered from the Claude Agent SDK. The only way to see or drive an agent, and the only view of a workspace.",
     avoid: 'structured view, Raw, Terminal (classic), TUI, PTY agent',
     code: 'src/renderer/components/StructuredView.tsx#StructuredView',
     banned: ['structured view'],
@@ -403,7 +403,7 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
   {
     section: 'Workspaces',
     name: 'Terminal',
-    definition: 'An embedded shell pane that is not an agent: the Run script, the nvim file pane, or an account login. It never shows an agent session.',
+    definition: 'An embedded shell that is not an agent: only the account login. It never shows an agent session.',
     avoid: 'Raw, PTY (an implementation detail)',
   },
   {

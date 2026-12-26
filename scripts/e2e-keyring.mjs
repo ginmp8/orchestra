@@ -22,6 +22,7 @@ import zlib from 'node:zlib';
 import { privateRuntimeDir } from './lib/rig-runtime.mjs';
 import { descendantsOf, isAlive, procStat, signalIfSame } from './lib/rig-procs.mjs';
 import { absolutePieces, physicalForms, physicalPath } from './lib/rig-paths.mjs';
+import { SETTINGS_GEAR, openSettingsMenu, settingItem } from './lib/settings-menu.mjs';
 import {
   armWorldChecks, busConfigChecks, driverWorldChecks, envHumanRuntimeRefs, failed, humanRuntimeDir, buildSocketScan, parseUnixSockets, physicalWorldChecks, referencesHumanRuntime,
   rootCensusChecks, secretsOwnerChecks, socketInode, socketPaths, treeChecks, unparsedAbout,
@@ -370,7 +371,7 @@ async function bootApp(w, spec) {
   const target = await waitFor(async () => { const r = await fetch(`http://127.0.0.1:${port}/json`); return (await r.json()).find((x) => x.type === 'page' && x.url.includes('dist/index.html')) || null; }, 60000, 'the app page target');
   const tTarget = Date.now() - t0;
   const cdp = await Cdp.connect(target.webSocketDebuggerUrl); await cdp.send('Page.enable');
-  await waitFor(() => cdp.eval('!!window.orchestra && !!document.querySelector(\'[aria-label="Linear settings"]\')'), 60000, 'the sidebar footer');
+  await waitFor(() => cdp.eval(`!!window.orchestra && !!document.querySelector('${SETTINGS_GEAR}')`), 60000, 'the settings button');
   return { app, port, cdp, target, tTarget, t0, env };
 }
 async function stopApp(a, w) {
@@ -388,11 +389,12 @@ const diskEntries = (w) => { const d = JSON.parse(fs.readFileSync(w.secretsFile,
 
 // ── UI helpers ────────────────────────────────────────────────────────────────────────────────────────────────────────
 const SEL = {
-  linearBtn: '[aria-label="Linear settings"]', linear: '.modal.linear-settings',
-  accountsBtn: '[aria-label="Claude accounts settings"]', accounts: '[aria-label="Claude accounts"]',
+  linearBtn: settingItem('linear'), linear: '.modal.linear-settings',
+  accountsBtn: settingItem('accounts'), accounts: '[aria-label="Claude accounts"]',
 };
 const rectOf = (cdp, sel) => cdp.eval(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; const b = e.getBoundingClientRect(); return { left: b.left, top: b.top, right: b.right, bottom: b.bottom, width: b.width, height: b.height, x: b.left + b.width / 2, y: b.top + b.height / 2, vw: innerWidth, vh: innerHeight }; })()`);
 async function openDialog(cdp, btnSel, dlgSel) {
+  await openSettingsMenu(cdp, /"(.+)"/.exec(btnSel)[1]);
   const b = await rectOf(cdp, btnSel);
   if (!b || b.top < 0 || b.bottom > b.vh) throw new Error(`button ${btnSel} not in the viewport: ${JSON.stringify(b)}`);
   await cdp.click(b.x, b.y);

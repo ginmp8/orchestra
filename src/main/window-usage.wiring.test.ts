@@ -41,7 +41,7 @@ test('C1 one dictation is one emploi, whatever the number of audio chunks', asyn
 
 test('C2 the calls the window makes by itself add no emploi', async () => {
   const { invoke, figures } = app();
-  const own = ['getDiffStats', 'findChecks', 'refreshTickets', 'sampleResources', 'runScriptStatus', 'listWorkspaces', 'getUsage', 'getAllAccountUsage', 'noAgentPane', 'setActiveWorkspace', 'markSeen', 'agentSdkStatus', 'agentSdkHistory', 'agentSdkMcpStatus', 'getReviewDiff', 'getStagedDiff', 'nvimStart', 'browserDesignArm', 'browserShow', 'browserSetBounds'];
+  const own = ['getDiffStats', 'findChecks', 'refreshTickets', 'sampleResources', 'listWorkspaces', 'getUsage', 'getAllAccountUsage', 'noAgentPane', 'setActiveWorkspace', 'markSeen', 'agentSdkStatus', 'agentSdkHistory', 'agentSdkMcpStatus', 'browserDesignArm', 'browserShow', 'browserSetBounds'];
   for (let i = 0; i < 3; i++) for (const member of own) await invoke(CHANNELS[member]);
   assert.equal((await figures()).total, 0);
 });
@@ -56,7 +56,7 @@ test('C3 opening the Resources page is one emploi, its refreshes add none', asyn
 
 test('C4 every window gesture that has a part is recorded, once', async () => {
   const { invoke, figures } = app();
-  const names = ['resources-page', 'bus-page', 'diff-open', 'browser-panel', 'file-pane', 'design-mode', 'jump-palette'];
+  const names = ['resources-page', 'bus-page', 'browser-panel', 'design-mode', 'jump-palette'];
   await invoke(USAGE_REPORT_CHANNEL, names.map((name) => ({ kind: 'gesture', name, at: Date.now() })));
   assert.equal((await figures()).total, names.length);
 });

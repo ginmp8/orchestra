@@ -114,8 +114,8 @@ test('#900 C2 — `repo add` then `repo list` shows it; branches / default-branc
   const bad = await r.cli('repo', 'default-branch', repo, 'nope');
   assert.equal(bad.exit, 1);
   assert.match(bad.stderr, /does not exist/, 'a failure exits non-zero with the reason on stderr');
-  await r.json('repo', 'set-scripts', repo, '--setup', 'echo hi', '--run', 'echo run');
-  assert.deepEqual(await r.json('repo', 'scripts', repo), { setup: 'echo hi', run: 'echo run' }, 'the flags folded into the scripts object');
+  await r.json('repo', 'set-scripts', repo, '--setup', 'echo hi', '--archive', 'echo bye');
+  assert.deepEqual(await r.json('repo', 'scripts', repo), { setup: 'echo hi', archive: 'echo bye' }, 'the flags folded into the scripts object');
   await r.json('repo', 'set-scripts', repo, '--archive', 'echo bye');
   assert.deepEqual(await r.json('repo', 'scripts', repo), { archive: 'echo bye' }, 'set-scripts REPLACES: a script left out is cleared');
   assert.ok(Array.isArray(await r.json('repo', 'sync-states')));
@@ -131,7 +131,7 @@ test('#900 C2 — `repo add` then `repo list` shows it; branches / default-branc
   assert.match(rel.stderr, /must be absolute/, "a relative path would resolve against the HOST's cwd");
 });
 
-test("#900 C2 — `review diff <ws>` prints the diff the window's review shows for a scratch change (stats / staged-diff / apply-patch / branches / setup log / switch-branch agree)", async () => {
+test("#900 C2 — the `review` verbs answer for a scratch change (stats / branches / setup log / switch-branch agree with git)", async () => {
   const r = await rig();
   const repo = scratchRepo('reviewed');
   await r.json('repo', 'add', repo);
@@ -139,30 +139,12 @@ test("#900 C2 — `review diff <ws>` prints the diff the window's review shows f
   const ws = await r.m.apiHandlers.createWorkspace!({ repoPath: repo });
   writeFileSync(path.join(ws.worktreePath, 'a.txt'), 'one\nTWO\nthree\n');
   writeFileSync(path.join(ws.worktreePath, 'b.txt'), 'new file\n');
-  const cli = await r.json('review', 'diff', ws.id, '--scope', 'uncommitted');
-  assert.match(cli, /^-two$/m);
-  assert.match(cli, /^\+TWO$/m);
-  assert.match(cli, /^\+new file$/m, 'an untracked file shows in the review, as in the window');
-  assert.equal(cli, await r.m.apiHandlers.getReviewDiff!(ws.id, 'uncommitted'), 'byte-identical to what the review pane calls');
-  const gitDiff = git(ws.worktreePath, 'diff', '--no-color', '--', 'a.txt');
-  assert.ok(cli.includes(gitDiff.slice(gitDiff.indexOf('@@'))), "the hunk is git's own hunk of the change");
-  assert.equal(await r.json('review', 'diff', ws.id), cli, 'no --scope = uncommitted');
-  assert.equal(await r.json('review', 'diff', ws.branch), cli, 'the target may be the branch name — resolved by the host');
-  assert.equal((await r.cli('review', 'diff', ws.id)).stdout.trimEnd(), cli.trimEnd(), 'the plain text IS the diff');
-  assert.equal(await r.json('review', 'staged-diff', ws.id), '', 'nothing staged yet');
-  const noTarget = await r.cli('review', 'diff');
+  const noTarget = await r.cli('review', 'stats');
   assert.notEqual(noTarget.exit, 0, 'a session-acting command without its target is refused');
   assert.match(noTarget.stderr, /target/);
   const stats = await r.json('review', 'stats', ws.id);
+  assert.equal((await r.json('review', 'stats', ws.branch)).files, stats.files, 'the target may be the branch name — resolved by the host');
   assert.ok(stats.files >= 1 && stats.additions >= 1 && stats.deletions >= 1, JSON.stringify(stats));
-  await r.json('review', 'apply-patch', ws.id, '--mode', 'stage', 'a.txt');
-  assert.match(await r.json('review', 'staged-diff', ws.id), /^\+TWO$/m, 'the staged diff now carries the change');
-  await r.json('review', 'apply-patch', ws.id, '--mode', 'unstage', 'a.txt');
-  assert.equal(await r.json('review', 'staged-diff', ws.id), '');
-  await r.json('review', 'apply-patch', ws.id, '--mode', 'stage', '--patch', gitDiff); // a hunk patch, as the pane's line selection sends
-  assert.match(await r.json('review', 'staged-diff', ws.id), /^\+TWO$/m, 'a patch is applied to the index');
-  assert.match((await r.cli('review', 'apply-patch', ws.id, '--mode', 'stage')).stderr, /--patch .* and \/ or the paths/);
-  assert.match((await r.cli('review', 'apply-patch', ws.id, '--mode', 'bogus', 'a.txt')).stderr, /stage or unstage/);
   assert.ok((await r.json('review', 'branches', ws.id)).includes('main'));
   assert.equal(typeof (await r.json('review', 'sizes')), 'object');
   // the setup round trip: scripts on the repo, retry in the workspace, read the log

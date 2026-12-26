@@ -51,7 +51,7 @@ test('Bilan surface: no `pty` value (no stored row carries one), the readers are
   assert.match(read('src', 'cli', 'run-status.ts'), /a\.surface === 'none'/, 'control: `run status` still reads the surface');
 });
 
-test('no redundant bare-id stopPty(<id>) in archive / delete / prune / branch switch — the Run and nvim terminals are still stopped', () => {
+test('no redundant bare-id stopPty(<id>) in archive / delete / prune / branch switch', () => {
   for (const [name, decl] of [
     ['archiveWorkspace', 'export async function archiveWorkspace('],
     ['teardownWorkspace', 'async function teardownWorkspace('],
@@ -60,12 +60,7 @@ test('no redundant bare-id stopPty(<id>) in archive / delete / prune / branch sw
   ] as const) {
     const f = code(body(ws, decl));
     assert.doesNotMatch(f, /stopPty\((?:ws\.)?id\)/, `${name}: no stopPty on the bare workspace id`);
-    if (name !== 'switchWorkspaceBranch') {
-      assert.match(f, /stopPty\(`\$\{(?:ws\.)?id\}:run`\);\s*stopPty\(`\$\{(?:ws\.)?id\}:nvim`\);/, `${name}: still stops the Run + nvim terminals`);
-    } else {
-      assert.match(f, /stopPty\(nvimId\);/, 'the branch switch still recycles the nvim PTY');
-      assert.doesNotMatch(f, /clearScrollback\(id\)/, 'a branch switch has no agent log to clear');
-    }
+    if (name === 'switchWorkspaceBranch') assert.doesNotMatch(f, /clearScrollback\(id\)/, 'a branch switch has no agent log to clear');
   }
   // control: delete / prune still remove a leftover pre-#233 `logs/<id>.log`
   assert.match(code(body(ws, 'async function teardownWorkspace(')), /clearScrollback\(id\)/);

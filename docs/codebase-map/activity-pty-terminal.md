@@ -2,11 +2,9 @@
 
 How Orchestra knows an agent's status (the sidebar dot) and how terminal I/O
 flows. Files: `src/main/activity.ts`, `events-spool.ts` (+ `.test.ts`),
-`pty.ts`, `logger.ts`; renderer `RunTerminal.tsx`, `NvimView.tsx`, `AccountLoginModal.tsx`,
-`term-write-queue.ts` (+ `.test.ts`), `term-theme.ts` (the agent terminal, `Terminal.tsx`, was
-unmounted by #230 and **deleted in #231**).
-**Terminals** (ADR 0007): the only PTYs left are the Run script (`<ws>:run`), nvim
-(`<ws>:nvim`) and account login (`account-login:<id>`); the agent (`<ws>` id, kind `agent`) is
+`pty.ts`, `logger.ts`; renderer `AccountLoginModal.tsx` (the agent terminal went in #231; the Run script terminal and the
+nvim file pane were deleted with the Diff tab: nobody used them).
+**Terminals** (ADR 0007): the only PTY left is the account login (`account-login:<id>`); the agent (`<ws>` id, kind `agent`) is
 the Agent view's SDK session and never a PTY — the removal rig below asserts exactly that.
 
 ## Activity is event-sourced, not polled
@@ -464,8 +462,8 @@ sub-ms); the file is the source of truth.
   once; a corrupt cursor degrades to one replay burst and self-repairs.
 
 ## PTY — pty.ts (~340 lines)
-Manages the **Run, nvim and account-login terminals** over a **transport seam** — no agent runs in a
-PTY since #233 (every agent is an SDK session). PTY id = `<wsId>:run`, `<wsId>:nvim`, or
+Manages the **account-login terminal** over a **transport seam** — no agent runs in a
+PTY since #233 (every agent is an SDK session). PTY id =
 `account-login:<accountId>`. `createTransport(host, …)` `:21` picks the
 backend per session: absent/local host → node-pty
 (`transport/local-pty.ts`); `host.kind==='sandbox'` → a shared WebSocket to
@@ -477,8 +475,7 @@ cwd check and ship only `extraEnv` (never the host's `process.env`).
 `COLORTERM=truecolor` and `CLAUDE_CODE_FORCE_SYNC_OUTPUT=1` — Claude Code enables truecolor and
 ?2026 synchronized-output frames from a terminal-identity allowlist that a
 bare xterm-256color doesn't match, so without these it renders 256-colour and
-flickers (the login terminal runs `claude /login`); the renderer's write queue is what makes 2026 frames actually
-atomic; the per-workspace agent env — `ORCHESTRA_WS_ID`/`EVENTS_DIR`/`SOCK`/`WORKTREE`, the `orchestra` PATH shim,
+flickers (the login terminal runs `claude /login`); the per-workspace agent env — `ORCHESTRA_WS_ID`/`EVENTS_DIR`/`SOCK`/`WORKTREE`, the `orchestra` PATH shim,
 the agent TMPDIR — and the strip-env option went with the agent launcher, #233), spawns
 (min 20×5), logs every chunk to `~/.orchestra/logs/<id>.log` (≤2 MB, trimmed),
 and **coalesces output** before delivery: `queuePtyData` buffers into the
@@ -501,8 +498,8 @@ Other exports: `writePty`, `resizePty` (drops no-op resizes to avoid
 SIGWINCH churn), `repaintPty` (SIGWINCH bounce: cols−1 then back, restore
 guarded so a real resize landing inside the 40 ms window wins — the only
 reliable heal when xterm's buffer diverges from Claude's per-cell diff-render
-model, the "scattered words" garble; used by the `nvim:start` /
-`accounts:loginStart` already-running remount paths), `stopPty`, `readScrollback` (last 256 KiB only),
+model, the "scattered words" garble; used by the
+`accounts:loginStart` already-running remount path), `stopPty`,
 `clearScrollback`, `isRunning`, `listPtySessions`. (The size getter + its last-size map and the pid getter
 served only main-initiated agent respawns and the hibernation log — deleted with them, #233.)
 
@@ -514,7 +511,7 @@ build) under its own headless sway and reports (1) the rendered workspace tab la
 [resources.md](resources.md) § Reading the PTY listing). `.sh` = wrapper (rig dir on btrfs via `E2E_RIG_BASE`,
 default `/var/tmp/avr-<uid>` — SHORT on purpose, #233: see `socket_guard_selftest` below — then `e2e-contained-rig.sh`); `.mjs` = driver. Run:
 `scripts/e2e-agent-view-removal.sh <app-dir> [--mode baseline|after] [--arm a,b] [--list]`
-(`pnpm run test:agent-view-removal`, not in `pnpm test` — needs a compositor). **`--mode` defaults to `after`** (#230 flipped it: a silently ignored flag must run the STRICT mode); pass `--mode baseline` against a PRE-change checkout to prove every removal arm can fail. nvim + login PTYs are covered by `other_terminals_work` (#230).
+(`pnpm run test:agent-view-removal`, not in `pnpm test` — needs a compositor). **`--mode` defaults to `after`** (#230 flipped it: a silently ignored flag must run the STRICT mode); pass `--mode baseline` against a PRE-change checkout to prove every removal arm can fail. The login PTY is covered by `other_terminals_work` (#230).
 `parseArgs` (`.mjs` :120) is strict: any unrecognised `--*` (incl. `--mode=after`) or stray argument is rc 2 — as are an empty value (`--arm ''` would run every arm) and a repeated flag (last-wins would drop the first); a silently
 ignored flag would run the default mode, which is `after` since #230 (`args_selftest`: `accepts:default-is-after`).
 - **Modes** — every arm holds both expectations in `EXPECT` (:57): `after` (DEFAULT) = the spec (tabs
@@ -561,8 +558,8 @@ ignored flag would run the default mode, which is `after` since #230 (`args_self
   session start — the retired hook is evicted (baseline: stays), the activity hooks are installed, the user hook survives. `kept_by_content`: the KEEP list by
   behaviour in the running app (identical in both modes) — the session CLI's environ owns the spool, the installed hook script run by hand moves the dot through the
   real spool reader (`submit` → `running`), a `stop` line with a transcript path persists the transcript-derived `contextTokens`, a SIGKILLed session's `running` dot is
-  reconciled (the exit floor, process picked by pid + start ticks + this boot's ORCHESTRA_HOME). `hasInput`'s READ is proven by the `legacy_*` arms. PTY core and the write-queue stay proven by
-  `other_terminals_work` and `src/renderer/term-write-queue.test.ts`; the WebGL renderer only by a source pin (`RunTerminal` imports, instantiates and loads `WebglAddon` — headless sway has no GPU, and a try/catch falls back to the DOM renderer).
+  reconciled (the exit floor, process picked by pid + start ticks + this boot's ORCHESTRA_HOME). `hasInput`'s READ is proven by the `legacy_*` arms. The PTY core stays proven by
+  `other_terminals_work`.
 - **Arms** (`ARMS` :1099): no-boot self-tests — each pins a guard/instrument with named mutants — `guard_selftest` (isolation
   guard), `pixel_selftest` (PNG decoder + painted-vs-blank predicate), `live_guard_selftest`, `live_verdict_selftest`,
   `refuse_live_handoff`, `prune_selftest`, `freshness_selftest`, `gate_selftest`, `args_selftest`, `wiring_selftest`
@@ -579,7 +576,7 @@ ignored flag would run the default mode, which is `after` since #230 (`args_self
   button is NOT caught (review F3, accepted gap). `toolbar_with_pr` (PR tracking removed 2026-10-26): a store carrying a legacy `linkedPrs` entry shows NO
   PR control, the stub `gh` is never asked about `pulls` (waits past the retired 12 s poll), and `window.orchestra.findPR` is gone. And #226's `sandbox_paused`
   (`boot: { sandbox: true }` → sandbox-hosted records `gone` / `live` / `legacy` + the local control; drives a trusted-input Agent-view send, the REAL
-  `dist-electron/cli.js` `restart` (default, `--fresh`, legacy ws) / `message` against the boot's socket via `runCli`, `sendReviewToAgent` / `fixChecks` /
+  `dist-electron/cli.js` `restart` (default, `--fresh`, legacy ws) / `message` against the boot's socket via `runCli`, `fixChecks` /
   `restartAgent` / `agentSdkClear` over IPC, and a local send as positive control; `EXPECT.sandboxPaused` flips the message clauses — see [sandbox-transport.md](sandbox-transport.md) § PAUSED;
   needs `build:cli` + `build:keeper` in `<app-dir>`). Every clause
   prints `PASS|FAIL|SKIP <arm>/<clause> — detail`; the final `RIG-RESULT verdict=… ` line is the terminator (rc 0 all
@@ -610,8 +607,8 @@ ignored flag would run the default mode, which is `after` since #230 (`args_self
   pattern kill; exit/SIGINT/SIGTERM kill its own sway and remove the copy) and the `verify` skill's recipe (`LAUNCH-TRAPS.md`) do the same.
 - **Other guards** — isolation is read back from the RUNNING child (`/proc/<pid>/environ`: WAYLAND_DISPLAY
   == the rig's marker-verified socket, != wayland-1, no DISPLAY; pid in MY sway's `get_tree`; home not
-  tmpfs). `noAgentPty` (:746) REFUSES any "no agent PTY" claim unless the Run-tab positive control fired in
-  that boot (`--broken-control` seeds no Run script to prove it) and counts only PTYs the step CREATED.
+  tmpfs). `noAgentPty` (:746) REFUSES any "no agent PTY" claim unless the login-terminal positive control fired in
+  that boot (`terminalControl`; `--broken-control` asks for an unknown account to prove it) and counts only PTYs the step CREATED.
 - **Retention** — a PASSED arm's bulky state (profile, repo, worktree, scratch config) is deleted via `retain` (:791;
   `app.log` + screenshots kept); a FAILED arm keeps everything for forensics. `pruneStaleRigDirs` (:772) removes only
   `e2e64c-<digits>` dirs whose `.avr-rig-owner` marker holds THIS invoker's identity (`RIG_OWNER` :770 = realpath of the
@@ -621,24 +618,22 @@ ignored flag would run the default mode, which is `after` since #230 (`args_self
   wrapper deletes nothing. The invoker's config dir is only PROTECTED: a missing one is a warning and skips its cases.
 - **#230 arms** (`boot: { kinds: true }` seeds a SCRATCH and an ORCHESTRATOR record beside the worktree ws; `activateWorkspace` clicks a
   sidebar row at a point that hit-tests to the ROW, not the account badge that swallows a mid-row click):
-  `open_tabs_agent_pty` (every tab of all three kinds creates no agent PTY, no agent xterm mounted — `agentXterms` = xterms outside
-  `.run-pane/.nvim-pane/.modal`), `kinds_fallback` (Run/Diff → scratch/orchestrator lands on the Agent view: 4 legs; baseline = terminal
-  fallback that STARTS an agent PTY), `stored_terminal_pref` (`localStorage['orchestra:defaultAgentView']='terminal'` + `Page.reload` →
-  still the Agent tab; no sidebar header entry titled "Default agent view", neighbours rendered as control), `effort_live_session`
+  `no_tab_bar` (no workspace tab, no Run / Diff / file-pane control, the message list on screen), `every_kind_no_agent_pty` (opening each of the three kinds creates no agent PTY,
+  no agent xterm mounted — `agentXterms` = xterms outside `.modal` — and shows the Agent view), `stored_terminal_pref` (`localStorage['orchestra:defaultAgentView']='terminal'` + `Page.reload` →
+  still the Agent view; no sidebar header entry titled "Default agent view", neighbours rendered as control), `effort_live_session`
   (default effort + explicit effort frozen on `ws.sdkEffort`, the Agent view's `Effort: …` control, and the `--effort` argv of the
-  claude the composer send started, read via the stub log + `/proc/<pid>/cwd`; a model-default ws carries none — same in both modes, the
-  tab label is its only master-red clause), `legacy_composer_send` + `legacy_first_action_bash` / `legacy_first_action_mcp` (#228 O1/F1: whichever Agent-view action starts a
+  claude the composer send started, read via the stub log + `/proc/<pid>/cwd`; a model-default ws carries none — same in both modes), `legacy_composer_send` + `legacy_first_action_bash` / `legacy_first_action_mcp` (#228 O1/F1: whichever Agent-view action starts a
   legacy ws's session FIRST — composer send, `!cmd`, the MCP popover — resumes the terminal transcript, because adoption is in `ensureSessionInner`;
-  baseline starts blank; a fresh ws adopts nothing) + `legacy_adopted_unresumable` (a stub replaying the REAL refusal (`RESUME_FAIL_STUB`: one `result/error_during_execution` line from a measured fixture, then exit 1) — the dead adopted id is cleared to `''`, the 2nd send starts fresh, no relaunch loop, no re-adoption) + its must-PASS controls `legacy_adopted_dies_after_init` (death AFTER init keeps the id) and `legacy_adopted_crash_before_init` (a kill before ANY output, `RESUME_CRASH_ONCE_STUB`, keeps the id and the next send resumes the same transcript), `other_terminals_work` (Run / nvim / account-login PTYs
-  still appear and run their programs; `login/pty-runs-claude-login` is a BOUNDED wait — the PTY is a `bash -ilc … claude /login` reading its profile before the stub starts, so an immediate read raced, 2/5 red at load 11-27) + `other_terminals_work_slow_profile` (the same arm with a 4 s `sleep` in the fake HOME's `.bash_profile`/`.bashrc` via `boot: { slowProfileS }` — the deterministic instrument for that race: the wait removed reddens it 2/2). `--mode after` on master is red on every one of them except `other_terminals_work`.
+  baseline starts blank; a fresh ws adopts nothing) + `legacy_adopted_unresumable` (a stub replaying the REAL refusal (`RESUME_FAIL_STUB`: one `result/error_during_execution` line from a measured fixture, then exit 1) — the dead adopted id is cleared to `''`, the 2nd send starts fresh, no relaunch loop, no re-adoption) + its must-PASS controls `legacy_adopted_dies_after_init` (death AFTER init keeps the id) and `legacy_adopted_crash_before_init` (a kill before ANY output, `RESUME_CRASH_ONCE_STUB`, keeps the id and the next send resumes the same transcript), `other_terminals_work` (the account-login PTY
+  still appears and runs its program; `login/pty-runs-claude-login` is a BOUNDED wait — the PTY is a `bash -ilc … claude /login` reading its profile before the stub starts, so an immediate read raced, 2/5 red at load 11-27) + `other_terminals_work_slow_profile` (the same arm with a 4 s `sleep` in the fake HOME's `.bash_profile`/`.bashrc` via `boot: { slowProfileS }` — the deterministic instrument for that race: the wait removed reddens it 2/2). `--mode after` on master is red on every one of them except `other_terminals_work`.
 - **#231 arms** (renderer removal; `--mode baseline` = master `8c7863f6`, the first build WITHOUT the Raw tab but still carrying the dead component's surface):
   `agent_terminal_static` (no boot: the `@xterm/addon-unicode11` dependency in `package.json` + `pnpm-lock.yaml` — red on master — and two table fragments only
   the addon's minified code contains, scanned in `dist/assets/*.js` with a control that the dir really is the renderer bundle; the BUNDLE clause is green on
   master BY DESIGN (the orphaned `Terminal.tsx` was already tree-shaken) and only a re-import turns it red), `agent_terminal_removed` (the RUNNING app's
-  preload bridge has none of the agent-terminal wrappers (repaint, stopped signal, clipboard image save — #231; start and agent stop — #233), while the shared + Run/nvim/login wrappers stay; the
+  preload bridge has none of the agent-terminal wrappers (repaint, stopped signal, clipboard image save — #231; start and agent stop — #233), while the shared + login wrappers stay; the
   loaded stylesheets carry none of `.terminal-pane` / `.term-scroll-thumb` / `.term-boot-*` / `.res-stop-btn`, with a control that `.res-agent-row` and xterm.css rules are
   still there) and `resources_live_agent` (one live Agent-view session → the « Live agents » tile reads 1, the row has the « agent » chip, no stop control; a regression
-  pin, green on master by design). Run / nvim / login still open and run their programs: the existing `other_terminals_work` arms.
+  pin, green on master by design). The login terminal still opens and runs its program: the existing `other_terminals_work` arms.
 - **Stub `claude`** on the child's PATH keeps the baseline free of API calls; the baseline Raw-tab clause asserts the
   agent PTY's cmdline is the stub.
 - **Spawn-failure arms (#227)** — `spawn_failure_reported`, `restart_delivers_task_once` (boot arms with `sdkLess: true`).
@@ -651,7 +646,7 @@ ignored flag would run the default mode, which is `after` since #230 (`args_self
   resolve). A stub `claude` exiting non-zero would NOT force it: the CLI is spawned lazily behind the keeper, so that failure
   is asynchronous and `spawn` has already answered ok. The child is spawned through the REAL socket route by the built CLI
   (`runCli`: plain node, allowlist env, `<ORCHESTRA_HOME>/sock`), wakes are driven through the CLI `message`, the preload
-  `flushQueuedPrompts` / `sendReviewToAgent`, and Restart through the REAL toolbar `.restart-btn` click. Arm 2 reads what the
+  `flushQueuedPrompts`, and Restart through the REAL toolbar `.restart-btn` click. Arm 2 reads what the
   CLI RECEIVED from a stub that appends its stdin to `<home>/stub-stdin.log` (`LOGGING_STUB`; `cat` must be the FOREGROUND
   reader — a background job of a non-interactive `sh` reads `/dev/null`): the task sentinel counted once = exactly once,
   across Restart + two `agentSdkHistory` loads (the #112 recovery path). Restoring the SDK inside the running app does NOT
@@ -699,8 +694,7 @@ long-idle agents and lets the existing resume paths bring them back.
   PTY signal `hasLivePty` is gone, #232: no agent PTY exists to reclaim; the RUN-terminal guard stays);
   `status === 'idle'` (never `running`/`waiting`/`error`/`stopped` — `waiting`
   means the human is needed and the dot + inbox entry must survive); not
-  `autoUnread` unless a fleet member (`parentId`); not the active workspace; not sandbox-hosted (`ws.host` absent); not archived; no live
-  `<id>:run` PTY; no RUNNING background task (#198 D14 F1 — structured path
+  `autoUnread` unless a fleet member (`parentId`); not the active workspace; not sandbox-hosted (`ws.host` absent); not archived; no RUNNING background task (#198 D14 F1 — structured path
   only: the Session folds its `task` events with the panel's `foldTaskEvent`,
   read via `sdkHasBackgroundTasks`; a quiet long task stamps no activity so idleness
   cannot see it. The main-side fold is `foldTaskEventForLiveness`: a `changed` LEVEL
@@ -714,7 +708,7 @@ long-idle agents and lets the existing resume paths bring them back.
 - **The sweeper** — `src/main/hibernation.ts` `startHibernationSweeper()` (wired
   in index.ts beside the other pollers, torn down in `shutdownSubsystems`) runs
   `sweepHibernation()` on an unref'd `setInterval`. Per eligible workspace:
-  `sdkStopIfLive` (the sdk-delivery seam; #232: no PTY stop or pid read any more — the only PTY probe left is `isRunning(\`<id>:run\`)` for the Run-terminal guard), then `markHibernated`
+  `sdkStopIfLive` (the sdk-delivery seam; #232: no PTY stop or pid read any more), then `markHibernated`
   records `ws.hibernatedAt` and broadcasts `workspace:update` (mutation-site
   broadcast: persist in the background, broadcast immediately). **The stop is
   async, so a wake can land mid-teardown (#198 D14/N1):** `clearHibernated`
@@ -849,48 +843,14 @@ wrappers of channels only it called. **#233 deleted the launcher behind them**: 
 for the agent-PTY channels (start, repaint, agent stop, clipboard image save), the start / agent-stop preload wrappers
 and their `OrchestraAPI` members, the stopped broadcast and the heavy-resume / hasInput logic in the `ptyWrite` handler
 (`ptyWrite` is now a plain `writePty`). **Shared channels stay**: `ptyWrite` / `ptyResize` (invoke)
-and `onPtyData` / `onPtyExit` / `onPtyRestart` (push), used by Run, nvim and login. Rig arms
+and `onPtyData` / `onPtyExit` (push), used by the login terminal. Rig arms
 `agent_terminal_static` + `agent_terminal_removed` (scripts/e2e-agent-view-removal.mjs) pin the renderer side,
 `launcher_removed` / `ready_hook_retired` / `kept_by_content` the main side (below).
 
-## Shared terminal plumbing (Run, nvim, login)
+## The login terminal's xterm
 
-xterm.js with **FitAddon** + **WebLinksAddon** (opens via IPC) in all three; **WebglAddon** (GPU;
-disposes on context-loss → DOM fallback) in `RunTerminal` only, which is also the only one themed via
-`TERM_THEME` (`src/renderer/term-theme.ts` — app-chrome bg/fg/cursor plus Ghostty's default ANSI-16 palette
-(Tomorrow Night); xterm's stock ANSI colors are the legacy VGA set). There is no Unicode11 width
-provider any more (it existed to align widths with Claude's Ink TUI, #231).
-
-**Shared write queue — term-write-queue.ts (`src/renderer/`, ~180 lines):**
-PTY data reaches xterm through `createTermWriteQueue`, a dependency-free
-module (node-testable; seams for RAF/clock injected in tests) used by
-RunTerminal.tsx (the agent terminal was its other user). It does three things:
-- **RAF-batched writes (the dot-latency fix):** hands xterm at most
-  `WRITE_BUDGET_BYTES = 256 KiB` per animation frame, then yields — a big
-  tool-dump parsed in one sync tick used to jank the renderer and stall the
-  shared IPC channel (the "~10s dot lag"). 256 KiB is tuned (xterm 5.5 +
-  WebGL parses ~35–50 MB/s; 64 KiB is slower per-byte, 512 KiB regresses).
-- **Atomic ?2026 sync frames (the flicker fix):** built for Claude's TUI, which
-  wraps every redraw in `\x1b[?2026h…l`. xterm.js ignores mode 2026, so the queue supplies the
-  atomicity: a drain slice never ends inside an open frame — it extends to
-  the frame's close, or holds the frame until the close arrives (bounded by
-  `SYNC_HOLD_MS = 150` so a lost close can't stall output). Split markers at
-  chunk boundaries are held too, so tracking can't be defeated by IPC
-  chunking. Kept (and tested) although no agent PTY feeds it any more.
-- **Small-chunk fast path (input latency):** a chunk ≤ `FAST_PATH_BYTES = 4
-  KiB` arriving with nothing scheduled (a keystroke echo) is written
-  immediately instead of waiting up to a frame for the next RAF.
-
-## RunTerminal.tsx (run-script view, ~250 lines)
-A plain xterm (5k scrollback, no Unicode11), with the performance path above: WebGL renderer
-(context-loss→DOM-fallback guard) and the shared write queue
-(`createTermWriteQueue` from `term-write-queue.ts`) — a noisy dev server
-can no longer jank the shared IPC channel. Scrollback replay on mount goes
-through the same `queue.push` so a big replay is spread across frames too;
-`onPtyExit` calls `queue.reset()` so stale output can't bleed into a session
-restarted via the Run button. Start/Stop buttons drive a
-`<wsId>:run` PTY (`bash -lc <script>` with `$ORCHESTRA_PORT`); Ctrl+C copies if
-there's a selection else forwards to the script.
+xterm.js with **FitAddon** + **WebLinksAddon** (opens via IPC), DOM renderer, in `AccountLoginModal.tsx`: no WebGL, no Unicode11 provider,
+no write queue (they served the agent and Run terminals, both deleted).
 
 ## logger.ts (~320 lines)
 Synchronous (`appendFileSync`) lifecycle/error log — low volume at the default

@@ -29,7 +29,7 @@ tracer #334 (list); pairing/QR/install #336 (this doc's « Pairing & PWA » rows
 | `src/main/mark-seen.ts` | `markWorkspaceSeen`: the ONE « seen » (desktop `markSeen` IPC + the phone): clears the unread bell only, ends no wait (#1136) |
 | `src/main/index.ts` | `startAccesMobileHost()` right after `startHooksServer()` (`:459`, needs the socket + loaded store); `stopAccesMobileHost()` before `stopHooksServer()` (`:930`) |
 | `src/main/store.ts` | `accesMobile?` field (raw), `getAccesMobileSettings` (`:476`) / `setAccesMobileSettings`. The token is NOT in store.json |
-| `src/renderer/components/AccesMobileSettings.tsx` | the dialog (header phone icon in `Sidebar.tsx`, `[data-am-open]`): login, two ports, on/off with live health, the serve command, « Copy pairing fragment ». IPC `settings:accesMobile` / `settings:setAccesMobile` |
+| `src/renderer/components/AccesMobileSettings.tsx` | the dialog (⚙ Settings, group Connections): login, two ports, on/off with live health, the serve command, « Copy pairing fragment ». IPC `settings:accesMobile` / `settings:setAccesMobile` |
 | `vite.acces-mobile.config.ts` | `pnpm run build:acces-mobile` → `dist-electron/acces-mobile.js`; part of `build:bundles` (CI) |
 | **Pairing & PWA (#336)** | |
 | `src/shared/acces-mobile.ts` | `tailnetHost` setting (the human types `Self.DNSName` ONCE — Orchestra never runs `tailscale`); `normalizeTailnetHost` (`:34`: lower-case, one trailing dot dropped, ≥ 2 DNS labels, numeric TLD/IP refused, no scheme/port/path); `pairingUrl` (`:48`) = `https://<host>:<servePort>/#t=<token>` — token in the FRAGMENT only, null without host or a well-formed token; `AccesMobileView.pairingUrl` |

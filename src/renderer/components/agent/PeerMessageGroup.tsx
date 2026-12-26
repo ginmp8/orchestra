@@ -9,7 +9,7 @@ interface Props {
   /** Start expanded. Default false — collapsed is the whole point (#56), and
    *  expansion is deliberately NOT persisted. Exists so the render-smoke can
    *  assert the EXPANDED markup deterministically under SSR: this repo keeps
-   *  jsdom out of its dependencies on purpose (see diff-pane-render-smoke.mjs),
+   *  jsdom out of its dependencies on purpose,
    *  so a click-driven arm belongs to the real-browser CDP gate, not here.
    *  Production never passes it. */
   defaultOpen?: boolean;

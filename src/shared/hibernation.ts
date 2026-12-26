@@ -51,11 +51,6 @@ export interface HibernationSignals {
   isActive: boolean;
   /** True iff a structured (SDK) session is live for this workspace. */
   hasLiveSdk: boolean;
-  /** True iff a RUN-SCRIPT pty (`<wsId>:run`) is live — a dev server, a watcher,
-   *  a test loop. The agent may legitimately be idle for hours while its run
-   *  script does the work, and killing the agent process here would also read to
-   *  the user as "my running app died". Hibernation skips these entirely. */
-  hasLiveRunPty: boolean;
   /** True iff the structured session still owns a RUNNING background task (a
    *  `run_in_background` Bash / background Agent). Required, not optional: a caller
    *  that forgets it must fail tsc, not silently hibernate over a live task. */
@@ -163,7 +158,6 @@ export function resolveHibernateSweepMs(raw: string | undefined): number {
  *    different lifecycle with different restore semantics (and no local RAM to
  *    reclaim, which is the entire point).
  *  - **Not archived.** Archived rows are already out of the fleet.
- *  - **No live run-script PTY.** See {@link HibernationSignals.hasLiveRunPty}.
  *  - **No running background task.** See {@link HibernationSignals.hasLiveBackgroundTask}.
  *  - **Idle longer than the threshold**, measured from the last observed
  *    lifecycle event — OR, while Admission is held ({@link HibernationSignals.admissionHeld}), any idle FLEET member (a coordinator
@@ -182,7 +176,6 @@ export function shouldHibernate(ws: Workspace, signals: HibernationSignals): boo
     lastActivityAt,
     isActive,
     hasLiveSdk,
-    hasLiveRunPty,
     hasLiveBackgroundTask,
     thresholdMs,
     monotonicIdleMs,
@@ -220,7 +213,6 @@ export function shouldHibernate(ws: Workspace, signals: HibernationSignals): boo
   if (isActive) return false;
   if (ws.host) return false;
   if (ws.archived) return false;
-  if (hasLiveRunPty) return false;
   // A quiet long task emits no lifecycle events, so idleness can't see it — the live
   // task set must block on its own (#198 D14 F1).
   if (hasLiveBackgroundTask) return false;

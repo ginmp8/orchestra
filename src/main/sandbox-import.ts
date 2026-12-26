@@ -26,7 +26,6 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { platform } from './platform';
 import { store } from './store';
-import { stopPty } from './pty';
 import { removeWorktree, detectRemoteUrl, createWorktree } from './git';
 import { log } from './logger';
 import { workspaceAccountConfigDir, installOrchestraHooks, stopAgentSessionForMove } from './workspaces';
@@ -195,10 +194,8 @@ export async function importWorkspaceToSandbox(id: string, endpoint: string): Pr
 
   // Quiesce the worktree so the payload is a consistent snapshot (an agent
   // mid-edit during staging would tear the overlay): the SDK session is stopped
-  // and awaited (#378), then the Run/nvim terminals.
+  // and awaited (#378).
   await stopAgentSessionForMove(id, 'sandbox-import');
-  stopPty(`${id}:run`);
-  stopPty(`${id}:nvim`);
 
   // A pinned account inherits global config (skills/MCP) into its dir at
   // spawn time locally — materialize it now so the packed config is complete.
@@ -399,8 +396,6 @@ export async function ejectWorkspaceFromSandbox(id: string): Promise<Workspace> 
   // Quiesce first — a mid-turn agent would tear the export. No local SDK session can exist for a sandbox-hosted
   // workspace while sandbox agents are paused (#226/#220), so this is a no-op today and stays correct once they return.
   await stopAgentSessionForMove(id, 'sandbox-eject');
-  stopPty(`${id}:run`);
-  stopPty(`${id}:nvim`);
 
   log.info(`ejecting workspace ${ws.branch} (${id}) from sandbox ${ws.host.endpoint}`);
   const tmp = await mkdtemp(path.join(os.tmpdir(), 'orchestra-eject-'));

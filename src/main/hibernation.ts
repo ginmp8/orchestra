@@ -12,16 +12,11 @@
 //     to `stopped` would repaint the dot and make housekeeping look like an
 //     event; `hibernatedAt` carries the distinction instead, for the quiet
 //     sidebar chip alone.
-//   - It never hibernates a workspace whose run-script PTY is live. The agent
-//     may be idle for hours while its dev server does the work, and killing
-//     the agent beside a running server reads to the user as "my app died".
 
 import { armMechanism } from './feature-watch.ts';
 import { store } from './store';
 import { platform } from './platform';
 import { scoped } from './logger';
-import { isRunning } from './pty'; // the RUN-script PTY probe only (`<id>:run`)
-import { appTerminalLive } from './hostd-app-terminals'; // #960: a Run terminal of the ATTACHED APP counts too
 import { sdkHasBackgroundTasks, sdkSessionLive, sdkStopIfLive } from './sdk-delivery';
 // NOTE the .ts extension on this VALUE import: main modules pulled into
 // `node --test --experimental-strip-types` suites do not resolve extensionless
@@ -180,9 +175,6 @@ export async function sweepHibernation(): Promise<string[]> {
       lastActivityAt,
       isActive: getActiveWorkspaceId() === ws.id,
       hasLiveSdk,
-      // The run-script PTY registry uses the `<id>:run` naming convention
-      // (api-handlers.ts runScript*). Check it BEFORE killing anything.
-      hasLiveRunPty: isRunning(`${ws.id}:run`) || appTerminalLive(`${ws.id}:run`),
       hasLiveBackgroundTask: sdkHasBackgroundTasks(ws.id),
       thresholdMs,
       monotonicIdleMs: monotonicIdleOf(ws.id),
@@ -206,7 +198,6 @@ export async function sweepHibernation(): Promise<string[]> {
           monotonicIdleMs: monotonicIdleOf(ws.id),
           isActive: getActiveWorkspaceId() === ws.id,
           hasLiveSdk: sdkSessionLive(ws.id),
-          hasLiveRunPty: isRunning(`${ws.id}:run`) || appTerminalLive(`${ws.id}:run`),
           hasLiveBackgroundTask: sdkHasBackgroundTasks(ws.id),
           admissionHeld: heldNow,
           liveReliquats,

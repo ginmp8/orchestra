@@ -115,33 +115,6 @@ function trimLogIfNeeded(logPath: string): number {
   }
 }
 
-// How much of the tail to return from readScrollback. Callers (the renderer's
-// scrollback restore of the Run / nvim / login terminals) only ever show the last
-// screenful-to-few-hundred lines, so loading the full 2 MB log just to slice
-// the end is wasted I/O and CPU. 256 KB comfortably covers hundreds of lines of TUI output.
-const SCROLLBACK_TAIL_BYTES = 256 * 1024;
-
-export function readScrollback(id: string): string {
-  const p = logFileFor(id);
-  try {
-    const stat = fs.statSync(p);
-    if (stat.size <= SCROLLBACK_TAIL_BYTES) return fs.readFileSync(p, 'utf8');
-    // Read only the trailing window. We may slice mid-UTF8-sequence at the
-    // start; decoding as utf8 yields at most one replacement char at the very
-    // front, harmless for terminal scrollback.
-    const fd = fs.openSync(p, 'r');
-    try {
-      const buf = Buffer.alloc(SCROLLBACK_TAIL_BYTES);
-      const read = fs.readSync(fd, buf, 0, SCROLLBACK_TAIL_BYTES, stat.size - SCROLLBACK_TAIL_BYTES);
-      return buf.subarray(0, read).toString('utf8');
-    } finally {
-      fs.closeSync(fd);
-    }
-  } catch {
-    return '';
-  }
-}
-
 export function clearScrollback(id: string) {
   const p = logFileFor(id);
   try {
@@ -153,7 +126,7 @@ export function clearScrollback(id: string) {
 
 /** Ceiling on output retained while the window can't receive it. Beyond this,
  *  keep only the newest half: the screen is desynced either way at that point,
- *  and the remount path's repaint bounce (`nvim:start` on a live
+ *  and the remount path's repaint bounce (a login terminal remounted on a live
  *  session, `repaintPty`) is what heals it — unbounded growth against a dead window is the
  *  only truly unrecoverable outcome. */
 const MAX_PENDING_BYTES = 8 * 1024 * 1024;
@@ -220,8 +193,7 @@ export async function startPty(opts: {
   cols: number;
   rows: number;
   /** Extra env vars merged into the spawned process env (after process.env,
-   * before TERM and the hook vars). Used by the run-script PTY to expose
-   * `ORCHESTRA_PORT`, `ORCHESTRA_ROOT_PATH`, etc. */
+   * before TERM and the hook vars). Used by the account-login PTY. */
   extraEnv?: Record<string, string>;
   /** Where the process runs. Absent / `{kind:'local'}` → local node-pty (default).
    * `{kind:'sandbox'}` → RemoteTransport over the connection to its endpoint;
@@ -245,9 +217,7 @@ export async function startPty(opts: {
   // A local spawn inherits this machine's full environment. A remote spawn must NOT: the host's
   // process.env would leak its environment/secrets into the container, so only `extraEnv` is sent.
   // Advertise the renderer terminal's real capabilities. xterm.js renders
-  // 24-bit colour and — via the renderer's sync-aware write queue
-  // (term-write-queue.ts) — applies ?2026 synchronized-output frames
-  // atomically, but Claude Code enables both from a terminal-identity
+  // 24-bit colour, but Claude Code enables it and ?2026 synchronized output from a terminal-identity
   // allowlist that TERM=xterm-256color doesn't match, so without these it
   // falls back to 256-colour output and unsynchronized (visibly flickering)
   // redraws. COLORTERM is the standard truecolor signal;
@@ -306,7 +276,6 @@ export async function startPty(opts: {
     echoUntil: 0,
   };
   sessions.set(opts.id, session);
-  notifyPtyChange();
 
   session.disposables.push(
     transport.onData((data) => {
@@ -342,7 +311,6 @@ export async function startPty(opts: {
       // (agent-sdk.ts consume() → reconcileExited) heals the dot.
       disposeSession(session);
       sessions.delete(opts.id);
-      notifyPtyChange();
     }),
   );
 }
@@ -458,16 +426,6 @@ export function stopPty(id: string) {
 
 export function stopAll() {
   for (const id of sessions.keys()) stopPty(id);
-}
-
-const ptyChangeListeners = new Set<() => void>();
-/** #960: told after a PTY joins / leaves the registry (the attached app reports its terminals to the daemon). */
-export function onPtyChange(cb: () => void): () => void {
-  ptyChangeListeners.add(cb);
-  return () => ptyChangeListeners.delete(cb);
-}
-function notifyPtyChange(): void {
-  for (const cb of ptyChangeListeners) { try { cb(); } catch { /* a listener never breaks the PTY */ } }
 }
 
 export function isRunning(id: string) {

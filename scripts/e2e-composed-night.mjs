@@ -164,7 +164,6 @@ const wake = await import(`${REPO}/src/main/bus-wake.ts`);
 const rosterMod = await import(`${REPO}/src/main/wake-roster.ts`);
 const tray = await import(`${REPO}/src/main/inbox-tray.ts`);
 const hib = await import(`${REPO}/src/main/hibernation.ts`);
-const ptyMod = await import(`${REPO}/src/main/pty.ts`);              // the REAL PTY registry: a run-script PTY (`<ws>:run`) is a Veille guard
 const trapMod = await import(`${REPO}/src/main/pause-trap.ts`);
 const trapHost = await import(`${REPO}/src/main/pause-trap-host.ts`);
 const reprise = await import(`${REPO}/src/main/pause-reprise.ts`);
@@ -264,14 +263,11 @@ await store.upsertWorkspace(mk('ws-xm'));
 // #288 AC2, one member per remaining Veille guard (idle fleet members of the pause-OFF run with a live session: ONE guard each is all that spares them)
 await store.upsertWorkspace(mk('ws-g-host', { parentId: 'ws-off', host: { kind: 'sandbox', endpoint: 'sandbox.invalid:1' } }));   // sandbox-hosted: its process lives elsewhere
 await store.upsertWorkspace(mk('ws-g-arch', { parentId: 'ws-off', archived: true }));
-await store.upsertWorkspace(mk('ws-g-pty', { parentId: 'ws-off' }));                                                               // a run-script PTY (`ws-g-pty:run`) is alive
 await store.upsertWorkspace(mk('ws-man', { kind: 'orchestrator' }));
 await store.upsertWorkspace(mk('ws-man1', { parentId: 'ws-man' }));
 await store.upsertWorkspace(mk('ws-xm2', { hibernatedAt: now0 - 50_000 }));                                  // a top-level session (NO coordinator), asleep
 await store.upsertWorkspace(mk('ws-sub2', { kind: 'orchestrator', parentId: 'ws-ops', hibernatedAt: now0 - 100_000 }));   // a SECOND sub-OPS, asleep, last in the roster: its Consigne wake must still go out before the earlier arrivals
-for (const id of ['ws-g-host', 'ws-g-arch', 'ws-g-pty']) liveSet.add(id);
-await ptyMod.startPty({ id: 'ws-g-pty:run', cwd: tmpHome, command: '/bin/sleep', args: ['120'], cols: 80, rows: 24 });
-process.on('exit', () => { try { ptyMod.stopPty('ws-g-pty:run'); } catch { /* gone */ } });
+for (const id of ['ws-g-host', 'ws-g-arch']) liveSet.add(id);
 for (const id of ['ws-ops', 'ws-m1', 'ws-m2', 'ws-m4', 'ws-m5', 'ws-m6', 'ws-m7', 'ws-off', 'ws-off1', 'ws-xm', 'ws-man', 'ws-man1', 'ws-m8']) liveSet.add(id);
 hibAct?.noteActiveWorkspace('ws-m8');
 const wsRec = (id) => store.getWorkspace(id);
@@ -462,7 +458,6 @@ await arm('n2_fast_veille', async () => {
   check('the_coordinators_roots_are_not_fleet_members', ['ws-ops', 'ws-off'].map((id) => swept.includes(id)), [false, false]);
   check('a_sandbox_hosted_member_is_spared', [swept.includes('ws-g-host'), calls.stop.includes('ws-g-host')], [false, false]);
   check('an_archived_member_is_spared', [swept.includes('ws-g-arch'), calls.stop.includes('ws-g-arch')], [false, false]);
-  check('a_member_with_a_live_run_script_pty_is_spared', [ptyMod.isRunning('ws-g-pty:run'), swept.includes('ws-g-pty'), calls.stop.includes('ws-g-pty')], [true, false, false]);
   check('a_member_already_in_veille_is_not_swept_again', ['ws-m3', 'ws-sub', 'ws-sub2', 'ws-s1'].map((id) => swept.includes(id)), [false, false, false, false]);
   world.veilleCount = swept.filter((id) => !!wsRec(id)?.parentId).length;
 });

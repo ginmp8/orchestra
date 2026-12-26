@@ -5,16 +5,9 @@ import { openOnClient } from './host-clients';
 import { store } from './store';
 import {
   detectRemoteUrl,
-  getDiff,
   findBranchChecks,
   listBranches,
   getDiffStats,
-  getRawDiff,
-  getStagedDiff,
-  getBranchDiff,
-  applyPatchToIndex,
-  stagePaths,
-  unstagePaths,
 } from './git';
 import {
   verifyLinearApiKey,
@@ -50,7 +43,6 @@ import {
   deleteWorkspaces,
   dispatchAttachRequest,
   dispatchMigrateAccountRequest,
-  ensureWorkspacePort,
   wakeAgentWithPrompt,
   getWorktreeSizes,
   renameWorkspaceBranch,
@@ -59,22 +51,21 @@ import {
   switchWorkspaceBranch,
   unarchiveWorkspace,
 } from './workspaces';
-import { buildScriptEnv, loginShellArgv, readScriptLog, setupLogPath } from './scripts';
+import { loginShellArgv, readScriptLog, setupLogPath } from './scripts';
 import {
   repaintPty,
   resizePty,
   startPty,
   stopPty,
   writePty,
-  readScrollback,
   isRunning,
 } from './pty';
 import { setActiveWorkspace } from './hibernation.ts';
-import './call-tools-overrides.ts'; // #900: registers the /call adapters of repo set-scripts / review apply-patch / repo add
+import './call-tools-overrides.ts'; // #900: registers the /call adapters of repo set-scripts / repo add
 import { configureHostdFocus, setActiveWorkspace as setHostdActiveWorkspace } from './hostd-focus.ts';
 import { sampleResources } from './resources';
 import { getHookSocketPath } from './hooks-server';
-import { dispatchNoAgentStart, noAgentPaneReader, noAgentRunner } from './noagent.ts';
+import { noAgentPaneReader, noAgentRunner } from './noagent.ts';
 import {
   readInbox,
   releaseInboxBlock,
@@ -180,7 +171,6 @@ import type {
   BrowserPanelState,
   BrowserTabResult,
   CreateWorkspaceInput,
-  DiffFile,
   RepoScripts,
   Workspace,
 } from '../shared/types';
@@ -271,10 +261,6 @@ type ServableApi = Omit<
 /** Served backend methods that are not part of the renderer-facing
  *  `OrchestraAPI`. */
 export interface ExtraApiMethods {
-  /** Full working-tree diff vs. the base branch. Not used by the renderer (its
-   *  Diff tab was removed — Monaco was too heavy); kept as a served backend
-   *  method behind the `git:diff` channel. */
-  getDiff: (id: string) => Promise<DiffFile[]>;
 }
 
 export type ApiHandlerTable = ServableApi & ExtraApiMethods;
@@ -403,19 +389,13 @@ export const METHOD_IPC_CHANNELS: Record<keyof ApiHandlerTable, string> = {
   browserDesignArm: 'browser:designArm',
   browserDesignDisarm: 'browser:designDisarm',
   browserDesignPoll: 'browser:designPoll',
-  nvimStart: 'nvim:start',
   sandboxControlState: 'sandbox:controlState',
   takeSandboxControl: 'sandbox:takeControl',
-  getDiff: 'git:diff',
   getDiffStats: 'git:stats',
   getWorktreeSizes: 'workspaces:sizes',
   sampleResources: 'resources:sample',
   findChecks: 'git:findChecks',
   fixChecks: 'git:fixChecks',
-  getReviewDiff: 'git:reviewDiff',
-  getStagedDiff: 'git:stagedDiff',
-  applyReviewPatch: 'git:applyReviewPatch',
-  sendReviewToAgent: 'git:sendReview',
   listTickets: 'tickets:list',
   modelDefaults: 'settings:modelDefaults',
   setModelDefaults: 'settings:setModelDefaults',
@@ -457,10 +437,6 @@ export const METHOD_IPC_CHANNELS: Record<keyof ApiHandlerTable, string> = {
   setRepoScripts: 'repos:setScripts',
   retrySetup: 'scripts:retrySetup',
   readSetupLog: 'scripts:readSetupLog',
-  runScriptStart: 'scripts:runStart',
-  runScriptStop: 'scripts:runStop',
-  runScriptScrollback: 'scripts:runScrollback',
-  runScriptStatus: 'scripts:runStatus',
   noAgentPane: 'noagent:pane',
 };
 
@@ -922,7 +898,7 @@ export const apiHandlers: ApiHandlerTable = {
 
   // ---------- Terminal (pty) ----------
 
-  // Shared by the Run, nvim and account-login terminals — no agent PTY exists since #233 (the Agent view drives agents).
+  // The account-login terminal's — no agent PTY exists since #233 (the Agent view drives agents).
   ptyWrite: async (id, data) => writePty(id, data),
 
   ptyResize: async (id, cols, rows) => resizePty(id, cols, rows),
@@ -1119,25 +1095,6 @@ export const apiHandlers: ApiHandlerTable = {
   browserDesignDisarm: async (wsId: string): Promise<void> => browserPanel.designModeDisarm(wsId),
   browserDesignPoll: (wsId: string) => browserPanel.designModePoll(wsId),
 
-  nvimStart: async (id, cols, rows) => {
-    const ws = store.getWorkspace(id);
-    if (!ws) throw new Error('workspace not found');
-    const nvimId = `${id}:nvim`;
-    if (isRunning(nvimId)) {
-      // Renderer remounted — nudge a repaint.
-      repaintPty(nvimId, cols, rows);
-      return;
-    }
-    await startPty({
-      id: nvimId,
-      cwd: ws.worktreePath,
-      command: 'nvim',
-      args: ['.'],
-      cols,
-      rows,
-    });
-  },
-
   // ---------- Sandbox cross-machine ownership ----------
 
   sandboxControlState: async (id) => {
@@ -1154,14 +1111,6 @@ export const apiHandlers: ApiHandlerTable = {
 
   // ---------- Git / Diff ----------
 
-  // Served behind the `git:diff` channel; the renderer no longer has a Diff
-  // tab. See the ExtraApiMethods declaration above.
-  getDiff: async (id) => {
-    const ws = store.getWorkspace(id);
-    if (!ws) throw new Error('workspace not found');
-    if (isScratchLike(ws)) return []; // non-git dir — no diff against a base
-    return getDiff(ws.worktreePath, ws.baseBranch);
-  },
 
   getDiffStats: async (id) => {
     const ws = store.getWorkspace(id);
@@ -1214,55 +1163,6 @@ export const apiHandlers: ApiHandlerTable = {
     // structured-first wake). #227/#232: false = the SDK session would not start (no PTY to type into):
     // never answer "requested" for a prompt that went nowhere.
     if (!(await wakeAgentWithPrompt(id, prompt, { origin: 'human' }))) throw new Error(AGENT_WAKE_FAILED); // #252: a human click (row 28)
-    return { status: 'requested' as const };
-  },
-
-  getReviewDiff: async (id, scope) => {
-    const ws = store.getWorkspace(id);
-    if (!ws) throw new Error('workspace not found');
-    // Scratch/orchestrator sessions are repo-less, so there is nothing to diff.
-    // Same guard as findChecks; the Diff tab is hidden for them anyway, but the
-    // channel must not throw if something calls it.
-    if (isScratchLike(ws) || !ws.worktreePath) return '';
-    return scope === 'base'
-      ? getBranchDiff(ws.worktreePath, ws.baseBranch, ws.branch)
-      : getRawDiff(ws.worktreePath);
-  },
-
-  getStagedDiff: async (id) => {
-    const ws = store.getWorkspace(id);
-    if (!ws) throw new Error('workspace not found');
-    if (isScratchLike(ws) || !ws.worktreePath) return '';
-    return getStagedDiff(ws.worktreePath);
-  },
-
-  applyReviewPatch: async (id, input) => {
-    const ws = store.getWorkspace(id);
-    if (!ws) throw new Error('workspace not found');
-    if (isScratchLike(ws) || !ws.worktreePath) throw new Error('not a git workspace');
-    const reverse = input.mode === 'unstage';
-    // Whole-file paths and a hunk patch are independent inputs: binaries and
-    // pure renames arrive as paths (no hunks to select), everything else as a
-    // rebuilt patch. Both may be present in one call.
-    if (input.paths?.length) {
-      if (reverse) await unstagePaths(ws.worktreePath, input.paths);
-      else await stagePaths(ws.worktreePath, input.paths);
-    }
-    if (input.patch?.trim()) {
-      await applyPatchToIndex(ws.worktreePath, input.patch, reverse);
-    }
-    return { status: 'applied' as const };
-  },
-
-  sendReviewToAgent: async (id, prompt) => {
-    const ws = store.getWorkspace(id);
-    if (!ws) throw new Error('workspace not found');
-    if (!prompt.trim()) throw new Error('empty review');
-    // #226: same as fixChecks — a paused sandbox agent cannot take the review; throw, never 'requested'.
-    const paused = sandboxPausedMessage(ws);
-    if (paused) throw new Error(paused);
-    // Exactly the fixChecks delivery seam: a live SDK session takes it as its next turn, a stopped agent gets a structured-first wake.
-    if (!(await wakeAgentWithPrompt(id, prompt, { origin: 'human' }))) throw new Error(AGENT_WAKE_FAILED); // #252: a human click (row 28); #227/#232 — see fixChecks
     return { status: 'requested' as const };
   },
 
@@ -1349,7 +1249,7 @@ export const apiHandlers: ApiHandlerTable = {
 
   switchBranch: (id, branch) => switchWorkspaceBranch(id, branch),
 
-  // ---------- Repo scripts (setup / run / archive) ----------
+  // ---------- Repo scripts (setup / archive) ----------
 
   getRepoScripts: async (repoPath) => store.getRepoScripts(repoPath),
 
@@ -1358,52 +1258,6 @@ export const apiHandlers: ApiHandlerTable = {
   retrySetup: (id) => runSetupScript(id),
 
   readSetupLog: async (id) => readScriptLog(setupLogPath(id)),
-
-  runScriptStart: async (id, cols, rows) => {
-    const ws0 = store.getWorkspace(id);
-    if (!ws0) throw new Error('workspace not found');
-    // #612: the Run button of a no-agent workspace starts ITS command, detached and vouched — never a second, non-detached copy in a PTY with no identity.
-    if (ws0.noAgent === true) {
-      const r = await dispatchNoAgentStart({ id });
-      if (!r.ok) throw new Error(r.error);
-      return;
-    }
-    const script = store.getRepoScripts(ws0.repoPath).run;
-    if (!script) throw new Error('no run script configured for this repo');
-    // Lazy port allocation for legacy workspaces created before scripts.
-    const ws = (await ensureWorkspacePort(id)) ?? ws0;
-    const runId = `${id}:run`;
-    if (isRunning(runId)) {
-      resizePty(runId, Math.max(20, cols - 1), Math.max(5, rows));
-      setTimeout(() => resizePty(runId, cols, rows), 40);
-      return;
-    }
-    const { command, args } = loginShellArgv(script);
-    await startPty({
-      id: runId,
-      cwd: ws.worktreePath,
-      command,
-      args,
-      cols,
-      rows,
-      // Run pty inherits ORCHESTRA_* via the env passed at spawn time. The
-      // agent hook env (ORCHESTRA_SOCK, ORCHESTRA_WS_ID) is intentionally
-      // absent — the run script isn't an agent.
-      extraEnv: buildScriptEnv(ws),
-    });
-  },
-
-  runScriptStop: async (id) => {
-    if (store.getWorkspace(id)?.noAgent === true) {
-      await noAgentRunner().stop(id);
-      return;
-    }
-    stopPty(`${id}:run`);
-  },
-
-  runScriptScrollback: async (id) => readScrollback(`${id}:run`),
-
-  runScriptStatus: async (id) => (store.getWorkspace(id)?.noAgent === true ? noAgentRunner().running(id) : isRunning(`${id}:run`)),
 
   noAgentPane: async (id, phaseOnly) => (store.getWorkspace(id)?.noAgent === true ? noAgentPaneReader().read(id, noAgentRunner().recordOf(id), noAgentRunner().running(id), { phaseOnly: phaseOnly === true }) : null),
 };

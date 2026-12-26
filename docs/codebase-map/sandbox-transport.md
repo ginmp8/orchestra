@@ -29,7 +29,7 @@ Everything below (shim, transport, manager, import/eject/backups) is UNCHANGED a
   reaches the funnel; `recordRestart` would write `sdkRestarts` for a refused restart);
   `workspaces.ts` `wakeAgentWithPrompt` returns `false` (`sdkStartAndDeliver` swallows the funnel's refusal; the PTY fallback that would
   have started a LOCAL `claude` is gone, #227);
-  `api-handlers.ts` `fixChecks` / `sendReviewToAgent` THROW the message (a `false` wake there answered `requested` into nothing);
+  `api-handlers.ts` `fixChecks` THROWS the message (a `false` wake there answered `requested` into nothing);
   `index.ts` bus-wake roster marks the ws `wakeable:false` (else the sweep re-fires at a start that always refuses);
   `startWorkspaceAgentOnce` answers `{ok:false, error: <pause>}` (unreachable today — see next bullet);
   `api-handlers.ts` `restartAgent` (toolbar Restart) THROWS the pause on a paused ws (App.tsx shows it in `dialog.error`, both `BootStall.tsx`
@@ -43,7 +43,7 @@ Everything below (shim, transport, manager, import/eject/backups) is UNCHANGED a
   A live local session survives an import flip (`ensureSessionInner`'s `existing` early-return precedes the guard) — not a start.
 - **Proof** — built-app arm `sandbox_paused` (`scripts/e2e-agent-view-removal.mjs`, see [activity-pty-terminal.md](activity-pty-terminal.md)
   § Removal rig): seeds sandbox-hosted records, drives an Agent-view send, the real CLI `restart` (default, `--fresh`, legacy ws)
-  and `message`, `sendReviewToAgent`/`fixChecks`/`restartAgent`/`agentSdkClear` over IPC, and a local control; `EXPECT.sandboxPaused` baseline false (master) /
+  and `message`, `fixChecks`/`restartAgent`/`agentSdkClear` over IPC, and a local control; `EXPECT.sandboxPaused` baseline false (master) /
   after true. Pins: `shared/sandbox-pause.test.ts`, `main/sandbox-pause-wiring.test.ts` (funnel placement, one `query({`,
   one `ensureSessionInner` caller, each guard's placement).
 
@@ -165,7 +165,7 @@ dirs) + `claude-config/` (import only).
 
 **Import (host → container), one-way with fail-safes:**
 - Host `importWorkspaceToSandbox` — `sandbox-import.ts:188`. Quiesce (`stopAgentSessionForMove` — the SDK
-  session stopped and awaited, #378 — then the Run/nvim PTYs) →
+  session stopped and awaited, #378) →
   `stageImportPayload` (`:54`) → POST → **retire local worktree to
   `~/.orchestra/trash/<name>-<ts>`** (rename + `git worktree prune`; never
   `rm -rf` — gitignored files like `.env` survive) → flip record to

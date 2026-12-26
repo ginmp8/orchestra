@@ -4,7 +4,7 @@ Running many agents in parallel makes usage limits a first-class concern. Orches
 
 ## Multiple Claude logins
 
-Add extra Claude accounts via the users icon in the sidebar header. Each account is a separate Claude Code login (its own config dir); the login flow opens in an isolated in-app browser window so it never disturbs your default browser session.
+Add extra Claude accounts via **⚙ Settings → Claude accounts** in the sidebar header. Each account is a separate Claude Code login (its own config dir); the login flow opens in an isolated in-app browser window so it never disturbs your default browser session.
 
 - **Pin a workspace to an account** — each workspace runs its agent under a chosen login; the sidebar badge shows which.
 - **Migrate mid-conversation** — move an existing workspace to another account (`orchestra account migrate <id> <accountId>`, or the UI menu). Orchestra stops the agent, relocates the conversation into the target login, and the next message resumes it there where it left off.

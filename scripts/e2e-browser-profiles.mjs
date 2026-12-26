@@ -30,6 +30,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { privateRuntimeDir } from './lib/rig-runtime.mjs';
+import { openSettingsMenu } from './lib/settings-menu.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const argv = process.argv.slice(2);
@@ -381,9 +382,8 @@ function browserCli(world, wsRec, args, timeout = 90000) {
 const appLog = (world) => { try { return fs.readFileSync(path.join(world.ohome, 'logs', 'orchestra.log'), 'utf8'); } catch { return ''; } };
 /** CDP methods the proxy sent to the DEBUGGER since `mark` (an offset into the app log). */
 const debuggerMethodsSince = (world, mark) => [...appLog(world).slice(mark).matchAll(/proxy->debugger (\{.*)/g)].map((m) => /"method":"([^"]+)"/.exec(m[1])?.[1]).filter(Boolean);
-const SETTINGS_BTN = '[data-bp-open]';
 async function openSettings(b) {
-  await clickSel(b, SETTINGS_BTN);
+  await clickSel(b, await openSettingsMenu(b.cdp, 'browser'));
   await waitFor(() => b.cdp.eval(`!!document.querySelector('[data-bp-settings]')`), 10000, 'Settings > Browser');
   await waitFor(() => b.cdp.eval(`!!document.querySelector('[data-bp-empty], .bp-list')`), 10000, 'the profile list to load');
   await sleep(300);

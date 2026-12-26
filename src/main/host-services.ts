@@ -175,7 +175,7 @@ export async function startHostServices(): Promise<void> {
   }
 
   // Hook server must be ready before any agent session starts: its claude inherits
-  // ORCHESTRA_SOCK from buildSdkEnv (and the Run/nvim PTYs from their spawn env), and that value is
+  // ORCHESTRA_SOCK from buildSdkEnv, and that value is
   // read from getHookSocketPath() which only returns non-null after listen().
   // #458: who counts as an attached client (desktop window, phone stream, paired Slack), and what is parked with none of them.
   configureHostClients({

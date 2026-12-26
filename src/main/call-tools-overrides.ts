@@ -1,6 +1,6 @@
-// #900 (spec #890, ADR 0016) — the three `/call` rows whose CLI words are not the window handler's arguments: the registry's arg types carry no object, so
-// `repo set-scripts --setup/--run/--archive` and `review apply-patch --mode/--patch/<paths>` are folded here into the object `setRepoScripts` / `applyReviewPatch`
-// take, then the SAME `apiHandlers` entry the window calls runs. `repo add` is refused for a relative path (the host's cwd is not the caller's). Imported by api-handlers.ts.
+// #900 (spec #890, ADR 0016) — the `/call` rows whose CLI words are not the window handler's arguments: the registry's arg types carry no object, so
+// `repo set-scripts --setup/--archive` is folded here into the object `setRepoScripts`
+// takes, then the SAME `apiHandlers` entry the window calls runs. `repo add` is refused for a relative path (the host's cwd is not the caller's). Imported by api-handlers.ts.
 import path from 'node:path';
 import { registerCallOverride, type CallRefusalCtx } from './call-route-host.ts';
 
@@ -15,24 +15,17 @@ export function adaptToolsCall(method: string, args: readonly unknown[]): { ok: 
       return p && path.isAbsolute(p) ? null : { ok: false, error: 'repo add: the path must be absolute' };
     }
     case 'setRepoScripts': {
-      const [repoPath, setup, run, archive] = args;
+      const [repoPath, setup, archive] = args;
       const scripts: Record<string, string> = {};
-      for (const [k, v] of [['setup', setup], ['run', run], ['archive', archive]] as const) if (str(v)) scripts[k] = str(v)!;
+      for (const [k, v] of [['setup', setup], ['archive', archive]] as const) if (str(v)) scripts[k] = str(v)!;
       return { ok: true, args: [repoPath, scripts] };
-    }
-    case 'applyReviewPatch': {
-      const [id, mode, patch, paths] = args;
-      if (mode !== 'stage' && mode !== 'unstage') return { ok: false, error: 'review apply-patch: --mode must be stage or unstage' };
-      const list = Array.isArray(paths) ? (paths as string[]) : [];
-      if (!str(patch) && list.length === 0) return { ok: false, error: 'review apply-patch: give --patch <unified diff> and / or the paths to (un)stage' };
-      return { ok: true, args: [id, { mode, ...(str(patch) ? { patch: str(patch) } : {}), ...(list.length ? { paths: list } : {}) }] };
     }
     default:
       return null;
   }
 }
 
-const ADAPTED = new Set(['addRepo', 'setRepoScripts', 'applyReviewPatch']);
+const ADAPTED = new Set(['addRepo', 'setRepoScripts']);
 
 async function override(ctx: CallRefusalCtx): Promise<Reply | null> {
   if (!ADAPTED.has(ctx.method)) return null;

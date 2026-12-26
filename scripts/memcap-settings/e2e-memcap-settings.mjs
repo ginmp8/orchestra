@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { FLEET, IDS, buildWorld, crop, decodePng, diffPx, distinctColours, launchApp, liveBusOpenedBy, liveCanary, makeGuard, makeRecorder, pixelsNear, sh, sleep, waitFor } from '../pause-ui/lib.mjs';
+import { openSettingsMenu } from '../lib/settings-menu.mjs';
 
 const argv = process.argv.slice(2);
 const flag = (n, d) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : d; };
@@ -103,7 +104,8 @@ async function armCap() {
     clause(arm, 'ctl/no-rig-scope-before', units(`${PFX}*`).length === 0, `rig scopes at start: ${units(`${PFX}*`).join(',') || 'none'}`);
 
     // ─── 1. the window ────────────────────────────────────────────────────────────────────────────
-    const btn = await cdp.eval(`(() => { const e = document.querySelector('[aria-label="Memory guard settings"]'); if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`);
+    const memoryItem = await openSettingsMenu(cdp, 'memory');
+    const btn = await cdp.eval(`(() => { const e = document.querySelector('${memoryItem}'); if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`);
     await cdp.click(btn.x, btn.y);
     const d0 = await waitFor(async () => { const d = await dom(cdp); return d.open && d.soft !== null && d.soft !== '' ? d : null; }, 20000, 'the Memory guard window with its values');
     clause(arm, 'G1/window-has-the-plafond-section-with-the-stored-levels', d0.section && d0.soft === '3' && d0.hard === '6' && d0.wait === '30' && d0.admission === '6' && d0.critical === '3', J(d0));

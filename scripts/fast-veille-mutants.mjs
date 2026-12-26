@@ -24,7 +24,7 @@ const HB = 'src/main/hibernation.ts';
 const MG = 'src/main/memory-guard.ts';
 const AG = 'src/main/agent-sdk.ts';
 const FAST = '  if (admissionHeld && isFleetMember(ws)) return true;\n';
-const GUARD_ARMS = ['guard_turn', 'guard_pending_prompt', 'guard_loop', 'guard_bg_task', 'guard_active_pane', 'guard_run_pty', 'guard_waiting'];
+const GUARD_ARMS = ['guard_turn', 'guard_pending_prompt', 'guard_loop', 'guard_bg_task', 'guard_active_pane', 'guard_waiting'];
 // Move the fast clause to sit just BEFORE one guard line (so that guard — and every one after it — is bypassed).
 const before = (guardLine) => ({ edits: [{ find: FAST, to: '' }, { find: guardLine, to: FAST + guardLine }] });
 
@@ -41,7 +41,6 @@ const MUTANTS = [
   { id: 'V08_before_active', file: SH, ...before('  if (isActive) return false;\n'), expect: ['active pane', 'rig:guard_active_pane'], arms: ['guard_active_pane'] },
   { id: 'V09_before_sandbox', file: SH, ...before('  if (ws.host) return false;\n'), expect: ['sandbox-hosted'], arms: [] },
   { id: 'V10_before_archived', file: SH, ...before('  if (ws.archived) return false;\n'), expect: ['archived'], arms: [] },
-  { id: 'V11_before_run_pty', file: SH, ...before('  if (hasLiveRunPty) return false;\n'), expect: ['run-script PTY', 'rig:guard_run_pty'], arms: ['guard_run_pty'] },
   { id: 'V12_before_bg_task', file: SH, ...before('  if (hasLiveBackgroundTask) return false;\n'), expect: ['background task', 'rig:guard_bg_task'], arms: ['guard_bg_task'] },
   { id: 'V13_before_unknown_activity', file: SH, ...before('  if (lastActivityAt === undefined) return false;\n'), expect: ['unknown activity'], arms: [] },
   { id: 'V14_before_kill_switch', file: SH, ...before('  if (thresholdMs === HIBERNATION_DISABLED) return false;\n'), expect: ['disabled sentinel'], arms: [] },

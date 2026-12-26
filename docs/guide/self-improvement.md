@@ -5,7 +5,7 @@ Orchestra is developed inside Orchestra — and your copy can do the same. The a
 ## The loop
 
 1. **Register Orchestra's own repo** as a spawn target (`orchestra repo add <path-to-orchestra-clone>` or the Repo button), like any other project.
-2. **Spawn an agent on it** with a task: *"add a keyboard shortcut for the diff tab"*, *"make the chime per-repo"*, *"that sidebar glitch when archiving — fix it"*.
+2. **Spawn an agent on it** with a task: *"add a keyboard shortcut for the settings menu"*, *"make the chime per-repo"*, *"that sidebar glitch when archiving — fix it"*.
 3. The agent works in an **isolated worktree** — the running app is a separately installed build, so nothing it edits can break the Orchestra instance currently hosting it.
 4. Review the diff like any other workspace; merge or PR it.
 5. **Ship**: the repo's `ship` skill drives the release script — rebase, build, release a version, install it locally. Restart Orchestra and you're running the improvement an agent just made at your request.
@@ -21,7 +21,7 @@ An agent spawned on the Orchestra repo gets an automatic session-start notice te
 
 - **The codebase map.** `docs/codebase-map/` is a per-subsystem architecture reference with `file:line` anchors, maintained as part of every change — an agent starts from real context instead of grepping cold. The routing table in `CLAUDE.md` sends it to the right doc for the subsystem it's touching.
 - **Worktree isolation.** Self-modification sounds risky; a worktree plus a separately installed build makes it exactly as safe as editing any other repo.
-- **The app dogfoods its own features.** Diff review, PR flow, spawn, comms — the tools you use to review the agent's change to Orchestra *are* Orchestra.
+- **The app dogfoods its own features.** PR flow, spawn, comms — the tools you use to review the agent's change to Orchestra *are* Orchestra.
 
 ## What to ask for
 

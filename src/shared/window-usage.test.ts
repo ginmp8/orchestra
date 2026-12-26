@@ -52,11 +52,11 @@ test('outcomes of the typed failure shapes', () => {
 });
 
 test('a gesture backed by a call is skipped where the catalogue counts the call itself', () => {
-  const a = rig({ getReviewDiff: 'background' });
-  a.usage.report([{ kind: 'gesture', name: 'diff-open', at: 1 }]);
-  assert.deepEqual(a.emplois, ['getReviewDiff:ok']);
-  const b = rig({ getReviewDiff: 'act' });
-  b.usage.report([{ kind: 'gesture', name: 'diff-open', at: 1 }]);
+  const a = rig({ sampleResources: 'background' });
+  a.usage.report([{ kind: 'gesture', name: 'resources-page', at: 1 }]);
+  assert.deepEqual(a.emplois, ['sampleResources:ok']);
+  const b = rig({ sampleResources: 'act' });
+  b.usage.report([{ kind: 'gesture', name: 'resources-page', at: 1 }]);
   assert.deepEqual(b.emplois, []);
 });
 

@@ -24,10 +24,10 @@ test('row 1 composer: the human prompt carries origin human to the sdkSend gate'
   assert.match(body(API, 'agentSdkSend: async', 'agentSdkRunBash'), /sdkSend\(wsId, text, images, undefined, undefined, false, false, 'human'\)/);
 });
 
-test('rows 22/28: inbox tray release, Fix checks and Send review are HUMAN clicks (origin human reaches the gates)', () => {
+test('rows 22/28: inbox tray release and Fix checks are HUMAN clicks (origin human reaches the gates)', () => {
   assert.match(API, /releaseInboxMessage: \(id, text\) => releaseInboxBlock\(id, text, 'human'\)/);
   assert.match(API, /releaseAllInboxBlocks\(id, 'human'\)/);
-  assert.equal([...API.matchAll(/wakeAgentWithPrompt\(id, prompt, \{ origin: 'human' \}\)/g)].length, 2, 'fixChecks + sendReviewToAgent');
+  assert.equal([...API.matchAll(/wakeAgentWithPrompt\(id, prompt, \{ origin: 'human' \}\)/g)].length, 1, 'fixChecks');
 });
 
 test('row 14 wiring: the boot roster is the REAL wakeRosterEntry, whose wakeable clause carries the pause refusal', () => {
@@ -42,7 +42,7 @@ test('#375 phone launch: a HUMAN act — the route passes origin human and dispa
   assert.doesNotMatch(read('linear-tickets.ts'), /origin: 'human'/, 'control: the pinned-ticket click is unchanged (an agent\'s ticket spawn must stay AUTO)');
 });
 
-test('ENUMERATION: the ONLY sites that pass origin `human` are the composer, tray, Send now, Fix checks, Send review, the toolbar Restart, the phone composer and the phone launch — a new one is a new pause bypass', () => {
+test('ENUMERATION: the ONLY sites that pass origin `human` are the composer, tray, Send now, Fix checks, the toolbar Restart, the phone composer and the phone launch — a new one is a new pause bypass', () => {
   const dir = path.join(process.cwd(), 'src', 'main');
   const found: Record<string, number> = {};
   for (const f of fs.readdirSync(dir)) {
@@ -57,7 +57,7 @@ test('ENUMERATION: the ONLY sites that pass origin `human` are the composer, tra
   assert.deepEqual(found, {
     'acces-mobile-routes.ts': 2, // the PRIVATE fd-3 channel: /mobile/send (#338, the composer's call) + /mobile/launch (#375: the human starting a workspace on the phone — origin to the agent start), by decision
     'agent-sdk.ts': 1,          // the `origin === 'human'` tag that feeds the drain gate
-    'api-handlers.ts': 6,       // composer + tray release + release-all + Fix checks + Send review (5 pause origins) + the sidebar rename's naming-policy `{ kind: 'human' }` (#381, not a pause origin)
+    'api-handlers.ts': 5,       // composer + tray release + release-all + Fix checks (4 pause origins) + the sidebar rename's naming-policy `{ kind: 'human' }` (#381, not a pause origin)
     'bus-pause.ts': 1,          // pauseRefusalWith: a human origin is never refused
 
     'prompt-queue.ts': 1,       // "Send now" (force)
