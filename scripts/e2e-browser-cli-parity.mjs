@@ -712,6 +712,12 @@ const ARM_FNS2 = {
     const o1 = await cli(ctx, W6, ['open', urlA]);
     const o2 = await cli(ctx, W6, ['tab', 'new', urlB]); // a background workspace: the new tab is the agent's, the panel's active tab stays
     const o3 = await cli(ctx, W6, ['get', 'url']);
+    // the human leaves that panel on ANOTHER tab than the agent's, then goes elsewhere
+    await selectWs(ctx, W6); await openPane(ctx);
+    const first = await waitFor(() => ui.eval(`(() => { const e = document.querySelector('.browser-tab'); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left + 24, y: r.top + r.height / 2 }; })()`), 10000, 'the first tab of the strip');
+    await ui.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: first.x, y: first.y }); await ui.click(first.x, first.y);
+    await waitFor(async () => (await urlInBar(ctx)) === urlA, 10000, 'the human on the first tab');
+    await closePane(ctx); await selectWs(ctx, W1);
     const st = await regTabs(ctx, W6);
     const tabB = st.tabs.find((t) => t.url === urlB), active = st.tabs.find((t) => t.id === st.activeTabId);
     clause(A, 'ctl/the-agent-is-on-a-tab-that-is-not-the-active-one', o1.code === 0 && o2.code === 0 && o3.stdout.trim() === urlB && !!tabB && active?.id !== tabB.id, `agent on ${o3.stdout.trim()}; panel active ${active?.url}`);
