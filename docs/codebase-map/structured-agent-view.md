@@ -696,7 +696,8 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   uuid (`markMessagesRead`: receipt `started`, turn clock re-stamped, so the
   fanout loop reads "a turn took the order"). A `result` settles what it names;
   an unread message keeps the gate held for the turn the CLI opens by itself
-  (`carryUnreadMessages`). Any human message in the set makes it a human turn for
+  (`carryUnreadMessages`, which re-sends `session/attach` so the view reads
+  Working again after that `turn-end`). Any human message in the set makes it a human turn for
   the Pause. Rig: `pnpm run test:turn-messages` (real CLI, fake API).
   **Measured on CLI 2.1.355** (`scripts/session-budget/inflight-measure.mjs`):
   killed with a message unread, the CLI loses it (the transcript has only its
