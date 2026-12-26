@@ -367,7 +367,8 @@ _Avoid_: structured view, Raw, Terminal (classic), TUI, PTY agent
 _Code_: `src/renderer/components/StructuredView.tsx#StructuredView`
 
 **Terminal**:
-An embedded shell that is not an agent: only the account login. It never shows an agent session.
+An embedded shell that is not an agent: only the account login. It never shows an agent
+session.
 _Avoid_: Raw, PTY (an implementation detail)
 
 **Scratch session**:

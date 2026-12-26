@@ -1184,6 +1184,7 @@
     "scripts/e2e-chrome-sync-settings.sh",
     "scripts/e2e-contained-rig.sh",
     "scripts/lib/bloc-rig.mjs",
+    "scripts/lib/settings-menu.mjs",
     "!src/shared/fanout-*.ts",
     "!src/shared/verified-fanout-*.ts",
     "!src/cli/fanout-*.ts",

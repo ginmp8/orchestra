@@ -2300,8 +2300,7 @@ terminal path.
 
 ## Default view (Phase 6 preference — REMOVED in #230, ADR 0007)
 
-- The Agent view is the only agent mode: `store.view` starts as `'structured'`, its tab is
-  labelled **Agent** (identifiers keep `structured`), and there is no Raw tab. The
+- The Agent view is the only view of a workspace: no tab bar, no `store.view` (identifiers keep `structured`). The
   `default-agent-view.ts` preference module, its test, the `AgentViewSettings.tsx` modal and
   the sidebar header entry that opened it are deleted; a `terminal` value left in
   `localStorage` (`orchestra:defaultAgentView`) is never read (no cleanup code). Rig arm
