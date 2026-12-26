@@ -38,6 +38,7 @@
     "prepare": "sh scripts/install-git-hooks.sh",
     "postinstall": "node node_modules/electron/install.js",
     "test:hostd-unit": "pnpm run build:cli && vite build && node --test --experimental-strip-types --no-warnings scripts/hostd-unit/hostd-unit.rig.test.ts",
+    "test:chrome-sync": "node --test --experimental-strip-types --no-warnings scripts/chrome-sync-rig/chrome-sync.rig.test.ts",
     "test:resource-service": "pnpm --dir packages/resource-service run test",
     "test:resource-service-mutants": "pnpm --dir packages/resource-service run test:mutants",
     "test:disk-guard": "node scripts/verify-disk-guard.mjs",

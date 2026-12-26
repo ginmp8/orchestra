@@ -171,6 +171,8 @@ import { createElectronPlatform } from './platform/electron';
 import { destroyPanel, flushBrowserTabs, flushProfileStorage, initBrowserPanels } from './browser-panel';
 import { bindProfilesMirror, initBrowserProfiles } from './browser-profiles-host';
 import { createProfilesMirror } from './hostd-profiles';
+import { startChromeSync, stopChromeSync } from './chrome-sync-host';
+import { effectiveProfileId } from '../shared/browser-profile';
 import { createBrowserTabsStore } from './browser-tabs-store';
 import { selectLinuxPasswordStore } from './linux-keyring';
 import { setKeyringSelectionReason } from './secrets';
@@ -418,6 +420,8 @@ async function createClientWindow(link: HostdClient): Promise<void> {
   const profiles = createProfilesMirror((m, a) => link.call(m, a));
   bindProfilesMirror(profiles);
   await profiles.refresh().catch((e) => log.warn('browser profiles: could not read the daemon\'s records', e));
+  // #1161: the synchro Chrome writes into the profil principal's partition, which lives here. Not awaited: it never holds the window back.
+  startChromeSync({ principal: () => effectiveProfileId(undefined, profiles.getProfiles()) }); // no recorded choice = the profil principal (#1160)
   link.onPush((channel, args) => {
     profiles.onPush(channel, args);
     // #458: the daemon has no display — it asks THIS app to open a URL / path / login window on its own
@@ -613,6 +617,7 @@ if (ROLE === 'app') registerFrontend();
 function shutdownFrontend(): void {
   flushBrowserTabs(); // #393: the debounced tab snapshot must reach disk before the process goes
   flushProfileStorage(); // #400: a profile's cookies are flushed with it, or a sign-in made seconds ago is lost
+  stopChromeSync(); // #1161: the panel's change times reach disk
   stopAll();
   void disposeAllEndpoints(); // #395: close each workspace's CDP proxy + its agent-browser daemon
   disposeVoice();

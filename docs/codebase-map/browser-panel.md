@@ -647,6 +647,31 @@ per contents by `watchPopups` (tab views AND popup child windows) and answers th
   the OAuth flow completes through a real child window, same-site and CROSS-SITE (`localhost` vs `127.0.0.1`), titled with its origin, floating, cookie in the opener's jar; a hostile `features` popup stays bounded and floating and its page's `resizeTo(4000,4000)`/`moveTo(0,0)` changes nothing; a `webContents` feature is refused; storms capped (script / mixed / named / near the cap / one click / churn); a click→navigate gives the next page no gesture; shift-click = tab; archive leaves nothing —
   + `scripts/e2e-browser-popups-mutants.mjs` (rebuilt-app mutants incl. `R0-unfixed-same-view-handler`, today's handler, and R14–R21 for the hostile-features, bounds, external-protocol and no-click-mailto fixes). Fixture pages `scripts/fixtures/browser-site/pages/popups-{opener,oauth,blank,storm,hostile,extproto}.html`.
 
+## Synchro Chrome (#1161, spec #1157, ADR 0019)
+
+The sign-ins of the human's own Chromium (default profile, Linux) reach the profil principal's partition: at first start, on every store change, and when asked. Read-only on Chrome: never attached to, never written.
+
+**Entry points** (`src/main/chrome-sync.ts`): `runChromeSyncPass()` (:370 — the ONE pass; a request during a pass gets the next one) and `chromeSyncStatus()` (:375 — `lastSuccessAt`, `lastFailure` in plain words). `startChromeSync({principal})` (`chrome-sync-host.ts:55`) is wired in `index.ts` `createClientWindow`; the app process owns it, never `hostd` (the partition is the app's).
+
+| Piece | Where | Rule |
+|---|---|---|
+| Per-cookie decision | `decideCookieSync` (`src/shared/chrome-sync.ts:48`) | Chrome's cookie is copied when newer than the panel's own last change; missing = nothing; expired = not copied; same version twice = not copied |
+| Store read | `chrome-store.ts` `readCookieRows` | private copy (db + journal/WAL) inside the partition dir, removed in `finally`, leftovers swept at start; schema ≥ 24 |
+| Decrypt | `chrome-store.ts` | AES-128-CBC; `v10` = `peanuts`, `v11` = the keyring's; the SHA-256(host) prefix is checked then dropped |
+| Keyring | `chrome-keyring.ts` `readChromiumSecret` | `secret-tool search` (no `--unlock`: never prompts); asked only when a wanted row is `v11`. System dependency: `libsecret-tools` (Fedora `libsecret`); absent = its own status sentence |
+| Write | `chrome-sync-host.ts` `principalJar` | `cookies.set`; partitioned cookies and writes it refuses (HttpOnly → not HttpOnly) go through CDP `Network.setCookie` (`seatSendAll`, `browser-cdp-seat.ts:154`) |
+| Trigger | `chrome-sync-host.ts` | `createWatcher` on the store's directory (`Synchro Chrome` in the watchers block), 1 s debounce (5 s max); retry every 30 s while failing |
+
+**Panel change times** live in `<partition>/orchestra-chrome-sync.json` (names and times, no value), so they survive a restart. At the first run they are seeded from the partition's own cookie store. The synchro's own writes, expiries and evictions are not panel changes. A panel removal is one.
+
+**Session cookies** copied from Chrome over a persistent panel cookie keep an expiry (`expiryOverHeld`: the panel's, at least the #400 30 days). The others stay session cookies: the #400 keep-alive skips them (`setSyncCookieProbe`, `browser-panel.ts:398`), and the next start copies them again.
+
+**Off** in an isolated instance (`ORCHESTRA_HOME` set and `ORCHESTRA_KEYRING` ≠ `probe`): a dev or rig app never reads the human's Chrome.
+
+**Delay** measured store write → panel cookie (headless rig, this machine, 2026-12-25 and 26): 1016–1102 ms on Electron 33 and 45.8.2, mostly the 1 s debounce. Chromium writes its own store in batches (every 30 s, from its source, not measured here), so a sign-in in Chrome reaches the panel within about half a minute.
+
+**Rig**: `pnpm run test:chrome-sync` (`scripts/chrome-sync-rig/`: the product wired into a headless Electron, fixture store, private keyring, local sites); one test per acceptance criterion of #1161. Not covered: a real Chromium's store, the packaged app.
+
 ## IPC / seam
 
 Request/response methods (`browserShow`/`Hide`/`Navigate`/`Back`/`Forward`/

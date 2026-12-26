@@ -77,6 +77,8 @@ chmod +x Orchestra.AppImage
 
 > **Note:** Requires FUSE. Without it, run with `--appimage-extract-and-run`.
 
+To copy your Chrome's sign-ins into the browser panel, Orchestra reads the keyring with `secret-tool` (`libsecret-tools` on Debian/Ubuntu, `libsecret` on Fedora).
+
 ARM64/Asahi: no pre-built AppImage yet — [build from source](#build-from-source) for a native build.
 
 ### macOS / Windows
