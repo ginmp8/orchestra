@@ -2,7 +2,9 @@
 // reconnect on its own with a backoff when the daemon restarts. Pure node (no electron import).
 import fs from 'node:fs';
 import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
+import { homeHash } from '../shared/host-socket-name.ts';
 import {
   HOSTD_ATTACH_SOCKET_NAME,
   HOSTD_ATTACH_TOKEN_NAME,
@@ -71,13 +73,13 @@ export function readAttachToken(home: string): string | null {
   }
 }
 
-// sun_path holds 107 bytes: Node 20 cut a longer path silently, Node 24 refuses it — cut it as before, so a long ORCHESTRA_HOME still attaches (#1159).
+// sun_path holds 107 bytes (#1159: Node 24 refuses what Node 20 cut). A home too long to hold the socket gets one outside it, named after the home (#1201).
 export function defaultAttachSocketPath(home: string): string {
-  const full = Buffer.from(path.join(home, HOSTD_ATTACH_SOCKET_NAME));
-  if (full.length <= 107) return full.toString();
-  let end = 107;
-  while (end > 0 && (full[end] & 0xc0) === 0x80) end--; // never mid-character: U+FFFD would be 3 bytes and over 107 again
-  return full.subarray(0, end).toString();
+  const full = path.join(home, HOSTD_ATTACH_SOCKET_NAME);
+  if (Buffer.byteLength(full) <= 107) return full;
+  // Only the file name is cut: kept, it is what a running daemon of this home already binds.
+  if (Buffer.byteLength(path.dirname(full)) < 106) return Buffer.from(full).subarray(0, 107).toString();
+  return path.join(process.env.XDG_RUNTIME_DIR || os.tmpdir(), `hostd-${homeHash(home)}.sock`);
 }
 
 /** Sync, at boot: is something at the attach socket path? (A cheap hint — `attachHostdClient` is the real answer; a stale file makes the attach fail and the app runs as the host.) */
@@ -92,8 +94,10 @@ export function hostdSocketPresent(socketPath: string): boolean {
 /** Attach to the daemon (default socket: `<ORCHESTRA_HOME|~/.orchestra>/hostd-attach.sock`). Resolves once the FIRST attach is acknowledged; rejects with `HostdLinkError('refused')` when another app holds the client lock,
  *  or with the connect error when no daemon answers within `firstAttachWindowMs` (a restarting daemon is waited for). After that the client reconnects alone, forever, until `close()`. */
 export async function attachHostdClient(opts: AttachOpts = {}): Promise<HostdClient> {
-  const socketPath = opts.socketPath ?? defaultAttachSocketPath(process.env.ORCHESTRA_HOME || path.join(process.env.HOME ?? '.', '.orchestra'));
-  const tokenOf = (): string | undefined => opts.token ?? readAttachToken(path.dirname(socketPath)) ?? undefined;
+  const home = process.env.ORCHESTRA_HOME || path.join(process.env.HOME ?? '.', '.orchestra');
+  const socketPath = opts.socketPath ?? defaultAttachSocketPath(home);
+  const tokenDir = opts.socketPath ? path.dirname(opts.socketPath) : home; // the default socket may sit outside its home (#1201)
+  const tokenOf = (): string | undefined => opts.token ?? readAttachToken(tokenDir) ?? undefined;
   const retryMin = opts.retryMinMs ?? 250;
   const retryMax = opts.retryMaxMs ?? 2000;
   const lineMax = opts.lineMax ?? HOSTD_LINE_MAX;

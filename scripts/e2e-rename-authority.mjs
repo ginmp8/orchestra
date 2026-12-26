@@ -23,6 +23,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startFakeApi } from './session-budget/fake-anthropic-api.mjs';
 import { closeApp } from './lib/rig-app.mjs';
+import { rigArmDir } from './lib/rig-home.mjs';
 
 const argv = process.argv.slice(2);
 const flag = (n, d) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : d; };
@@ -40,6 +41,7 @@ if (!RIG_DIR || !RIG_WAYLAND) refuse('RIG_DIR / RIG_WAYLAND unset — run via sc
 if (process.env.DISPLAY) refuse(`X11 DISPLAY=${process.env.DISPLAY} is set`);
 if (process.env.WAYLAND_DISPLAY !== RIG_WAYLAND || RIG_WAYLAND === 'wayland-1') refuse(`WAYLAND_DISPLAY=${process.env.WAYLAND_DISPLAY} != marker-verified ${RIG_WAYLAND}`);
 const OUT = flag('--out', null) || path.join(RIG_DIR, 'shots');
+const ARM_DIR = rigArmDir(RIG_DIR);
 
 // ── scratch containment (a live dir is never handed to the app or the CLI) ───────────────────────────
 const RIG_BASE = fs.realpathSync(path.dirname(RIG_DIR));
@@ -124,7 +126,7 @@ function clause(name, ok, detail) { results.push({ clause: name, ok: !!ok, detai
 function saveShot(name, buf) { fs.mkdirSync(OUT, { recursive: true }); const f = path.join(OUT, name); fs.writeFileSync(f, buf); shots.push({ file: f, md5: md5(buf) }); return f; }
 
 async function main() {
-  const armDir = path.join(RIG_DIR, `arm-${LABEL}`); fs.mkdirSync(armDir, { recursive: true });
+  const armDir = ARM_DIR; fs.mkdirSync(armDir, { recursive: true });
   const W = seedWorld(armDir);
   sh('swaymsg', ['output', 'HEADLESS-1', 'resolution', '1400x900']); sh('swaymsg', ['default_border', 'none']);
   const fakeApi = await startFakeApi({ markers: {}, reply: () => ({ text: 'ok' }) });

@@ -12,6 +12,7 @@ import '../lib/rig-supervise.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { IDS, NAME_OF, REPO, FLEET, buildWorld, crop, decodePng, diffPx, distinctColours, launchApp, liveBusOpenedBy, liveCanary, makeGuard, makeRecorder, pixelsNear, sh, sleep, waitFor } from '../pause-ui/lib.mjs';
+import { rigArmDir } from '../lib/rig-home.mjs';
 
 const argv = process.argv.slice(2);
 const flag = (n, d) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : d; };
@@ -36,6 +37,7 @@ const YELLOW = [255, 200, 87];
 const TRAP_DEADLINE_MS = 120_000;
 const HEAL_BOUND_MS = 75_000; // the backoff cap is 60 s, plus a probe + margin
 const arm = 'heal';
+const ARM_DIR = rigArmDir(RIG_DIR, arm);
 
 const opsEnv = { PATH: '/usr/bin:/bin', HOME: '/nonexistent' };
 const busOps = (world, ...a) => { const out = sh(process.execPath, ['--no-warnings', '--experimental-strip-types', path.join(HERE, 'bus-ops.mjs'), world.ohome, ...a], { env: opsEnv }); return JSON.parse(out.split('\n').filter((l) => l.startsWith('{')).pop()); };
@@ -58,7 +60,7 @@ const sideState = (cdp, leadId) => cdp.eval(`(() => ({ badges: [...document.quer
 const chipState = (cdp) => cdp.eval(`(() => { const e = document.querySelector('[data-watchers-chip]'); if (!e) return null; const b = e.getBoundingClientRect(); const f = document.querySelector('.sidebar-footer')?.getBoundingClientRect(); return { visible: b.width > 0 && b.height > 0, text: e.textContent.trim(), title: e.getAttribute('title') || '', role: e.getAttribute('role'), rect: { left: b.left, right: b.right, top: b.top, bottom: b.bottom }, footerTop: f ? f.top : null, buttons: e.querySelectorAll('button,a').length, color: getComputedStyle(e).borderLeftColor }; })()`);
 
 async function armHeal() {
-  const armDir = path.join(RIG_DIR, `arm-${LABEL}-${arm}`);
+  const armDir = ARM_DIR;
   fs.mkdirSync(armDir, { recursive: true });
   const world = buildWorld(armDir, guard);
   const I = IDS;

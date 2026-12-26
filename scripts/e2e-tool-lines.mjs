@@ -21,6 +21,7 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { closeApp } from './lib/rig-app.mjs';
+import { rigArmDir } from './lib/rig-home.mjs';
 
 const require_ = createRequire(import.meta.url);
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -41,6 +42,7 @@ if (process.env.DISPLAY) refuse(`X11 DISPLAY=${process.env.DISPLAY} is set — E
 if (process.env.WAYLAND_DISPLAY !== RIG_WAYLAND || RIG_WAYLAND === 'wayland-1') refuse(`WAYLAND_DISPLAY=${process.env.WAYLAND_DISPLAY} != marker-verified ${RIG_WAYLAND}`);
 
 const OUT = flag('--out', null) || path.join(RIG_DIR, 'shots'); // default = SCRATCH (inside the rig dir), never the live ~/.orchestra
+const ARM_DIR = rigArmDir(RIG_DIR);
 
 // ── scratch-containment guard (live dirs are never handed to the app) ─────────────────────────────
 const RIG_BASE = fs.realpathSync(path.dirname(RIG_DIR));
@@ -220,7 +222,7 @@ const PROBE = `(() => {
 async function runArm() {
   const arm = LABEL, w = 1400, h = 900;
   console.log(`\n== arm ${arm}: output ${w}x${h} ==`);
-  const armDir = path.join(RIG_DIR, `arm-${LABEL}`);
+  const armDir = ARM_DIR;
   fs.mkdirSync(armDir, { recursive: true });
   const world = seedWorld(armDir);
   sh('swaymsg', ['output', 'HEADLESS-1', 'resolution', `${w}x${h}`]);

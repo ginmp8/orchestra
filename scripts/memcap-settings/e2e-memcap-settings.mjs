@@ -14,6 +14,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { FLEET, IDS, buildWorld, crop, decodePng, diffPx, distinctColours, launchApp, liveBusOpenedBy, liveCanary, makeGuard, makeRecorder, pixelsNear, sh, sleep, waitFor } from '../pause-ui/lib.mjs';
 import { openSettingsMenu } from '../lib/settings-menu.mjs';
+import { rigArmDir } from '../lib/rig-home.mjs';
 
 const argv = process.argv.slice(2);
 const flag = (n, d) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : d; };
@@ -30,6 +31,7 @@ const rec = makeRecorder(OUT);
 const { clause, saveShot } = rec;
 const J = JSON.stringify;
 const arm = 'cap';
+const ARM_DIR = rigArmDir(RIG_DIR, arm);
 const GIB = 1024 ** 3;
 const PFX = `orchestra-rig-wh-h2c-${process.pid.toString(36)}-`;
 const AMBER = [255, 200, 87];
@@ -83,7 +85,7 @@ const readStore = (world) => { try { return JSON.parse(fs.readFileSync(path.join
 const capRows = (cdp) => cdp.eval(`[...document.querySelectorAll('.res-agent-row')].map((r) => { const b = r.querySelector('[data-res-cap]'); return { name: r.querySelector('.res-agent-branch')?.textContent ?? '', pct: b ? Number(b.getAttribute('data-res-cap')) : null, tone: b?.getAttribute('data-res-cap-tone') ?? null, title: b?.getAttribute('title') ?? null, hasTick: !!b?.querySelector('.res-capbar-soft'), hasWs: !!b?.querySelector('.res-capbar-ws') }; })`);
 
 async function armCap() {
-  const armDir = path.join(RIG_DIR, `arm-${LABEL}-${arm}`);
+  const armDir = ARM_DIR;
   fs.mkdirSync(armDir, { recursive: true });
   const world = buildWorld(armDir, guard);
   const startedUnits = new Set();

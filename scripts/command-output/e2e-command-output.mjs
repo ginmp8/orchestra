@@ -9,6 +9,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { Cdp, REPO, crop, decodePng, distinctColours, git, launchApp, liveBusOpenedBy, liveCanary, makeGuard, makeRecorder, md5, sh, sleep, waitFor } from '../pause-ui/lib.mjs';
 import { startFakeApi } from '../session-budget/fake-anthropic-api.mjs';
+import { rigArmDir } from '../lib/rig-home.mjs';
 
 const argv = process.argv.slice(2);
 const flag = (n, d) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : d; };
@@ -134,7 +135,7 @@ async function shot(arm, cdp, name, region) {
 
 // ── main ──────────────────────────────────────────────────────────────────────────────────────────────
 const arm = 'cmdout';
-const armDir = path.join(RIG_DIR, `arm-${LABEL}`);
+const armDir = rigArmDir(RIG_DIR);
 fs.mkdirSync(armDir, { recursive: true });
 const liveBefore = liveCanary(LIVE_HOME);
 const world = buildWorld(armDir);
