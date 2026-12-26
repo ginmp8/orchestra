@@ -117,6 +117,17 @@ test('4. a cookie removed from the store stays in the panel, and an expired one 
   assert.equal(await app.value('kept'), 'k');
   assert.match(await app.open(), /kept=k/);
   assert.equal(await app.value('stale'), undefined);
+
+  // a persistent sign-in of the panel, then Chrome's newer SESSION cookie of the same name, then Chrome drops it
+  await app.open(WS, '/set?name=held&value=panel');
+  await sleep(100);
+  w.store.write({ host: 'app.fixture.test', name: 'held', value: 'chrome-session', expiresMs: null });
+  await until(app, "Chrome's session cookie", async () => (await app.value('held')) === 'chrome-session', 20_000);
+  await app.quit();
+  w.store.remove('held');
+  const again = await w.startApp(site);
+  await succeeded(again);
+  assert.match(await again.open(), /held=chrome-session/, 'the sign-in is still there after the restart');
 });
 
 test('5. partitioned, host-only, HttpOnly, Secure, SameSite and session cookies keep their attributes', { timeout: 120_000 }, async (t) => {

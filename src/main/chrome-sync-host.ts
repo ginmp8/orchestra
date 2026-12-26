@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { BrowserProfileId } from '../shared/types';
 import { profilePartition } from '../shared/browser-profile.ts';
-import { FAILURE } from '../shared/chrome-sync.ts';
+import { FAILURE, type HeldCookie } from '../shared/chrome-sync.ts';
 import { isIsolatedInstance } from '../shared/password-store.ts';
 import { createChromeSync, installChromeSync, runChromeSyncPass, type ChromeSync, type PanelCookieJar } from './chrome-sync.ts';
 import { chromeProfileDir, findCookieStore } from './chrome-store.ts';
@@ -26,18 +26,27 @@ function principalJar(id: BrowserProfileId): PanelCookieJar {
   const ses = session.fromPartition(profilePartition(id));
   const dir = ses.storagePath;
   if (!dir) throw new Error('chrome-sync: the profil principal has no storage directory');
+  // partition keys exist only on the CDP: a throwaway view on the profile's session
+  const cdp = async (method: string, params: ReadonlyArray<Record<string, unknown>>): Promise<unknown[]> => {
+    const view = new WebContentsView({ webPreferences: { session: ses, sandbox: true, contextIsolation: true, nodeIntegration: false } });
+    try {
+      await view.webContents.loadURL('about:blank');
+      return await seatSendAll(view.webContents, method, params);
+    } finally {
+      view.webContents.close();
+    }
+  };
   return {
     dir,
     set: (d) => ses.cookies.set(d),
     setByCdp: async (cookies) => {
-      const view = new WebContentsView({ webPreferences: { session: ses, sandbox: true, contextIsolation: true, nodeIntegration: false } });
-      try {
-        await view.webContents.loadURL('about:blank');
-        const answers = await seatSendAll(view.webContents, 'Network.setCookie', cookies);
-        return answers.flatMap((a, i) => ((a as { success?: boolean } | null)?.success ? [] : [i]));
-      } finally {
-        view.webContents.close();
-      }
+      const answers = await cdp('Network.setCookie', cookies);
+      return answers.flatMap((a, i) => ((a as { success?: boolean } | null)?.success ? [] : [i]));
+    },
+    persistent: async () => {
+      const [answer] = await cdp('Network.getAllCookies', [{}]);
+      if (!answer) throw new Error('chrome-sync: the panel cookies could not be read');
+      return (answer as { cookies: Array<HeldCookie & { session: boolean }> }).cookies.filter((c) => !c.session);
     },
     flush: () => ses.cookies.flushStore(),
     watch: (listener) => {

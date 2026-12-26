@@ -11,6 +11,7 @@ import {
   chromeCookieKey,
   cookieMetaFromRow,
   decideCookieSync,
+  expiryOverHeld,
   FAILURE,
   panelCookieKey,
   panelDetailsFor,
@@ -18,6 +19,7 @@ import {
   type ChromeCookieMeta,
   type ChromeCookieRow,
   type ChromeSyncStatus,
+  type HeldCookie,
   type PanelCookieDetails,
 } from '../shared/chrome-sync.ts';
 import { BUILTIN_SECRET, ChromeStoreError, decryptValue, deriveKey, encryptionOf, findCookieStore, readCookieRows, sweepCopies } from './chrome-store.ts';
@@ -38,6 +40,8 @@ export interface PanelCookieJar {
   set(details: PanelCookieDetails): Promise<void>;
   /** `Network.setCookie` params; resolves with the indexes the panel refused. */
   setByCdp(cookies: Array<Record<string, unknown>>): Promise<number[]>;
+  /** The cookies it holds that have an expiry, partition keys included. */
+  persistent(): Promise<HeldCookie[]>;
   flush(): Promise<void>;
   /** Every change of the jar, ours included. */
   watch(listener: (cookie: ChangedCookie, cause: string, removed: boolean) => void): () => void;
@@ -225,7 +229,7 @@ export function createChromeSync(deps: ChromeSyncDeps): ChromeSync {
     if (wanted.some(({ row }) => encryptionOf(row) === 'v11')) {
       const s = await deps.secret();
       if (s.ok) v11 = deriveKey(s.secret);
-      else keyringFailure = s.reason === 'locked' ? FAILURE.keyringLocked : s.reason === 'no-key' ? FAILURE.keyringNoKey : FAILURE.keyringUnavailable;
+      else keyringFailure = { locked: FAILURE.keyringLocked, 'no-key': FAILURE.keyringNoKey, unavailable: FAILURE.keyringUnavailable, 'no-tool': FAILURE.keyringNoTool }[s.reason];
     }
     const v10 = deriveKey(BUILTIN_SECRET);
 
@@ -235,7 +239,13 @@ export function createChromeSync(deps: ChromeSyncDeps): ChromeSync {
     let badV10 = 0;
     let badV11 = 0;
     // written through CDP: partitioned cookies (the cookie API has no partition key), and what the API refuses
-    const byCdp: Array<{ cookie: ChromeCookie; key: string }> = [];
+    const byCdp: Array<{ cookie: ChromeCookie; meta: ChromeCookieMeta; key: string }> = [];
+    // what the panel already keeps across restarts, asked only when Chrome brings a session cookie
+    const held = new Map(
+      wanted.some(({ meta }) => meta.expiresAtMs === null)
+        ? (await a.jar.persistent()).map((h) => [chromeCookieKey({ ...h, hostKey: h.domain, partitionKey: h.partitionKey ?? null }), h.expires])
+        : [],
+    );
     const noteCopied = (c: ChromeCookieMeta, key: string): void => {
       copied++;
       if (c.expiresAtMs === null) a.sessionCopied.set(key, c.updatedAtMs);
@@ -265,12 +275,13 @@ export function createChromeSync(deps: ChromeSyncDeps): ChromeSync {
           continue;
         }
       }
-      const cookie: ChromeCookie = { ...meta, value };
       const key = chromeCookieKey(meta);
+      const over = meta.expiresAtMs === null ? held.get(key) : undefined;
+      const cookie: ChromeCookie = { ...meta, value, ...(over !== undefined ? { expiresAtMs: expiryOverHeld(over, deps.now()) } : {}) };
       // decided again at write time: the panel may have changed it while the earlier writes were in flight
       if (!decide(meta, key)) continue;
       if (meta.partitionKey) {
-        byCdp.push({ cookie, key });
+        byCdp.push({ cookie, meta, key });
         continue;
       }
       const pkey = expectEcho(cookie);
@@ -280,18 +291,18 @@ export function createChromeSync(deps: ChromeSyncDeps): ChromeSync {
       } catch {
         // e.g. Electron's `cookies.set` cannot overwrite an HttpOnly cookie with one that is not
         unexpect(a, pkey, cookie.value);
-        byCdp.push({ cookie, key });
+        byCdp.push({ cookie, meta, key });
       }
     }
 
     if (byCdp.length > 0) {
       const pkeys = byCdp.map(({ cookie }) => expectEcho(cookie));
       const no = new Set(await a.jar.setByCdp(byCdp.map(({ cookie }) => cdpCookieFor(cookie))));
-      byCdp.forEach(({ cookie, key }, i) => {
+      byCdp.forEach(({ cookie, meta, key }, i) => {
         if (no.has(i)) {
           unexpect(a, pkeys[i], cookie.value);
           refused++;
-        } else noteCopied(cookie, key);
+        } else noteCopied(meta, key);
       });
     }
 

@@ -660,13 +660,13 @@ The sign-ins of the human's own Chromium (default profile, Linux) reach the prof
 | Per-cookie decision | `decideCookieSync` (`src/shared/chrome-sync.ts:48`) | Chrome's cookie is copied when newer than the panel's own last change; missing = nothing; expired = not copied; same version twice = not copied |
 | Store read | `chrome-store.ts` `readCookieRows` | private copy (db + journal/WAL) inside the partition dir, removed in `finally`, leftovers swept at start; schema ≥ 24 |
 | Decrypt | `chrome-store.ts` | AES-128-CBC; `v10` = `peanuts`, `v11` = the keyring's; the SHA-256(host) prefix is checked then dropped |
-| Keyring | `chrome-keyring.ts` `readChromiumSecret` | `secret-tool search` (no `--unlock`: never prompts); asked only when a wanted row is `v11` |
+| Keyring | `chrome-keyring.ts` `readChromiumSecret` | `secret-tool search` (no `--unlock`: never prompts); asked only when a wanted row is `v11`. System dependency: `libsecret-tools` (Fedora `libsecret`); absent = its own status sentence |
 | Write | `chrome-sync-host.ts` `principalJar` | `cookies.set`; partitioned cookies and writes it refuses (HttpOnly → not HttpOnly) go through CDP `Network.setCookie` (`seatSendAll`, `browser-cdp-seat.ts:154`) |
 | Trigger | `chrome-sync-host.ts` | `createWatcher` on the store's directory (`Synchro Chrome` in the watchers block), 1 s debounce (5 s max); retry every 30 s while failing |
 
 **Panel change times** live in `<partition>/orchestra-chrome-sync.json` (names and times, no value), so they survive a restart. At the first run they are seeded from the partition's own cookie store. The synchro's own writes, expiries and evictions are not panel changes. A panel removal is one.
 
-**Session cookies** copied from Chrome stay session cookies: the #400 keep-alive skips them (`setSyncCookieProbe`, `browser-panel.ts:398`), and the next start copies them again.
+**Session cookies** copied from Chrome over a persistent panel cookie keep an expiry (`expiryOverHeld`: the panel's, at least the #400 30 days). The others stay session cookies: the #400 keep-alive skips them (`setSyncCookieProbe`, `browser-panel.ts:398`), and the next start copies them again.
 
 **Off** in an isolated instance (`ORCHESTRA_HOME` set and `ORCHESTRA_KEYRING` ≠ `probe`): a dev or rig app never reads the human's Chrome.
 

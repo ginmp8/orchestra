@@ -4,7 +4,7 @@
 import { spawn } from 'node:child_process';
 import { probeEnv } from './linux-keyring.ts';
 
-export type ChromiumSecret = { ok: true; secret: string } | { ok: false; reason: 'locked' | 'no-key' | 'unavailable' };
+export type ChromiumSecret = { ok: true; secret: string } | { ok: false; reason: 'locked' | 'no-key' | 'unavailable' | 'no-tool' };
 
 export const KEYRING_WAIT_MS = 10_000;
 
@@ -42,9 +42,9 @@ export function readChromiumSecret(
       });
       child.stdout.on('data', (d) => (out += d));
       child.stderr.on('data', (d) => (err += d));
-      child.on('error', () => {
+      child.on('error', (e: NodeJS.ErrnoException) => {
         running = false;
-        finish({ ok: false, reason: 'unavailable' });
+        finish({ ok: false, reason: e.code === 'ENOENT' ? 'no-tool' : 'unavailable' });
       });
       child.on('close', (status) => {
         running = false;

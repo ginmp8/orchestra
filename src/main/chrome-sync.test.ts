@@ -7,7 +7,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { FAILURE } from '../shared/chrome-sync.ts';
 import { ChromeStore } from '../../scripts/chrome-sync-rig/world.ts';
-import { parseSecretSearch } from './chrome-keyring.ts';
+import { parseSecretSearch, readChromiumSecret } from './chrome-keyring.ts';
 import { createChromeSync, LEDGER_FILE, type ChangedCookie, type ChromeSyncDeps, type PanelCookieJar } from './chrome-sync.ts';
 
 function setup(secret: ChromeSyncDeps['secret'] = async () => ({ ok: true, secret: 'kr' })) {
@@ -24,6 +24,7 @@ function setup(secret: ChromeSyncDeps['secret'] = async () => ({ ok: true, secre
       listener?.({ name: d.name, value: d.value, domain: d.domain ?? new URL(d.url).hostname, path: d.path }, 'explicit', false);
     },
     setByCdp: async () => [],
+    persistent: async () => [],
     flush: async () => {},
     watch: (l) => ((listener = l), () => (listener = null)),
   };
@@ -133,6 +134,25 @@ test('a request made during a pass gets the next one, which sees what changed me
   await a;
   await b;
   assert.ok(w.writes.some((x) => x.name === 'late'));
+});
+
+test('a session cookie from Chrome keeps an expiry over a persistent panel cookie, and only there', async () => {
+  const w = setup();
+  const set: Array<{ name: string; expirationDate?: number }> = [];
+  w.jar.set = async (d) => void set.push(d);
+  w.jar.persistent = async () => [{ domain: 'a.test', path: '/', name: 'held', expires: Date.now() / 1000 + 60 }];
+  w.chrome.write({ host: 'a.test', name: 'held', value: '1', expiresMs: null }, { host: 'a.test', name: 'fresh', value: '2', expiresMs: null });
+  await w.make().run();
+  const expiry = Object.fromEntries(set.map((d) => [d.name, d.expirationDate]));
+  assert.ok(expiry.held! > Date.now() / 1000 + 29 * 86_400, 'at least the keep-alive of the panel');
+  assert.equal(expiry.fresh, undefined);
+});
+
+test('a missing secret-tool is named, not blamed on the keyring', async () => {
+  assert.deepEqual(await readChromiumSecret({ program: '/nonexistent/secret-tool' }), { ok: false, reason: 'no-tool' });
+  const w = setup(async () => ({ ok: false, reason: 'no-tool' }));
+  w.chrome.write({ host: 'a.test', name: 'tok', value: '1', enc: 'v11' });
+  assert.equal((await w.make().run()).lastFailure, FAILURE.keyringNoTool);
 });
 
 test('parseSecretSearch: a secret, a locked item, no item, no service', () => {

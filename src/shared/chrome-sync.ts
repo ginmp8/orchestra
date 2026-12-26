@@ -1,6 +1,8 @@
 // Synchro Chrome (#1161, ADR 0019): the PURE rules — the per-cookie decision, the keys, and how a cookie of Chrome's store
 // becomes what the panel writes. No Electron, no filesystem: `chrome-sync.test.ts` covers every branch. The pass is main/chrome-sync.ts.
 
+import { PROMOTED_COOKIE_TTL_S } from './browser-cookie-promote.ts';
+
 export type ChromeSameSite = 'unspecified' | 'no_restriction' | 'lax' | 'strict';
 
 /** CHIPS: the top-level site a partitioned cookie belongs to. */
@@ -69,8 +71,23 @@ export function panelCookieKey(domain: string | undefined, path: string | undefi
   return JSON.stringify([domain ?? '', path || '/', name]);
 }
 
-export function chromeCookieKey(c: ChromeCookieMeta): string {
+export function chromeCookieKey(c: Pick<ChromeCookieMeta, 'hostKey' | 'path' | 'name' | 'partitionKey'>): string {
   return JSON.stringify([c.hostKey, c.path || '/', c.name, c.partitionKey?.topLevelSite ?? '', c.partitionKey?.hasCrossSiteAncestor ?? false]);
+}
+
+/** A panel cookie that has an expiry, as the CDP reports it (`expires` in seconds). */
+export interface HeldCookie {
+  domain: string;
+  path: string;
+  name: string;
+  partitionKey?: CookiePartitionKey;
+  expires: number;
+}
+
+/** Over a persistent panel cookie, Chrome's SESSION value keeps an expiry (at least the #400 keep-alive's), or the panel would lose the
+ *  sign-in at the next restart once Chrome no longer holds it. */
+export function expiryOverHeld(heldExpiresSec: number, nowMs: number): number {
+  return Math.max(heldExpiresSec * 1000, nowMs + PROMOTED_COOKIE_TTL_S * 1000);
 }
 
 // ── Chrome's row format ──────────────────────────────────────────────────────
@@ -177,6 +194,7 @@ export const FAILURE = {
   format: 'Chrome\'s cookie store has a format this version does not read.',
   keyringLocked: 'The keyring is locked: the sign-ins it protects will be copied once it is unlocked.',
   keyringUnavailable: 'No keyring answers, so the sign-ins it protects cannot be copied yet.',
+  keyringNoTool: '`secret-tool` is not installed (package libsecret-tools, or libsecret on Fedora), so the sign-ins the keyring protects cannot be copied.',
   keyringNoKey: 'The keyring holds no Chromium key, so the sign-ins it protects cannot be copied.',
   badKey: 'Chrome\'s cookie store does not open with the key at hand.',
   rejected: 'The panel refused every cookie the synchro tried to write.',
