@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { transcriptToEvents, HISTORY_SEQ_BASE, rewindCutFromTranscript, rewoundUuids } from './agent-transcript.ts';
+import { transcriptToEvents, HISTORY_SEQ_BASE, rewindCutFromTranscript, rewoundUuids, readSendIds } from './agent-transcript.ts';
 import { foldEvents, emptySession, type NormalizeContext } from './agent-events.ts';
 import type { AgentEvent } from './types.ts';
 
@@ -770,4 +770,13 @@ test('rewound branch: SessionStart hook lines written between the cut and the ne
   assert.deepEqual([...rewoundUuids([...chain, hook('h1', 'q'), user('t3', 'h1', 'three')])], [], 'a plain resume abandons nothing');
   const stop = [...chain.slice(0, 2), hook('s', 'r1'), user('t2', 's', 'two')];
   assert.deepEqual([...rewoundUuids([...stop, user('t3', 's', 'three')])], ['t2'], 'a cut that IS a hook line still forks there');
+});
+
+test('merged line that cannot be split: every send uuid is read, one bubble keeps the rewind target', () => {
+  const image = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AA==' } };
+  const content = [{ type: 'text', text: 'one\n' }, image, { type: 'text', text: 'three' }];
+  const line = { type: 'user', uuid: 'c', mergedSendUuids: ['a', 'b'], message: { role: 'user', content } };
+  const users = transcriptToEvents(lines([line]), ctx()).flatMap((e) => (e.type === 'user-message' ? [e] : []));
+  assert.deepEqual(users.map((e) => e.rewindId), ['c', undefined]);
+  assert.deepEqual(readSendIds(JSON.stringify(line)), ['c', 'a', 'b']);
 });

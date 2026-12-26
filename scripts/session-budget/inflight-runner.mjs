@@ -81,8 +81,10 @@ const lines = captured.split('\n').filter(Boolean).map((l) => JSON.parse(l));
 const sessionId = lines.find((e) => e.sessionId)?.sessionId;
 const transcript = path.join(cfgDir, 'projects', mangleProjectDir(repoDir), `${sessionId}.jsonl`);
 fs.mkdirSync(path.dirname(transcript), { recursive: true });
-fs.writeFileSync(transcript, lines.map((e) => JSON.stringify(e.cwd ? { ...e, cwd: repoDir } : e)).join('\n') + '\n');
-const planted = lines.length;
+// `long`: more than the 4 MiB `sdkHistory` reads follows the messages (lines of a type the CLI and the history ignore).
+const filler = scenario === 'recovery-long' ? Array.from({ length: 6 }, () => ({ type: 'rig-filler', pad: 'x'.repeat(1024 * 1024) })) : [];
+fs.writeFileSync(transcript, [...lines, ...filler].map((e) => JSON.stringify(e.cwd ? { ...e, cwd: repoDir } : e)).join('\n') + '\n');
+const planted = lines.length + filler.length;
 
 const WS_ID = 'ws-inflight';
 await store.load?.();

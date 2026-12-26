@@ -50,10 +50,12 @@ async function arm(scenario, label, mutant, wantFail) {
 
 await arm('rewind', 'rewind', null, []);
 await arm('recovery', 'recovery', null, []);
+await arm('recovery-long', 'recovery-long', null, []);
 if (proof) {
   await arm('rewind', 'rewind-mutant-history-ignores-attachments', 'inflight-history-ignores-attachments', ['live', 'reopened']);
-  await arm('recovery', 'recovery-mutant-history-ignores-attachments', 'inflight-history-ignores-attachments', ['sent-again', 'received']);
-  await arm('recovery', 'recovery-mutant-empty-history', 'inflight-recycle-empty-history', ['sent-again', 'received']);
+  // Past the history's tail, only the whole-file lookup knows an in-flight message was read.
+  await arm('recovery-long', 'recovery-long-mutant-disk-ignores-attachments', 'inflight-disk-ignores-attachments', ['sent-again', 'received']);
+  await arm('recovery-long', 'recovery-long-mutant-tail-only', 'inflight-recovery-tail-only', ['sent-again', 'received']);
 }
 console.log(bad ? `inflight: DIRTY (${bad})` : 'inflight: CLEAN');
 process.exit(bad ? 1 : 0);

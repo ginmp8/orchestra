@@ -245,6 +245,22 @@ export function rewindCutFromTranscript(
   return { found: false };
 }
 
+/** The send uuids one transcript line records as READ: a `user` line's `uuid` + `mergedSendUuids`, a `queued_command`'s `source_uuid`. */
+export function readSendIds(line: string): string[] {
+  let e: TranscriptEnvelope;
+  try {
+    e = JSON.parse(line) as TranscriptEnvelope;
+  } catch {
+    return [];
+  }
+  if (!e || e.isSidechain === true) return [];
+  const ids =
+    e.type === 'user' ? [e.uuid, ...(Array.isArray(e.mergedSendUuids) ? e.mergedSendUuids : [])]
+    : e.attachment?.type === 'queued_command' ? [e.attachment.source_uuid]
+    : [];
+  return ids.filter((u): u is string => typeof u === 'string' && !!u);
+}
+
 /** The content of each message of a `user` line the CLI merged from `count` waiting ones; null when it cannot be told apart.
  *  Block content: a message is its attachments then its text block. String content: the CLI's `enqueue` lines hold the texts. */
 function splitMerged(content: unknown, count: number, enqueued: readonly string[]): unknown[] | null {
@@ -485,11 +501,14 @@ export function transcriptToEvents(
       // Only the FIRST bubble of a merged line carries the line's rewind target: the others have no restore point of their own.
       (parts ?? [content]).forEach((part, i) => {
         const ids = parts ? sent.slice(i, i + 1) : sent;
+        const from = out.length;
         pushContent(part, {
           ...(rewindId && i === 0 ? { rewindId } : {}),
           ...(ids.length ? { sourceUuids: ids } : {}),
           ...(origin ? { origin } : {}),
         }, synthetic);
+        // A merged line that could not be split shows several bubbles from one part: still one rewind target.
+        if (merged.length && !parts) out.slice(from).filter((e) => e.type === 'user-message').slice(1).forEach((e) => delete (e as { rewindId?: string }).rewindId);
       });
       continue;
     }

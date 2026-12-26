@@ -193,7 +193,9 @@ completion, relaunch reattach + transcript, explicit-stop kill).
     carries the entry's `id` (its `rewindId` or `sourceUuids`: opening, in-flight
     or merged), else `pendingPromptKey` matches a message no pending id claims and
     not older than `at` — so an earlier « continue » never cancels a later unread
-    one. Both recovery callers pass the real history (never `[]`). The old
+    one. Both recovery callers pass the real history (never `[]`), and, the history
+    being the transcript's 4 MB tail, `sentIdsOnDisk` looks the send uuids up in
+    the WHOLE file (`readSendIds`). The old
     predicate — `!userTexts.some((t) => t.includes(p))` — was unsound for
     INTER-AGENT messages: `sdkSend` stores the full `formatPeerMessage`
     envelope while the backfill strips the header and reply footer to render a
