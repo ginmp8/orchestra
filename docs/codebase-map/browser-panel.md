@@ -653,7 +653,7 @@ per contents by `watchPopups` (tab views AND popup child windows) and answers th
 
 The sign-ins of the human's own Chromium (default profile, Linux) reach the profil principal's partition: at first start, on every store change, and when asked. Read-only on Chrome: never attached to, never written.
 
-**Entry points** (`src/main/chrome-sync.ts`): `runChromeSyncPass()` (:360 — the ONE pass; a request during a pass gets the next one) and `chromeSyncStatus()` (:365 — `lastSuccessAt`, `lastFailure` in plain words). `startChromeSync({principal})` (`chrome-sync-host.ts:55`) is wired in `index.ts` `createClientWindow`; the app process owns it, never `hostd` (the partition is the app's).
+**Entry points** (`src/main/chrome-sync.ts`): `runChromeSyncPass()` (:370 — the ONE pass; a request during a pass gets the next one) and `chromeSyncStatus()` (:375 — `lastSuccessAt`, `lastFailure` in plain words). `startChromeSync({principal})` (`chrome-sync-host.ts:55`) is wired in `index.ts` `createClientWindow`; the app process owns it, never `hostd` (the partition is the app's).
 
 | Piece | Where | Rule |
 |---|---|---|
@@ -661,16 +661,16 @@ The sign-ins of the human's own Chromium (default profile, Linux) reach the prof
 | Store read | `chrome-store.ts` `readCookieRows` | private copy (db + journal/WAL) inside the partition dir, removed in `finally`, leftovers swept at start; schema ≥ 24 |
 | Decrypt | `chrome-store.ts` | AES-128-CBC; `v10` = `peanuts`, `v11` = the keyring's; the SHA-256(host) prefix is checked then dropped |
 | Keyring | `chrome-keyring.ts` `readChromiumSecret` | `secret-tool search` (no `--unlock`: never prompts); asked only when a wanted row is `v11` |
-| Write | `chrome-sync-host.ts` `principalJar` | `cookies.set`; partitioned cookies and writes it refuses (HttpOnly → not HttpOnly) go through CDP `Network.setCookie` (`seatSendAll`, `browser-cdp-seat.ts:179`) |
+| Write | `chrome-sync-host.ts` `principalJar` | `cookies.set`; partitioned cookies and writes it refuses (HttpOnly → not HttpOnly) go through CDP `Network.setCookie` (`seatSendAll`, `browser-cdp-seat.ts:154`) |
 | Trigger | `chrome-sync-host.ts` | `createWatcher` on the store's directory (`Synchro Chrome` in the watchers block), 1 s debounce (5 s max); retry every 30 s while failing |
 
 **Panel change times** live in `<partition>/orchestra-chrome-sync.json` (names and times, no value), so they survive a restart. At the first run they are seeded from the partition's own cookie store. The synchro's own writes, expiries and evictions are not panel changes. A panel removal is one.
 
-**Session cookies** copied from Chrome stay session cookies: the #400 keep-alive skips them (`setSyncCookieProbe`, `browser-panel.ts:401`), and the next start copies them again.
+**Session cookies** copied from Chrome stay session cookies: the #400 keep-alive skips them (`setSyncCookieProbe`, `browser-panel.ts:398`), and the next start copies them again.
 
 **Off** in an isolated instance (`ORCHESTRA_HOME` set and `ORCHESTRA_KEYRING` ≠ `probe`): a dev or rig app never reads the human's Chrome.
 
-**Delay** measured store write → panel cookie (headless rig, this machine, 2026-12-25): 1029–1091 ms over 6 runs, mostly the 1 s debounce. Chromium writes its own store in batches (every 30 s, from its source, not measured here), so a sign-in in Chrome reaches the panel within about half a minute.
+**Delay** measured store write → panel cookie (headless rig, this machine, 2026-12-25 and 26): 1016–1102 ms on Electron 33 and 45.8.2, mostly the 1 s debounce. Chromium writes its own store in batches (every 30 s, from its source, not measured here), so a sign-in in Chrome reaches the panel within about half a minute.
 
 **Rig**: `pnpm run test:chrome-sync` (`scripts/chrome-sync-rig/`: the product wired into a headless Electron, fixture store, private keyring, local sites); one test per acceptance criterion of #1161. Not covered: a real Chromium's store, the packaged app.
 

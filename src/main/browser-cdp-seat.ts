@@ -158,7 +158,7 @@ export async function seatSendAll(wc: DebuggerHost, method: string, params: Read
     for (const p of params) out.push(await wc.debugger.sendCommand(method, p).catch(() => null));
     return out;
   } finally {
-    seatRelease(wc, 0, false);
+    seatRelease(wc, 0);
   }
 }
 
