@@ -109,7 +109,7 @@ if (paused) {
   db = busMod.getBus();
   if (!db || !String(busMod.busPath()).startsWith(root)) throw new Error('turn-messages-runner: no scratch bus');
   busRuns.startRun(db, { id: COORD, kind: 'vague', coordinator: COORD }, { ...DEFAULT_BUS_SWITCHES, pause: true });
-  await store.upsertWorkspace({ id: COORD, name: COORD, kind: 'orchestrator', repoPath: '', worktreePath: root, status: 'idle', createdAt: Date.now() - 3600_000 });
+  await store.upsertWorkspace({ id: COORD, name: COORD, kind: 'scratch', repoPath: '', worktreePath: root, status: 'idle', createdAt: Date.now() - 3600_000 });
 }
 await store.upsertWorkspace({ id: WS, name: WS, kind: 'scratch', repoPath: '', worktreePath: repoDir, status: 'idle', createdAt: Date.now() - 3600_000, hasInput: true, ...(paused ? { parentId: COORD } : {}) });
 
