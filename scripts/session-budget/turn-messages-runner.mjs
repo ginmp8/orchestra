@@ -208,7 +208,7 @@ try {
     out.end = { ...state(), receipt: receipts.P2 };
   } else if (paused) {
     const busPause = await import(`${REPO}/src/main/bus-pause.ts`);
-    const { bilanForMember } = await import(`${REPO}/src/main/bus-pause-records.ts`);
+    const { pauseRecordForMember } = await import(`${REPO}/src/main/bus-pause-records.ts`);
     const { sweepPauseTrap } = await import(`${REPO}/src/main/pause-trap.ts`);
     const { buildPauseTrapDeps } = await import(`${REPO}/src/main/pause-trap-host.ts`);
     sendAwaiting('P1', 'DO-SLEEP 8');
@@ -222,7 +222,7 @@ try {
     }
     out.before = state();
     out.sweep = await sweepPauseTrap(buildPauseTrapDeps());
-    out.interrupt = bilanForMember(db, COORD, WS, out.pausedAt)?.activity?.interrupt ?? null;
+    out.interrupt = pauseRecordForMember(db, COORD, WS, out.pausedAt)?.activity?.interrupt ?? null;
     await until(() => turnEnds.length >= 1, 'the turn end');
     await sleep(1500);
     out.end = state();

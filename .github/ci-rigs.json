@@ -7530,7 +7530,7 @@
    "id": "test:turn-messages",
    "command": "pnpm run test:turn-messages",
    "class": "RUNS_IN_CI",
-   "wallSec": 125,
+   "wallSec": 45,
    "paths": [
     "@bundle:keeper",
     "scripts/session-budget/**",
@@ -7581,7 +7581,7 @@
     "!**/*.test.mjs",
     "src/shared/session-budget.test.ts"
    ],
-   "group": 18
+   "group": 19
   },
   {
    "id": "test:rewind",

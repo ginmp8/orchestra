@@ -9,19 +9,26 @@ import { runTurnMessagesArm, runInflightArm, ensureBuilt } from './harness.mjs';
 const repo = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..');
 ensureBuilt(repo);
 
-const cache = new Map();
-function once(run, key, arm) {
-  if (!cache.has(arm)) {
-    cache.set(arm, run({ repo, arm, timeoutMs: 120_000 }).then((res) => {
-      const r = res[key];
-      assert.ok(!res.void && !res.error && r && !r.error, `${arm}: the run broke — ${res.error ?? r?.error ?? 'no result'}${res.root ? ` (root ${res.root})` : ''}`);
-      return r;
-    }));
-  }
-  return cache.get(arm);
+// Every arm is its own contained process: they all start at once, PARALLEL at a time, and each test reads the ones it judges.
+const PARALLEL = 3;
+let running = 0;
+const waiting = [];
+async function slot(run) {
+  while (running >= PARALLEL) await new Promise((r) => waiting.push(r));
+  running++;
+  try { return await run(); } finally { running--; waiting.shift()?.(); }
 }
-const arm = (name) => once(runTurnMessagesArm, 'turnMessages', name);
-const measured = (name) => once(runInflightArm, 'inflight', name);
+function arms(run, key, names) {
+  const started = new Map(names.map((name) => [name, slot(() => run({ repo, arm: name, timeoutMs: 120_000 }))]));
+  return async (name) => {
+    const res = await started.get(name);
+    const r = res[key];
+    assert.ok(!res.void && !res.error && r && !r.error, `${name}: the run broke — ${res.error ?? r?.error ?? 'no result'}${res.root ? ` (root ${res.root})` : ''}`);
+    return r;
+  };
+}
+const arm = arms(runTurnMessagesArm, 'turnMessages', ['several', 'watchdog', 'late', 'cli-turn', 'pause-human', 'pause-auto', 'single']);
+const measured = arms(runInflightArm, 'inflight', ['image', 'permission', 'question', 'interrupt-keep', 'interrupt-takeback', 'restart-kill', 'restart-close', 'restart-interrupt-close']);
 
 test('1. everything keyed on the message of the turn accepts a set', async () => {
   const r = await arm('several');
