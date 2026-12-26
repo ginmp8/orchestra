@@ -83,7 +83,11 @@ async function open(): Promise<{ desktop: string[]; phone: El[] }> {
   });
   // The preload bridge is the one boundary the renderer store touches on import: every method a no-op subscription.
   Object.assign(globalThis, { window: Object.assign(new EventTarget(), { orchestra: new Proxy({}, { get: () => () => () => {} }) }) });
+  // A renderer module starts a refresh interval on import; unref'd so the test process can exit.
+  const realInterval = globalThis.setInterval;
+  globalThis.setInterval = ((f: () => void, ms?: number) => realInterval(f, ms).unref()) as typeof setInterval;
   const { transcriptRows } = await import(pathToFileURL(outfile).href);
+  globalThis.setInterval = realInterval;
   const history: AgentEvent[] = await sdk.sdkHistory('w1');
   const desktop: string[] = transcriptRows('w1', history);
 
