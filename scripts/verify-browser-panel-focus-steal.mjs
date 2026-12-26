@@ -10,7 +10,7 @@
 // showPanel and hasn't hidden it since).
 //
 // BUG 2 (hidden-panel ops): on a non-composited view, capturePage() returns an
-// empty 0x0 image or hangs (Electron 33). Since #406 / #1164 a view off screen is
+// empty 0x0 image or hangs (Electron 33 and 45.8.2). Since #406 / #1164 a view off screen is
 // parked outside the window and drawn under a lease: these calls answer.
 //
 // Same loader-hook pattern as verify-archive-browser-panel.mjs.

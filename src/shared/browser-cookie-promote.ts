@@ -1,4 +1,4 @@
-// Profils navigateur (#400, OPS ruling 2026-10-26): a profile keeps SESSION cookies (no expiry) across restarts. Electron 33 drops them at
+// Profils navigateur (#400, OPS ruling 2026-10-26): a profile keeps SESSION cookies (no expiry) across restarts. Electron (33 and 45.8.2) drops them at
 // quit (`persist_session_cookies` is false), and most admin/staging sites sign in with exactly that kind — so in a PROFILE partition (never an
 // ephemeral one) a session cookie is re-set with an expiry. Pure: the Electron `Cookie` in, the `cookies.set` details out.
 

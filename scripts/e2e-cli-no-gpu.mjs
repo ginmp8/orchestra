@@ -44,8 +44,8 @@ function descendants(root) {
 function runCli(args, extraEnv = {}) {
   return new Promise((resolve) => {
     // A hostile env on purpose: no DISPLAY, no WAYLAND_DISPLAY, no DBUS session — the daemon host's.
-    const env = { PATH: process.env.PATH, HOME: home, ORCHESTRA_HOME: home, ORCHESTRA_SOCK: sock, ORCHESTRA_NO_AUTOSTART: '1', ORCHESTRA_WS_ID: 'ws-1', ORCHESTRA_RUN_ID: 'run-1', ELECTRON_OZONE_PLATFORM_HINT: 'headless', ELECTRON_DISABLE_SANDBOX: '1', ...extraEnv };
-    const child = spawn(ELECTRON, ['.', 'cli', ...args], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const env = { PATH: process.env.PATH, HOME: home, ORCHESTRA_HOME: home, ORCHESTRA_SOCK: sock, ORCHESTRA_NO_AUTOSTART: '1', ORCHESTRA_WS_ID: 'ws-1', ORCHESTRA_RUN_ID: 'run-1', ELECTRON_DISABLE_SANDBOX: '1', ...extraEnv };
+    const child = spawn(ELECTRON, ['.', '--ozone-platform=headless', 'cli', ...args], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = ''; let stderr = ''; let gpuProcess = false;
     child.stdout.on('data', (d) => (stdout += d));
     child.stderr.on('data', (d) => (stderr += d));

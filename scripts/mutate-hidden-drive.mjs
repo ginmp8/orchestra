@@ -40,6 +40,8 @@ const MUTANTS = [
   { id: 'first-frame-returned', file: BP, test: TABS, pattern: 'throws it away', from: CAP, to: 'return drawnFrame(wc, deadline);' },
   { id: 'no-settle-between-the-two-copies', file: BP, test: TABS, pattern: 'settle delay',
     from: '  await new Promise((r) => setTimeout(r, FRAME_SETTLE_MS));\n', to: '' },
+  { id: 'navigated-tab-left-unthrottled', file: BP, test: TABS, pattern: 'throttled again once a new document',
+    from: "  wc.on('did-navigate', rethrottle);\n  wc.on('did-stop-loading', rethrottle);\n", to: '' },
   { id: 'input-not-gated-on-a-frame', file: BP, test: TABS, pattern: 'is REFUSED, not sent into the void',
     from: '    if (!(await freshFrame(wc))) {', to: '    if (false as boolean) {' },
   { id: 'framed-mark-survives-a-navigation', file: BP, test: TABS, pattern: 'once per drawn document',

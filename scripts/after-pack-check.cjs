@@ -311,7 +311,7 @@ exports.default = async function afterPack(context) {
   );
 
   // CONSTRUCT/LOAD each module that loads on this platform, under the packaged
-  // Electron binary running as node (ABI 130, the same ABI main uses).
+  // Electron binary running as node (ABI 150 on Electron 45, the same ABI main uses).
   for (const { rel, probe } of EXPECTED) {
     if (!probe) continue;
     const binding = path.join(unpackedRoot, rel);
@@ -353,7 +353,7 @@ exports.default = async function afterPack(context) {
         `afterPack: the packaged native module '${probe}' (${rel}) could not LOAD/CONSTRUCT ` +
           `under the packaged Electron runtime — wrong ABI or a broken binary.\n` +
           (probe === 'better-sqlite3'
-            ? 'Run `pnpm run build:bus-abi` (rebuilds for Electron 33.4.11 = ABI 130) and rebuild.\n'
+            ? 'Run `pnpm run build:bus-abi` (rebuilds for the pinned Electron, 45.8.2 = ABI 150) and rebuild.\n'
             : 'Check @electron/rebuild ran for node-pty during the build.\n') +
           String((e.stderr || e.message) || '').split('\n').slice(0, 5).join('\n')
       );
@@ -362,6 +362,15 @@ exports.default = async function afterPack(context) {
       throw new Error(`afterPack: ${probe} probe produced no NATIVE_OK line (got: ${out.trim()})`);
     }
     console.log(`  • afterPack: native module CONSTRUCTS — ${out.trim().replace('NATIVE_OK ', '')}`);
+  }
+
+  // #1159: the fuse wire of the binary being shipped. electron-builder flips `electronFuses` AFTER this hook (#407), so none may be configured.
+  if (context.electronPlatformName === 'linux') {
+    const { readFuseWireFile, expectCookieFuse, COOKIE_ENCRYPTION_FUSE_SHIPPED } = require('./lib/fuse-wire.cjs');
+    if (context.packager.config.electronFuses) throw new Error('afterPack: build.electronFuses is applied after this hook — flip fuses here instead, so the check below proves them');
+    const fuse = expectCookieFuse(readFuseWireFile(path.join(context.appOutDir, context.packager.executableName)), COOKIE_ENCRYPTION_FUSE_SHIPPED);
+    if (!fuse.ok) throw new Error(`afterPack: ${fuse.message}`);
+    console.log(`  • afterPack: ${fuse.message}`);
   }
 
   // Pinned Node for the keepers (#390): the bundled runtime must be the pinned bytes AND start the packaged keeper (a failure blocks the release).

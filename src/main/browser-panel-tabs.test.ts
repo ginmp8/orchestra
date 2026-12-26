@@ -638,6 +638,19 @@ test('the copy that is returned is asked for a settle delay after the one thrown
   assert.ok(at[1]! - at[0]! >= 140, `copies ${Math.round(at[1]! - at[0]!)} ms apart`);
 });
 
+test('a hidden tab is throttled again once a new document is there, unless an agent holds it (#1159)', async () => {
+  const ws = newWs();
+  const tab = bp.ensurePanel(ws).tabs[0]!;
+  const log = watch(tab);
+  for (const e of ['did-navigate', 'did-stop-loading']) wcOf(tab).emitEvent(e);
+  assert.deepEqual(log, ['throttle:true', 'throttle:true']);
+  const lease = await bp.beginAgentAction(ws, 't1', 'other');
+  log.length = 0;
+  for (const e of ['did-navigate', 'did-stop-loading']) wcOf(tab).emitEvent(e);
+  assert.deepEqual(log, [], 'a held lease keeps throttling off across a navigation');
+  lease.end();
+});
+
 test('two screenshots of one tab never overlap (#406)', async () => {
   const ws = newWs();
   const tab = bp.ensurePanel(ws).tabs[0]!;

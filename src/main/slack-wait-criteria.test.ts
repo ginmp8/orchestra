@@ -26,7 +26,7 @@ for (const [n, subtests, what] of [
   [5, ['6'], 'an agent started from Slack gets no second message'],
   [6, ['7'], 'a post Slack refuses is tried again like a question’s; the wait stays listed'],
   [7, ['9', '10'], 'after a Slack-process or daemon restart a thread still belongs to its agent and no wait is posted twice'],
-  [8, ['1', '8'], 'off by default; the global and per-repo switches work from the CLI and the app’s host methods; a repo switched off never posts'],
+  [8, ['1', '8'], 'switched off, nothing is posted; the global and per-repo switches work from the CLI and the app’s host methods; a repo switched off never posts'],
   [9, ['3', '5', '8', '11', '12'], 'must-fail: a reply reaching another agent, a colleague taken as the answer, a late « ok » approving something else, a post from a repo switched off'],
 ] as const) {
   test(`${n}. ${what}`, () => subtests.forEach((s) => passed(s)));

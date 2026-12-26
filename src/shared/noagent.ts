@@ -26,7 +26,7 @@ export function runCommandRefusal(cmd: string | undefined | null): string | null
 }
 
 /**
- * A host with no display cannot run Orchestra at all (measured, #602: Electron aborts with `Gtk-ERROR … without a display connection` before any of our code runs, also with the headless ozone hint).
+ * The app (a window) cannot start on a host with no display (measured #602, and on Electron 45.8.2: "Missing X server or $DISPLAY"); only the windowless daemon and the CLI run there (`--ozone-platform=headless`, #1159).
  * So the refusal lives where we still can: the CLI's `spawn --no-agent` preflight (the app is not answering AND no display is in the env) and the host route (a display-less env that somehow got this far).
  * Linux only: macOS / Windows always have a window server for a GUI process.
  */

@@ -48,6 +48,7 @@ async function runOne(arm) {
     XDG_CACHE_HOME: path.join(home, '.cache'),
     WAYLAND_DISPLAY: RIG_WAYLAND,
     SWAYSOCK: process.env.SWAYSOCK,
+    XDG_SESSION_TYPE: 'wayland', // Electron 45 ignores the hint below, 33 (still measured) reads it
     ELECTRON_OZONE_PLATFORM_HINT: 'wayland',
     OSD_ARM: arm,
     OSD_OUT: dir,

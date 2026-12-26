@@ -182,7 +182,6 @@ const seed = (workspace) => {
     repos: [{ id: 'r1', name: 'orchestra', path: REPO_PATH }],
     workspaces: [workspace],
     accounts: [],
-    selfTuneRuns: [],
     activeId: null,
     stats: {},
     prs: {},

@@ -86,7 +86,7 @@ const world = (() => {
   return { d, fakeHome, ohome, cfg, repo, accounts: [{ id: 'acc-slack', label: 'slack-rig', configDir: cfg, env: fakeEnv }], repos: [{ path: repo, name: 'slack-rig-repo', defaultBranch: 'main', accountId: 'acc-slack' }] };
 })();
 const storeDir = path.join(world.ohome, 'userData', 'orchestra'); fs.mkdirSync(storeDir, { recursive: true });
-fs.writeFileSync(path.join(storeDir, 'store.json'), JSON.stringify({ repos: world.repos, workspaces: [], accounts: world.accounts, selfTuneRuns: [], accesMobile: { enabled: false, tailnetHost: 'rig-box.tail-net.ts.net', servePort: 8445 } }, null, 2));
+fs.writeFileSync(path.join(storeDir, 'store.json'), JSON.stringify({ repos: world.repos, workspaces: [], accounts: world.accounts, accesMobile: { enabled: false, tailnetHost: 'rig-box.tail-net.ts.net', servePort: 8445 } }, null, 2));
 const stubDir = path.join(world.d, 'bin'); fs.mkdirSync(stubDir, { recursive: true });
 fs.symlinkSync(fs.realpathSync(path.join(LIVE_HOME, '.local/bin/claude')), path.join(stubDir, 'claude'));
 const cdpPort = await freePort();
@@ -102,7 +102,7 @@ process.on('exit', () => { for (const k of [keyringD.pid, BUS_PID]) { try { proc
 await sleep(2500); // let MY daemon own org.freedesktop.secrets before any probe — a probe first would D-Bus-activate a LOCKED one that wins the name
 await waitFor(() => { try { return /<false>/.test(sh('gdbus', ['call', '--session', '--dest', 'org.freedesktop.secrets', '--object-path', '/org/freedesktop/secrets/aliases/default', '--method', 'org.freedesktop.DBus.Properties.Get', 'org.freedesktop.Secret.Collection', 'Locked'], { env: keyringEnv })); } catch (e) { throw new Error(`${String(e.stderr ?? e).slice(0, 200)} | bus ${BUS_ADDR} | keyring.log: ${fs.readFileSync(path.join(world.d, 'keyring.log'), 'utf8').slice(0, 300)}`); } }, 20000, 'the private keyring to answer unlocked');
 const env = { PATH: `${stubDir}:/usr/local/bin:/usr/bin:/bin`, HOME: world.fakeHome, XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR, XDG_CONFIG_HOME: path.join(world.fakeHome, '.config'), XDG_CACHE_HOME: path.join(world.fakeHome, '.cache'),
-  WAYLAND_DISPLAY: RIG_WAYLAND, SWAYSOCK: process.env.SWAYSOCK, ELECTRON_OZONE_PLATFORM_HINT: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
+  WAYLAND_DISPLAY: RIG_WAYLAND, SWAYSOCK: process.env.SWAYSOCK, XDG_SESSION_TYPE: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
   ORCHESTRA_HOME: world.ohome, ORCHESTRA_DEBUG_PORT: String(cdpPort), ORCHESTRA_SELF_TUNE_CMD: '/bin/true', CLAUDE_CONFIG_DIR: world.cfg, LANG: 'C.UTF-8',
   SECRET_CANARY_FROM_MAIN: 'must-not-reach-the-slack-process', DBUS_SESSION_BUS_ADDRESS: BUS_ADDR, ORCHESTRA_KEYRING: 'probe', ORCHESTRA_SLACK_API_BASE: fakeSlack.apiBase,
   ANTHROPIC_BASE_URL: fakeApi.url, ANTHROPIC_API_KEY: 'sk-ant-fake-rig-key', HTTPS_PROXY: fakeApi.proxyUrl, HTTP_PROXY: fakeApi.proxyUrl, NO_PROXY: '127.0.0.1,localhost' };
@@ -211,6 +211,17 @@ try {
   for (const type of ['mousePressed', 'mouseReleased']) await cdp.send('Input.dispatchMouseEvent', { type, x: sr.x, y: sr.y, button: 'left', clickCount: 1 });
   const dlgAfter = await waitFor(() => cdp.eval(`!!document.querySelector('.slack-bot-settings')`), 5000, 'Settings > Bot Slack to open');
   clause('strip/click-opens-settings', dlgBefore === false && dlgAfter === true, `settings dialog ${dlgBefore} -> ${dlgAfter}; shot ${await shotStrip('strip-5-click-opened-settings.png')}`);
+  // #1139: when a wait is sent — the dialog shows the defaults, and what is typed there is what the host holds
+  const waitFields = () => cdp.eval(`(() => { const q = (s) => document.querySelector('.slack-bot-settings ' + s); return { on: q('[data-sb-wait-messages]')?.checked, delay: q('[data-sb-delay]')?.value, start: q('[data-sb-quiet="quietStart"]')?.value, end: q('[data-sb-quiet="quietEnd"]')?.value }; })()`);
+  const shotDialog = async (name, sel) => { await cdp.eval(`document.querySelector('.slack-bot-settings ${sel}')?.scrollIntoView({ block: 'center' })`); await sleep(300); fs.mkdirSync(OUT, { recursive: true }); fs.writeFileSync(path.join(OUT, name), await cdp.shot()); return path.join(OUT, name); };
+  const shown = await waitFor(async () => { const f = await waitFields(); return f.delay !== '' ? f : null; }, 5000, 'the wait settings');
+  clause('wait-settings/defaults', shown.on === true && shown.delay === '0' && shown.start === '22:00' && shown.end === '08:00', `dialog ${JSON.stringify(shown)}; shot ${await shotDialog('dialog-1-wait-settings.png', '[data-sb-delay]')}`);
+  await cdp.eval(`document.querySelector('.slack-bot-settings [data-sb-delay]').focus(); document.querySelector('.slack-bot-settings [data-sb-delay]').select()`);
+  await cdp.send('Input.insertText', { text: '15' });
+  for (const type of ['keyDown', 'keyUp']) await cdp.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+  const typed = await waitFor(async () => { const v = await view(); return v.settings.waitDelayMin === 15 ? v.settings : null; }, 5000, 'the typed delay saved');
+  clause('wait-settings/typed-delay-is-saved', typed.waitDelayMin === 15, `host settings ${JSON.stringify(typed)}; shot ${await shotDialog('dialog-2-wait-switch.png', '[data-sb-wait-messages]')}`);
+  await cdp.eval(`window.orchestra.setSlackBot({ waitDelayMin: 0 })`);
   await cdp.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); document.querySelector('.modal-backdrop')?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));`);
 
   // a colleague

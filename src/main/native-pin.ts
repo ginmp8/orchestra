@@ -19,8 +19,8 @@
 //
 // PER-MODULE ABI NOTE (measured #126, quoted so nobody re-derives it):
 //   - better-sqlite3 is a RAW V8 addon: `strings` shows `node_register_module_v127`,
-//     no napi symbols. It is NODE_MODULE_VERSION-pinned (127 on node, 130 on
-//     Electron 33) — a wrong-ABI binary is a real failure, and it DEFERS its
+//     no napi symbols. It is NODE_MODULE_VERSION-pinned (127 on node, 150 on
+//     Electron 45.8.2; 130 on 33) — a wrong-ABI binary is a real failure, and it DEFERS its
 //     native load until `new Database()`, so `require()` passes a false green
 //     under the wrong ABI. Constructing is the only ABI proof (see bus.ts open()).
 //   - node-pty@1.1.0 is an N-API addon: `strings` shows `napi_*`/`Napi::`, no

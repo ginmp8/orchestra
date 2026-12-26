@@ -9,8 +9,14 @@ import type { RepoEntry } from './types.ts';
 /** How much of the end of the agent's message is shown. */
 export const SLACK_WAIT_TAIL = 700;
 
-/** May this wait be posted? The messages are on (bot, global switch, the workspace's repo), the wait is a sure one in words, and no fil lié
- *  asks already. A formal question, a permission and a gate keep their own answer path: a text reply would not answer them. */
+/** How much of a gate's question is shown: its reply rules on it. */
+export const SLACK_GATE_QUESTION_MAX = 3000;
+
+/** The kinds posted by `slack-wait.ts`. A formal question and a permission are posted by the question bridge (#1081), which reads their answer. */
+export const WAIT_THREAD_KINDS: ReadonlySet<HumanWait['kind']> = new Set(['words', 'stopped', 'gate']);
+
+/** May this wait be posted? The messages are on (bot, global switch, the workspace's repo), the wait is a sure one, and no fil lié
+ *  asks already. Every kind passes here (#1139); WHEN it goes is `decideWaitSend`'s. */
 export function shouldPostWait(i: {
   wait: Pick<HumanWait, 'kind' | 'sure' | 'line'>;
   settings: Pick<SlackBotSettings, 'enabled' | 'slackUserId' | 'waitMessages'>;
@@ -23,7 +29,6 @@ export function shouldPostWait(i: {
     !!i.settings.slackUserId &&
     i.settings.waitMessages === true &&
     i.repo?.slackWaitMessages !== false &&
-    i.wait.kind === 'words' &&
     i.wait.sure &&
     // « Il m'attendait » (#1137): opened by the human, no model was sure of anything.
     i.wait.line !== MISSED_WAIT_LINE &&
@@ -45,14 +50,16 @@ export function slackWaitTail(message: string): string {
 
 /** The body of the message, after the workspace name (`formatSlackOwnerThread`): what is expected, the end of the agent's message, the
  *  link to Orchestra (when there is an https base to link to) and « Réponds dans ce fil ». */
-export function formatSlackWait(i: { line: string; lastMessage: string | undefined; workspaceId: string; mobileBase: string; changed?: boolean }): string {
-  const line = escapeSlackText(i.line.replace(/\s+/g, ' ').trim());
+export function formatSlackWait(i: { line: string; question?: string; lastMessage: string | undefined; workspaceId: string; mobileBase: string; changed?: boolean }): string {
+  const asked = i.question?.trim();
+  const line = asked ? 'Décision demandée' : escapeSlackText(i.line.replace(/\s+/g, ' ').trim());
+  const whole = !asked ? [] : [escapeSlackText(asked.slice(0, SLACK_GATE_QUESTION_MAX)) + (asked.length > SLACK_GATE_QUESTION_MAX ? '…\n_Question coupée : la suite est dans Orchestra._' : '')];
   const tail = slackWaitTail(i.lastMessage ?? '');
   const link = mobileSlackLink(i.mobileBase, i.workspaceId);
-  return [`:hourglass_flowing_sand: ${i.changed ? 'La demande a changé : ' : ''}*${line}*`, ...(tail ? [slackMrkdwnFrom(tail)] : []), `_Réponds dans ce fil._${link ? ` · ${link}` : ''}`].join('\n\n');
+  return [`:hourglass_flowing_sand: ${i.changed ? 'La demande a changé : ' : ''}*${line}*`, ...whole, ...(tail ? [slackMrkdwnFrom(tail)] : []), `_Réponds dans ce fil._${link ? ` · ${link}` : ''}`].join('\n\n');
 }
 
-const APPROVAL_CORE = new Set(['ok', 'okay', 'okey', 'oki', 'k', 'oui', 'ouais', 'yes', 'yep', 'yeah', 'go', 'send', 'envoie', 'vasy', 'allez', 'approved', 'approve', 'lgtm', 'valide', 'valid', 'parfait', 'nickel', 'daccord', 'dac', 'cestbon', 'ship', 'sure', 'fonce', 'banco', 'approuve', 'proceed', '+1', 'confirme', 'confirmed', 'entendu', 'carrement']);
+const APPROVAL_CORE = new Set(['ok', 'okay', 'okey', 'oki', 'k', 'oui', 'ouais', 'yes', 'yep', 'yeah', 'go', 'send', 'envoie', 'vasy', 'allez', 'approved', 'approve', 'lgtm', 'valide', 'valid', 'parfait', 'nickel', 'daccord', 'dac', 'cestbon', 'ship', 'sure', 'fonce', 'banco', 'approuve', 'proceed', '+1', 'confirme', 'confirmed', 'entendu', 'carrement', 'autorise', 'autoriser', 'allow']); // the last three: what `parseSlackPermission` takes as yes
 const APPROVAL_FILLER = new Set(['it', 'ahead', 'merci', 'thanks', 'stp', 'please', 'svp', 'alors', 'then', 'tres', 'bien', 'super', 'top', 'for', 'me', 'je', 'cest', 'pour', 'moi', 'le', 'la', 'les', 'y']);
 const APPROVAL_EMOJI = /^(?:\+1|thumbsup|white_check_mark|heavy_check_mark|ok_hand|rocket)$/;
 /** Says nothing either way: dropped, and no approval on its own. */

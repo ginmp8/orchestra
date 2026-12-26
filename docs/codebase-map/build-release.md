@@ -135,9 +135,14 @@ The package ships a pinned Node (linux arm64 + x64) as `resources/pinned-node/{n
   electron-builder `--linux dir` chain under `flock $PKG_LOCK`: good pack passes; corrupted runtime and missing runtime FAIL the pack; with the `packCheck` call
   removed the corrupted runtime ships) · `pnpm run test:pinned-node-app` (built AppImage, see `session-keeper.md`). The AppImage grows by ~40 MB (measured 339 MB vs 298–304 MB for sibling builds of the same tree family; node is 28 MB xz / 44 MB gzip).
 
+## Electron update rig (#1159)
+
+`pnpm run test:electron-upgrade` (`scripts/electron-upgrade/upgrade.rig.test.mjs`): the previous release writes data and a keeper, the packaged app of the tree opens them, one test per criterion of the update. LOCAL_ONLY — the runner cannot open a keyring-backed packaged app. Run it before shipping an Electron change; point `PREV` at the release it updates from.
+
 ## Cookie-encryption fuse (#407) — measured, NOT flipped (ADR 0010, `browser-panel.md` § At rest)
 
-- **State of the shipped binary:** `EnableCookieEncryption` is **disabled** (Electron 33.4.11; `package.json` `build` has no `electronFuses`). It is read from the packaged
+- **State of the shipped binary:** `EnableCookieEncryption` is **disabled** (Electron 45.8.2; `package.json` `build` has no `electronFuses`). `afterPack` reads it on every
+  pack and fails on anything else (`COOKIE_ENCRYPTION_FUSE_SHIPPED`, #1159; a configured `electronFuses` fails too). It is read from the packaged
   `release/linux-arm64-unpacked/orchestra` by `scripts/lib/fuse-wire.cjs` `parseFuseWire` (CommonJS so `afterPack` and the `.mjs` rigs share it; pure, never throws, refuses a missing /
   duplicated sentinel, an unknown version or a garbage state byte; `src/shared/fuse-wire.test.ts`), cross-checked against `@electron/fuses` `getCurrentFuseWire`. The wire is `sentinel
   dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX · version · length · one byte per fuse ('0' disabled, '1' enabled)`.
@@ -216,7 +221,7 @@ have no compositor. The verification CI is the separate **Pull-request CI**
 workflow (`.github/workflows/ci.yml`, #568) — next section.
 Triggers on `push` tag `v*` (or manual `workflow_dispatch` with a tag). Build
 matrix: `ubuntu-latest`→x64, `ubuntu-24.04-arm`→arm64. Each: checkout the tag,
-pnpm + Node 20, `apt install build-essential libfuse2`, `pnpm install
+pnpm + Node 22 (Electron 45's installer needs ≥ 22.12), `apt install build-essential libfuse2`, `pnpm install
 --frozen-lockfile`, `electron-rebuild`, `pnpm run build:bundles` then `pnpm exec
 electron-builder --publish never`, rename to `Orchestra-<arch>.AppImage`, upload
 artifact. Two non-obvious constraints on that build step, both learned by
@@ -244,7 +249,7 @@ head, the two shared the concurrent-job limit and a PR's CI took 25–45 min ins
 one run per push on a branch with a PR, none on a push with no PR; `fanout deliver`/`gate`
 read that run's check on the head. `permissions: contents: read`, no secret, no token;
 `concurrency` group `ci-pr-<PR number>` with `cancel-in-progress` (a new push cancels the previous head's run); `ubuntu-latest` x64; pnpm via `pnpm/action-setup` + Node 22
-(`--experimental-strip-types`; the release workflow's Node 20 cannot run the suite).
+(`--experimental-strip-types`).
 
 **20 jobs at once per PR (#594, #623)** = `typecheck` + 2 `tests` shards + 17 `rigs` groups, then `suite` (the verdict, `needs` all of them so it never overlaps; `jobCount` in `src/shared/ci-rigs.ts` excludes it, ≤ `MAX_JOBS` = 40 = the GitHub Pro account's concurrent limit since #820 (20 on the free plan), enforced by `validateRigs`). **#623 mutants off the PR path**: a rig whose id contains `mutants` (and the `test:role-guard-matrix*` rigs) — `isMutantRig` in `src/shared/ci-rigs.ts` — never runs on a `pull_request` (`currentSelection` in `scripts/ci/selection.mjs` moves them to `skipped`, even when a shared file selects every rig; the `ci-full` label, a dispatch and a local run keep them); `ci-rigs.json` `prGroups` = the first N groups hold the non-mutant rigs (`rigs.mjs assign` is two-phase), the other groups are mutant-only and end green in seconds on a PR. They run in `.github/workflows/mutants.yml` (dispatch only since #820: release.sh on the tag + by hand; 8 parts = `mutantParts`, `run-group.mjs mutants --part=i/8`); a red run opens a GitHub issue labelled `ci-mutants` (`scripts/ci/mutants-report.mjs`: failing rigs + the merge commit; a part with no result is red). `fanout deliver` pins the check `suite`, which still exists on every PR (the skipped groups are green jobs), so it never waits for an absent check. **#623 speed**: the mutant rigs run their mutants in parallel (`scripts/lib/mutant-pool.mjs`: `MUTANT_JOBS`, default min(4, cpus); a parent re-launches itself per mutant with `MUT_CHILD=<id>`, each child in its own scratch; child exit 0 killed / 3 survived), the two role-guard matrices are the rig `test:role-guard-matrix` (`src/shared/role-guard*.matrix.ts`, out of the unit suite), groups rebalanced from the measured `wallSec` of run 45786335634. **No inventory job**: both matrices are static lists in `ci.yml` (`shard: [1, 2]`, `group: [1..34]` since #820), pinned to `suiteShards` / `groups` of `.github/ci-rigs.json` by `ci-rigs.test.ts` (and at run time: `run-group.mjs` refuses an empty/absent group, `run-job.mjs suite` refuses a shard count that is not the file's). `rigs.mjs matrix` / `shards` still print the include lists (a dynamic matrix = re-add an inventory job, #595).
 
@@ -420,3 +425,7 @@ Build outputs (`dist/`, `dist-electron/`, `release/`, `.vite/`), `node_modules/`
 - `scripts/build-pre-update-fixture.mjs --out <dir under $TMPDIR>` — synthetic pre-update `ORCHESTRA_HOME` (run-less plain tree, LEAD→OPS→workers fleet, a delivery-OFF vague with unread mail, `default`-run short-recipient rows), written by MASTER's own `Store` + `bus.ts` (`git archive <base>` of `src/`, refuses a base carrying ADR 0012); `MANIFEST.json` = the shape the "before" arm must see.
 - `scripts/pre-update-fixture-census.mjs` — readonly census of which workspace has a run (`ownRun` / `inRun`), shared by the builder and the rig.
 - `scripts/e2e-packaged-run-proof.sh --exe <AppImage|binary> --arm before|after|fleet` — packaged app on that fixture inside `e2e-contained-rig.sh`'s second headless sway; `before` on master MUST show run-less workspaces, `after`'s mail clause is filled by the final #442 run. Evidence: `docs/evidence/431/`.
+
+## Glossary check (ADR 0020)
+
+`src/shared/glossary.ts` (`GLOSSARY`) is the source; `GLOSSARY.md` is generated from it. `scripts/check-glossary.mjs` runs in `check:repo` and fails on a stale page, a term whose `code` anchor (`<file>#<top-level declaration>`) is gone, or an identifier / file name of `src/` (tests out) holding a term's `banned` word (whole words after a camelCase split). Names older than the rule sit in `scripts/glossary-debt.json`; a renamed one must leave the list, `--write` drops it and never adds one. Strings, comments and stored values are not scanned yet. Tests: `src/shared/glossary.test.ts`.

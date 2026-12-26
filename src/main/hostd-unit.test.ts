@@ -16,7 +16,7 @@ test('the unit: KillMode=process, headless ozone, no display, restart policy, jo
   assert.match(t, /^Environment="ORCHESTRA_ROLE=hostd"$/m);
   assert.match(t, /^Environment="ORCHESTRA_HOSTD_UNIT=orchestra-hostd\.service"$/m, '#846: relaunchApp needs the unit name beside INVOCATION_ID');
   assert.match(renderHostdUnit({ exec: '/x', unitName: 'orchestra-hostd-test-0a0a0a0a.service' }), /^Environment="ORCHESTRA_HOSTD_UNIT=orchestra-hostd-test-0a0a0a0a\.service"$/m);
-  assert.match(t, /^Environment="ELECTRON_OZONE_PLATFORM_HINT=headless"$/m, 'f1: index.ts relaunches the daemon out of the unit unless the hint is already headless');
+  assert.doesNotMatch(t, /OZONE_PLATFORM_HINT/, '#1159: Electron 45 ignores the hint; the ExecStart flag is what keeps the daemon headless (and unrelaunched)');
   assert.doesNotMatch(t.match(/^UnsetEnvironment=.*$/m)![0], /OZONE/);
   assert.match(t, new RegExp(`^UnsetEnvironment=${HOSTD_UNSET_ENV.join(' ')}$`, 'm'));
   assert.match(t, /^Restart=on-failure$/m);
@@ -67,6 +67,7 @@ test('which binary hosts: override > AppImage > electron exec > the agent shim',
   assert.deepEqual(resolveHostdCommand({ APPIMAGE: '/i' }), { exec: '/i', args: [] });
   assert.deepEqual(resolveHostdCommand({}, { electron: true, execPath: '/e' }), { exec: '/e', args: [] });
   assert.deepEqual(resolveHostdCommand({}, { shimBody: '#!/bin/sh\nexec "/s/App.AppImage" cli "$@"\n' }), { exec: '/s/App.AppImage', args: [] });
+  assert.deepEqual(resolveHostdCommand({}, { shimBody: '#!/bin/sh\nexec "/s/App.AppImage" --ozone-platform=headless cli "$@"\n' }), { exec: '/s/App.AppImage', args: [] });
   assert.equal(resolveHostdCommand({}), null);
 });
 
@@ -75,8 +76,6 @@ test('foreground env: role set, display variables dropped', () => {
   assert.equal(e.ORCHESTRA_ROLE, 'hostd');
   assert.equal(e.DISPLAY, undefined);
   assert.equal(e.WAYLAND_DISPLAY, undefined);
-  assert.equal(e.ELECTRON_OZONE_PLATFORM_HINT, 'headless', 'f1: a wayland hint inherited from the user session is replaced, never dropped');
-  assert.equal(hostdForegroundEnv({ ELECTRON_OZONE_PLATFORM_HINT: 'wayland' }).ELECTRON_OZONE_PLATFORM_HINT, 'headless');
   assert.equal(e.PATH, '/p');
 });
 

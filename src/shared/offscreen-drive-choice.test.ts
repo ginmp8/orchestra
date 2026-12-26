@@ -55,7 +55,7 @@ test('every other mechanism measured fails at least one requirement — the reas
   assert.ok(failures(run('view-under')).includes('shows on the screen'));
 });
 
-test('the chosen mechanism needs the upgrade: it fails on Electron 33', () => {
+test('the chosen mechanism needs the upgrade to 45: it fails on Electron 33', () => {
   assert.ok(failures(run('off-neg-wake', 33)).some((w) => w.endsWith('capture')));
 });
 

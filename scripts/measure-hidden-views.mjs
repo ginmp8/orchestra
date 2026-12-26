@@ -123,7 +123,7 @@ async function runOne(spec) {
   const floorKB = spec.kind === 'control-abort' ? 1e12 : LIMITS.memFloorKB; // the abort CONTROL forces the floor above any MemAvailable: it must fire
   const fakeHome = path.join(dir, `home-${attempt}`); fs.mkdirSync(fakeHome, { recursive: true });
   const env = { PATH: '/usr/local/bin:/usr/bin:/bin', HOME: fakeHome, XDG_RUNTIME_DIR: XDG, DBUS_SESSION_BUS_ADDRESS: BUS, XDG_CONFIG_HOME: path.join(fakeHome, '.config'), XDG_CACHE_HOME: path.join(fakeHome, '.cache'),
-    WAYLAND_DISPLAY: RIG_WAYLAND, SWAYSOCK: process.env.SWAYSOCK, ELECTRON_OZONE_PLATFORM_HINT: 'wayland',
+    WAYLAND_DISPLAY: RIG_WAYLAND, SWAYSOCK: process.env.SWAYSOCK, XDG_SESSION_TYPE: 'wayland',
     MEASURE_ARM: spec.arm, MEASURE_PAGE: spec.page, MEASURE_N: String(spec.n), MEASURE_PORT: String(PORT), MEASURE_OUT: dir, MEASURE_SETTLE_S: String(SETTLE), MEASURE_WINDOW_S: String(WINDOW), MEASURE_FRAME_S: String(FRAME),
     MEASURE_KILL: spec.kind === 'control-crash' ? '1' : spec.kind === 'control-gpu-crash' ? 'gpu' : '0', MEASURE_MUTANT: flag('--mutant', ''), MEASURE_COST_MB: spec.arm === 'A1x' ? '100' : '0' };
   const handed = handedEnvProblems(env, { ohome: env.ORCHESTRA_HOME, cfg: env.CLAUDE_CONFIG_DIR, home: fakeHome, wayland: RIG_WAYLAND, xdg: XDG, noBusPath: BUS.replace(/^unix:path=/, '') });

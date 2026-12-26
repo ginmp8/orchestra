@@ -24,6 +24,8 @@ export function SlackBotSettings({ onClose }: Props) {
   const [botToken, setBotToken] = useState('');
   const [appToken, setAppToken] = useState('');
   const [userToken, setUserToken] = useState('');
+  const [delay, setDelay] = useState<string | null>(null);
+  const [quiet, setQuiet] = useState<{ quietStart?: string; quietEnd?: string }>({});
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [failures, setFailures] = useState(0);
@@ -50,7 +52,12 @@ export function SlackBotSettings({ onClose }: Props) {
       const res = await window.orchestra.setSlackBot(patch);
       setView(res.view);
       setError(res.ok ? null : res.error);
-      if (res.ok) setUserId(null);
+      if (res.ok) {
+        // Only the drafts this save carried: another field may be half typed.
+        if ('slackUserId' in patch) setUserId(null);
+        if ('waitDelayMin' in patch) setDelay(null);
+        setQuiet((q) => ({ quietStart: 'quietStart' in patch ? undefined : q.quietStart, quietEnd: 'quietEnd' in patch ? undefined : q.quietEnd }));
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -128,6 +135,49 @@ export function SlackBotSettings({ onClose }: Props) {
           </select>
         </div>
 
+        <div className="field">
+          <div className="field-head">
+            <span className="field-label">Delay before a message (minutes)</span>
+            <span className="field-hint">What waits for you is sent once you have not been looking at its workspace for this long. 0 = at once.</span>
+          </div>
+          <input
+            className="mg-input"
+            type="number"
+            min={0}
+            max={1440}
+            data-sb-delay
+            aria-label="Delay before a message in minutes"
+            value={delay ?? s?.waitDelayMin ?? ''}
+            disabled={!s}
+            onChange={(e) => setDelay(e.target.value)}
+            onBlur={() => delay !== null && delay !== '' && void apply({ waitDelayMin: Number(delay) })}
+            onKeyDown={(e) => e.key === 'Enter' && delay !== null && delay !== '' && void apply({ waitDelayMin: Number(delay) })}
+          />
+        </div>
+
+        <div className="field">
+          <div className="field-head">
+            <span className="field-label">Quiet hours</span>
+            <span className="field-hint">Nothing is sent between these times; what still waits is sent when they end. Same time twice = no quiet hours.</span>
+          </div>
+          <div className="mg-input-row">
+            {(['quietStart', 'quietEnd'] as const).map((field) => (
+              <input
+                key={field}
+                className="mg-input"
+                type="time"
+                data-sb-quiet={field}
+                aria-label={field === 'quietStart' ? 'Quiet hours start' : 'Quiet hours end'}
+                value={quiet[field] ?? s?.[field] ?? ''}
+                disabled={!s}
+                onChange={(e) => setQuiet((q) => ({ ...q, [field]: e.target.value }))}
+                onBlur={() => quiet[field] && void apply({ [field]: quiet[field] })}
+                onKeyDown={(e) => e.key === 'Enter' && quiet[field] && void apply({ [field]: quiet[field] })}
+              />
+            ))}
+          </div>
+        </div>
+
         {(['bot', 'app', 'user'] as const).map((kind) => {
           const { value, set, label, name, placeholder } = {
             bot: { value: botToken, set: setBotToken, label: 'Bot token (xoxb-…)', name: 'Bot token', placeholder: 'xoxb-…' },
@@ -188,10 +238,10 @@ export function SlackBotSettings({ onClose }: Props) {
         </label>
 
         <label className="mg-toggle">
-          <input type="checkbox" data-sb-wait-messages checked={s?.waitMessages ?? false} disabled={!s} onChange={(e) => void apply({ waitMessages: e.target.checked })} />
+          <input type="checkbox" data-sb-wait-messages checked={s?.waitMessages ?? true} disabled={!s} onChange={(e) => void apply({ waitMessages: e.target.checked })} />
           <span>
             <span className="field-label">Message me when an agent waits for me</span>
-            <span className="field-hint">A wait of « T'attend » arrives in your direct messages with the bot; reply in its thread. Off by default.</span>
+            <span className="field-hint">A wait of « T'attend » arrives in your direct messages with the bot; reply in its thread. On by default, sent as the delay and quiet hours above say.</span>
           </span>
         </label>
         {s?.waitMessages && repos.length > 0 && (

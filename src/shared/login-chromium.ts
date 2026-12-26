@@ -2,11 +2,9 @@
 //
 // The account login used to run in an Electron BrowserWindow bound to a
 // per-account session partition. That gave isolation but NOT password-manager
-// autofill: Electron's Chromium cannot run a Manifest V3 extension's service
-// worker (measured on Electron 33 / Chromium 33 against 1Password 8.12 — the
-// extension loads, then `chrome.action` / `offscreen` / `privacy` / `windows`
-// are all missing, the worker throws on startup and never registers, so the
-// extension is inert while still *looking* installed).
+// autofill: Electron's Chromium cannot run 1Password's Manifest V3 service worker (measured on Electron 33:
+// `chrome.action` / `offscreen` / `privacy` / `windows` missing, the worker threw and the extension looked
+// installed but was inert). On 45.8.2 `privacy` and `windows` are still missing; 1Password itself not re-tried.
 //
 // The insight that unblocks it: per-account isolation was never a *browser*
 // requirement, it is a *cookie jar* requirement — the only reason the system

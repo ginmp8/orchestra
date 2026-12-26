@@ -44,8 +44,6 @@ export const WATCH_SUBSCRIPTIONS: readonly WatchSubscription[] = [
   E('onVagueMarks', 'vague:update', none, 'the asleep-vague marks changed'),
   E('onSlackEcoutes', 'slack:ecoutes', none, 'the Slack écoutes or the Slack connection changed'),
   E('onHumanWaitsUpdate', 'human-waits:update', none, 'the « T\'attend » list changed'),
-  E('onSelfTuneUpdate', 'selfTune:update', none, 'a self-tune run changed'),
-  E('onSelfTuneOutput', 'selfTune:output', none, 'a self-tune run printed output'),
   E('onTicketsUpdate', 'tickets:update', none, 'the pinned tickets changed'),
   E('onInboxUpdate', 'inbox:update', objArg0('workspaceId'), "a workspace's inbox count changed"),
   E('onWorkspaceUpdate', 'workspace:update', objArg0('id'), 'a workspace record changed'),

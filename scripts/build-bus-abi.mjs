@@ -4,9 +4,9 @@
 // build (the one that ships).
 //
 // WHY TWO. `pnpm run test` runs on system node (ABI 127). The AppImage runs
-// Electron 33.4.11 (ABI 130), and so does the packaged CLI via
+// Electron (ABI 150 on 45.8.2), and so does the packaged CLI via
 // ELECTRON_RUN_AS_NODE. A `.node` built for one ABI is unusable under the other.
-// Only the ABI-130 build is packaged; the ABI-127 copy exists so the bus unit
+// Only the Electron-ABI build is packaged; the node-ABI copy exists so the bus unit
 // tests can construct a REAL database instead of a mock. src/main/bus-binding.ts
 // picks the right one at runtime via better-sqlite3's `nativeBinding` option.
 //
@@ -17,17 +17,17 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, 'build', 'bus-abi');
-const PKG = path.join(
-  ROOT,
-  'node_modules/.pnpm/better-sqlite3@11.10.0/node_modules/better-sqlite3',
-);
+// Resolved, not spelled: the store dir name carries the version and the patch hash.
+const PKG = path.dirname(createRequire(import.meta.url).resolve('better-sqlite3/package.json'));
 const BUILT = path.join(PKG, 'build/Release/better_sqlite3.node');
 const ELECTRON = path.join(ROOT, 'node_modules/.bin/electron');
-const ELECTRON_VERSION = '33.4.11';
+// The version package.json pins is the one the app is built with (#1159).
+const ELECTRON_VERSION = createRequire(import.meta.url)('electron/package.json').version;
 
 function sh(cmd, args, opts = {}) {
   return execFileSync(cmd, args, { cwd: ROOT, stdio: 'pipe', encoding: 'utf8', ...opts });
@@ -150,7 +150,7 @@ const trapScript = (binding) => `
   console.log(JSON.stringify({ requireOk, constructOk, abi: process.versions.modules, err: err.slice(0, 90) }));
 `;
 
-// Run under node (ABI 127) pointed at the ELECTRON (130) binding: the mismatch.
+// Run under node pointed at the ELECTRON-ABI binding: the mismatch.
 let trap;
 try {
   trap = JSON.parse(sh('node', ['-e', trapScript(electronBinding)]).trim());

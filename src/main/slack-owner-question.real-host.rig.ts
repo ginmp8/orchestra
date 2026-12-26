@@ -179,7 +179,7 @@ const ownerReplies = (root: { ts: string }, text: string, user = OWNER): Promise
 const connected = (): Promise<void> => until(() => fake.connections() === 1 && host.slackBotView().health.state === 'connected', 'the Slack process to connect', 25_000);
 
 before(async () => {
-  await store.setSlackBotSettings({ enabled: true, slackUserId: OWNER, defaultRepo: '' });
+  await store.setSlackBotSettings({ enabled: true, slackUserId: OWNER, defaultRepo: '', waitDelayMin: 0, quietStart: '00:00', quietEnd: '00:00' });
   await setSlackToken('bot', TOKENS.bot);
   await setSlackToken('app', TOKENS.app);
   fake.setUsers([{ id: OWNER, name: 'olive' }, { id: ALICE, name: 'alice.martin', profile: { display_name: 'Alice' } }]);
@@ -277,7 +277,7 @@ test("4. a later message in a question's thread goes to the workspace that asked
   assert.equal(fake.posts().filter((p) => p.text.includes(`done for ${a.id}`)).every((p) => p.channel === DM && p.thread_ts === pa.ts), true);
 });
 
-test('5. a workspace with a fil lié asks there only; a workspace with neither asks in Orchestra only', async () => {
+test('5. a workspace with a fil lié asks there only; with the messages off, a workspace without one asks in Orchestra only', async () => {
   const bound = await workspace('Born from a mention');
   await listen(bound);
   const root = thread();
@@ -291,13 +291,17 @@ test('5. a workspace with a fil lié asks there only; a workspace with neither a
   assert.match(mine[0].text, /Which branch\?/);
   assert.equal(q.answered(), undefined);
 
-  const alone = await workspace('Neither');
+  // Switched off (#1139): even a listening agent asks in Orchestra only.
+  await host.setSlackBotSettings({ waitMessages: false });
+  const alone = await workspace('Switched off');
+  await listen(alone);
   const count = fake.posts().length;
   const asked = ask(alone);
   await sleep(900);
   assert.equal(fake.posts().length, count, 'nothing in Slack');
   assert.equal(parked(alone), 1, 'Orchestra shows it');
   assert.equal(sdk.sdkAnswerAskUserQuestion(alone.id, asked.requestId, { [QUESTION]: ['dev'] }).ok, true);
+  await host.setSlackBotSettings({ waitMessages: true });
 });
 
 test('6. the question is never posted where a colleague can read it, outside a fil lié', async () => {

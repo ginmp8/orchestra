@@ -24,8 +24,8 @@ export const MUTANTS = {
   },
   'slack-q-no-settled': {
     file: '/src/main/slack-question.ts',
-    find: /      settled\.set\(key, \{ questions: gone\.questions/g,
-    replace: '      if (false) settled.set(key, { questions: gone.questions',
+    find: /    settled\.set\(key, \{ questions: gone\.questions/g,
+    replace: '    if (false) settled.set(key, { questions: gone.questions',
   },
   // #897 (cli-answer rig): the self-approval check removed → the `self` clause of scripts/session-budget/cli-answer.mjs must go RED.
   'ca-no-self-approval': {

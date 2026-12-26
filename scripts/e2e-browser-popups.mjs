@@ -177,7 +177,7 @@ function seedWorld(armDir) {
   const ws = { id: 'ws-bp396-1', name: 'bp396-1', repoPath: repoDir, worktreePath: wtDir, branch: 'e2e/bp396-1', baseBranch: 'main', createdAt: Date.now(), status: 'idle', agent: 'claude', accountId: account.id };
   const ws2 = { ...ws, id: 'ws-bp396-2', name: 'bp396-2', worktreePath: wtDir2, branch: 'e2e/bp396-2', createdAt: Date.now() + 1 };
   const dir = path.join(ohome, 'userData', 'orchestra'); fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'store.json'), JSON.stringify({ repos: [{ path: repoDir, name: 'bp396-repo', defaultBranch: 'main', accountId: account.id }], workspaces: [ws, ws2], accounts: [account], selfTuneRuns: [] }, null, 2));
+  fs.writeFileSync(path.join(dir, 'store.json'), JSON.stringify({ repos: [{ path: repoDir, name: 'bp396-repo', defaultBranch: 'main', accountId: account.id }], workspaces: [ws, ws2], accounts: [account] }, null, 2));
   const stubDir = path.join(armDir, 'stub-bin'); fs.mkdirSync(stubDir, { recursive: true });
   fs.writeFileSync(path.join(stubDir, 'claude'), '#!/bin/sh\necho BP396-STUB-CLAUDE "$@"\nsleep 3600\n', { mode: 0o755 });
   // An `xdg-open` that only RECORDS: Chromium/Electron launch external protocols through it (found on PATH, which starts with this dir) — nothing is ever really opened.
@@ -203,7 +203,7 @@ async function boot(world, bootName) {
   sh('swaymsg', ['default_border', 'none']);
   const port = await freePort();
   const env = { PATH: `${world.stubDir}:/usr/local/bin:/usr/bin:/bin`, HOME: world.fakeHome, XDG_RUNTIME_DIR: XDG, XDG_CONFIG_HOME: path.join(world.fakeHome, '.config'), XDG_CACHE_HOME: path.join(world.fakeHome, '.cache'),
-    WAYLAND_DISPLAY: RIG_WAYLAND, SWAYSOCK: process.env.SWAYSOCK, ELECTRON_OZONE_PLATFORM_HINT: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
+    WAYLAND_DISPLAY: RIG_WAYLAND, SWAYSOCK: process.env.SWAYSOCK, XDG_SESSION_TYPE: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
     ORCHESTRA_HOME: world.ohome, ORCHESTRA_DEBUG_PORT: String(port), ORCHESTRA_SELF_TUNE_CMD: '/bin/true', CLAUDE_CONFIG_DIR: world.cfg, LANG: 'C.UTF-8',
     // Belt and braces on top of the rig's private runtime dir (incident Q2, ledger #405): pin the session bus to a PRIVATE nonexistent socket so libdbus has nothing to fall back to
     DBUS_SESSION_BUS_ADDRESS: `unix:path=${path.join(RIG_DIR, 'no-session-bus')}` };
@@ -549,11 +549,11 @@ try {
     for (const t of await byUrl(b, /popups-oauth\.html/)) { try { await evalIn(t, 'window.close()'); } catch {} }
     await softWait(async () => swayWindows(b.app.pid).length === baseWins.length, 8000, 'the hostile popup to close');
     clause('hostile', 'hostile-popup-closes-when-the-page-closes-it', swayWindows(b.app.pid).length === baseWins.length, `app windows ${JSON.stringify(winNames(b))}`);
-    // a `webContents` feature (Electron would hand our factory a string for the real guest) is refused: no window, no leak
-    const logBefore = refusals(world, 'unsafe-features');
+    // a `webContents` feature is dropped by Electron 45: the popup is a normal child window on the real guest handle
     await clickIn(page, '#goweb');
-    await sleep(1200);
-    clause('hostile', 'webcontents-feature-is-refused-without-a-window', (await val(() => evalIn(page, `document.getElementById('out').textContent`))) === 'no-window' && swayWindows(b.app.pid).length === baseWins.length && refusals(world, 'unsafe-features') - logBefore === 1 && (await pageTargets(b)).length === 1, `page says ${JSON.stringify(await val(() => evalIn(page, `document.getElementById('out').textContent`)))}; app windows ${JSON.stringify(winNames(b))}; page targets ${(await pageTargets(b)).length}; "(unsafe-features)" +${refusals(world, 'unsafe-features') - logBefore}`);
+    const webUp = await softWait(async () => swayWindows(b.app.pid).length === baseWins.length + 1, 10000, 'the webContents-feature popup window');
+    clause('hostile', 'webcontents-feature-cannot-replace-the-guest', webUp && (await val(() => evalIn(page, `document.getElementById('out').textContent`))) === 'opened' && (await pageTargets(b)).length === 2, `page says ${JSON.stringify(await val(() => evalIn(page, `document.getElementById('out').textContent`)))}; app windows ${JSON.stringify(winNames(b))}; page targets ${(await pageTargets(b)).length}`);
+    await closeAllPopupWindows(b);
   });
 
   // ────────────────────────────── extproto: a link click / redirect to an external protocol never reaches the OS (review F-b) ──────────────────────────────

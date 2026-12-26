@@ -28,7 +28,7 @@ for (const [n, subtests, what] of [
   [2, ['2'], "the owner's answer in that thread reaches the agent and closes the question; an answer in Orchestra marks the Slack one"],
   [3, ['3'], 'two agents asking at the same time get two threads and each gets its own answer'],
   [4, ['4'], "a later message in a question's thread goes to the workspace that asked"],
-  [5, ['5'], 'a workspace with a fil lié asks there only; a workspace with neither asks in Orchestra only'],
+  [5, ['5'], 'a workspace with a fil lié asks there only; with the messages off, one without asks in Orchestra only'],
   [6, ['6', '6b'], 'the question is never posted where a colleague can read it, outside a fil lié'],
   [7, ['7'], "must-fail: an answer reaching another agent, two answers both accepted, a colleague's message taken as the answer"],
 ] as const) {

@@ -20,7 +20,7 @@ const mk = (p) => { fs.mkdirSync(p, { recursive: true, mode: 0o700 }); return p;
 const home = mk(path.join(root, 'orch')); // ORCHESTRA_HOME of the daemon
 const emptyHome = mk(path.join(root, 'orch-nobus')); // control: no bus here
 // Hostile on purpose: no DISPLAY, no WAYLAND_DISPLAY, no DBUS session — the daemon host's.
-const baseEnv = { PATH: '/usr/local/bin:/usr/bin:/bin', HOME: mk(path.join(root, 'home')), CLAUDE_CONFIG_DIR: mk(path.join(root, 'cfg')), XDG_RUNTIME_DIR: mk(path.join(root, 'xdg')), LANG: 'C.UTF-8', ELECTRON_OZONE_PLATFORM_HINT: 'headless', ORCHESTRA_NO_AUTOSTART: '1' };
+const baseEnv = { PATH: '/usr/local/bin:/usr/bin:/bin', HOME: mk(path.join(root, 'home')), CLAUDE_CONFIG_DIR: mk(path.join(root, 'cfg')), XDG_RUNTIME_DIR: mk(path.join(root, 'xdg')), LANG: 'C.UTF-8', ORCHESTRA_NO_AUTOSTART: '1' };
 
 function cli(args, orchHome, extraEnv = {}) {
   return new Promise((resolve) => {

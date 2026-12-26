@@ -91,7 +91,7 @@ runs:
       with:
         path: build/bus-abi
         key: ${{ steps.abikey.outputs.key }}
-    - name: Build better-sqlite3 for node (abi 127) and Electron (abi 130) — reused on an exact cache hit, probes always run
+    - name: Build better-sqlite3 for node (abi 127) and Electron (abi 150) — reused on an exact cache hit, probes always run
       if: inputs.bus-abi == 'true'
       shell: bash
       env:

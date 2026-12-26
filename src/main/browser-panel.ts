@@ -892,6 +892,12 @@ function buildTab(panel: Panel, opts: { openedBy: BrowserTabOpener; id?: Browser
     committed(url);
     emitState(panel, tab, {});
   });
+  // #1159: the document that commits gets a new renderer widget that stays unthrottled (cross-site on 33, same-site too on 45.8.2) — re-apply once it is there.
+  const rethrottle = (): void => {
+    if (!driveLeases.isHeld(leaseId(tab))) liveContents(tab)?.setBackgroundThrottling(true);
+  };
+  wc.on('did-navigate', rethrottle);
+  wc.on('did-stop-loading', rethrottle);
   wc.on('page-title-updated', () => emitState(panel, tab, {}));
   wc.on('did-fail-load', (_e, errorCode, errorDescription, validatedURL, isMainFrame) => {
     // -3 is ERR_ABORTED (a superseded navigation) — not a real failure.
@@ -1490,7 +1496,7 @@ async function cdp(
 }
 
 /** Reject after `ms` if `p` hasn't settled. Screenshots and input dispatch on a
- *  view that stops compositing mid-call HANG FOREVER (measured on Electron 33:
+ *  view that stops compositing mid-call HANG FOREVER (measured on Electron 33, again on 45.8.2:
  *  `capturePage` and `Page.captureScreenshot` on a detached view never settle),
  *  and a hung promise here means an agent tool call that never returns. */
 function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {

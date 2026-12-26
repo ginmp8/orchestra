@@ -14,7 +14,7 @@ ADR 0010 made every panel start signed out and let only the human attach a profi
 - **Copy Chrome's local storage too**: rejected. Reading it under a running Chrome is fragile, and the connexion assistée covers those sites.
 - **Give agents the vault**: rejected. Secrets would land in transcripts.
 - **1Password service account**: rejected. It needs no approval but cannot read the built-in personal vaults, so items would have to be copied.
-- **The 1Password extension in the panel**: does not run in Electron (measured on 33 only).
+- **The 1Password extension in the panel**: does not run in Electron (measured on 33; on 45.8.2 `chrome.privacy` and `chrome.windows`, which it needs, are still missing — the extension itself was not re-tried).
 
 ## Consequences
 
