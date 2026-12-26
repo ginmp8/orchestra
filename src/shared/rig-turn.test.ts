@@ -65,6 +65,21 @@ for (const [how, kill] of [['is SIGKILLed', (p: ReturnType<typeof spawn>) => p.k
   });
 }
 
+test('a rig whose workspace is deleted gives the turn back', async (t) => {
+  const w = world(t);
+  const repo = path.join(w.dir, 'gone-repo');
+  fs.mkdirSync(path.join(repo, 'scripts', 'lib'), { recursive: true });
+  fs.copyFileSync(RIG_RUN, path.join(repo, 'scripts', 'lib', 'rig-run.py'));
+  const a = spawn('python3', [path.join(repo, 'scripts', 'lib', 'rig-run.py'), '--', 'bash', '-c', `echo "a start" >> '${w.log}'; sleep 60`], { env: w.env(), stdio: 'ignore' });
+  t.after(() => a.kill('SIGKILL'));
+  await w.until(() => w.events().includes('a start'));
+  const b = w.rig('b', 0);
+  await w.until(() => /waiting/.test(b.err()));
+  fs.rmSync(repo, { recursive: true, force: true });
+  assert.equal(await b.done, 0, b.err());
+  assert.ok(w.events().includes('b start'));
+});
+
 test('a rig that starts another rig does not block itself, even through `env -i`', (t) => {
   const w = world(t);
   const inner = `python3 "${RIG_RUN}" -- bash -c 'echo inner >> "${w.log}"'`;

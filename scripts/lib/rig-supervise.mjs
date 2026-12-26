@@ -8,6 +8,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 function supervised() {
+  // the keyring rigs' preflight exits before it opens anything (unit tests run it): no turn to wait for
+  if (process.argv.includes('--preflight-only') && /^e2e-(keyring|cookie-fuse)\.mjs$/.test(path.basename(process.argv[1] ?? ''))) return true;
   const { RIG_DIR, XDG_RUNTIME_DIR } = process.env;
   if (RIG_DIR && XDG_RUNTIME_DIR === `${RIG_DIR}/xdg`) return true; // inside e2e-contained-rig.sh, which supervises itself
   try {
