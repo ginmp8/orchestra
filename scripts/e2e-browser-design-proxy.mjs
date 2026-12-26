@@ -246,7 +246,7 @@ async function main() {
     clause('ctl', 'app-identity-path', target.url.includes(APP_DIR) && !target.url.includes('app.asar'), `target url ${target.url} ⊇ ${APP_DIR}`);
     ui = await Cdp.connect(target.webSocketDebuggerUrl);
     await ui.send('Page.enable');
-    // What the DRIVER handed the app: its /proc/<pid>/environ goes blind once DBUS_SESSION_BUS_ADDRESS is set (Chromium rewrites it, src/shared/browser-reliquats.ts)
+    // What the DRIVER handed the app: its /proc/<pid>/environ goes blind once DBUS_SESSION_BUS_ADDRESS is set (Chromium rewrites it, src/shared/browser-leftovers.ts)
     const handed = env;
     clause('ctl', 'scratch-env', handed.ORCHESTRA_HOME === world.ohome && handed.CLAUDE_CONFIG_DIR === world.cfg && handed.HOME === world.fakeHome && !('DISPLAY' in handed) && handed.WAYLAND_DISPLAY === RIG_WAYLAND && handed.ORCHESTRA_CDP_TRACE === '1'
       && handed.XDG_RUNTIME_DIR === privateRuntimeDir() && handed.XDG_RUNTIME_DIR.startsWith(RIG_DIR + path.sep) && handed.DBUS_SESSION_BUS_ADDRESS.includes(RIG_DIR),
