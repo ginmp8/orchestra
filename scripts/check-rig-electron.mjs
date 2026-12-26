@@ -3,6 +3,9 @@
 //   unsupervised   — a script that opens Electron and is not under the supervisor
 //   group-signal   — anything but SIGKILL sent to a process GROUP (Electron: "GPU process isn't usable", a core dump)
 //   compositor     — a rig stopping its own compositor: the supervisor does it, after the app ("Failed to shutdown")
+// The supervisor also holds the computer's one rig turn (#1180), so a rig outside it skips the queue. Refused too:
+//   unsupervised   — a JS harness that launches a shell rig: its own time limits would count the wait
+//   queue-skip     — a rig setting CI or the turn's lock dir: only the CI workflow runs without the queue
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -52,19 +55,25 @@ const GROUP_JS = /process\.kill\(\s*-\s*[\w$.?[\]]+\s*(\)|,(?!\s*(?:['"]SIGKILL[
 const GROUP_SH = /(^|[;&|({]\s*|\s)kill\s+(?:(?:-(?!9\b|KILL\b|0\b)\w+|-s\s+(?!KILL|9)\w+)\s+)?(?:--\s+)?"?-"?\$\{?\w/;
 const COMPOSITOR = /\bsway\w*(?:\??\.pid)?\??\.kill\(|process\.kill\(\s*-?\s*(?:sway[\w.?]*|swayPid)\b|\bkill\s[^\n|;]*\$\{?SWAY_?PID/i;
 
+const LAUNCHES_A_RIG = /(?:spawn|spawnSync|execFile|execFileSync|sh)\([^\n]*(?:e2e-[\w-]+\.sh|e2e-contained-rig)/;
+const QUEUE_SKIP = /\bCI\s*[:=]\s*['"]?(?:true|1)\b|\bORCHESTRA_RIG_TURN_DIR\b/;
+/** A mutant runner is CI's alone (mutant-guard refuses it in an agent session), and CI does not queue. */
+const MUTANT_RUNNER = /(mutants?|mutate)[\w.-]*\.(mjs|sh)$|\/(mutants?|mutate)[\w.-]*\.mjs$/;
+
 /** `files` = [{ file, text }] (repo-relative names). Returns one line per violation. */
 export function scan(files) {
   const bad = [];
   for (const { file, text } of files) {
     const lines = strip(text, file);
     const code = lines.join('\n');
-    const opens = OPENS_ELECTRON.test(code) || OWN_SWAY.test(code) || IMPORTS_A_LAUNCH.test(code);
+    const opens = OPENS_ELECTRON.test(code) || OWN_SWAY.test(code) || IMPORTS_A_LAUNCH.test(code) || (LAUNCHES_A_RIG.test(code) && !MUTANT_RUNNER.test(file));
     if (opens && !(file in NOT_A_RIG) && !LAUNCHER_LIBS.includes(file) && !supervised(code, file)) {
       bad.push(`${file}: unsupervised — opens Electron or a compositor; add ${file.endsWith('.sh') ? '. "$(dirname "${BASH_SOURCE[0]}")/lib/rig-supervise.sh"' : "import './lib/rig-supervise.mjs'; as its first import"}`);
     }
     lines.forEach((l, i) => {
       const group = /\.sh$/.test(file) ? GROUP_SH.test(l) : GROUP_JS.test(l);
       if (group && !(file in GROUP_OK)) bad.push(`${file}:${i + 1}: group-signal — use closeApp() (lib/rig-app.mjs); only SIGKILL may go to a group`);
+      if (QUEUE_SKIP.test(l) && !file.startsWith('scripts/ci/') && file !== 'scripts/check-rig-electron.mjs' && !MUTANT_RUNNER.test(file)) bad.push(`${file}:${i + 1}: queue-skip — local rigs run one at a time (#1180)`);
       if (COMPOSITOR.test(l) && !(file in GROUP_OK && file.startsWith('scripts/e2e-rig-'))) bad.push(`${file}:${i + 1}: compositor — leave sway to the supervisor, which stops it after the app`);
     });
   }
