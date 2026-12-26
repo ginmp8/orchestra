@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { HEADLESS_OZONE_FLAG } from '../shared/ozone-platform.ts';
 
 export const HOSTD_UNIT_DEFAULT = 'orchestra-hostd.service';
 /** The unit-name override only a rig may use: a test name can never be the real unit (`orchestra-hostd.service`). */
@@ -15,8 +16,6 @@ export const HOSTD_UNIT_MARKER = '# managed by `orchestra hostd install` — edi
 export const HOSTD_UNSET_ENV = ['DISPLAY', 'WAYLAND_DISPLAY', 'WAYLAND_SOCKET', 'SWAYSOCK'] as const;
 /** Window-side debug env the APP carries (#462: it now starts the daemon): inherited, the windowless daemon would grab the app's CDP port / dev-server URL. Stripped from the FOREGROUND daemon's env only. */
 export const HOSTD_FOREGROUND_UNSET_ENV = ['ORCHESTRA_DEBUG_PORT', 'VITE_DEV_SERVER_URL'] as const;
-/** The daemon's ozone hint: src/main/index.ts relaunches itself when the hint != 'headless', so the unit / foreground env MUST carry it (f1: absent ⇒ the unit's main process exits at once, the host lives untracked). */
-export const HOSTD_OZONE_ENV = { ELECTRON_OZONE_PLATFORM_HINT: 'headless' } as const;
 
 export interface HostdUnitOpts {
   /** The binary that runs the host: the AppImage path, or an electron binary. */
@@ -62,8 +61,8 @@ export function renderHostdUnit(opts: HostdUnitOpts): string {
   if (!opts.exec || !path.isAbsolute(opts.exec)) throw new Error('hostd unit: exec must be an absolute path');
   const start = opts.startLimit ?? { burst: 5, intervalSec: 300 };
   // ORCHESTRA_HOSTD_UNIT = this unit's name: #846's relaunchApp restarts the unit only when INVOCATION_ID AND this are set (INVOCATION_ID alone leaks to a unit's children)
-  const env: Record<string, string> = { ORCHESTRA_ROLE: 'hostd', ...HOSTD_OZONE_ENV, ORCHESTRA_HOSTD_UNIT: opts.unitName ?? HOSTD_UNIT_DEFAULT, ...(opts.env ?? {}) };
-  const exec = [opts.exec, ...(opts.args ?? []), '--ozone-platform=headless'].map((a) => q(a, true)).join(' ');
+  const env: Record<string, string> = { ORCHESTRA_ROLE: 'hostd', ORCHESTRA_HOSTD_UNIT: opts.unitName ?? HOSTD_UNIT_DEFAULT, ...(opts.env ?? {}) };
+  const exec = [opts.exec, ...(opts.args ?? []), HEADLESS_OZONE_FLAG].map((a) => q(a, true)).join(' ');
   const lines = [
     HOSTD_UNIT_MARKER,
     '[Unit]',
@@ -233,7 +232,7 @@ export function resolveHostdCommand(env: HostdEnv, o: { execPath?: string; elect
   }
   if (env.APPIMAGE?.trim()) return { exec: env.APPIMAGE.trim(), args: [] };
   if (o.electron && o.execPath) return { exec: o.execPath, args: [] };
-  const m = o.shimBody ? /^exec "([^"]+)" cli\b/m.exec(o.shimBody) : null;
+  const m = o.shimBody ? /^exec "([^"]+)"(?: --ozone-platform=\w+)? cli\b/m.exec(o.shimBody) : null;
   return m ? { exec: m[1], args: [] } : null;
 }
 
@@ -241,7 +240,6 @@ export function resolveHostdCommand(env: HostdEnv, o: { execPath?: string; elect
 export function hostdForegroundEnv(base: HostdEnv, extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = { ...base, ORCHESTRA_ROLE: 'hostd', ...extra };
   for (const k of [...HOSTD_UNSET_ENV, ...HOSTD_FOREGROUND_UNSET_ENV]) delete out[k];
-  Object.assign(out, HOSTD_OZONE_ENV);
   return out;
 }
 

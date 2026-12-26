@@ -1,6 +1,5 @@
-// #1162 — one test per acceptance criterion, through the channels Settings > Browser invokes, the real service and the
-// real settings file. The pass and its status are #1161's frozen seam (`runPass` / `status`), recorded here.
-// The same criteria on the built app, on screen: scripts/e2e-chrome-sync-settings.mjs.
+// #1162 — the channels, the service and the settings file alone (the pass recorded). The criteria end to end, with the real
+// pass and the panel's cookies: scripts/chrome-sync-rig/chrome-sync-settings.rig.test.ts.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

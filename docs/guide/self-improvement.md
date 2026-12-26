@@ -31,5 +31,3 @@ Anything. Real examples of the genre:
 - Agent behavior: the hooks and skills Orchestra installs into worktrees — including the instructions that drive the very agent you're asking.
 - Integrations: new badges, new trackers, new endpoints on the local socket.
 - Docs: this guide is in the repo too.
-
-Combined with [Insights & Improvements](integrations.md#insights--improvements-self-tune) (which tunes your Claude Code configuration monthly), the whole system — app and agents — is designed to get better the longer you use it.

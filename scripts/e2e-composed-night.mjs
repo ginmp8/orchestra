@@ -136,7 +136,7 @@ initPlatform({
 (await import(`${REPO}/src/main/logger.ts`)).initLogger();
 // an EXISTING install has a store.json (load() otherwise leaves `loadedFromDisk` false and the memory Pause / the alert wait for a store that is "not loaded yet")
 fs.mkdirSync(path.join(tmpHome, 'orchestra'), { recursive: true });
-fs.writeFileSync(path.join(tmpHome, 'orchestra', 'store.json'), JSON.stringify({ repos: [], workspaces: [], accounts: [], selfTuneRuns: [] }));
+fs.writeFileSync(path.join(tmpHome, 'orchestra', 'store.json'), JSON.stringify({ repos: [], workspaces: [], accounts: [] }));
 const { store } = await import(`${REPO}/src/main/store.ts`);
 await store.load?.();
 if (HOST_ROLE === 'hostd') {

@@ -12,7 +12,6 @@ import {
   sanitizeAccountEnvFile,
   sanitizeAccountInherit,
 } from '../shared/accounts';
-import type { SelfTuneRun } from '../shared/self-tune';
 import { normalizeModelDefaults, type ModelDefaults } from '../shared/model-defaults';
 import { normalizeEffortDefaults, type EffortDefaults } from '../shared/effort-defaults';
 import { normalizeMemoryGuardSettings, type MemoryGuardSettings } from '../shared/memory-guard';
@@ -39,10 +38,6 @@ interface StoreShape {
    *  NEVER an expanded secret — secrets stay in Orchestra's env, out of
    *  store.json. Absent on stores predating the feature → treated as `[]`. */
   accounts?: Account[];
-  /** History of monthly self-tune runs (per-step statuses/timestamps — never
-   *  transcripts, those live in files). Bounded; newest last. Absent on stores
-   *  predating the feature → treated as `[]`. */
-  selfTuneRuns?: SelfTuneRun[];
   /** Linear tickets pinned into the sidebar's Tickets section. A ticket is NOT
    *  a workspace (see PinnedTicket in shared/types.ts for why) so it lives in
    *  its own collection. Absent on stores predating the feature → treated as
@@ -87,10 +82,6 @@ interface StoreShape {
 }
 
 const DEFAULT: StoreShape = { repos: [], workspaces: [], accounts: [] };
-
-/** How many self-tune runs to keep in store.json. One run per month plus
- *  manual triggers — 24 is years of history at trivial size. */
-const SELF_TUNE_HISTORY_MAX = 24;
 
 class Store {
   // Resolved lazily on first use, not in the constructor. The userData path
@@ -141,6 +132,7 @@ class Store {
     try {
       const raw = await readFile(this.file, 'utf8');
       const parsed = JSON.parse(raw);
+      delete parsed?.selfTuneRuns; // the Insights page was removed: its run history leaves the file at the next save
       this.data = { ...DEFAULT, ...parsed };
       this._loadedFromDisk = true;
       slog.info(
@@ -665,21 +657,6 @@ class Store {
       await this.save();
     }
     return mutated;
-  }
-
-  get selfTuneRuns(): SelfTuneRun[] {
-    return this.data.selfTuneRuns ?? [];
-  }
-
-  /** Upsert one self-tune run by id (runs mutate step-by-step as the pipeline
-   *  advances) and trim the history to the newest SELF_TUNE_HISTORY_MAX. */
-  async saveSelfTuneRun(run: SelfTuneRun) {
-    const runs = this.data.selfTuneRuns ?? [];
-    const i = runs.findIndex((r) => r.id === run.id);
-    if (i >= 0) runs[i] = run;
-    else runs.push(run);
-    this.data.selfTuneRuns = runs.slice(-SELF_TUNE_HISTORY_MAX);
-    await this.save();
   }
 
   /** Assign (or clear, with `null`/'') the account a repo's workspaces log in

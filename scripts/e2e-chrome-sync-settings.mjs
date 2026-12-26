@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { contain, launch, sleep, waitFor, md5 } from './lib/bloc-rig.mjs';
+import { ChromeStore } from './chrome-sync-rig/world.ts';
 
 const argv = process.argv.slice(2);
 const appDir = fs.realpathSync(argv[0]);
@@ -12,7 +13,16 @@ const out = ctx.flag('--out', path.join(ctx.RIG_DIR, 'shots'));
 fs.mkdirSync(out, { recursive: true });
 
 const armDir = path.join(ctx.RIG_DIR, 'arm');
-const boot = (reuse) => launch(ctx, { appDir, armDir, tag: 'cs', w: 1400, h: 900, reuse });
+// A fixture Chrome under the scratch HOME, `v10` cookies only (no keyring); `probe` lets this instance read it.
+let chrome;
+const boot = (reuse) => launch(ctx, {
+  appDir, armDir, tag: 'cs', w: 1400, h: 900, reuse, args: ['--password-store=basic'], extraEnv: { ORCHESTRA_KEYRING: 'probe' },
+  seed: (world) => {
+    if (chrome) return;
+    chrome = new ChromeStore(path.join(world.fakeHome, '.config', 'chromium', 'Default'), 'unused');
+    chrome.write({ host: 'app.fixture.test', name: 'sid', value: 'one' });
+  },
+});
 let h = await boot();
 let bad = 0;
 const clause = (name, ok, detail) => { if (!ok) bad++; console.log(`  ${ok ? 'PASS' : 'FAIL'}  ${name} — ${detail}`); };
@@ -47,8 +57,18 @@ const exclude = async (text) => {
 try {
   await openSettings();
   clause('C1 on-by-default', (await checked()) === true && onDisk() === null, `checked=${await checked()}, no settings file yet`);
-  const line = await js(`document.querySelector('[data-cs-last-success]').textContent.trim()`);
-  clause('C2 last-pass-line', /^Last successful sync: \S/.test(line), q(line));
+  const line = () => js(`document.querySelector('[data-cs-last-success]').textContent.trim()`);
+  const failure = () => js(`document.querySelector('[data-cs-failure]')?.textContent.trim() ?? null`);
+  await waitFor(async () => /^Last successful sync: .*\d/.test(await line()), 30000, 'the first pass on screen');
+  clause('C2 last-pass-time', (await failure()) === null, q(await line()));
+  chrome.setVersion(1);
+  chrome.write({ host: 'app.fixture.test', name: 'sid', value: 'two' });
+  await waitFor(async () => !!(await failure()), 30000, 'the failure on screen');
+  clause('C2 failure-reason', /format this version does not read/.test(await failure()) && /\d/.test(await line()), `${q(await failure())} under ${q(await line())}`);
+  await shot('failed-pass');
+  chrome.setVersion(24);
+  chrome.write({ host: 'app.fixture.test', name: 'sid', value: 'three' });
+  await waitFor(async () => (await failure()) === null, 60000, 'the failure gone');
 
   await exclude('https://Example.com/login');
   clause('C3 pasted-address-listed-as-its-site', q(await sites()) === q(['example.com']) && q(onDisk()?.excludedSites) === q(['example.com']), `rows ${q(await sites())}, file ${q(onDisk())}`);

@@ -11,7 +11,7 @@
 //
 // BUG 2 (hidden-panel ops): on a non-composited view, capturePage() returns an
 // empty 0x0 image (never attached) or HANGS FOREVER (detached after showing) —
-// measured on real Electron 33 (see also CDP Page.captureScreenshot and mouse
+// measured on real Electron 33 and 45.8.2 (see also CDP Page.captureScreenshot and mouse
 // input, which hang/queue). capture()/clickAt()/typeText()/scrollBy() now fail
 // fast with a clear error instead of hanging the agent's tool call or handing
 // it a blank image.

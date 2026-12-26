@@ -1,4 +1,4 @@
-// #901 (spec #890, ADR 0016) — the fleet and system nouns of the generated CLI grammar: run, gate, bus, resources, insights, sandbox, app, log.
+// #901 (spec #890, ADR 0016) — the fleet and system nouns of the generated CLI grammar: run, gate, bus, resources, sandbox, app, log.
 // One entry per host method; cli-registry.ts spreads this list. A write (`writes: true`) is journaled by the /call route.
 import type { CliArg, CliRegistryEntry } from './cli-registry.ts';
 
@@ -33,12 +33,6 @@ export const FLEET_REGISTRY_ENTRIES: CliRegistryEntry[] = [
   read('resources', 'sample', 'sampleResources', 'One live sample of CPU / memory / disk and the process trees'),
   read('resources', 'memory', 'memoryBanner', 'The memory banner state (memory guard)'),
   read('resources', 'watchers', 'watchersStatus', 'Every armed directory watcher and its health'),
-  // insights — the self-tune pipeline
-  read('insights', 'runs', 'listSelfTuneRuns', 'The self-tune runs'),
-  write('insights', 'start', 'startSelfTune', 'Start a self-tune run'),
-  read('insights', 'output', 'getSelfTuneOutput', 'The output of a self-tune run', [pos('runId')]),
-  read('insights', 'reports', 'listSelfTuneReports', 'The self-tune reports'),
-  read('insights', 'lessons', 'readSelfTuneLessons', 'The lessons file the self-tune pipeline maintains'),
   // sandbox
   writeOn('sandbox', 'import', 'importToSandbox', 'Import a workspace into a sandbox endpoint', [pos('endpoint')]),
   writeOn('sandbox', 'eject', 'ejectFromSandbox', 'Eject a workspace from its sandbox'),

@@ -12,13 +12,13 @@
 // WRONG ABI and returns a plausible false pass. Any ABI check — build gate,
 // preflight, or test — must CONSTRUCT a database. Measured here:
 //   node   -e "require('better-sqlite3')"                  → prints OK
-//   node   -e "new (require('better-sqlite3'))(':memory:')" → NODE_MODULE_VERSION 130 … requires 127
-//   ELECTRON_RUN_AS_NODE=1 electron -e "…new Database…"     → abi 130, construct OK
+//   node   -e "new (require('better-sqlite3'))(':memory:')" → NODE_MODULE_VERSION 150 … requires 127
+//   ELECTRON_RUN_AS_NODE=1 electron -e "…new Database…"     → abi 150, construct OK
 //
 // WHY TWO BUILDS EXIST IN A TREE THAT SHIPS ONE. node and Electron have
-// different ABIs (127 vs 130 for electron 33.4.11) and a `.node` built for one
-// is unusable under the other. The AppImage ships ONLY the ABI-130 build — main
-// and the packaged CLI both run it, because ELECTRON_RUN_AS_NODE is also 130
+// different ABIs (127 vs 150 for electron 45.8.2) and a `.node` built for one
+// is unusable under the other. The AppImage ships ONLY the Electron-ABI build — main
+// and the packaged CLI both run it, because ELECTRON_RUN_AS_NODE is also 150
 // (spike condition 5). The ABI-127 build is a DEV/TEST artifact: `pnpm run test`
 // runs on system node, and without it the bus unit tests could not construct a
 // real database at all (Electron-as-node cannot host the suite — it bundles node

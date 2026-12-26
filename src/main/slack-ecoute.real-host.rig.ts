@@ -166,7 +166,7 @@ const openOnes = (ws: { id: string }): string[] => ecoutes.listSlackEcoutes(ws.i
 const connected = (): Promise<void> => until(() => fake.connections() === 1 && host.slackBotView().health.state === 'connected', 'the Slack process to connect', 25_000);
 
 before(async () => {
-  await store.setSlackBotSettings({ enabled: true, slackUserId: OWNER, defaultRepo: '' });
+  await store.setSlackBotSettings({ enabled: true, slackUserId: OWNER, defaultRepo: '', waitDelayMin: 0, quietStart: '00:00', quietEnd: '00:00' });
   await setSlackToken('bot', TOKENS.bot);
   await setSlackToken('app', TOKENS.app);
   fake.setUsers([

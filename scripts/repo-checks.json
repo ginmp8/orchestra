@@ -2,6 +2,7 @@
  "checks": [
   "scripts/check-boucle-naming.mjs",
   "scripts/check-bus-single-migrator.mjs",
+  "scripts/check-glossary.mjs",
   "scripts/check-host-ui-calls.mjs",
   "scripts/check-no-app-host.mjs",
   "scripts/check-no-bus-run-stale.mjs",
@@ -202,6 +203,7 @@
   "src/shared/first-turn.test.ts",
   "src/shared/fleet-roles.test.ts",
   "src/shared/full-suite-guard.test.ts",
+  "src/shared/glossary.test.ts",
   "src/shared/gui-launch-shim.test.ts",
   "src/shared/hook-body-cap.test.ts",
   "src/shared/host-api-split.test.ts",
@@ -228,6 +230,7 @@
  ],
  "excluded": {
   "scripts/cli-surface/cli-surface.test.mjs": "a rig: it boots hosts or real processes; its own test:* script runs it in CI",
+  "scripts/electron-upgrade/upgrade.rig.test.mjs": "a rig: it boots hosts or real processes; run by hand (LOCAL_ONLY in .github/ci-rigs.json)",
   "scripts/host-role/criteria.test.mjs": "a rig: it boots hosts or real processes; its own test:* script runs it in CI",
   "scripts/host-role/host-role.test.mjs": "a rig: it boots hosts or real processes; its own test:* script runs it in CI",
   "scripts/hostd-unit/hostd-unit.rig.test.ts": "a rig: it boots hosts or real processes; its own test:* script runs it in CI",

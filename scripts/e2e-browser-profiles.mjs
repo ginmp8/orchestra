@@ -173,7 +173,7 @@ function seedWorld(armDir, { profiles = PROFILES, records = [undefined, OTHER_ID
   const keys = Object.fromEntries(wss.map((w) => [w.id, crypto.randomBytes(24).toString('hex')]));
   fs.writeFileSync(path.join(ohome, 'session-keys.json'), JSON.stringify({ version: 1, sessions: Object.fromEntries(Object.entries(keys).map(([id, k]) => [id, { hash: crypto.createHash('sha256').update(k).digest('hex'), issuedAt: Date.now() }])) }), { mode: 0o600 });
   const dir = path.join(ohome, 'userData', 'orchestra'); fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'store.json'), JSON.stringify({ repos: [{ path: repoDir, name: 'bp400-repo', defaultBranch: 'main', accountId: account.id }], workspaces: wss, accounts: [account], selfTuneRuns: [], ...(profiles.length ? { browserProfiles: profiles } : {}) }, null, 2));
+  fs.writeFileSync(path.join(dir, 'store.json'), JSON.stringify({ repos: [{ path: repoDir, name: 'bp400-repo', defaultBranch: 'main', accountId: account.id }], workspaces: wss, accounts: [account], ...(profiles.length ? { browserProfiles: profiles } : {}) }, null, 2));
   const stubDir = path.join(armDir, 'stub-bin'); fs.mkdirSync(stubDir, { recursive: true });
   fs.writeFileSync(path.join(stubDir, 'claude'), '#!/bin/sh\necho BP400-STUB-CLAUDE "$@"\nsleep 3600\n', { mode: 0o755 });
   return { fakeHome, ohome, cfg, account, ws1: wss[0], ws2: wss[1], ws3: wss[2], keys, stubDir, storeFile: path.join(dir, 'store.json'), partitions: path.join(ohome, 'userData', 'Partitions') };
@@ -224,7 +224,7 @@ app.whenReady().then(async () => {
 });
 `);
   const env = { PATH: '/usr/bin:/bin', HOME: world.fakeHome, XDG_RUNTIME_DIR: XDG, XDG_CONFIG_HOME: path.join(world.fakeHome, '.config'), XDG_CACHE_HOME: path.join(world.fakeHome, '.cache'),
-    WAYLAND_DISPLAY: RIG_WAYLAND, ELECTRON_OZONE_PLATFORM_HINT: 'wayland', LANG: 'C.UTF-8', SEED_USERDATA: path.join(world.ohome, 'userData'), SEED_URL: url, SEED_COOKIES: JSON.stringify(byProfile),
+    WAYLAND_DISPLAY: RIG_WAYLAND, LANG: 'C.UTF-8', SEED_USERDATA: path.join(world.ohome, 'userData'), SEED_URL: url, SEED_COOKIES: JSON.stringify(byProfile),
     ...(process.env.DBUS_SESSION_BUS_ADDRESS ? { DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS } : {}) };
   sh(path.join(APP_DIR, 'node_modules/electron/dist/electron'), [script, '--ozone-platform=wayland', '--password-store=basic'], { env, timeout: 60000 });
 }
@@ -238,7 +238,7 @@ async function boot(world, bootName, { inspect = true, trace = false } = {}) {
   const port = await freePort();
   const inspectPort = inspect ? await freePort() : 0;
   const env = { PATH: `${world.stubDir}:/usr/local/bin:/usr/bin:/bin`, HOME: world.fakeHome, XDG_RUNTIME_DIR: XDG, XDG_CONFIG_HOME: path.join(world.fakeHome, '.config'), XDG_CACHE_HOME: path.join(world.fakeHome, '.cache'),
-    WAYLAND_DISPLAY: RIG_WAYLAND, SWAYSOCK: process.env.SWAYSOCK, ELECTRON_OZONE_PLATFORM_HINT: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
+    WAYLAND_DISPLAY: RIG_WAYLAND, SWAYSOCK: process.env.SWAYSOCK, XDG_SESSION_TYPE: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
     ORCHESTRA_HOME: world.ohome, ORCHESTRA_DEBUG_PORT: String(port), ORCHESTRA_SELF_TUNE_CMD: '/bin/true', CLAUDE_CONFIG_DIR: world.cfg, LANG: 'C.UTF-8',
     // the contained rig pins this to a path that must never exist (private runtime world, incident Q2) — pass it through, never invent one
     ...(process.env.DBUS_SESSION_BUS_ADDRESS ? { DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS } : {}),

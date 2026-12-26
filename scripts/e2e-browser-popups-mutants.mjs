@@ -68,8 +68,6 @@ const MUTANTS = [
     red: ['ssh-and-zoom-link-clicks-in-a-tab-launch-nothing', 'ssh-and-zoom-link-clicks-in-a-popup-window-launch-nothing'] },
   { id: 'R17-no-per-minute-rate-cap', arms: 'churn', edits: [[POL, "if (!req.userGesture && (ctx.recentPageInitiated ?? 0) >= rateMax) {", 'if (false) {']],
     red: ['churn-named-opens-at-most-6-per-minute'] },
-  { id: 'R18-webcontents-feature-not-refused', arms: 'hostile', edits: [[POL, '  if (featuresSmuggleWebContents(req.features)) {', '  if (false) {']],
-    red: ['webcontents-feature-is-refused-without-a-window'] },
 ];
 
 // `--check`: static anchor proof (no build, no rig, nothing written): every edit's `from` must occur EXACTLY ONCE in its current file.

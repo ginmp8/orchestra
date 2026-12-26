@@ -200,7 +200,7 @@ before(async () => {
   fs.mkdirSync(configDir);
   await store.setAccounts([{ id: 'acc-test', label: 'test', configDir }]);
   await store.addRepo({ path: repo, name: 'demo', defaultBranch: 'main', accountId: 'acc-test' } as never);
-  await store.setSlackBotSettings({ enabled: true, slackUserId: OWNER, defaultRepo: repo });
+  await store.setSlackBotSettings({ enabled: true, slackUserId: OWNER, defaultRepo: repo, waitDelayMin: 0, quietStart: '00:00', quietEnd: '00:00' });
   await setSlackToken('bot', TOKENS.bot);
   await setSlackToken('app', TOKENS.app);
   fake.setUsers([

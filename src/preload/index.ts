@@ -115,6 +115,7 @@ const api: OrchestraAPI = {
   saveAccountBaseUrl: (accountId, url) => ipcRenderer.invoke('accounts:saveBaseUrl', accountId, url),
   clearAccountApiKey: (accountId) => ipcRenderer.invoke('accounts:clearApiKey', accountId),
   setRepoAccount: (repoPath, accountId) => ipcRenderer.invoke('repos:setAccount', repoPath, accountId),
+  setRepoSlackWaitMessages: (repoPath, on) => ipcRenderer.invoke('repos:setSlackWaitMessages', repoPath, on),
   migrateWorkspaceAccount: (id, accountId) =>
     ipcRenderer.invoke('workspaces:migrateAccount', id, accountId),
   getAccountUsage: (accountId) => ipcRenderer.invoke('accounts:usage', accountId),
@@ -349,23 +350,6 @@ const api: OrchestraAPI = {
     ipcRenderer.invoke('tickets:spawn', identifier, repoPath),
   listBranches: (id) => ipcRenderer.invoke('git:listBranches', id),
   switchBranch: (id, branch) => ipcRenderer.invoke('git:switchBranch', id, branch),
-
-  listSelfTuneRuns: () => ipcRenderer.invoke('selfTune:list'),
-  startSelfTune: () => ipcRenderer.invoke('selfTune:run'),
-  getSelfTuneOutput: (runId) => ipcRenderer.invoke('selfTune:output', runId),
-  listSelfTuneReports: () => ipcRenderer.invoke('selfTune:reports'),
-  openSelfTuneReport: (loginId) => ipcRenderer.invoke('selfTune:openReport', loginId),
-  readSelfTuneLessons: () => ipcRenderer.invoke('selfTune:lessons'),
-  onSelfTuneUpdate: (cb) => {
-    const listener = (_e: unknown, run: unknown) => cb(run as never);
-    ipcRenderer.on('selfTune:update', listener);
-    return () => ipcRenderer.off('selfTune:update', listener);
-  },
-  onSelfTuneOutput: (cb) => {
-    const listener = (_e: unknown, runId: string, chunk: string) => cb(runId, chunk);
-    ipcRenderer.on('selfTune:output', listener);
-    return () => ipcRenderer.off('selfTune:output', listener);
-  },
 
   onTicketsUpdate: (cb) => {
     const listener = (_e: unknown, tickets: unknown) => cb(tickets as never);

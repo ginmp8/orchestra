@@ -183,7 +183,7 @@ export function probeSecretService(
 }
 
 /** `DBUS_SESSION_BUS_ADDRESS` as an address someone can connect to. Electron itself sets the variable
- *  to `disabled:` in its main process when the launcher exported none (measured, Electron 33) — that is
+ *  to `disabled:` in its main process when the launcher exported none (measured, Electron 33 and 45.8.2) — that is
  *  "no address", not an address. */
 export const usableBusAddress = (env: NodeJS.ProcessEnv): string | null => {
   const v = env.DBUS_SESSION_BUS_ADDRESS?.trim() ?? '';

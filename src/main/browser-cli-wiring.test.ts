@@ -52,17 +52,17 @@ test('panel teardown reaches the proxy: destroyPanel notifies observers with des
   assert.match(read('./index.ts'), /disposeAllEndpoints\(\)/);
 });
 
-test('the proxy host is the ONLY attacher (#398): it acquires the seat; the seat owns attach, the grace-delayed reset and the detach', () => {
+test('the proxy host is the ONLY attacher (#398): it acquires the seat; the seat owns attach and the grace-delayed detach', () => {
   const host = read('./browser-cdp-host.ts');
   assert.equal((host.match(/\bdebugger\b/g) ?? []).length, 0, 'browser-cdp-host.ts touches no debugger itself — browser-cdp-seat.ts does');
   assert.match(host, /seatAcquire\(live, `seat\[\$\{wsId\.slice\(0, 8\)\}\] \$\{tabId\}`\)/);
-  assert.match(host, /release: \(tabId, agentTouched\) => \{\s*const live = bp\.tabContents\(wsId, tabId\);\s*if \(live\) seatRelease\(live, RELEASE_GRACE_MS, agentTouched \?\? true\);/, 'the last session leaving starts the grace period');
+  assert.match(host, /release: \(tabId\) => \{\s*const live = bp\.tabContents\(wsId, tabId\);\s*if \(live\) seatRelease\(live, RELEASE_GRACE_MS\);/, 'the last session leaving starts the grace period');
   assert.match(host, /bp\.setTabTeardownHook\(\(wc\) => seatForceDetach\(wc\)\)/, 'a destroyed tab drops its seat before its contents close');
   const seat = read('./browser-cdp-seat.ts');
   assert.equal((seat.match(/\.attach\(/g) ?? []).length, 1, 'exactly one attach call in the whole of src/main');
   assert.match(seat, /if \(!wc\.debugger\.isAttached\(\)\) wc\.debugger\.attach\('1\.3'\);/);
-  assert.match(seat, /if \(seat\.timer\) \{\s*clearTimeout\(seat\.timer\); \/\/ a holder came back/, 'a session coming back cancels the pending reset');
-  assert.match(seat, /resetCommands\(wc\.getUserAgent\(\)\)[\s\S]{0,900}drop\(wc, seat\)/, 'the grace-delayed reset clears the agent overrides, then detaches');
+  assert.match(seat, /if \(seat\.timer\) \{\s*clearTimeout\(seat\.timer\); \/\/ a holder came back/, 'a session coming back cancels the pending detach');
+  assert.match(seat, /setTimeout\(\(\) => detachAfterGrace\(wc, seat\), graceMs\)/, 'the detach that drops the agent overrides waits for the grace');
 });
 
 test('production wiring of the proxy lease (#398): the seat is registered, every send gives its lease back, a destroyed panel gets none', () => {
@@ -72,7 +72,6 @@ test('production wiring of the proxy lease (#398): the seat is registered, every
   assert.match(host, /async hold\(wsId, tabId\) \{\s*return \(await attachLease\(wsId, tabId\)\)\.release;/);
   assert.match(host, /if \(!bp\.tabContents\(wsId, tabId\)\) throw new Error\(`browser tab \$\{tabId\} has no live view`\);\s*const ep = await ensureEndpoint\(wsId\);/, 'no lease (hence no rebuilt panel/proxy) for a panel destroyed an instant ago');
   assert.match(host, /ep\.daemon = true;[^\n]*\n[\s\S]{0,700}await ensureDaemon\(/, 'the flag is set BEFORE ensureDaemon: a connect that fails after spawning its daemon is still closed at dispose');
-  assert.match(host, /release: \(tabId, agentTouched\) => \{[\s\S]{0,200}seatRelease\(live, RELEASE_GRACE_MS, agentTouched \?\? true\)/, 'the reset runs only when an agent session held the tab');
 });
 
 test('the renderer disarms the workspace it LEAVES (BrowserPanel is keyed per workspace since #393: the old one unmounts and only this cleanup disarms it)', () => {

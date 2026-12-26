@@ -3,6 +3,7 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import { createLiveFleet, type Cli, type Host } from '../shared/fanout-loop-live-fleet.ts';
+import { selfCliPrefix } from '../shared/ozone-platform.ts';
 import { createLiveForge, type MergeAnswer } from '../shared/fanout-loop-live-forge.ts';
 import { createLiveGit, type Exec, type ExecResult } from '../shared/fanout-loop-live-git.ts';
 import { createGithubStatus } from '../shared/fanout-loop-live-status.ts';
@@ -151,8 +152,8 @@ export function liveContractPlanner(i: { cli: Cli; run: string; log: (l: string)
 export async function runLive(i: LiveRunInput): Promise<LoopResult> {
   const metered = meterExec(i.exec ?? realExec); // #823: every gh / git process of a pass is counted and timed (the end line, the `pass` event)
   const exec = metered.exec;
-  const cliJs = i.cliJs ?? process.argv[1];
-  const cli: Cli = (args) => exec(process.execPath, [cliJs, ...args], { cwd: i.cwd });
+  const self = i.cliJs ? [i.cliJs] : selfCliPrefix(process.argv);
+  const cli: Cli = (args) => exec(process.execPath, [...self, ...args], { cwd: i.cwd });
   const git = createLiveGit({ git: (args) => exec('git', args, { cwd: i.cwd }) });
   const existing = readState(stateFile(i.home, i.run));
   if (existing?.repo && i.options.repo && existing.repo !== i.options.repo) throw new SeatRefusal('run-repo', `run ${i.run} already targets ${existing.repo}: --repo ${i.options.repo} would name another (drop --repo, or use a fresh run)`);

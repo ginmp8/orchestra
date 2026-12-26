@@ -17,7 +17,7 @@ function binary(states: string, { version = 1, lengthByte = states.length, senti
   for (let i = 0; i < sentinels; i++) parts.push(Buffer.from(SENTINEL, 'latin1'), Buffer.from([version, lengthByte]), Buffer.from(states, 'latin1'), Buffer.from('-junk-between-'));
   return Buffer.concat(parts);
 }
-// stock Electron 33.4.11 as measured on the packaged build: RunAsNode on, cookie encryption OFF, node-options on, cli-inspect on, asar integrity off, only-asar off, v8 snapshot off, file-protocol on
+// stock Electron 33.4.11 as measured on the packaged build (45.8.2 also ships cookie encryption off): RunAsNode on, cookie encryption OFF, node-options on, cli-inspect on, asar integrity off, only-asar off, v8 snapshot off, file-protocol on
 const STOCK_STATES = '10110001';
 
 test('stock wire: EnableCookieEncryption disabled, the others as measured', () => {

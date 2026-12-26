@@ -56,8 +56,8 @@ test('#457 C1 must-FAIL arm — a NEW member in neither list is reported, and so
   assert.deepEqual(stale, [], 'a list entry that is not an OrchestraAPI member is dead weight');
 });
 
-test('#457 C1 — the lists agree with the ticket: ptyWrite/ptyResize, the browser* members, openExternal, revealLogs, getAppVersion, openSelfTuneReport, pickDirectory stay in the app; the ~20 registrar channels are host', () => {
-  for (const m of ['ptyWrite', 'ptyResize', 'openExternal', 'revealLogs', 'getAppVersion', 'openSelfTuneReport', 'pickDirectory']) assert.ok(FRONTEND_ONLY_API_METHODS.includes(m), `${m} frontend-only`);
+test('#457 C1 — the lists agree with the ticket: ptyWrite/ptyResize, the browser* members, openExternal, revealLogs, getAppVersion, pickDirectory stay in the app; the ~20 registrar channels are host', () => {
+  for (const m of ['ptyWrite', 'ptyResize', 'openExternal', 'revealLogs', 'getAppVersion', 'pickDirectory']) assert.ok(FRONTEND_ONLY_API_METHODS.includes(m), `${m} frontend-only`);
   const browser = [...orchestraApiMembers()].filter((m) => /^browser/.test(m));
   assert.ok(browser.length >= 17);
   for (const m of browser) assert.ok(FRONTEND_ONLY_API_METHODS.includes(m), `${m} frontend-only`);

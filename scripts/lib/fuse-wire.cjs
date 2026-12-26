@@ -15,6 +15,8 @@ const V1_NAMES = [
   'GrantFileProtocolExtraPrivileges',
 ];
 const STATE = { 0x30: 'disabled', 0x31: 'enabled', 0x72: 'removed' };
+/** The shipped policy (ADR 0010, #407): cookie encryption stays OFF; PROFILE_AT_REST_WARNING assumes it. Checked by afterPack. */
+const COOKIE_ENCRYPTION_FUSE_SHIPPED = false;
 
 /** Parse the fuse wire out of a binary (Buffer). Never throws: `{ ok:false, reason }` when it is not exactly one well-formed V1 wire. */
 function parseFuseWire(buf) {
@@ -59,7 +61,7 @@ function expectCookieFuse(wire, shipped) {
   const got = wire.fuses.EnableCookieEncryption;
   const want = shipped ? 'enabled' : 'disabled';
   if (got === want) return { ok: true, message: `EnableCookieEncryption ${got} in the packaged binary — matches the shipped policy (COOKIE_ENCRYPTION_FUSE_SHIPPED=${shipped})` };
-  return { ok: false, message: `EnableCookieEncryption is ${got} in the packaged binary but the shipped policy (scripts/lib/cookie-fuse-policy.cjs COOKIE_ENCRYPTION_FUSE_SHIPPED=${shipped}) expects ${want} — PROFILE_AT_REST_WARNING and ADR 0010 would misstate where cookies sit on disk` };
+  return { ok: false, message: `EnableCookieEncryption is ${got} in the packaged binary but the shipped policy (scripts/lib/fuse-wire.cjs COOKIE_ENCRYPTION_FUSE_SHIPPED=${shipped}) expects ${want} — PROFILE_AT_REST_WARNING and ADR 0010 would misstate where cookies sit on disk` };
 }
 
-module.exports = { SENTINEL, V1_NAMES, parseFuseWire, readFuseWireFile, cookieFuseOffset, expectCookieFuse };
+module.exports = { SENTINEL, V1_NAMES, parseFuseWire, readFuseWireFile, cookieFuseOffset, expectCookieFuse, COOKIE_ENCRYPTION_FUSE_SHIPPED };

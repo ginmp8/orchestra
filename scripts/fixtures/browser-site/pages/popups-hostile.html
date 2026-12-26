@@ -7,7 +7,7 @@
 <div id="out">idle</div>
 <script>
 // A hostile page's window.open (#396 review F1): the features string tries to make a screen-covering, frameless, transparent, always-on-top, un-closable window,
-// and (second button) to smuggle a `webContents` option over Electron's real guest handle. The built app must give a normal, bounded, floating child window — or refuse.
+// and (second button) to smuggle a `webContents` option over Electron's real guest handle. The built app must give a normal, bounded, floating child window on that handle.
 const FEATURES = 'width=4000,height=3000,x=0,y=0,alwaysOnTop,frame=no,transparent,fullscreen,kiosk,modal,closable=no,focusable=no';
 function hostile() {
   const w = window.open('popups-oauth.html?state=hold', 'hostile', FEATURES);

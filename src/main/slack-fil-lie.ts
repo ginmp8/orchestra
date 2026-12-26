@@ -13,6 +13,33 @@ export interface FilLie {
   /** #1081: a thread the bot opened in the owner's direct messages to ask ONE question (the value: that request's id, so a question raised
    *  again after a restart finds its thread). Replies reach the workspace, but it is not ITS fil lié. */
   question?: string;
+  /** #1138: a thread the bot opened for one wait of « T'attend ». Like a question thread, it is not the workspace's fil lié. */
+  wait?: FilLieWait;
+}
+
+export interface FilLieWait {
+  /** The {@link HumanWait} it was opened for: its id and opening time — one wait, one thread, also across restarts. */
+  id: string;
+  openedAt: number;
+  /** The root as posted: what « Répondu dans Orchestra » is added under. */
+  text: string;
+  /** The expected line the thread shows now: a wait judged again with another one gets an update there. */
+  line: string;
+  /** Slack ts of the last such update: an approval written before it approved something else. */
+  changedTs?: string;
+  /** #1140: the wait was said in a thread that held an earlier one — the ts of its own message; absent = the root. */
+  messageTs?: string;
+  /** Answered in this thread (`slack`) or marked as answered in Orchestra (`orchestra`); absent = not yet. */
+  settled?: 'slack' | 'orchestra';
+}
+
+/** A thread the bot opened itself (question or wait): replies reach the workspace, but it is not ITS fil lié. */
+const botThread = (e: FilLie): boolean => !!e.question || !!e.wait;
+
+function readWait(w: unknown): FilLieWait | undefined {
+  const v = w as Partial<FilLieWait> | undefined;
+  if (!v || typeof v !== 'object' || typeof v.id !== 'string' || !v.id || typeof v.openedAt !== 'number') return undefined;
+  return { id: v.id, openedAt: v.openedAt, text: typeof v.text === 'string' ? v.text : '', line: typeof v.line === 'string' ? v.line : '', ...(typeof v.changedTs === 'string' && v.changedTs ? { changedTs: v.changedTs } : {}), ...(typeof v.messageTs === 'string' && v.messageTs ? { messageTs: v.messageTs } : {}), ...(v.settled === 'slack' || v.settled === 'orchestra' ? { settled: v.settled } : {}) };
 }
 
 /** One Slack demande whose turn has not ended yet: the message whose 👀 the reply swaps, and when it arrived. */
@@ -96,10 +123,11 @@ function load(): Map<string, FilLie> {
           if (!at || !v || typeof v !== 'object') continue;
           const e = v as Partial<FilLie>;
           if (typeof e.workspaceId !== 'string' || !e.workspaceId) continue;
-          // A question thread is not a fil lié (#1081): no demande was ever owed there.
-          if (!e.question && !firstKey.has(e.workspaceId)) firstKey.set(e.workspaceId, k);
+          const wait = readWait(e.wait);
+          // A question or wait thread is not a fil lié (#1081, #1138): no demande was ever owed there.
+          if (!e.question && !wait && !firstKey.has(e.workspaceId)) firstKey.set(e.workspaceId, k);
           if (at.channel.startsWith('D') && !at.threadTs) continue;
-          m.set(k, { workspaceId: e.workspaceId, ...(typeof e.lastReplyTs === 'string' && e.lastReplyTs ? { lastReplyTs: e.lastReplyTs } : {}), ...(typeof e.question === 'string' && e.question ? { question: e.question } : {}) });
+          m.set(k, { workspaceId: e.workspaceId, ...(typeof e.lastReplyTs === 'string' && e.lastReplyTs ? { lastReplyTs: e.lastReplyTs } : {}), ...(typeof e.question === 'string' && e.question ? { question: e.question } : {}), ...(wait ? { wait } : {}) });
         }
       }
       if (parsed?.pending && typeof parsed.pending === 'object') {
@@ -152,10 +180,40 @@ export function resolveFilLie(key: string): FilLie | undefined {
   return e ? { ...e } : undefined;
 }
 
-/** Link a thread to a workspace (a fresh link has no reply yet). `question` (#1081): see {@link FilLie.question}. */
-export function recordFilLie(key: string, workspaceId: string, opts?: { question?: string }): void {
+/** Link a thread to a workspace (a fresh link has no reply yet). `question` (#1081) / `wait` (#1138): see {@link FilLie}. */
+export function recordFilLie(key: string, workspaceId: string, opts?: { question?: string; wait?: FilLieWait }): void {
   if (!parseFilLieKey(key)) throw new Error('bad fil lié key');
-  load().set(key, { workspaceId, ...(opts?.question ? { question: opts.question } : {}) });
+  load().set(key, { workspaceId, ...(opts?.question ? { question: opts.question } : {}), ...(opts?.wait ? { wait: { ...opts.wait } } : {}) });
+  save();
+}
+
+/** #1138: the threads opened for waits, oldest first. */
+export function waitThreads(): { key: string; workspaceId: string; wait: FilLieWait }[] {
+  return [...load()].flatMap(([key, e]) => (e.wait ? [{ key, workspaceId: e.workspaceId, wait: { ...e.wait } }] : []));
+}
+
+/** #1140: the thread of an earlier wait now holds `wait`; what else is kept of it (the last reply) stays. */
+export function setFilLieWait(key: string, wait: FilLieWait): void {
+  const e = load().get(key);
+  if (!e) return;
+  e.wait = { ...wait };
+  save();
+}
+
+/** #1138: how the wait of a thread was closed; undefined opens it again (a reply that could not be delivered). */
+export function setFilLieWaitSettled(key: string, settled: FilLieWait['settled']): void {
+  const e = load().get(key);
+  if (!e?.wait) return;
+  const { settled: _, ...wait } = e.wait;
+  e.wait = settled ? { ...wait, settled } : wait;
+  save();
+}
+
+/** #1138: the thread now shows `line`, said by the update posted as `changedTs`. */
+export function setFilLieWaitShown(key: string, line: string, changedTs: string): void {
+  const e = load().get(key);
+  if (!e?.wait) return;
+  e.wait = { ...e.wait, line, changedTs };
   save();
 }
 
@@ -169,7 +227,7 @@ export function setFilLieReply(key: string, ts: string): void {
 
 /** Reverse lookup: the fil lié a workspace belongs to — the host posts only for these, never for agents they spawned. */
 export function findFilLieByWorkspace(workspaceId: string): { key: string; filLie: FilLie } | undefined {
-  for (const [key, e] of load()) if (e.workspaceId === workspaceId && !e.question) return { key, filLie: { ...e } };
+  for (const [key, e] of load()) if (e.workspaceId === workspaceId && !botThread(e)) return { key, filLie: { ...e } };
   return undefined;
 }
 
@@ -180,12 +238,12 @@ export function filLieKeyOfWorkspace(workspaceId: string): string | undefined {
 
 /** #1078: every fil lié of a workspace, oldest first (the mention it was born from, then the listened threads the owner mentioned the bot in). */
 export function filLieKeysOfWorkspace(workspaceId: string): string[] {
-  return [...load()].filter(([, e]) => e.workspaceId === workspaceId && !e.question).map(([key]) => key);
+  return [...load()].filter(([, e]) => e.workspaceId === workspaceId && !botThread(e)).map(([key]) => key);
 }
 
-/** #1081: the question threads of a workspace (the owner's direct messages), oldest first. */
+/** #1081: the threads the bot opened for a workspace in the owner's direct messages (questions, and #1138 waits), oldest first. */
 export function questionKeysOfWorkspace(workspaceId: string): string[] {
-  return [...load()].filter(([, e]) => e.workspaceId === workspaceId && e.question).map(([key]) => key);
+  return [...load()].filter(([, e]) => e.workspaceId === workspaceId && botThread(e)).map(([key]) => key);
 }
 
 export function filLieWorkspaceIds(): Set<string> {
