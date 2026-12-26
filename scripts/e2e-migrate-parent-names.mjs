@@ -15,6 +15,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { closeApp } from './lib/rig-app.mjs';
+import { rigArmDir } from './lib/rig-home.mjs';
 
 const argv = process.argv.slice(2);
 const flag = (n, d) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : d; };
@@ -31,6 +32,7 @@ if (process.env.DISPLAY) refuse(`X11 DISPLAY=${process.env.DISPLAY} is set — E
 if (process.env.WAYLAND_DISPLAY !== RIG_WAYLAND || RIG_WAYLAND === 'wayland-1') refuse(`WAYLAND_DISPLAY=${process.env.WAYLAND_DISPLAY} != marker-verified ${RIG_WAYLAND}`);
 if (process.env.ORCHESTRA_SOCK) refuse('ORCHESTRA_SOCK is set — the rig must not see the live app');
 const OUT = flag('--out', null) || path.join(RIG_DIR, 'shots');
+const ARM_DIR = rigArmDir(RIG_DIR);
 
 // ── scratch-containment guard (everything the drive writes or launches must live under the rig base, never in a live dir) ──
 const RIG_BASE = fs.realpathSync(path.dirname(RIG_DIR));
@@ -123,7 +125,7 @@ function liveCanary() {
 
 async function main() {
   const before = liveCanary();
-  const armDir = path.join(RIG_DIR, `arm-${LABEL}`); fs.mkdirSync(armDir, { recursive: true });
+  const armDir = ARM_DIR; fs.mkdirSync(armDir, { recursive: true });
   const world = seedWorld(armDir);
   const { ids } = world;
   clause('ctl/account-pinned', world.account.configDir === world.cfg && checkScratch(world.cfg).ok && JSON.parse(fs.readFileSync(world.storeFile, 'utf8')).workspaces.every((w) => w.accountId === world.account.id), `accountId ${world.account.id} == account.id; configDir ${world.cfg} (scratch)`);

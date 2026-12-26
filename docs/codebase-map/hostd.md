@@ -177,7 +177,7 @@ Gate: `scripts/check-host-ui-calls.mjs` classifies every `platform.*` UI member 
 
 ## The app attached to the daemon (#457, B2a)
 
-An app started while the daemon (`ORCHESTRA_ROLE=hostd`, #456) runs is its **only client** on one NDJSON Unix socket `<ORCHESTRA_HOME>/hostd-attach.sock` (0600). A path over 107 bytes is cut to 107 on both sides (`defaultAttachSocketPath`, #1159: Node 24 refuses what Node 20 cut; `hostd-attach-path.test.ts`).
+An app started while the daemon (`ORCHESTRA_ROLE=hostd`, #456) runs is its **only client** on one NDJSON Unix socket `<ORCHESTRA_HOME>/hostd-attach.sock` (0600). A path over 107 bytes (`defaultAttachSocketPath`, same on both sides; `hostd-attach-path.test.ts`): while only the file name overflows it is cut to 107 (#1159: Node 24 refuses what Node 20 cut); a home too long to hold it gets `$XDG_RUNTIME_DIR` (else tmpdir) `/hostd-<12hex of the home>.sock` (#1201: a cut there ended on the directory, or left the home). The token is always read from the home.
 Verify `file:line` against live source — anchors drift.
 
 ### Wire (`src/shared/hostd-protocol.ts`, pure)

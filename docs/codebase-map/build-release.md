@@ -147,6 +147,7 @@ A badly stopped Electron writes a 0.6–3.3 GB core. One shared way, enforced by
 - **Entry**: a node rig's first import is `lib/rig-supervise.mjs`; a shell rig sources `lib/rig-supervise.sh` (`e2e-contained-rig.sh` does). Libraries never import it — the rig that imports their `launchApp` does.
 - **Mid-rig stop**: `closeApp(app)` (`scripts/lib/rig-app.mjs`). Only SIGKILL may go to a process group; no rig stops its compositor itself.
 - **One rig at a time (#1180)**: before the rig command starts, `rig-run.py` takes the computer's turn (`flock` on `/var/tmp/orchestra-rig-turn-<uid>/turn.lock`, held by the supervisor alone, so a killed or vanished rig gives it back). A waiter prints every 30 s who holds it and for how long; in-rig time limits start after. A rig started by a rig does not queue (ancestor check, survives `env -i`); CI (`CI` set) does not queue. A waiting agent reads as working to the Boucle (its tool tree). A rig never sets `CI` or `ORCHESTRA_RIG_TURN_DIR` (check).
+- **Short homes (#1201)**: an arm's `ORCHESTRA_HOME` is `rigArmDir(RIG_DIR[, arm])/oh` (`scripts/lib/rig-home.mjs`): never named after the worktree / `--label`, and refused at the rig's start (exit 3, one line) when the daemon's socket would pass 107 bytes (`src/main/rig-home.test.ts`).
 - Tests: `src/shared/rig-turn.test.ts`, `src/shared/rig-shutdown.test.ts` (fake processes), `src/shared/rig-electron-check.test.ts`, `pnpm run test:rig-shutdown` (real Electron: the old orders still crash).
 
 **Electron crash causes seen in rig dumps (2026-12-24/26):**

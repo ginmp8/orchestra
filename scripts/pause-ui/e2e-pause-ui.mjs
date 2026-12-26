@@ -7,6 +7,7 @@ import '../lib/rig-supervise.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Cdp, FLEET, IDS, NAME_OF, REPO, buildWorld, git, launchApp, liveBusOpenedBy, liveCanary, makeGuard, makeRecorder, md5, sh, sleep, waitFor } from './lib.mjs';
+import { rigArmDir } from '../lib/rig-home.mjs';
 
 const argv = process.argv.slice(2);
 const flag = (n, d) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : d; };
@@ -20,13 +21,14 @@ const RIG_DIR = process.env.RIG_DIR, RIG_WAYLAND = process.env.RIG_WAYLAND;
 if (!APP_DIR && !PACKAGED) { console.log('REFUSED: no <app-dir> / --packaged'); process.exit(3); }
 const guard = makeGuard({ liveHome: LIVE_HOME, rigDir: RIG_DIR, rigWayland: RIG_WAYLAND });
 const OUT = flag('--out', null) || path.join(RIG_DIR, 'shots');
+for (const a of ARMS) rigArmDir(RIG_DIR, a); // #1201: refused before the first boot
 const rec = makeRecorder(OUT);
 const { clause } = rec;
 
 const TRAP_DEADLINE_MS = 120_000;
 
 async function bootArm(arm, size = [1440, 900]) {
-  const armDir = path.join(RIG_DIR, `arm-${LABEL}-${arm}`);
+  const armDir = rigArmDir(RIG_DIR, arm);
   fs.mkdirSync(armDir, { recursive: true });
   const world = buildWorld(armDir, guard);
   console.log(`\n== arm ${LABEL}/${arm} == scratch ${armDir}`);

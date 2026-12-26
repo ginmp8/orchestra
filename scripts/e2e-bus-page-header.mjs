@@ -27,6 +27,7 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { closeApp } from './lib/rig-app.mjs';
+import { rigArmDir } from './lib/rig-home.mjs';
 
 const require_ = createRequire(import.meta.url);
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -49,6 +50,7 @@ if (process.env.DISPLAY) refuse(`X11 DISPLAY=${process.env.DISPLAY} is set — E
 if (process.env.WAYLAND_DISPLAY !== RIG_WAYLAND || RIG_WAYLAND === 'wayland-1') refuse(`WAYLAND_DISPLAY=${process.env.WAYLAND_DISPLAY} != marker-verified ${RIG_WAYLAND}`);
 
 const OUT = flag('--out', null) || path.join(RIG_DIR, 'shots'); // default = SCRATCH (inside the rig dir), never the live ~/.orchestra
+for (const pg of PAGE_LIST) for (const s of SIZES) rigArmDir(RIG_DIR, `${pg}-${s}`); // #1201: refused before the first boot, not at the longest arm
 
 // ── scratch-containment guard (live dirs are never handed to the app) ─────────────────────────────
 const RIG_BASE = fs.realpathSync(path.dirname(RIG_DIR));
@@ -237,7 +239,7 @@ async function runArm(page, sizeName) {
   const P = PAGES[page], key = page === 'bus' ? sizeName : `${page}-${sizeName}`; // bus keeps its original arm/file names
   const { w, h } = SIZE[sizeName]; const arm = `${LABEL}/${key}`;
   console.log(`\n== arm ${arm}: output ${w}x${h} ==`);
-  const armDir = path.join(RIG_DIR, `arm-${LABEL}-${key}`);
+  const armDir = rigArmDir(RIG_DIR, key);
   fs.mkdirSync(armDir, { recursive: true });
   const noWs = !!SIZE[sizeName].noWs;
   const world = seedWorld(armDir, { noWs });

@@ -13,6 +13,7 @@ import net from 'node:net';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { closeApp } from './lib/rig-app.mjs';
+import { rigArmDir } from './lib/rig-home.mjs';
 import { SETTINGS_GEAR, openSettingsMenu, settingItem } from './lib/settings-menu.mjs';
 
 const argv = process.argv.slice(2);
@@ -29,6 +30,7 @@ if (!RIG_DIR || !RIG_WAYLAND) refuse('RIG_DIR / RIG_WAYLAND unset — run via sc
 if (process.env.DISPLAY) refuse(`X11 DISPLAY=${process.env.DISPLAY} is set — Electron would reach the human's screen`);
 if (process.env.WAYLAND_DISPLAY !== RIG_WAYLAND || RIG_WAYLAND === 'wayland-1') refuse(`WAYLAND_DISPLAY=${process.env.WAYLAND_DISPLAY} != marker-verified ${RIG_WAYLAND}`);
 const OUT = flag('--out', null) || path.join(RIG_DIR, 'shots');
+const ARM_DIR = rigArmDir(RIG_DIR);
 
 // ── scratch-containment guard ─────────────────────────────────────────────────────────────────────────────────────────
 const RIG_BASE = fs.realpathSync(path.dirname(RIG_DIR));
@@ -152,7 +154,7 @@ const dom = (cdp) => cdp.eval(`(() => {
 
 async function main() {
   const before = liveCanary();
-  const armDir = path.join(RIG_DIR, `arm-${LABEL}`); fs.mkdirSync(armDir, { recursive: true });
+  const armDir = ARM_DIR; fs.mkdirSync(armDir, { recursive: true });
   const world = seedWorld(armDir);
   sh('swaymsg', ['output', 'HEADLESS-1', 'resolution', '1400x900']); sh('swaymsg', ['default_border', 'none']);
   const port = await freePort();

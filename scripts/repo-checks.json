@@ -21,6 +21,7 @@
  ],
  "tests": [
     "src/shared/rig-electron-check.test.ts",
+  "src/main/rig-home.test.ts",
   "src/cli/fanout-contract-plan.test.ts",
   "src/cli/fanout-deliver.test.ts",
   "src/cli/fanout-demonstrated.test.ts",
