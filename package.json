@@ -214,6 +214,7 @@
     "test:turn-boundary": "node scripts/session-budget/turn-boundary.mjs --proof",
     "test:inflight-history": "node scripts/session-budget/inflight.mjs --proof",
     "test:rewind": "node scripts/session-budget/rewind.mjs --proof",
+    "test:turn-messages": "node scripts/session-budget/turn-messages.mjs",
     "test:slack-question": "node scripts/session-budget/slack-question.mjs --proof",
     "test:cli-answer": "pnpm run build:cli && node scripts/session-budget/cli-answer.mjs",
     "test:cli-answer-mutants": "pnpm run build:cli && node scripts/session-budget/cli-answer.mjs --proof",
