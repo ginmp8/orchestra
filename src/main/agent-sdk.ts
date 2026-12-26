@@ -33,6 +33,7 @@ import { isLocalCommand } from '../shared/wait-judge.ts';
 import { getAccountApiCredentials } from './secrets';
 import { log, scoped } from './logger';
 import { decideGateRelease, isProofOfLifeMessage, namedTurnUuids, resultEndsAnotherTurn, shouldRedriveInbox } from '../shared/session-wedge.ts';
+import { awaitingCount, readInput, splitAtResult, turnIsHuman, turnUuids, type TurnMessages } from '../shared/turn-messages.ts';
 import { resolveLaunchModel } from '../shared/model-defaults.ts';
 import { nudgeActive } from '../shared/naming-policy.ts';
 import { resolveResumeId, decideRestartGuard } from '../shared/resume-guard.ts';
@@ -446,17 +447,20 @@ interface Session {
    *  proves the subprocess spawned, which a wedged one also did. Only a message
    *  on the stream proves it got past init. */
   firstMessageSeen: boolean;
-  /** The `uuid` of the turn {@link Session.turnGate} is currently held for, so
+  /** The `uuid` of the turn {@link Session.turnGate} is currently held for — the
+   *  identity of the turn: its first message, stable while others join it — so
    *  a force-release can prove it is releasing the turn it observed going
    *  silent rather than a later, healthy one that reused the gate slot. Null
    *  whenever no turn is in flight. */
   gateTurnUuid: string | null;
-  /** #252 D1b (round-2 F3): the turn the gate is held for contains a HUMAN-typed prompt. Set/cleared WITH `gateTurnUuid` — `humanTurns` itself is pruned to the queue at
+  /** #1212: EVERY message the held turn is for (`gateTurnUuid` is one of them). Empty when no turn is held. */
+  gateTurnMessages: TurnMessages;
+  /** #252 D1b (round-2 F3): the turn the gate is held for contains a HUMAN-typed prompt (any message of the set). Set/cleared WITH `gateTurnUuid` — `humanTurns` itself is pruned to the queue at
    *  every `emitQueueUpdate` (the entry has left it by the time the gate opens), so it cannot answer "is the turn in flight human". */
   gateTurnHuman: boolean;
   /** #789: the text of the turn last handed to the SDK — what the host re-sends when a transient API error ended it. */
   lastTurnInput?: string;
-  /** #747: when this session handed a turn to the CLI (`promptStream`'s yield) / when that turn's `result` landed (`releaseTurnGate`) — the host's OWN knowledge of a turn, independent of the hook spool (`sdkTurnClock`). */
+  /** #747: when this session handed a turn to the CLI (`promptStream`'s yield; #1212: or when the running turn READ a later message) / when that turn's `result` landed (`releaseTurnGate`) — the host's OWN knowledge of a turn, independent of the hook spool (`sdkTurnClock`). */
   turnStartedAt: number | null;
   turnEndedAt: number | null;
   /** Set by {@link sdkInterrupt} just before calling the SDK's `interrupt()`, so
@@ -1253,7 +1257,12 @@ async function* promptStream(session: Session): AsyncGenerator<SDKUserMessage> {
   for (;;) {
     // Gate: don't yield the next turn until the previous one's result landed.
     if (turnInFlight) {
-      await turnInFlight;
+      // #1212: a message carrying an SDK `priority` is handed to the RUNNING turn instead (none does outside the tests yet).
+      const joined = await nextForRunningTurn(session, turnInFlight);
+      if (joined) {
+        yield joined;
+        continue;
+      }
       turnInFlight = null;
     }
     if (session.stopping) return;
@@ -1294,6 +1303,7 @@ async function* promptStream(session: Session): AsyncGenerator<SDKUserMessage> {
     // #252 D1b (review F2): is a HUMAN-typed prompt part of the turn about to start? Marked at the YIELD below (the turn's real start), so a prompt
     // parked behind a running turn — or a second one typed during the first — is allowed when IT starts, however late.
     let humanTurn = !!msg.uuid && session.humanTurns.has(msg.uuid);
+    const absorbed: string[] = [];
     // COALESCE: while the entry just taken is marked "merge with next", absorb
     // the following entry's text into it so the agent receives ONE turn instead
     // of several. Marks are dropped as they're consumed. The loop is bounded by
@@ -1302,6 +1312,7 @@ async function* promptStream(session: Session): AsyncGenerator<SDKUserMessage> {
     while (msg.uuid && session.coalesce.has(msg.uuid) && session.queue.length > 0) {
       const nextMsg = session.queue.shift()!;
       if (nextMsg.uuid && session.humanTurns.has(nextMsg.uuid)) humanTurn = true;
+      if (nextMsg.uuid) absorbed.push(nextMsg.uuid);
       session.coalesce.delete(msg.uuid);
       // The absorbed entry's TEXT does reach the model (inside this turn), so
       // its delivery receipt is honest: settle it STARTED (issue #57 fault b).
@@ -1329,6 +1340,7 @@ async function* promptStream(session: Session): AsyncGenerator<SDKUserMessage> {
     // healthy turn that reused the slot.
     session.gateTurnUuid = msg.uuid ?? null;
     session.gateTurnHuman = humanTurn;
+    session.gateTurnMessages = new Map(msg.uuid ? [[msg.uuid, { byHuman: humanTurn, input: queueEntryText(msg), absorbed, awaiting: false }]] : []);
     session.lastStreamAt = Date.now();
     if (!session.firstMessageSeen) scheduleBootStallCheck(session, session.lastStreamAt);
     // This entry is now genuinely the session's turn — tell anyone who is
@@ -1363,11 +1375,92 @@ async function* promptStream(session: Session): AsyncGenerator<SDKUserMessage> {
 function releaseTurnGate(session: Session): void {
   const openNext = session.turnGate;
   if (session.turnGate !== null) session.turnEndedAt = Date.now(); // #747: a held gate released = a turn ended
+  forgetTurnMessages(session);
   session.turnGate = null;
   session.gateTurnUuid = null;
   if (session.gateTurnHuman) markPauseHumanTurnEnd(session.wsId); // closes the window the trap shields (round-3 F3i)
   session.gateTurnHuman = false;
   openNext?.();
+}
+
+/** #1212: the held turn is over or abandoned — a message it never read gets a 'dropped' receipt. */
+function forgetTurnMessages(session: Session): void {
+  for (const [uuid, m] of session.gateTurnMessages) if (m.awaiting) settleDelivery(uuid, false);
+  session.gateTurnMessages.clear();
+}
+
+/** #1212: the next queued message to hand to the running turn — one carrying an SDK `priority` — or null once the turn is over.
+ *  A paused run hands over only the human's (#252). */
+async function nextForRunningTurn(session: Session, turnEnded: Promise<void>): Promise<SDKUserMessage | null> {
+  let over = false;
+  void turnEnded.then(() => (over = true));
+  while (!over && session.turnGate !== null && !session.stopping) {
+    const paused = session.queue.some((m) => m.priority) && pauseRefusalById(session.wsId, 'auto') !== null;
+    const i = session.queue.findIndex((m) => !!m.priority && !!m.uuid && (!paused || session.humanTurns.has(m.uuid)));
+    if (i >= 0) {
+      const [msg] = session.queue.splice(i, 1);
+      joinRunningTurn(session, msg, msg.uuid!);
+      return msg;
+    }
+    await Promise.race([
+      turnEnded,
+      new Promise<void>((res) => {
+        session.pump = res;
+        if (paused) setTimeout(res, PAUSE_DRAIN_POLL_MS).unref?.();
+      }),
+    ]);
+    session.pump = null;
+  }
+  return null;
+}
+
+function joinRunningTurn(session: Session, msg: SDKUserMessage, uuid: string): void {
+  const byHuman = session.humanTurns.has(uuid);
+  session.gateTurnMessages.set(uuid, { byHuman, input: queueEntryText(msg), absorbed: [], awaiting: true });
+  if (byHuman) {
+    // Re-opened at the join: the Pause trap anchors on the LAST human start, and keeps one window open at a time.
+    if (session.gateTurnHuman) markPauseHumanTurnEnd(session.wsId);
+    session.gateTurnHuman = true;
+    markPauseHumanTurn(session.wsId);
+  }
+  emitQueueUpdate(session);
+}
+
+/** #1212: a CLI frame names the messages its turn has consumed — an awaited one is now READ. */
+function markMessagesRead(session: Session, named: readonly string[], at: number): void {
+  for (const uuid of named) {
+    const m = session.gateTurnMessages.get(uuid);
+    if (!m?.awaiting) continue;
+    m.awaiting = false;
+    settleDelivery(uuid, true);
+    session.turnStartedAt = at; // the fanout loop reads "a turn took the order" off this stamp
+    session.lastTurnInput = readInput(session.gateTurnMessages);
+  }
+}
+
+/** #1212: the result did not name every message of the turn — the CLI opens its next turn for the others by itself, so the gate stays
+ *  held for them. False = none left (the caller releases). */
+function carryUnreadMessages(session: Session, unread: TurnMessages): boolean {
+  if (unread.size === 0) return false;
+  session.turnEndedAt = Date.now();
+  if (session.gateTurnHuman) markPauseHumanTurnEnd(session.wsId);
+  session.gateTurnMessages = unread;
+  session.gateTurnUuid = unread.keys().next().value!;
+  session.gateTurnHuman = turnIsHuman(unread);
+  if (session.gateTurnHuman) markPauseHumanTurn(session.wsId);
+  session.lastTurnInput = [...unread.values()].map((m) => m.input).join('\n\n');
+  session.localTurn = isLocalCommand(session.lastTurnInput);
+  if (!session.localTurn) {
+    noteTurnStarted(session.wsId);
+    turnWatcher?.turnStarted(session.wsId);
+  }
+  session.turnStartedAt = Date.now();
+  return true;
+}
+
+/** #1135: a person's answer is still to be read — queued, or handed to the running turn (#1212). */
+function hasPendingAnswer(session: Session): boolean {
+  return session.queue.some((m) => !!m.uuid && session.answerTurns.has(m.uuid)) || [...session.gateTurnMessages].some(([u, m]) => m.awaiting && session.answerTurns.has(u));
 }
 
 /** #230: ws id → the terminal-transcript id an adoption last wrote, until the next session start stamps `session.adoptedResume`
@@ -1425,7 +1518,9 @@ async function consume(session: Session): Promise<void> {
       // #1078: read BEFORE emitting — the turn-end's subscribers ask `sdkCliTurn` synchronously.
       const named = namedTurnUuids(msg as Parameters<typeof namedTurnUuids>[0]);
       if (named.length) session.cliNamesTurns = true;
-      session.resultOfAnotherTurn = msg.type === 'result' && resultEndsAnotherTurn({ gateUuid: session.gateTurnUuid, named, cliNamesTurns: session.cliNamesTurns === true, originKind: (msg as { origin?: { kind?: string } }).origin?.kind });
+      // #1212: a result naming ANY message of the held turn ends that turn.
+      session.resultOfAnotherTurn = msg.type === 'result' && resultEndsAnotherTurn({ gateUuid: named.find((u) => session.gateTurnMessages.has(u)) ?? session.gateTurnUuid, named, cliNamesTurns: session.cliNamesTurns === true, originKind: (msg as { origin?: { kind?: string } }).origin?.kind });
+      markMessagesRead(session, named, streamNow);
       const emitted = emitFrom(session, msg);
       // #227 D7: init is proof of LIFE, not of delivery. While the claimed brief's first turn is undecided this message may decide it:
       // the first non-error output delivers the brief; the turn's ERRORED END (`result is_error` — the synthetic API-error assistant
@@ -1461,7 +1556,7 @@ async function consume(session: Session): Promise<void> {
         // #1135: a turn that ended on its own (no error, no turn limit, no Stop) — read BEFORE the gate opens for the next one.
         const end = msg as { subtype?: string; is_error?: boolean; result?: unknown };
         if (end.subtype === 'success' && end.is_error !== true && !session.interruptRequested && !session.localTurn && typeof end.result === 'string' && end.result.trim()) {
-          const answerQueued = session.queue.some((m) => !!m.uuid && session.answerTurns.has(m.uuid));
+          const answerQueued = hasPendingAnswer(session);
           turnWatcher?.turnEnded(session.wsId, { agentMessage: end.result, superseded: session.resultOfAnotherTurn === true, answerQueued });
         }
         // D3: a `result` means the CLI has finished its first turn, so a
@@ -1472,6 +1567,8 @@ async function consume(session: Session): Promise<void> {
         session.sawResult = true;
         session.unexplainedTurnSeen = false;
         session.mainTurnSeen = false;
+        // #1212: the messages this result settles, and those of the turn it left unread.
+        const { settled, unread } = splitAtResult(session.gateTurnMessages, named);
         // Turn boundary — the interrupt (if any) is fully accounted for, so
         // reset the flag: it must not linger and mislabel/suppress a FUTURE
         // turn's genuine error as interrupt fallout. (emitFrom already ran for
@@ -1487,7 +1584,7 @@ async function consume(session: Session): Promise<void> {
         if (store.getWorkspace(session.wsId)?.sdkPendingPrompts?.length) {
           const stillQueued = new Set<string>();
           for (const m of session.queue) if (m.uuid) stillQueued.add(m.uuid);
-          if (session.resultOfAnotherTurn) stillQueued.add(session.gateTurnUuid!); // handed over, not run yet
+          for (const u of turnUuids(session.resultOfAnotherTurn ? session.gateTurnMessages : unread)) stillQueued.add(u); // handed over, not run yet
           if (stillQueued.size === 0) {
             void clearPendingPrompts(session.wsId);
           } else {
@@ -1543,6 +1640,8 @@ async function consume(session: Session): Promise<void> {
           session.resultOfAnotherTurn = false;
           continue;
         }
+        for (const u of settled.keys()) settleDelivery(u, true);
+        if (carryUnreadMessages(session, unread)) continue;
         releaseTurnGate(session);
         // #317: no getContextUsage() here — its count_tokens burst holds the NEXT prompt in the CLI
         // (rig: scripts/session-budget/turn-boundary.mjs). The gauge reads per-call usage; `/context` gives the breakdown.
@@ -1939,6 +2038,7 @@ async function ensureSessionInner(wsId: string): Promise<Session> {
     lastStreamMessageAt: Date.now(),
     firstMessageSeen: false,
     gateTurnUuid: null,
+    gateTurnMessages: new Map(),
     gateTurnHuman: false,
     turnStartedAt: null,
     turnEndedAt: null,
@@ -2965,6 +3065,12 @@ export function sdkQueueSetCoalesce(wsId: string, id: string, on: boolean): bool
   return true;
 }
 
+/** #1212: the SDK priority of a message sent while a turn runs — what hands it to that turn. None yet: messages wait for the turn's end. */
+let midTurnPriority: (origin: PauseOrigin) => 'now' | 'next' | undefined = () => undefined;
+export function __setMidTurnPriorityForTests(fn: typeof midTurnPriority | null): void {
+  midTurnPriority = fn ?? (() => undefined);
+}
+
 export async function sdkSend(
   wsId: string,
   text: string,
@@ -3159,6 +3265,8 @@ export async function sdkSend(
     // image + text blocks match the Messages API vision contract exactly.
     message: { role: 'user', content: content as SDKUserMessage['message']['content'] },
   };
+  const priority = session.turnGate !== null ? midTurnPriority(origin) : undefined;
+  if (priority) msg.priority = priority; // #1212: handed to the running turn (`nextForRunningTurn`)
   if (origin === 'human') {
     session.humanTurns.add(rewindId);
     notePauseHumanTurn(wsId); // D1b: the trap's turn-start observer lets a turn with a fresh HUMAN mark through
@@ -3465,7 +3573,7 @@ export function sdkReleaseStrandedGate(wsId: string, observedTurnUuid: string | 
     currentTurnUuid: session.gateTurnUuid,
     lastStreamAt: session.lastStreamAt,
     stopping: session.stopping,
-    queuedCount: session.queue.length,
+    queuedCount: session.queue.length + awaitingCount(session.gateTurnMessages), // #1212: an unread message of the turn waits on the gate too
     now,
   });
   if (!release) return false;
@@ -3476,6 +3584,7 @@ export function sdkReleaseStrandedGate(wsId: string, observedTurnUuid: string | 
   );
   const openNext = session.turnGate;
   session.turnEndedAt = Date.now(); // #747: a stranded gate released = that turn is over
+  forgetTurnMessages(session);
   session.turnGate = null;
   session.gateTurnUuid = null;
   if (session.gateTurnHuman) markPauseHumanTurnEnd(session.wsId);
@@ -3959,15 +4068,29 @@ type ControlRequester = {
   request?: (req: { subtype: 'interrupt'; cancel_queued?: boolean }) => Promise<unknown>;
 };
 
-/** #1078: a prompt the interrupt cancelled inside the CLI never runs and gets no `result` of its own (the CLI turn's names none): end its turn here. */
+/** #1078: a prompt the interrupt cancelled inside the CLI never runs and gets no `result` of its own (the CLI turn's names none): drop it from the
+ *  turn, and end the turn here when nothing is left of it. */
 function releaseCancelledTurn(session: Session, receipt: unknown): void {
-  const uuid = session.gateTurnUuid;
-  if (!uuid || !(receipt as { cancelled?: string[] } | undefined)?.cancelled?.includes(uuid)) return;
-  session.lastTurnInput = undefined; // it never ran: neither a Slack reply's input nor a retry's
+  const cancelled = (receipt as { cancelled?: string[] } | undefined)?.cancelled ?? [];
+  const gone = new Set<string>();
+  for (const uuid of cancelled) {
+    const m = session.gateTurnMessages.get(uuid);
+    if (!m) continue;
+    for (const id of [uuid, ...m.absorbed]) gone.add(id);
+    settleDelivery(uuid, false);
+    session.gateTurnMessages.delete(uuid);
+  }
+  if (gone.size === 0) return;
   void mutatePendingPrompts(session.wsId, (pending) => {
-    const keep = pending.filter((p) => p.id !== uuid);
+    const keep = pending.filter((p) => !gone.has(p.id));
     return keep.length === pending.length ? null : keep;
   });
+  const [head] = session.gateTurnMessages.keys();
+  if (head) {
+    session.gateTurnUuid = head;
+    return;
+  }
+  session.lastTurnInput = undefined; // none of them ran: neither a Slack reply's input nor a retry's
   releaseTurnGate(session);
 }
 
@@ -4021,13 +4144,16 @@ export function sdkCliTurn(wsId: string): boolean {
 export function sdkQueuedTexts(wsId: string): string[] {
   const s = sessions.get(wsId);
   if (!s) return [];
-  return [...(s.resultOfAnotherTurn && s.lastTurnInput ? [s.lastTurnInput] : []), ...s.queue.map(queueEntryText)];
+  const unread = [...s.gateTurnMessages.values()].filter((m) => m.awaiting).map((m) => m.input); // #1212
+  return [...(s.resultOfAnotherTurn && s.lastTurnInput ? [s.lastTurnInput] : []), ...unread, ...s.queue.map(queueEntryText)];
 }
 
 /** #1046: the human's queued prompts that Interrupt / Clear would throw away unrun — read BEFORE calling either. */
 export function sdkQueuedHumanPrompts(wsId: string): number {
   const session = sessions.get(wsId);
-  return session ? session.queue.filter((m) => m.uuid && session.humanTurns.has(m.uuid)).length : 0;
+  if (!session) return 0;
+  const unread = [...session.gateTurnMessages.values()].filter((m) => m.awaiting && m.byHuman).length; // #1212
+  return unread + session.queue.filter((m) => m.uuid && session.humanTurns.has(m.uuid)).length;
 }
 
 export async function sdkInterrupt(wsId: string): Promise<void> {
@@ -4586,6 +4712,12 @@ function settleQueuedAsDropped(session: Session): void {
     settleDelivery(m.uuid, false);
     rollbackWakeForWithdrawnTurn(session.wsId, queueEntryText(m));
   }
+  // #1212: handed to the running turn and not read — thrown away with it.
+  for (const [uuid, m] of session.gateTurnMessages) {
+    if (!m.awaiting) continue;
+    settleDelivery(uuid, false);
+    rollbackWakeForWithdrawnTurn(session.wsId, m.input);
+  }
 }
 
 /** Per-workspace tail of in-flight pending-prompt writes, so concurrent sends
@@ -4665,6 +4797,7 @@ function livePromptIds(wsId: string): Set<string> {
   const ids = new Set<string>();
   for (const m of session.queue) if (m.uuid) ids.add(m.uuid);
   if (session.gateTurnUuid) ids.add(session.gateTurnUuid);
+  for (const uuid of turnUuids(session.gateTurnMessages)) ids.add(uuid);
   return ids;
 }
 
