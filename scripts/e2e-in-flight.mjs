@@ -15,10 +15,10 @@ fs.mkdirSync(out, { recursive: true });
 
 // A turn: RUN-TOOL<n> calls `sleep n`; its tool result is answered by what the SAME request carries.
 const flat = (m) => JSON.stringify(m?.content ?? '');
-const lastUser = (msgs) => [...(msgs ?? [])].reverse().find((m) => m.role === 'user');
+const newInput = (msgs) => (msgs ?? []).slice((msgs ?? []).findLastIndex((m) => m.role === 'assistant') + 1).map(flat).join('\n'); // a mid-turn read may be a `system` message
 const api = await startFakeApi({ keepMessages: true, reply: (r) => {
   if (!(r.tools > 0)) return undefined;
-  const last = flat(lastUser(r.messages));
+  const last = newInput(r.messages);
   if (last.includes('tool_result')) return last.includes('STEER') ? { text: 'CHANGED-PLAN', delayMs: 6000 } : { text: 'DONE' }; // the delay leaves the turn open, to be looked at
   const tool = /RUN-TOOL(\d+)/.exec(last);
   return tool ? { toolUse: { name: 'Bash', input: { command: `sleep ${tool[1]}; echo done` } } } : undefined;

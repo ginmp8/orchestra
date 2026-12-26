@@ -55,11 +55,13 @@ process.env.ORCHESTRA_SPAWN_INIT_WAIT_MS = '400';   // the first-turn confirmati
 
 const { initPlatform } = await import(`${REPO}/src/main/platform/index.ts`);
 const userMessages = [];   // agent:event user-message broadcasts = the turns a human would SEE
+const waitingRows = new Map(); // #1214: a send behind a running turn waits in the tray (`queue-update`) until read
 const errorEvents = [];    // agent:event error broadcasts
 initPlatform({
   kind: 'headless-e2e-pause-gates',
   broadcast: (channel, wsId, event) => {
     if (channel === 'agent:event' && event?.type === 'user-message') userMessages.push({ wsId, text: String(event.text ?? '') });
+    if (channel === 'agent:event' && event?.type === 'queue-update') for (const q of event.queued) waitingRows.set(q.id, { wsId, text: String(q.text) });
     if (channel === 'agent:event' && event?.type === 'error') errorEvents.push({ wsId, message: String(event.message ?? '') });
   },
   broadcastPtyData: () => true, canBroadcast: () => true,
@@ -679,10 +681,11 @@ if (ARM === 'spawn') {
   rec('oneTurnStartedBeforePause', userMessages.filter((m) => m.text.includes('PENDING-ONE')).length);
   const texts = () => (ws('ws-m1').sdkPendingPrompts ?? []).map((p) => p.text).sort();
   rec('pendingAfterMidPause', texts());
-  rec('unsentTurns', userMessages.filter((m) => /PENDING-(TWO|THREE)/.test(m.text)).length);
+  const accepted = () => [...userMessages, ...waitingRows.values()]; // a turn, or a row waiting behind the running one
+  rec('unsentTurns', accepted().filter((m) => /PENDING-(TWO|THREE)/.test(m.text)).length);
   lift();
   await sdk.recoverPendingPrompts('ws-m1', []);
-  const re = rec('unsentRecoveredAfterLift', await untilOrFail(() => ['PENDING-TWO', 'PENDING-THREE'].every((t) => userMessages.some((m) => m.text.includes(t))), 4000));
+  const re = rec('unsentRecoveredAfterLift', await untilOrFail(() => ['PENDING-TWO', 'PENDING-THREE'].every((t) => accepted().some((m) => m.text.includes(t))), 4000));
   ok = out.pauseLanded === true && out.oneTurnStartedBeforePause === 1 && out.unsentTurns === 0
     && JSON.stringify(out.pendingAfterMidPause) === JSON.stringify(['PENDING-ONE', 'PENDING-THREE', 'PENDING-TWO']) && re;
 

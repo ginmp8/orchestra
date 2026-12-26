@@ -37,17 +37,19 @@ execFileSync('git', ['add', '.'], { cwd: repoDir });
 execFileSync('git', ['-c', 'user.email=rig@invalid', '-c', 'user.name=rig', 'commit', '-qm', 'init'], { cwd: repoDir });
 
 const flat = (m) => JSON.stringify(m?.content ?? '');
-const lastUser = (msgs) => [...(msgs ?? [])].reverse().find((m) => m.role === 'user');
+/** Everything the request adds since the model last spoke. A message read mid-turn is in the tool result's own `user`
+ *  message (CLI 2.1.355) or in a `system` message after it (2.1.325, what CI runs). */
+const newInput = (msgs) => (msgs ?? []).slice((msgs ?? []).findLastIndex((m) => m.role === 'assistant') + 1).map(flat).join('\n');
 const api = await startFakeApi({
   apiPort: cfg.apiPort, proxyPort: cfg.proxyPort, keepMessages: true,
   reply: (rec) => {
     if (!(rec.tools > 0)) return undefined;
-    const u = lastUser(rec.messages);
-    const last = flat(u);
+    const last = newInput(rec.messages);
     // A tool result: the model changes its plan when the SAME request carries a steering message.
     if (last.includes('tool_result')) return { text: last.includes('STEER') ? 'CHANGED-PLAN' : 'DONE' };
     const tool = /RUN-TOOL(\d+)/.exec(last);
-    if (tool) return { toolUse: { name: 'Bash', input: { command: `sleep ${tool[1]}; echo done` } } };
+    // a long one is not a `sleep`: CLI 2.1.325 blocks `sleep 30; …` outright
+    if (tool) return { toolUse: { name: 'Bash', input: { command: Number(tool[1]) < 20 ? `sleep ${tool[1]}; echo done` : `node -e "setTimeout(() => console.log('done'), ${tool[1]}000)"` } } };
     if (last.includes('RUN-ASK')) return { toolUse: { name: 'AskUserQuestion', input: { questions: [{ question: 'Which one?', header: 'Pick', multiSelect: false, options: [{ label: 'A', description: 'a' }, { label: 'B', description: 'b' }] }] } } };
     if (last.includes('N-NEXT')) return { text: 'NEXT-REPLY', delayMs: 1500 }; // the second turn stays open long enough to be read
     if (last.includes('RUN-SLOW')) return { text: 'SLOW-REPLY', delayMs: 2500 };
@@ -123,8 +125,7 @@ const requestsWith = (marker) => api.requests.filter((r) => r.type === 'model' &
 const times = (hay, needle) => hay.split(needle).length - 1;
 /** How many times the last request carrying `marker` carries it. */
 const copies = (marker) => times(JSON.stringify(requestsWith(marker).at(-1)?.messages ?? []), marker);
-const inSameUser = (marker, other) => requestsWith(marker).some((r) => (r.messages ?? []).some((m) => m.role === 'user' && flat(m).includes(marker) && flat(m).includes(other)));
-const toolResultRequest = (marker) => requestsWith(marker).find((r) => flat(lastUser(r.messages)).includes('tool_result'));
+const toolResultRequest = (marker) => requestsWith(marker).find((r) => newInput(r.messages).includes('tool_result'));
 
 const scenarios = {
   // Criteria 1, 3 and the Status part of 9: two messages during a command.
@@ -140,7 +141,7 @@ const scenarios = {
     await waitTurns(ws, 1);
     await sleep(800);
     const req = toolResultRequest('STEER-A');
-    const lastText = flat(lastUser(req?.messages));
+    const lastText = newInput(req?.messages);
     const seq = evs(ws).map((e) => (e.type === 'user-message' ? `user:${e.text.split(' ')[0]}` : e.type === 'tool-use' ? 'tool' : e.type === 'turn-end' ? 'end' : e.type === 'text-delta' || (e.type === 'block-start' && e.kind === 'text') ? 'reply' : null)).filter(Boolean);
     const state = foldEvents(emptySession(ws), evs(ws));
     // the elapsed clock the human sees: the fold's, just before the turn ends
@@ -367,6 +368,20 @@ const scenarios = {
 };
 
 const out = { arm, mutant, results: {}, errors: {} };
+// Each scenario's sessions (CLI + keeper each) are stopped as it ends: ten of them, in three arms at once, do not fit a runner.
+const stopUsed = async () => {
+  for (const id of used.splice(0)) {
+    try {
+      keeper.forbidKeeperLaunch(id);
+      const tree = keeper.snapshotKeeperTree(id);
+      await sdk.sdkStop?.(id).catch?.(() => {});
+      await keeper.killKeeper(id, 'in-flight-rig-teardown').catch(() => {});
+      await keeper.killKeeperTree(id, tree, 'in-flight-rig-teardown').catch(() => {});
+    } catch (e) {
+      out.errors.teardown = String(e?.stack ?? e);
+    }
+  }
+};
 for (const [name, run] of Object.entries(scenarios)) {
   if (only && !only.includes(name)) continue;
   try {
@@ -374,18 +389,7 @@ for (const [name, run] of Object.entries(scenarios)) {
   } catch (e) {
     out.errors[name] = String(e?.message ?? e);
   }
-}
-
-for (const id of used) {
-  try {
-    keeper.forbidKeeperLaunch(id);
-    const tree = keeper.snapshotKeeperTree(id);
-    await sdk.sdkStop?.(id).catch?.(() => {});
-    await keeper.killKeeper(id, 'in-flight-rig-teardown').catch(() => {});
-    await keeper.killKeeperTree(id, tree, 'in-flight-rig-teardown').catch(() => {});
-  } catch (e) {
-    out.errors.teardown = String(e?.stack ?? e);
-  }
+  await stopUsed();
 }
 await api.stop().catch(() => {});
 console.log(JSON.stringify({ inFlight: out }));

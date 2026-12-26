@@ -61,12 +61,14 @@ process.env.PATH = `/usr/local/bin:/usr/bin:/bin`;
 
 const liveErrors = [];
 const liveUsers = [];
+const liveWaiting = new Map(); // #1214: a send behind a running turn waits in the tray (`queue-update`) until read
 const { initPlatform } = await import(`${REPO}/src/main/platform/index.ts`);
 initPlatform({
   kind: 'headless-e2e-opening-task',
   broadcast: (ch, wsId, ev) => {
     if (ch === 'agent:event' && ev?.type === 'error') liveErrors.push({ wsId, at: ev.at, message: ev.message });
     if (ch === 'agent:event' && ev?.type === 'user-message') liveUsers.push({ wsId, text: ev.text });   // the echo of every send that was NOT swallowed
+    if (ch === 'agent:event' && ev?.type === 'queue-update') for (const q of ev.queued) liveWaiting.set(q.id, { wsId, text: q.text });
   },   // the rows the view would render, live
   broadcastPtyData: () => true, canBroadcast: () => true,
   isFocused: () => false, hasAttachedUi: () => false, notify: () => {},
@@ -390,7 +392,8 @@ if (ARM === 'wake_brief_first') {
   await sdk.sdkSend(id, TASK);                                            // a USER's message that happens to equal the brief
   await sdk.sdkSend(id, `${TASK} `);
   await sleep(300);
-  const echoes = liveUsers.filter((e) => e.wsId === id).map((e) => e.text.trim());   // parked behind the undecided turn, so the echo (not CLI stdin) is what shows each send was accepted
+  // waiting behind the undecided turn, so the echo / the tray row (not CLI stdin) is what shows each send was accepted
+  const echoes = [...liveUsers, ...liveWaiting.values()].filter((e) => e.wsId === id).map((e) => e.text.trim());
   Object.assign(out, { res, echoes });
   ok = res.ok === true && echoes.length === 3 && echoes.every((t) => t === TASK);     // the brief + the two identical user messages: none swallowed
 } else if (ARM === 'slow_then_die') {
