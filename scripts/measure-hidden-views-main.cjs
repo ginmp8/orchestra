@@ -58,7 +58,8 @@ app.whenReady().then(async () => {
     if (!l.ok) { loadFail++; result.errors.push(`load ${i}: ${l.e}`); }
     if (COST_MB > 0 && ARM === 'A1x' && i === 0) { const r = await bounded(v.webContents.executeJavaScript(`window.__cost = new Uint8Array(${COST_MB} * 1024 * 1024).fill(7); window.__cost.length`), 20000); result.costAlloc = r.ok ? r.v : r.e; }
     await sleep(200); // let the first surface commit before hiding
-    if (MUTANT === 'nohide') { /* mutant: leave the view painting on top */ } else if (DETACH) win.contentView.removeChildView(v); else v.setVisible(false);
+    // A2 is the product's idle tab: since #1164 it is positioned OUTSIDE the window as well as hidden (shared/browser-hidden-drive.ts parkedBounds)
+    if (MUTANT === 'nohide') { /* mutant: leave the view painting on top */ } else if (DETACH) win.contentView.removeChildView(v); else { if (ARM === 'A2') { const r = fullRect(); v.setBounds({ ...r, x: -(r.width + 100) }); } v.setVisible(false); }
   }
   result.loadMs = Date.now() - t0; result.loadFail = loadFail;
   // ---- the arm's own state assertion (a run whose arm was not really built is invalid, never a "result") ----

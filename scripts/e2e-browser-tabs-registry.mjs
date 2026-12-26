@@ -30,7 +30,7 @@ const MUTANTS = {
   'destroy-active-only': { find: '  for (const tab of panel.tabs) {\n    removeView(tab);\n    destroyTab(tab);\n  }\n  notifyPanelListeners(wsId, [], true);', replace: '  { const a = activeTabOf(panel)!; removeView(a); destroyTab(a); }\n  notifyPanelListeners(wsId, [], true);', red: 'destroyPanel closes EVERY tab' },
   // Two tabs composited at once: the pixels stay right (the newer view is added on top), so only the VISIBLE-children clauses can see it.
   'no-detach-prev': { find: 'if (prev) hideView(prev);', replace: '', red: 'activateTab swaps the composited view' },
-  'skip-hide': { find: "    tab.view.setVisible(false);\n  } catch {\n    /* view gone */\n  }\n  tab.surface = 'hidden';", replace: "  } catch {\n    /* view gone */\n  }\n  tab.surface = 'hidden';", red: 'activateTab swaps the composited view' },
+  'skip-hide': { find: "    tab.view.setBounds(parkedBounds(tab.view.getBounds())); // FIRST: off screen before anything else\n    if (!acting) tab.view.setVisible(false);\n", replace: "", red: 'activateTab swaps the composited view' },
 };
 // Static drift guard (no rig, no app): every mutant's find-string must occur EXACTLY once in src/main/browser-panel.ts, or `--mutant <name>` dies at
 // the bundler (this is what #395 did to `destroy-active-only` unnoticed). Run: node scripts/e2e-browser-tabs-registry.mjs --check-anchors

@@ -48,7 +48,6 @@ const MUTANTS = {
   'load-events-dropped': { file: 'chunk', edits: [[/emit\(([\w$]+),([\w$]+),([\w$]+),([\w$]+)\)\{if\(!\1\.closed\)try\{/, 'emit($1,$2,$3,$4){if($2==="Page.loadEventFired"||$2==="Page.frameStoppedLoading")return;if(!$1.closed)try{']], arms: ['load-wait'], why: 'the proxy never tells the client the page loaded: `open` no longer returns at the load (it times out or returns early)' },
   'tab-close-preflight-off': { file: 'cli', edits: [['if (!verdict.run) {', 'if (false) {']], arms: ['skill-tabs'], why: 'the CLI hands a forbidden `tab close` of the human\'s tab to agent-browser, which prints "closed" and forgets the tab: no browser_tab_not_owner' },
   'tab-list-unannotated': { file: 'cli', edits: [['if (tab.op === "list" && run.code === 0 && abTabs && hostTabs.length > 0) {', 'if (false) {']], arms: ['skill-tabs'], why: '`tab list` no longer says who opened each tab (the skill tells the agent to read the marks before closing)' },
-  'no-auto-open': { file: 'renderer', edits: [[/\.current\.set\((\w+),(\w+)\.next\),\2\.open&&/, '.current.set($1,$2.next),!1&&']], arms: ['reveal'], why: 'the renderer stops opening the pane when the agent navigates it: the user does not see what the agent browses' },
 };
 if (argv.includes('--list')) {
   console.log(`arms: ${ARMS.join(' ')}`);
@@ -628,11 +627,13 @@ const ARM_FNS2 = {
     clause(A, 'ctl/pane-closed-by-the-user', !(await paneVisible(ctx)), `the user closed the Browser pane (toolbar toggle)`);
     const quiet = await cli(ctx, W1, ['snapshot', '-i']);
     await sleep(1200);
-    clause(A, 'ctl/a-read-only-command-does-not-open-it', quiet.code === 0 && !(await paneVisible(ctx)), `snapshot ${show(quiet)} → pane visible: ${await paneVisible(ctx)} (only a navigation reveals the pane)`);
+    clause(A, 'ctl/a-read-only-command-does-not-open-it', quiet.code === 0 && !(await paneVisible(ctx)), `snapshot ${show(quiet)} → pane visible: ${await paneVisible(ctx)} (no command reveals the pane, #1164)`);
     const nav = await cli(ctx, W1, ['open', `${FIX}/index.html`]);
-    const opened = await waitFor(() => paneVisible(ctx), 10000, 'the pane to open for the agent').catch(() => false);
+    await sleep(3000);
+    clause(A, 'a-navigation-does-not-open-the-pane', nav.code === 0 && !(await paneVisible(ctx)), `${show(nav)} → pane visible: ${await paneVisible(ctx)} (#1164: the pane is the human's to open)`);
+    await openPane(ctx);
     const urlInBar = await ui.eval(`(document.querySelector('.browser-url-input') || {}).value || null`);
-    clause(A, 'navigation-opens-the-pane-for-the-user', nav.code === 0 && opened === true && /index\.html$/.test(String(urlInBar)), `${show(nav)} → pane visible ${opened}, URL bar ${JSON.stringify(urlInBar)} (the user sees what the agent opens)`);
+    clause(A, 'the-pane-he-opens-shows-what-the-agent-opened', /index\.html$/.test(String(urlInBar)), `URL bar ${JSON.stringify(urlInBar)}`);
     const shot = await ui.send('Page.captureScreenshot', { format: 'png' });
     saveShot('parity-reveal-app.png', Buffer.from(shot.data, 'base64'));
     // the FIRST command ever on a workspace whose panel was never built: the host builds it (about:blank) — that must not open the pane either
@@ -642,10 +643,8 @@ const ARM_FNS2 = {
     await waitFor(async () => !(await paneVisible(ctx)), 10000, 'the fresh workspace pane to be closed').catch(() => {});
     clause(A, 'ctl/fresh-workspace-pane-is-closed', !(await paneVisible(ctx)), `${W3.branch} selected, its pane closed, no panel built yet`);
     const first = await cli(ctx, W3, ['snapshot', '-i']);
-    const openedBlank = await waitFor(() => paneVisible(ctx), 4000, 'the pane to open for a fresh panel').catch(() => false);
-    // MEASUREMENT: building a panel loads about:blank, and decideBrowserAutoOpen (#393-fu) counts a new (tab,url) key as "the agent drove it" — so the very
-    // first command of a workspace opens its pane (blank). The skill does not promise otherwise; this clause pins what is true so a change is seen.
-    clause(A, 'first-command-on-a-fresh-panel-opens-the-pane-blank', first.code === 0 && openedBlank === true, `snapshot ${show(first)} → pane visible: ${openedBlank} (decideBrowserAutoOpen: key = activeTabId + url, about:blank is a url)`);
+    await sleep(3000);
+    clause(A, 'first-command-on-a-fresh-panel-does-not-open-the-pane', first.code === 0 && !(await paneVisible(ctx)), `snapshot ${show(first)} → pane visible: ${await paneVisible(ctx)}`);
     await selectWs(ctx, W1);
   },
 };
@@ -676,7 +675,7 @@ const ARM_FNS3 = {
       clause(A, 'fill-works-while-hidden', fill.code === 0 && fill.ms < 9000 && val === 'typed while hidden', `${show(fill)} → oracle value ${JSON.stringify(val)} (fill = Input.insertText on a background workspace's tab, driven in place — the gap #406 was opened for)`);
       const evs = await cli(ctx, W2, ['eval', "const el = document.getElementById('name'); el.value = 'set by eval'; el.dispatchEvent(new Event('input', { bubbles: true })); el.value"]);
       const val2 = await o2.eval(`document.getElementById('name').value`);
-      clause(A, 'eval-sets-a-field-while-hidden', evs.code === 0 && val2 === 'set by eval', `${show(evs)} → oracle value ${JSON.stringify(val2)} (the documented workaround)`);
+      clause(A, 'eval-sets-a-field-while-hidden', evs.code === 0 && val2 === 'set by eval', `${show(evs)} → oracle value ${JSON.stringify(val2)}`);
       const shot = await cli(ctx, W2, ['screenshot', path.join(ctx.world.fakeHome, 'bg.png')], { timeoutMs: 45000 });
       let png = null; try { png = decodePng(fs.readFileSync(path.join(ctx.world.fakeHome, 'bg.png'))); } catch { /* not written / not a png */ }
       clause(A, 'screenshot-works-while-hidden', shot.code === 0 && shot.ms < 9000 && !!png && png.w > 100 && png.h > 100, `${show(shot)} → ${png ? `a ${png.w}×${png.h} PNG` : 'no readable PNG'}`);
@@ -698,16 +697,6 @@ const ARM_FNS3 = {
       const dc = await cli(ctx, W2, ['dblclick', dblRef ?? '@e0'], { timeoutMs: 45000 });
       const dblout = await o2.eval(`document.getElementById('dblout').textContent`);
       clause(A, 'hover-and-dblclick-work-while-hidden', !!dblRef && hv.code === 0 && dc.code === 0 && hv.ms < 9000 && dc.ms < 9000 && hovout === 'hovered' && dblout === 'dbl', `hover ${show(hv)} → #hovout ${JSON.stringify(hovout)} · dblclick ${show(dc)} → #dblout ${JSON.stringify(dblout)}`);
-      // the skill's hidden-pane workaround, extracted from the SKILL TEXT and pointed at a React-style controlled input (its value tracker ignores a plain assignment)
-      const line = BROWSER_SKILL.split('\n').find((l) => l.startsWith('orchestra browser eval "(() => { const el = document.querySelector(\'#q\')'));
-      const js = line ? shellWords(line.replace(/^orchestra browser /, ''))[1] : null;
-      const withSetter = js ? await cli(ctx, W2, ['eval', js.replace('#q', '#ctl').replace("'x'", "'via-skill'")]) : null;
-      const st1 = await o2.eval(`({ value: document.getElementById('ctl').value, state: document.getElementById('ctlstate').textContent })`);
-      clause(A, 'skill-workaround-updates-a-controlled-input-while-hidden', !!js && withSetter?.code === 0 && st1.value === 'via-skill' && st1.state === 'state:via-skill', `skill snippet found: ${!!js}; ${withSetter ? show(withSetter) : ''} → oracle ${JSON.stringify(st1)}`);
-      await o2.eval(`document.getElementById('ctl').value = ''; document.getElementById('ctlstate').textContent = ''`);
-      await cli(ctx, W2, ['eval', "(() => { const el = document.querySelector('#ctl'); el.value = 'plain'; el.dispatchEvent(new Event('input', { bubbles: true })); })()"]);
-      const st2 = await o2.eval(`({ value: document.getElementById('ctl').value, state: document.getElementById('ctlstate').textContent })`);
-      clause(A, 'ctl/a-plain-assignment-leaves-the-controlled-state-stale', st2.value === 'plain' && st2.state === '', `plain value= + input event → oracle ${JSON.stringify(st2)} (the fixture discriminates the two forms, as React does)`);
       const tyh = await cli(ctx, W2, ['type', name2 ?? '@e0', 'zzz'], { timeoutMs: 45000 });
       const valh = await o2.eval(`document.getElementById('name').value`);
       clause(A, 'type-by-ref-works-while-hidden', tyh.code === 0 && tyh.ms < 9000 && /zzz/.test(valh), `type ${name2} zzz → ${show(tyh)}; oracle value ${JSON.stringify(valh)}`);
@@ -949,21 +938,14 @@ const ARM_FNS10 = {
     const w4 = await cli(ctx, W4, ['open', U4]);
     const o4 = await oracle(ctx, U4);
     try {
-      clause(A, 'ctl/w4-is-hidden-and-never-shown', w4.code === 0 && (await o4.eval('innerWidth')) === 0, `${W4.branch} has a panel on ${U4}; oracle innerWidth ${await o4.eval('innerWidth')} (never composited)`);
-      // MEASURED (seat-3 pre-gate F1/F2, 2026-10-26) and stated in the skill: on a hidden pane `wait "<selector>"` for an element that still has to APPEAR hangs to its timeout
-      // (an element already there returns at once; --fn / --text / ms are fine), and `errors` prints blank lines instead of the message. Each clause is the observation that
-      // would DIFFER if the skill sentence were wrong — and goes red the day the product fixes it (then the skill sentence is stale).
+      const iw = await o4.eval('innerWidth');
+      clause(A, 'a-never-shown-page-lays-out-at-the-pane-size', w4.code === 0 && iw > 100, `${W4.branch} has a panel on ${U4}; oracle innerWidth ${iw} (never on screen)`);
       const late = (id) => `setTimeout(() => { const d = document.createElement('div'); d.id = ${JSON.stringify(id)}; d.textContent = 'late ' + ${JSON.stringify(id)}; document.body.appendChild(d); }, 700); 1`;
       await o4.eval(late('late-sel'));
       const wsel = await cli(ctx, W4, ['wait', '#late-sel', '--timeout', '4000'], { timeoutMs: 40000 });
-      await o4.eval(late('late-fn'));
-      const wfn = await cli(ctx, W4, ['wait', '--fn', "document.querySelector('#late-fn') !== null"], { timeoutMs: 40000 });
-      clause(A, 'wait-selector-for-a-late-element-times-out-while-hidden-wait-fn-does-not', wsel.code !== 0 && /timed out/i.test(wsel.stderr) && wsel.ms >= 3500 && wfn.code === 0, `wait "#late-sel" --timeout 4000 → ${show(wsel)}; wait --fn (same kind of element) → ${show(wfn)}`);
-      // seat-3 delta F3 (2026-10-26): a PRESENT element hangs too unless it has an intrinsic size — the hidden view has width 0 (innerWidth 0), so text blocks / divs / body are never "visible"
+      clause(A, 'wait-selector-for-a-late-element-works-while-never-shown', wsel.code === 0 && wsel.ms < 3000, `wait "#late-sel" --timeout 4000 → ${show(wsel)}`);
       const wblock = await cli(ctx, W4, ['wait', '#out', '--timeout', '3000'], { timeoutMs: 40000 });
-      const wctl = await cli(ctx, W4, ['wait', '#name', '--timeout', '3000'], { timeoutMs: 40000 });
-      const iw = await o4.eval(`({ innerWidth, outW: Math.round(document.getElementById('out').getBoundingClientRect().width), nameW: Math.round(document.getElementById('name').getBoundingClientRect().width) })`);
-      clause(A, 'wait-selector-for-a-PRESENT-text-block-times-out-while-hidden-an-input-passes', wblock.code !== 0 && /timed out/i.test(wblock.stderr) && wblock.ms >= 2500 && wctl.code === 0 && iw.innerWidth === 0 && iw.outW === 0 && iw.nameW > 0, `wait "#out" (a <p> with text, present since load) --timeout 3000 → ${show(wblock)}; wait "#name" (an <input>) → ${show(wctl)}; the oracle: ${JSON.stringify(iw)} (the hidden view has no width: a block has none, an input keeps its intrinsic one)`);
+      clause(A, 'wait-selector-for-a-present-text-block-works-while-never-shown', wblock.code === 0 && wblock.ms < 2000, `wait "#out" → ${show(wblock)}`);
       await o4.eval(`setTimeout(() => { throw new Error('uncaught-399-hidden'); }, 50); 1`);
       await sleep(500);
       const errs = await cli(ctx, W4, ['errors']);
@@ -975,7 +957,7 @@ const ARM_FNS10 = {
       const wblockVis = await cli(ctx, W4, ['wait', '#out', '--timeout', '3000'], { timeoutMs: 40000 });
       clause(A, 'ctl/the-present-text-block-wait-succeeds-on-a-visible-pane', wblockVis.code === 0 && wblockVis.ms < 2000, `visible: wait "#out" → ${show(wblockVis)}`);
       clause(A, 'ctl/the-same-selector-wait-succeeds-on-a-visible-pane', wvis.code === 0 && wvis.ms < 3000, `visible: wait "#late-vis" → ${show(wvis)}`);
-      // a pane that was SHOWN and then hidden keeps its last size (the oracle's innerWidth > 0): there the selector wait works — so "no width" is a property of a pane that was never on screen
+      // a pane that was SHOWN and then hidden keeps its last size (the oracle's innerWidth > 0): the selector wait works there too
       await selectWs(ctx, W1);
       await o4.eval(late('late-b'));
       const wB = await cli(ctx, W4, ['wait', '#late-b', '--timeout', '4000'], { timeoutMs: 40000 });

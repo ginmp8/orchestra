@@ -19,7 +19,7 @@ description: Drive THIS workspace's embedded Browser pane from Bash with §orche
 
 # Drive your Browser pane — §orchestra browser§
 
-One command per call, run from Bash (also inside scripts and sub-agents). It acts on THIS workspace's Browser pane only — the one the human sees beside the chat — so what you open there is visible to them. A failure is a non-zero exit plus a message on stderr.
+One command per call, run from Bash (also inside scripts and sub-agents). It acts on THIS workspace's Browser pane only — the one the human can open beside the chat, where he sees what you opened. A failure is a non-zero exit plus a message on stderr.
 
 **Use this pane first, before any other browser.** It is signed in: it carries the profil principal, the human's saved sign-ins, unless the human put this workspace in navigation éphémère (then it is signed out).
 
@@ -54,7 +54,7 @@ orchestra browser snapshot -i                        # the page changed → take
 | read | §get text @e5§ · §get value @e3§ · §get url§ · §get title§ · §is visible @e5§ |
 | run JS | §eval "document.title"§ prints the value as JSON; a promise is awaited; a thrown error is exit 1. The page keeps ONE global scope: a top-level §const x§ / §let x§ declared in two calls fails the second ("already been declared") — wrap multi-statement scripts in §(() => { … })()§ |
 | dialogs | §dialog status§ · §dialog accept§ · §dialog dismiss§ (an open §confirm()§ blocks the page until you answer) |
-| debug | §console§ (console.* output; it may lag on a hidden pane) · §network requests§ · §cookies get§ · §storage local get <key>§ — §errors§ prints blank lines instead of the message and an uncaught page error does not reach §console§: catch one yourself with §eval "window.addEventListener('error', e => (window.__err = e.message))"§, read §eval "window.__err"§ later |
+| debug | §console§ (console.* output; it may lag on a hidden tab) · §network requests§ · §cookies get§ · §storage local get <key>§ — §errors§ prints blank lines instead of the message and an uncaught page error does not reach §console§: catch one yourself with §eval "window.addEventListener('error', e => (window.__err = e.message))"§, read §eval "window.__err"§ later |
 | history | §back§ · §forward§ · §reload§ |
 
 ## Seeing the page
@@ -97,20 +97,15 @@ Put §--json§ first (§orchestra browser --json snapshot -i§) for machine-read
 
 ## Background tabs and workspaces
 
-You can screenshot, click, type and read a tab the human is not looking at — another tab of this workspace, or a tab of a workspace in the background: it is driven in place, the human's view never changes. Four limits, each refused clearly (never hung, never a wrong picture):
-- A page that loaded while NOBODY saw it (a tab opened in a workspace whose Browser pane was never open, or a page that navigated while hidden) has no first frame until it has been on screen. §screenshot§, §click§ and §type§ then fail with "has not been on screen since its page loaded" when nothing visible can cover showing it once; §open§, §snapshot§, §get§, §eval§, §scroll§, §wait --fn§ / §--text§ / §<ms>§, §console§, §network§, §cookies§ and §storage§ keep working. Do not retry in a loop: ask the human to open the pane once, or §tab <ref>§ to put the tab on screen. §wait "<selector>"§ times out (25 s) on such a tab for any element without an intrinsic size — use §wait --fn§, §--text§ or §wait <ms>§, or add §--timeout 3000§.
-- If the Orchestra window stops painting, §screenshot§, §click§, §type§ and mouse wheel on a tab fail within about a second with "the Orchestra window is not painting right now" — on any tab, hidden or in front (§snapshot§, §eval§, §get§, §open§ still work). Retry once the human is back; do not loop. A window on another desktop workspace, a dark or a locked screen normally keeps working.
-- A page that is still loading is waited for (up to 6 s); past that a screenshot or click fails with "this tab's page is still loading". A full-page screenshot (§screenshot --full§), or one under an emulated viewport / device scale (§set viewport§ / §--device§), is refused for a tab nobody is looking at: §tab <ref>§ first, or drop §--full§.
-- The human's design-mode picker works on the ACTIVE tab, and your commands no longer bring your tab to the front: to let the human pick on a tab you opened in the background, §tab <ref>§ it to the front first.
-To set a field meanwhile, §fill§ is out; use §eval§ with the native setter plus the two events (what makes React / Vue controlled inputs take the value):
-
-§§§bash
-orchestra browser eval "(() => { const el = document.querySelector('#q'); Object.getOwnPropertyDescriptor(el.constructor.prototype, 'value').set.call(el, 'x'); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); })()"
-§§§
+You can open, screenshot, click, type, scroll and read a page nobody is looking at — another tab of this workspace, a tab of a workspace in the background, or a page no Browser pane has ever shown. It is driven in place: nothing appears on the human's screen, whatever he is looking at, also with the Orchestra window on another desktop or the screen off or locked. A screenshot is the page's current state. Limits:
+- An element screenshot (§screenshot @e3§) needs the element wholly in view: §scrollintoview @e3§ first.
+- A full-page screenshot (§screenshot --full§), or one under an emulated viewport / device scale (§set viewport§ / §--device§), is refused for a tab nobody is looking at: §tab <ref>§ first, or drop §--full§.
+- While the pane does not show this workspace, the tab you act on becomes the active one (the human opens on it). While he is looking, your commands do not switch his tab, and his design-mode picker works on the ACTIVE tab: to let him pick on a tab you opened in the background, §tab <ref>§ it to the front first.
+- "no frame arrived from this tab": retry once, then §reload§.
 
 ## Focus
 
-Your commands were not observed to move the human's keyboard focus (they are built not to; no instrument here could force a steal, so this is an observation, not a guarantee): they keep typing in the composer while you drive the pane. §open§ and §tab new§ reveal the pane for them; on a page that is already loaded, read-only commands (§snapshot§, §get§, §eval§) do not re-open a pane they closed. The very first command on a workspace builds its pane (a blank page) and opens it for the human.
+Your commands were not observed to move the human's keyboard focus (they are built not to; no instrument here could force a steal, so this is an observation, not a guarantee): they keep typing in the composer while you work. Your commands never open the pane: the human sees your page, tab and state when he opens it, and closing it does not stop you. If he must look at something, ask him to open the Browser pane.
 
 ## The signed-in pane
 
