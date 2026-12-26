@@ -43,6 +43,7 @@ class WebContents {
   isLoading() { return !!this.loadingNow; }
   loadURL(u) { this.loaded.push(u); this.url = u; return Promise.resolve(); }
   reload() { this.reloaded = true; }
+  focus() { this.focuses = (this.focuses ?? 0) + 1; }
   capturePage() { return Promise.resolve({ isEmpty: () => false, getSize: () => ({ width: 800, height: 600 }), crop() { return this; }, toPNG: () => Buffer.from('png'), toJPEG: () => Buffer.from('x') }); }
   getURL() { return this.url; } getTitle() { return this.title; }
   // Real Electron closes ASYNCHRONOUSLY: with __bpAsyncClose the contents stay live until finishClose().
@@ -50,7 +51,7 @@ class WebContents {
   finishClose() { this.destroyed = true; this._view.webContents = undefined; }
 }
 export class WebContentsView {
-  constructor() { this.webContents = new WebContents(this); this._wc = this.webContents; this.bounds = null; views.push(this); }
+  constructor(o) { this.webContents = new WebContents(this); this._wc = this.webContents; this.bounds = null; this.prefs = o?.webPreferences; views.push(this); }
   setBounds(b) { this.bounds = b; }
   setBackgroundColor() {}
   setVisible(v) { this.visible = v; }
@@ -651,6 +652,32 @@ test('a hidden tab is throttled again once a new document is there, unless an ag
   lease.end();
 });
 
+test('pane closed: the tab the agent acts on becomes the active one, so the human opens the pane on it; pane shown: his tab does not move (#1164 c9)', async () => {
+  const ws = newWs();
+  openShown(ws);
+  bp.createTab(ws, { openedBy: 'agent' });
+  (await bp.beginAgentAction(ws, 't2', 'input')).end();
+  assert.equal(bp.getState(ws).activeTabId, 't1', 'he is looking: nothing moves');
+  bp.hidePanel(ws);
+  (await bp.beginAgentAction(ws, 't2', 'input')).end();
+  assert.equal(bp.getState(ws).activeTabId, 't2');
+  openShown(ws);
+  assert.equal(onScreen(viewOf(bp.getTab(ws, 't2')!)), true);
+  assert.equal(bp.getState(ws).agentSwitch?.from, 't1', 'he can go Back');
+});
+
+test('a navigation never takes the native keyboard by itself; only the human navigating the page on screen gives it to the page (#1164 c7)', async () => {
+  const ws = newWs();
+  const tab = bp.ensurePanel(ws).tabs[0]!;
+  assert.equal((viewOf(tab) as any).prefs.focusOnNavigation, false);
+  await bp.navigate(ws, 'http://localhost:1/hidden');
+  assert.equal(wcOf(tab).focuses, undefined, 'a tab nobody looks at');
+  openShown(ws);
+  await bp.navigate(ws, 'http://localhost:1/shown');
+  bp.reload(ws);
+  assert.equal(wcOf(tab).focuses, 2);
+});
+
 test('two screenshots of one tab never overlap (#406)', async () => {
   const ws = newWs();
   const tab = bp.ensurePanel(ws).tabs[0]!;
@@ -775,7 +802,7 @@ test('input waits for a frame once per drawn document, not at every keystroke (#
   await nap(SETTLE);
 });
 
-test('a screenshot clip is in document coordinates: on a scrolled page it is moved into the frame (#1164)', async () => {
+test('a screenshot clip is in viewport coordinates (what agent-browser sends): a scrolled page is cropped at the same place (#1164)', async () => {
   const ws = newWs();
   openShown(ws);
   const wc = wcOf(bp.getActiveTab(ws)!);
@@ -783,7 +810,7 @@ test('a screenshot clip is in document coordinates: on a scrolled page it is mov
   wc.capturePage = () => Promise.resolve({ isEmpty: () => false, getSize: () => ({ width: 640, height: 480 }), crop(r: unknown) { cut = r; return this; }, toPNG: () => Buffer.from('png'), toJPEG: () => Buffer.from('jpg') });
   wc.executeJavaScript = () => Promise.resolve([0, 100]);
   await bp.captureTabFrame(ws, undefined, { clip: { x: 10, y: 200, width: 50, height: 40 } });
-  assert.deepEqual(cut, { x: 10, y: 100, width: 50, height: 40 });
+  assert.deepEqual(cut, { x: 10, y: 200, width: 50, height: 40 });
 });
 
 test('a click on a tab that yields no frame is REFUSED, not sent into the void (#1164)', async () => {

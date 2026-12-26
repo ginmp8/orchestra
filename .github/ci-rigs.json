@@ -10453,6 +10453,7 @@
     "scripts/fixtures/browser-site/server.mjs",
     "scripts/lib/rig-runtime.mjs",
     "scripts/lib/wl-click.mjs",
+    "scripts/lib/wl-type.py",
     "!src/shared/fanout-*.ts",
     "!src/shared/verified-fanout-*.ts",
     "!src/cli/fanout-*.ts",

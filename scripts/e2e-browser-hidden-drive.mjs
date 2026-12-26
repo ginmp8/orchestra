@@ -350,12 +350,15 @@ async function main() {
   const ctx = { world, armDir, W1, W2, FIX, app: null, ui: null, port: 0, targets: null, env: null, URL: { a: `${FIX}/tabs-a.html`, b: `${FIX}/tabs-b.html`, c: `${FIX}/tabs-c.html`, hitA: `${FIX}/agent-tabs-hit-a.html`, hitB: `${FIX}/agent-tabs-hit-b.html`, spawn: `${FIX}/agent-tabs-spawn.html`, frame: `${FIX}/agent-tabs-frame.html` } };
   CURCTX = ctx;
   try {
+    // the seat has a keyboard BEFORE the app starts, as a real one does: Electron 45 segfaults when a headless seat gains its FIRST keyboard under it
+    ctx.keys = await startKeyboard();
     Object.assign(ctx, await bootApp(world, armDir, 'boot1'));
     await runArms(ctx);
   } catch (e) {
     clause('rig', 'completed', false, `ABORTED: ${e.stack || e}`);
   } finally {
     ctx.ui?.close();
+    ctx.keys?.stop();
     if (ctx.app) { try { process.kill(-ctx.app.pid, 'SIGTERM'); } catch {} }
     await sleep(2000);
     if (ctx.app) { try { process.kill(-ctx.app.pid, 'SIGKILL'); } catch {} }
@@ -754,6 +757,15 @@ async function offFlow(ctx, W, tag, text, { p = 1 } = {}) {
   if (open.code !== 0) return { ok: false, detail: `open ${show(open)}` };
   return offAct(ctx, W, tag, text, p);
 }
+/** a keyboard of the rig's compositor (lib/wl-type.py): `type()` presses one « h » */
+async function startKeyboard() {
+  const p = spawn('python3', ['-I', path.join(path.dirname(fileURLToPath(import.meta.url)), 'lib', 'wl-type.py'), path.join(XDG, RIG_WAYLAND)], { stdio: ['pipe', 'pipe', 'inherit'] });
+  let pending = null;
+  p.stdout.on('data', () => { pending?.(); pending = null; });
+  const reply = () => softWait(() => Promise.race([new Promise((r) => (pending = () => r(true))), sleep(3000).then(() => false)]), 4000, 'the keyboard to answer');
+  const ready = reply(); await ready;
+  return { type: async () => { const done = reply(); p.stdin.write('h\n'); await done; }, stop: () => p.stdin.end() };
+}
 /** marker pixels on the compositor, sampled until stopped: what the human could see of an agent's page */
 function startMarkSampler(ctx) {
   let max = 0, samples = 0, stop = false;
@@ -874,6 +886,20 @@ const ARM_FNS = {
       } finally { await dark?.lift(); }
       clause(A, `${tag}/every-capture-is-the-current-state`, bad.length === 0, `${runs - bad.length}/${runs} captures showed the value set just before (agent eval and page timer alternating)${bad.length ? ': ' + bad.slice(0, 5).join(', ') : ''}`);
     }
+    // an ELEMENT screenshot (its clip is in viewport coordinates) shows the element, scrolled or not
+    const refs = await offRefs(ctx, W);
+    const shots = [], said = [];
+    for (const y of [0, 100]) {
+      await cli(ctx, W, ['eval', `window.scrollTo(0,${y})`]); await sleep(1200);
+      const file = path.join(OUT, `c5-element-${y}.png`); fs.rmSync(file, { force: true });
+      const r = await cli(ctx, W, ['screenshot', refs.count, file]);
+      shots.push(r.code === 0 && fs.existsSync(file) ? decodePng(fs.readFileSync(file)) : null);
+      said.push(shots.at(-1) ? `${shots.at(-1).w}×${shots.at(-1).h}` : show(r));
+    }
+    const [top, down] = shots;
+    let same = 0;
+    if (top && down && top.data.length === down.data.length) for (let i = 0; i < top.data.length; i++) if (Math.abs(top.data[i] - down.data[i]) <= 8) same++;
+    clause(A, 'element-screenshot-is-the-element-on-a-scrolled-page-too', !!top && top.w < 300 && same >= top.data.length * 0.97, `button ${refs.count}: ${said.join(' at y=0, ')} at y=100; ${top ? Math.round((same / top.data.length) * 100) : 0} % of the pixels equal`);
   },
   /** c6: the human then opens the pane: same page, tab and state, he can use it; closing it lets the agent go on */
   async c6(ctx) {
@@ -881,15 +907,18 @@ const ARM_FNS = {
     await selectWs(ctx, ctx.W1);
     const f = await offFlow(ctx, W, 'c6', 'the agent wrote this');
     clause(A, 'ctl/driven-before-the-pane', f.ok, f.detail);
+    const tabNew = await cli(ctx, W, ['tab', 'new', offUrl(ctx, W, 2)]);
+    const second = await offAct(ctx, W, 'c6-second-tab', 'the agent wrote this', 2);
+    clause(A, 'ctl/the-agent-moved-to-a-second-tab', tabNew.code === 0 && second.ok, `tab new: ${show(tabNew)}; ${second.detail}`);
     const before = await reg(ctx, W);
     await selectWs(ctx, W); await openPane(ctx);
     const after = await reg(ctx, W);
-    const o = await offOracle(ctx, W, 1);
-    const want = offColor(1, 'the agent wrote this', 1);
+    const o = await offOracle(ctx, W, 2);
+    const want = offColor(2, 'the agent wrote this', 1);
     const rect = await rectOf(ctx, '.browser-panel:not(.browser-panel-hidden) .browser-holder');
     const seen = await waitPixel(Math.round(rect.left + rect.width / 2), Math.round(rect.top + 60), want);
     const st = await o.eval('__off.state()');
-    clause(A, 'same-page-tab-and-state-on-screen', after.activeTabId === before.activeTabId && after.tabs.length === 1 && st.value === 'the agent wrote this' && st.clicks === 1 && seen.ok,
+    clause(A, 'same-page-tab-and-state-on-screen', after.activeTabId === before.activeTabId && after.tabs.length === 2 && after.activeTabId === after.tabs[1].id && st.value === 'the agent wrote this' && st.clicks === 1 && seen.ok,
       `tab ${before.activeTabId} → ${after.activeTabId}; page ${JSON.stringify(st)}; holder pixel ${seen.color ? hex(seen.color) : 'n/a'} want ${hex(want)}`);
     // a REAL compositor click on the page's button: the human can use it
     const b = await o.eval(`__off.rect('count')`);
@@ -901,7 +930,7 @@ const ARM_FNS = {
     clause(A, 'the-human-can-use-it', used, `compositor click at ${x},${y} (holder ${Math.round(rect.left)},${Math.round(rect.top)}, button ${Math.round(b.x)},${Math.round(b.y)}) → clicks ${got.clicks} (want 2), mousedowns the page got ${JSON.stringify(got.pointer)}`);
     await clickSel(ctx, 'button[aria-label="Hide browser pane"]'); await sleep(800);
     const smp = startMarkSampler(ctx);
-    const again = await offAct(ctx, W, 'c6-closed', 'and the agent goes on', 1, 2); // the agent's click + the human's = 2 before this one
+    const again = await offAct(ctx, W, 'c6-closed', 'and the agent goes on', 2, 2); // the agent's click + the human's = 2 before this one
     const mark = await smp.stop();
     o.close();
     clause(A, 'closed-pane-the-agent-goes-on', again.ok && mark.max === 0, `${again.detail}; marker pixels on screen while it worked: max ${mark.max} over ${mark.samples} samples`);
@@ -920,21 +949,50 @@ const ARM_FNS = {
     clause(A, 'ctl/the-instrument-sees-a-page-that-IS-on-screen', pos.max > 50, `marker pixels with the fixture in the human's own pane: max ${pos.max}`);
     await ctx.ui.eval(`window.orchestra.browserNavigate(${sel(ctx.W1.id)}, ${sel(ctx.URL.a)}).then(() => true)`);
     await sleep(2000);
-    const focus0 = await focusComposer(ctx);
+    // the human types on a KEYBOARD (the compositor's): keys go wherever the native focus is, which `document.hasFocus()` does not tell here
+    const keys = ctx.keys;
+    // what the composer HOLDS: its placeholder (which has « h » in it) is not the human's text
+    const composed = () => ctx.ui.eval(`(() => { const c = document.querySelector('.av-composer .cm-content')?.cloneNode(true); c?.querySelector('.cm-placeholder')?.remove(); return (c?.textContent.match(/h/g) ?? []).length; })()`);
+    // control: with the focus moved into the page's OWN view (a click there), the same keys miss the composer
+    await focusComposer(ctx);
+    await focusComposer(ctx);
+    const holder = await rectOf(ctx, '.browser-panel:not(.browser-panel-hidden) .browser-holder');
+    const screen = JSON.parse(sh('swaymsg', ['-t', 'get_outputs'], { env: swayEnv() }).toString()).find((o) => o.name === 'HEADLESS-1').rect;
+    await wlClick({ runtimeDir: XDG, display: RIG_WAYLAND, x: Math.round(holder.left + holder.width / 2), y: Math.round(holder.top + holder.height * 0.8), width: screen.width, height: screen.height });
+    await sleep(500);
+    const c0 = await composed();
+    for (let i = 0; i < 5; i++) await keys.type();
+    await sleep(500);
+    const stolen = (await composed()) - c0;
+    clause(A, 'ctl/keys-miss-the-composer-when-a-page-view-takes-the-keyboard', stolen === 0, `after a click in the page view, 5 keys: ${stolen} reached the composer`);
+    // back to the composer by a REAL click: a CDP click gives the element focus, not the window's view the native one
+    const at = await ctx.ui.eval(`(() => { const r = document.querySelector('.av-composer .cm-content').getBoundingClientRect(); return { x: r.left + Math.min(40, r.width / 2), y: r.top + r.height / 2 }; })()`);
+    await wlClick({ runtimeDir: XDG, display: RIG_WAYLAND, x: Math.round(at.x), y: Math.round(at.y), width: screen.width, height: screen.height });
+    await sleep(500);
+    const c1 = await composed();
+    await keys.type();
+    await sleep(500);
+    clause(A, 'ctl/a-real-click-gives-the-composer-the-keyboard-back', (await composed()) - c1 === 1, `1 key after the click: ${(await composed()) - c1} in the composer`);
+    const focus0 = await composerFocus(ctx);
     const human0 = await humanState(ctx);
+    const before = await composed();
     const smp = startMarkSampler(ctx);
     let typing = true;
-    const typed = (async () => { let n = 0; while (typing) { await ctx.ui.send('Input.insertText', { text: 'h' }); n++; await sleep(120); } return n; })();
+    const trail = [];
+    const typed = (async () => { let n = 0; while (typing) { await keys.type(); n++; await sleep(120); trail.push((await composed()) - before); } return n; })();
     const f = await offFlow(ctx, W, 'c7', 'work beside the human');
     typing = false;
     const n = await typed;
+    await sleep(500);
+    const landed = (await composed()) - before;
     const mark = await smp.stop();
     const human1 = await humanState(ctx);
     const text = await ctx.ui.eval(`document.querySelector('.av-composer .cm-content')?.textContent ?? ''`);
     clause(A, 'ctl/the-agent-worked', f.ok, f.detail);
     clause(A, 'nothing-of-the-agents-page-on-screen', mark.max === 0 && mark.samples >= 3, `marker pixels max ${mark.max} over ${mark.samples} screen samples`);
-    clause(A, 'focus-and-view-unmoved', !!focus0?.onComposer && (await composerFocus(ctx))?.onComposer === true && human0.active === human1.active && human0.tabs === human1.tabs && (text.match(/h/g) ?? []).length >= n,
-      `composer focused before ${focus0?.onComposer}, after ${(await composerFocus(ctx))?.onComposer}; the human typed ${n} chars, composer holds ${(text.match(/h/g) ?? []).length} 'h'; ${JSON.stringify(human0)} → ${JSON.stringify(human1)}`);
+    const focus1 = await composerFocus(ctx);
+    clause(A, 'focus-and-view-unmoved', !!focus0?.onComposer && focus1?.onComposer === true && human0.active === human1.active && human0.tabs === human1.tabs && n > 0 && landed === n,
+      `composer focused before ${focus0?.onComposer}, after ${focus1?.onComposer}; ${n} keys typed on the compositor while the agent worked, ${landed} in the composer (running count ${trail.join(',')}); ${JSON.stringify(human0)} → ${JSON.stringify(human1)}`);
     await clickSel(ctx, 'button[aria-label="Hide browser pane"]'); await sleep(500);
   },
   /** c8: an idle hidden page stays throttled (never acted on, and after an action); the memory budget is judged by scripts/measure-hidden-views.sh (docs/evidence/1164-*) */

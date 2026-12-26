@@ -64,6 +64,11 @@ test('absolutizeBrowserArgs makes every file argument absolute and leaves everyt
   // untouched: no path argument, an absolute path, a url, selectors and text
   assert.deepEqual(absolutizeBrowserArgs(['screenshot'], cwd), ['screenshot']);
   assert.deepEqual(absolutizeBrowserArgs(['screenshot', '/abs/x.png'], cwd), ['screenshot', '/abs/x.png']);
+  // an element screenshot: the selector stays a selector, the path after it is the file (#1164)
+  for (const sel of ['@e2', '#box', '.card', 'div.card']) assert.deepEqual(absolutizeBrowserArgs(['screenshot', sel, 'out.png'], cwd), ['screenshot', sel, '/work/tree/out.png']);
+  for (const sel of ['@e2', '#box', '.card']) assert.deepEqual(absolutizeBrowserArgs(['screenshot', sel], cwd), ['screenshot', sel]);
+  assert.deepEqual(absolutizeBrowserArgs(['screenshot', './out.png'], cwd), ['screenshot', '/work/tree/out.png']);
+  assert.deepEqual(absolutizeBrowserArgs(['screenshot', '.shots/out.png'], cwd), ['screenshot', '/work/tree/.shots/out.png']);
   assert.deepEqual(absolutizeBrowserArgs(['open', 'page.html'], cwd), ['open', 'page.html'], 'open is a url, not a file argument');
   assert.deepEqual(absolutizeBrowserArgs(['fill', '@e6', 'a.bin'], cwd), ['fill', '@e6', 'a.bin']);
   assert.deepEqual(absolutizeBrowserArgs(['click', '@e1'], cwd), ['click', '@e1']);

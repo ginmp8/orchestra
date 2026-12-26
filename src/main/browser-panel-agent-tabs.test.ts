@@ -150,7 +150,7 @@ test('agentOpenTab in the FOCUSED workspace opens an agent tab, brings it to the
   assert.deepEqual(wcOf(bp.getTab(ws, 't2')!).loaded, ['http://localhost:1/a']);
 });
 
-test('agentOpenTab in a BACKGROUND workspace opens the tab but never shows it and swaps nothing (story 44)', () => {
+test('agentOpenTab in a BACKGROUND workspace opens the tab, never shows it, and makes it the one the human will find (story 44, #1164 c9)', () => {
   const fg = newWs();
   const bg = newWs();
   openShown(fg);
@@ -158,10 +158,10 @@ test('agentOpenTab in a BACKGROUND workspace opens the tab but never shows it an
   const before = attachedViews();
   const r = bp.agentOpenTab(bg, { url: 'http://localhost:1/b' });
   assert.ok(r.ok);
-  assert.deepEqual(bp.listTabs(bg).map((t) => [t.id, t.openedBy, t.active]).map((x) => x.slice(1)), [['human', true], ['agent', false]], 'the human\'s tab stays the active one');
+  assert.deepEqual(bp.listTabs(bg).map((t) => [t.id, t.openedBy, t.active]).map((x) => x.slice(1)), [['human', false], ['agent', true]], 'the agent\'s tab is the active one');
   assert.equal(attachedViews(), before, 'no view attached for the background workspace');
   assert.equal(attached.has(viewOf(bp.getActiveTab(fg)!)), true, 'the focused workspace is untouched');
-  assert.equal(bp.getState(bg).agentSwitch, undefined, 'nothing swapped, nothing to announce');
+  assert.equal(bp.getState(bg).agentSwitch?.from, 't1', 'he can go Back');
 });
 
 test('the cap counts the HUMAN\'s tabs too and is decided before a view exists (no leaked view on refusal)', () => {
@@ -209,7 +209,7 @@ test('agentActivateTab: a non-active tab of the FOCUSED workspace is brought to 
   assert.deepEqual(bp.agentActivateTab(ws, 't42'), { brought: false }, 'unknown tab');
 });
 
-test('agentActivateTab in a BACKGROUND workspace never attaches or swaps (the focus-steal rule)', () => {
+test('agentActivateTab in a BACKGROUND workspace never attaches a view (the focus-steal rule); its tab becomes the active one (#1164 c9)', () => {
   const fg = newWs();
   const bg = newWs();
   openShown(fg);
@@ -218,8 +218,7 @@ test('agentActivateTab in a BACKGROUND workspace never attaches or swaps (the fo
   const agentTab = bp.listTabs(bg).find((t) => t.openedBy === 'agent')!;
   assert.deepEqual(bp.agentActivateTab(bg, agentTab.id), { brought: false });
   assert.equal(attachedViews(), before);
-  assert.equal(bp.listTabs(bg).find((t) => t.active)?.openedBy, 'human');
-  assert.equal(bp.getState(bg).agentSwitch, undefined);
+  assert.equal(bp.listTabs(bg).find((t) => t.active)?.openedBy, 'agent');
 });
 
 test('a swap the HUMAN makes clears the agent notice', () => {

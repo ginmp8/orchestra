@@ -99,7 +99,7 @@ Put §--json§ first (§orchestra browser --json snapshot -i§) for machine-read
 
 You can open, screenshot, click, type, scroll and read a page nobody is looking at — another tab of this workspace, a tab of a workspace in the background, or a page no Browser pane has ever shown. It is driven in place: nothing appears on the human's screen, whatever he is looking at, also with the Orchestra window on another desktop or the screen off or locked. A screenshot is the page's current state. Limits:
 - A full-page screenshot (§screenshot --full§), or one under an emulated viewport / device scale (§set viewport§ / §--device§), is refused for a tab nobody is looking at: §tab <ref>§ first, or drop §--full§.
-- The human's design-mode picker works on the ACTIVE tab, and your commands do not bring your tab to the front: to let the human pick on a tab you opened in the background, §tab <ref>§ it to the front first.
+- While the pane does not show this workspace, the tab you act on becomes the active one (the human opens on it). While he is looking, your commands do not switch his tab, and his design-mode picker works on the ACTIVE tab: to let him pick on a tab you opened in the background, §tab <ref>§ it to the front first.
 - "no frame arrived from this tab": retry once, then §reload§.
 
 ## Focus

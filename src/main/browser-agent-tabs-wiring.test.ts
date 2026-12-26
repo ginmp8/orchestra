@@ -18,7 +18,7 @@ test('the proxy port opens / closes / activates tabs ONLY through the agent entr
 
 test('the agent entry points ask the SAME pure policy as the human strip (tryOpenTab / tryCloseTab with the agent actor)', () => {
   const panel = read('./browser-panel.ts');
-  assert.match(panel, /export function agentOpenTab\([^)]*\): BrowserTabResult \{\s*return tryOpenTab\(wsId, \{[\s\S]{0,80}?openedBy: AGENT_OPENER, activate: focusedWsId === wsId \}\);/);
+  assert.match(panel, /export function agentOpenTab\([^)]*\): BrowserTabResult \{\s*return tryOpenTab\(wsId, \{[\s\S]{0,80}?openedBy: AGENT_OPENER, activate: focusedWsId === wsId \|\| \(panels\.get\(wsId\)\?\.attachedId \?\? null\) === null \}\);/);
   assert.match(panel, /export function agentCloseTab\([^)]*\): BrowserTabResult \{[\s\S]{0,160}?const r = tryCloseTab\(wsId, tabId, AGENT_OPENER\);/);
   assert.match(panel, /decideAgentFront\(\{ wsFocused: focusedWsId === wsId,/);
 });

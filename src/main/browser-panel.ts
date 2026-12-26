@@ -850,6 +850,8 @@ function buildTab(panel: Panel, opts: { openedBy: BrowserTabOpener; id?: Browser
       nodeIntegration: false,
       contextIsolation: true,
       sandbox: true,
+      // a navigation would otherwise take the NATIVE keyboard from the human, even in a hidden view (#1164 c7, measured on 45.8.2)
+      focusOnNavigation: false,
       // The panel browses arbitrary web content; keep it isolated from
       // Orchestra's preload/APIs entirely (no preload set).
     },
@@ -1150,6 +1152,11 @@ function setActive(panel: Panel, tab: Tab, byAgent = false): void {
   publish(panel);
 }
 
+/** While the pane does not show this workspace, the tab the agent works on is the active one: what the human finds when he opens it (#1164 c9). */
+function followAgent(panel: Panel, tab: Tab): void {
+  if (panel.attachedId === null) setActive(panel, tab, true);
+}
+
 /** Make `tabId` the active tab (the one composited / driven). Throws if the
  *  workspace has no such tab. */
 export function activateTab(wsId: string, tabId: BrowserTabId): BrowserPanelState {
@@ -1245,9 +1252,9 @@ export function tryActivateTab(wsId: string, tabId: BrowserTabId): BrowserTabRes
 // looks at (and the human is told, `agentSwitch`); a background workspace's agent never attaches or shows a view.
 // ---------------------------------------------------------------------------
 
-/** Open a tab for the agent; shown (activated) only in the focused workspace. Refused (reason `cap`) over the cap, before any view exists. */
+/** Open a tab for the agent; active unless the human is looking at another tab of another workspace's agent — never shown in an unfocused one. Refused (reason `cap`) over the cap, before any view exists. */
 export function agentOpenTab(wsId: string, opts: { url?: string }): BrowserTabResult {
-  return tryOpenTab(wsId, { ...(opts.url ? { url: opts.url } : {}), openedBy: AGENT_OPENER, activate: focusedWsId === wsId });
+  return tryOpenTab(wsId, { ...(opts.url ? { url: opts.url } : {}), openedBy: AGENT_OPENER, activate: focusedWsId === wsId || (panels.get(wsId)?.attachedId ?? null) === null });
 }
 
 /** Close `tabId` for the agent: only a tab an agent opened (reason `not-owner` otherwise). */
@@ -1255,9 +1262,10 @@ export function agentCloseTab(wsId: string, tabId: BrowserTabId): BrowserTabResu
   const wasActive = reapIfDead(wsId)?.activeId === tabId;
   const r = tryCloseTab(wsId, tabId, AGENT_OPENER);
   // Closing the tab on screen hands the screen to a neighbour: an agent-caused swap the human is told about (nothing to go « Back » to — `from` is gone).
-  const after = r.ok && wasActive && focusedWsId === wsId ? reapIfDead(wsId) : undefined;
+  const after = r.ok && wasActive ? reapIfDead(wsId) : undefined;
   if (after && after.activeId !== tabId) {
-    after.agentSwitch = { from: tabId, to: after.activeId, at: Date.now() };
+    if (focusedWsId === wsId) after.agentSwitch = { from: tabId, to: after.activeId, at: Date.now() };
+    else delete after.agentSwitch; // the tab it announced is gone
     publish(after);
   }
   return r;
@@ -1268,7 +1276,10 @@ export function agentActivateTab(wsId: string, tabId: BrowserTabId): { brought: 
   const panel = reapIfDead(wsId);
   const tab = panel?.tabs.find((t) => t.id === tabId);
   const d = decideAgentFront({ wsFocused: focusedWsId === wsId, activeId: panel?.activeId ?? null, tabId, tabExists: !!tab });
-  if (d.act !== 'activate' || !panel || !tab) return { brought: false };
+  if (d.act !== 'activate' || !panel || !tab) {
+    if (panel && tab) followAgent(panel, tab);
+    return { brought: false };
+  }
   setActive(panel, tab, true);
   return { brought: true };
 }
@@ -1390,6 +1401,7 @@ export async function navigate(
   const tab = tabId === undefined ? (ensurePanel(wsId), getActiveTab(wsId)) : resolveTab(wsId, tabId);
   if (!tab) return getState(wsId);
   await loadIn(tab, to);
+  focusIfShown(tab);
   return getState(wsId);
 }
 
@@ -1408,18 +1420,29 @@ export function normalizeUrl(input: string): string {
   return `https://www.google.com/search?q=${encodeURIComponent(s)}`;
 }
 
+/** The human navigated from the pane's bar: the page on screen takes the keyboard, as it did before views stopped focusing by themselves. */
+function focusIfShown(tab: Tab | undefined): void {
+  if (tab?.surface === 'visible') liveContents(tab)?.focus();
+}
+
 export function goBack(wsId: string, tabId?: BrowserTabId): void {
-  const wc = liveContents(resolveTab(wsId, tabId));
+  const tab = resolveTab(wsId, tabId);
+  const wc = liveContents(tab);
   if (wc?.navigationHistory.canGoBack()) wc.navigationHistory.goBack();
+  focusIfShown(tab);
 }
 
 export function goForward(wsId: string, tabId?: BrowserTabId): void {
-  const wc = liveContents(resolveTab(wsId, tabId));
+  const tab = resolveTab(wsId, tabId);
+  const wc = liveContents(tab);
   if (wc?.navigationHistory.canGoForward()) wc.navigationHistory.goForward();
+  focusIfShown(tab);
 }
 
 export function reload(wsId: string, tabId?: BrowserTabId): void {
-  liveContents(resolveTab(wsId, tabId))?.reload();
+  const tab = resolveTab(wsId, tabId);
+  liveContents(tab)?.reload();
+  focusIfShown(tab);
 }
 
 /** Current state snapshot (a freshly-mounted renderer requests this). */
@@ -1609,6 +1632,8 @@ export async function beginAgentAction(wsId: string, tabId: BrowserTabId | undef
   if (!tab || !wc) throw new Error(`no browser panel open for workspace ${wsId}`);
   const d = decideTabAction({ tab: { surface: tab.surface }, kind });
   if (d.act === 'refuse') throw new Error(d.message);
+  const panel = panels.get(wsId);
+  if (panel) followAgent(panel, tab);
   let lease = NOOP_LEASE;
   if (d.act === 'lease') {
     const id = `${wsId}/${tab.id}`;
@@ -1671,12 +1696,8 @@ async function captureTabFrameNow(wsId: string, tabId: BrowserTabId | undefined,
       throw new Error(NO_FRAME_MESSAGE);
     }
     const size = img.getSize();
-    let clip = opts.clip;
-    if (clip) { // a CDP clip is in DOCUMENT coordinates, the frame in viewport ones
-      const [x, y] = await within<number[]>(wc.executeJavaScript('[window.scrollX, window.scrollY]').catch(() => [0, 0]), 500, [0, 0]);
-      clip = { ...clip, x: clip.x - x!, y: clip.y - y! };
-    }
-    const rect = cropRect(clip, size.width, size.height, size.width / Math.max(1, tab.view.getBounds().width));
+    // agent-browser sends an element's clip in VIEWPORT coordinates, like the frame: cropped as is, scrolled or not
+    const rect = cropRect(opts.clip, size.width, size.height, size.width / Math.max(1, tab.view.getBounds().width));
     const out = rect ? img.crop(rect) : img;
     return (opts.format === 'jpeg' ? out.toJPEG(Math.max(0, Math.min(100, opts.quality ?? 80))) : out.toPNG()).toString('base64');
   } finally {
