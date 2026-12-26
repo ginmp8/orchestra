@@ -176,6 +176,24 @@ export const MUTANTS = {
     find: /(        releaseTurnGate\(session\);\n)(?=        \/\/ #317)/g,
     replace: '$1        void session.q.getContextUsage().catch(() => {});\n',
   },
+  // In-flight rig (inflight.mjs, #1213): history as before — `queued_command` lines ignored.
+  'inflight-history-ignores-attachments': {
+    file: '/src/shared/agent-transcript.ts',
+    find: /if \(a\?\.type !== 'queued_command' \|\| a\.isMeta === true\) continue;/g,
+    replace: 'continue;',
+  },
+  // In-flight rig: the whole-file lookup counts `user` lines only.
+  'inflight-disk-ignores-attachments': {
+    file: '/src/shared/agent-transcript.ts',
+    find: /: e\.attachment\?\.type === 'queued_command' \? \[e\.attachment\.source_uuid\]\n/g,
+    replace: ': false ? []\n',
+  },
+  // In-flight rig: recovery judged against the history's 4 MiB tail only — a read message further back is sent again.
+  'inflight-recovery-tail-only': {
+    file: '/src/main/agent-sdk.ts',
+    find: /if \(onDisk\.length\) read\.push\(/g,
+    replace: 'if (false) read.push(',
+  },
   // Rewind rig (rewind.mjs): the pre-fix cut — resume at the PREVIOUS USER PROMPT, which drops that prompt's reply.
   'rewind-cut-at-prev-prompt': {
     file: '/src/main/agent-sdk.ts',

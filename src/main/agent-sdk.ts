@@ -3,6 +3,8 @@ import { noteErrorRow, noteTurnEnd } from './feature-watch.ts';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import fs from 'node:fs';
+import { once } from 'node:events';
+import { createInterface } from 'node:readline';
 import os from 'node:os';
 import { applyArtifactEnv, isApiKeyAccount } from '../shared/accounts';
 import { accountLaunchEnv } from './account-env-file';
@@ -66,7 +68,7 @@ import { isPauseRefusal, type PauseOrigin } from '../shared/bus-pause.ts';
 import { newSessionDebugLogPath, sweepSessionDebugLogs } from './session-debug-log-fs';
 import { forkBranchName } from '../shared/fork-session';
 import { withScriptDetails } from './background-task-detail';
-import { transcriptToEvents, HISTORY_SEQ_BASE, rewindCutFromTranscript } from '../shared/agent-transcript';
+import { transcriptToEvents, HISTORY_SEQ_BASE, rewindCutFromTranscript, readSendIds } from '../shared/agent-transcript';
 import { scopeSessionsToWorktree, type SessionCandidate } from '../shared/session-discovery';
 import {
   isPluginReloadFailure,
@@ -140,8 +142,7 @@ import { ASK_USER_QUESTION, buildAskUserQuestionReply, parseAskUserQuestion } fr
 import { resetsAtMsFromNotice } from '../shared/usage-resume.ts';
 import type { PeerOrigin } from '../shared/peer-messages.ts';
 import {
-  countConsumedKeys,
-  filterUnconsumedPrompts,
+  unreadPrompts,
   normalizePendingPrompts,
   partitionLivePrompts,
   pendingPromptKey,
@@ -3169,6 +3170,7 @@ export async function sdkSend(
   // hadOpenTurn check). Read it BEFORE pushing, and note that a non-empty queue
   // also counts: two prompts fired between turns both park behind the first.
   const parked = session.turnGate !== null || session.queue.length > 0;
+  const sentAt = Date.now(); // before the CLI can write its transcript line (`PendingPrompt.at`)
   session.queue.push(msg);
   // Echo the prompt (text + images) to every attached UI — the SDK stream never
   // repeats plain user content, so this event is the transcript's only record.
@@ -3209,6 +3211,7 @@ export async function sdkSend(
       id: rewindId,
       key: pendingPromptKey({ text }),
       text,
+      at: sentAt,
       ...(peerOrigin ? { peer: { from: peerOrigin.from, name: peerOrigin.name } } : {}),
     };
     sentThisRun.add(entry.id);
@@ -3641,22 +3644,14 @@ async function recoverPendingPromptsInner(wsId: string, history: AgentEvent[]): 
     );
   }
   if (recoverable.length === 0) return;
-  // IDENTITY, not text (issue #57). The old predicate asked whether any
-  // transcript user-text `includes()` the stored prompt. For an inter-agent
-  // message that is false BY CONSTRUCTION: sdkSend stored the full
-  // `formatPeerMessage` envelope, while the backfill strips the header and
-  // reply footer to render a compact peer row (issue #56), so the stored string
-  // is strictly LONGER than anything on disk. Every reopen therefore re-sent an
-  // already-consumed message — the reported "same message queued 3 times".
-  // `pendingPromptKey` normalizes both sides to the same inner body, so the
-  // match survives that rewrite (verified against real captured envelopes in
-  // scripts/verify-peer-redelivery.mjs, which also reproduces the old fault).
-  // A MULTISET, not a set (review finding F2): each transcript occurrence
-  // cancels at most ONE pending entry, so two senders with identical bodies of
-  // which only one ran leave the other recoverable instead of silently lost.
-  const consumedKeys = countConsumedKeys(history.filter((e) => e.type === 'user-message'));
+  // IDENTITY first (#1213: the send uuid, whether it opened a turn or was read in flight), else the normalized body (#57: the
+  // store holds a peer envelope the backfill strips) — `unreadPrompts` in shared/pending-prompts.ts.
+  const read = history.flatMap((e) => (e.type === 'user-message' ? [e] : []));
+  // The history is the transcript's TAIL (HISTORY_MAX_BYTES): a long turn pushes a read message out of it, so the send uuids are looked up in the whole file.
+  const onDisk = await sentIdsOnDisk(wsId, recoverable.map((p) => p.id));
+  if (onDisk.length) read.push({ type: 'user-message', seq: 0, at: 0, text: '', sourceUuids: onDisk });
   // #1077: never an écoute turn the host had not accepted.
-  const missing = filterUnconsumedPrompts(recoverable, consumedKeys).filter((p) => !isUnacceptedSlackListeningTurn(wsId, p.text));
+  const missing = unreadPrompts(recoverable, read, pending.map((p) => p.id)).filter((p) => !isUnacceptedSlackListeningTurn(wsId, p.text));
   // Drop the recoverable ones first (the resend re-appends via sdkSend); KEEP
   // the live ones — their session clears them at its own turn boundary (#112).
   await keepOnlyPendingPrompts(wsId, live);
@@ -3690,6 +3685,24 @@ async function recoverPendingPromptsInner(wsId: string, history: AgentEvent[]): 
   }
   for (const p of unsent) await appendPendingPrompt(wsId, p);
   if (unsent.length > 0) log.info(`agent-sdk: pause landed mid-recovery for ${wsId} — ${unsent.length} pending prompt(s) restored`);
+}
+
+/** Which of `ids` the whole transcript of this workspace's session records as read (`readSendIds`); [] when there is none. */
+async function sentIdsOnDisk(wsId: string, ids: readonly string[]): Promise<string[]> {
+  const ws = store.getWorkspace(wsId);
+  if (!ws?.sdkSessionId || ids.length === 0) return [];
+  const found = new Set<string>();
+  try {
+    const input = fs.createReadStream(path.join(transcriptDir(ws), `${ws.sdkSessionId}.jsonl`), 'utf8');
+    await once(input, 'open'); // a missing file throws here, not inside the iteration
+    for await (const line of createInterface({ input, crlfDelay: Infinity })) {
+      if (!ids.some((id) => line.includes(id))) continue;
+      for (const id of readSendIds(line)) if (ids.includes(id)) found.add(id);
+    }
+  } catch (err) {
+    log.warn(`agent-sdk: transcript of ${wsId} unreadable for pending-prompt recovery`, err);
+  }
+  return [...found];
 }
 
 /** Cap on captured bash output so a runaway command (e.g. `yes`, `cat bigfile`)
@@ -5410,9 +5423,9 @@ export async function sdkRestart(
     // Redeliver the opening prompt through the honest, exactly-once seam. With
     // no live session after the stop, `livePromptIds` is empty and the boot
     // wedge consumed no transcript, so the opening prompt is re-sent once (it
-    // lazy-starts a FRESH session via sdkSend → ensureSession). Empty history:
-    // a boot wedge ran nothing, so nothing cancels.
-    await recoverPendingPrompts(wsId, []).catch((e) =>
+    // lazy-starts a FRESH session via sdkSend → ensureSession). A message the
+    // transcript records was read and is not re-sent (#1213).
+    await recoverPendingPrompts(wsId, await sdkHistory(wsId).catch(() => [])).catch((e) =>
       log.warn(`agent-sdk: opening-prompt recovery failed during restart for ${wsId}`, e),
     );
     return;

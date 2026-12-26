@@ -1774,6 +1774,7 @@ export function foldEvent(session: AgentSession, event: AgentEvent): AgentSessio
         // The rewind target for this turn, when Orchestra minted one (locally
         // submitted turns) or the history backfill recovered it from disk.
         ...(event.rewindId ? { rewindId: event.rewindId } : {}),
+        ...(event.sourceUuids ? { sourceUuids: event.sourceUuids } : {}),
         // Parked behind an in-flight turn — the agent hasn't seen it yet.
         ...(event.queued ? { queued: true } : {}),
         done: true,
