@@ -37,7 +37,8 @@ const EXTRA = ['d3-setvisible-false-bt-on-demand', 'd5-resize-while-hidden-bt0',
 const INFO = ['e1-offscreen-window-fs0', 'd4-tiny-first-paint-bt0', 'g1-occluded-new', 'g2-occluded-then-hidden-bt0', 'd1-setvisible-false-bt0+retry', 'd2-setvisible-false-first-bt0+retry', 'g1-occluded-new+retry', 'g2-occluded-then-hidden-bt0+retry', 'a1-detached-never-bt0+retry', 'f1-clipped-bounds', 'f2-zero-bounds', 'x1-showinactive-opacity0', 'b1-hidden-window-bt0+sw', 'c1-rehost-moved-bt0+sw', 'd1-setvisible-false-bt0+sw'];
 // --arms key: the regression subset (positive control, the app's two current paths, the candidate design, OSR, the away case) with --assert
 const KEY = ['ctl-visible', 'm1-multi-hidden', 'a1-detached-never', 'a2-detached-after-shown', 'b1-hidden-window', 'c1-rehost-moved', 'd1-setvisible-false', 'd1-setvisible-false-bt0', 'd2-setvisible-false-first-bt0', 'd3-setvisible-false-bt-on-demand', 'e1-offscreen-window', 'ctl-visible+away', 'd1-setvisible-false-bt0+away'];
-const EXPECT = { 'ctl-visible': /^PAINTS \(/, 'm1-multi-hidden': /^PAINTS-ON-DEMAND/, 'a1-detached-never': /^NO FRAMES/, 'a2-detached-after-shown': /^NO FRAMES/, 'b1-hidden-window': /^NO FRAMES/, 'c1-rehost-moved': /^(ONE-SHOT|NO FRAMES)/, 'd1-setvisible-false': /^PARTIAL/, 'd1-setvisible-false-bt0': /^PAINTS-ON-DEMAND/, 'd2-setvisible-false-first-bt0': /^NO FRAMES/, 'd3-setvisible-false-bt-on-demand': /^PAINTS-ON-DEMAND/, 'e1-offscreen-window': /^PAINTS \(/, 'ctl-visible+away': /^NO FRAMES/, 'd1-setvisible-false-bt0+away': /^NO FRAMES/ };
+// the two +away arms read NO FRAMES on Electron 33; on 45.8.2 they give frames, the first capturePage stale (#1159)
+const EXPECT = { 'ctl-visible': /^PAINTS \(/, 'm1-multi-hidden': /^PAINTS-ON-DEMAND/, 'a1-detached-never': /^NO FRAMES/, 'a2-detached-after-shown': /^NO FRAMES/, 'b1-hidden-window': /^NO FRAMES/, 'c1-rehost-moved': /^(ONE-SHOT|NO FRAMES)/, 'd1-setvisible-false': /^PARTIAL/, 'd1-setvisible-false-bt0': /^PAINTS-ON-DEMAND/, 'd2-setvisible-false-first-bt0': /^NO FRAMES/, 'd3-setvisible-false-bt-on-demand': /^PAINTS-ON-DEMAND/, 'e1-offscreen-window': /^PAINTS \(/, 'ctl-visible+away': /^PARTIAL/, 'd1-setvisible-false-bt0+away': /^PARTIAL/ };
 const SW = 'disable-renderer-backgrounding,disable-background-timer-throttling,disable-backgrounding-occluded-windows';
 const armsFlag = flag('--arms', 'all');
 const ARMS0 = armsFlag === 'all' ? [...BASE_ARMS, ...BT0, ...EXTRA, ...INFO] : armsFlag === 'key' ? KEY : armsFlag.split(',');
@@ -62,7 +63,7 @@ async function runOne(arm, iter) {
   const env = {
     PATH: '/usr/local/bin:/usr/bin:/bin', HOME: fakeHome, XDG_RUNTIME_DIR: SPIKE_XDG, DBUS_SESSION_BUS_ADDRESS: SPIKE_BUS,
     XDG_CONFIG_HOME: path.join(fakeHome, '.config'), XDG_CACHE_HOME: path.join(fakeHome, '.cache'),
-    WAYLAND_DISPLAY: RIG_WAYLAND, SWAYSOCK: process.env.SWAYSOCK, ELECTRON_OZONE_PLATFORM_HINT: 'wayland',
+    WAYLAND_DISPLAY: RIG_WAYLAND, SWAYSOCK: process.env.SWAYSOCK, XDG_SESSION_TYPE: 'wayland',
     SPIKE_ARM: arm, SPIKE_OUT: dir, SPIKE_WINDOW_S: String(WINDOW),
     SPIKE_ORDER: iter % 2 ? 'rev' : 'fwd', SPIKE_SWITCHES: /\+sw/.test(arm) ? SW : '',
     SPIKE_MUTANT: flag('--mutant', ''), SPIKE_P2_MS: flag('--p2-ms', '4000'), SPIKE_LEAK_SAMPLER: argv.includes('--leak-sampler') ? '1' : '0', // knobs are CLI flags: the rig's env -i strips anything exported outside

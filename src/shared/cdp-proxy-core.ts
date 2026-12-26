@@ -36,8 +36,7 @@ export interface CdpPanelPort {
   subscribeTabs(l: (e: CdpTabEvent) => void): () => void;
   /** Attach the debugger (idempotent per call; the core pairs every acquire with one release). */
   acquire(tabId: string): Promise<CdpTabChannel>;
-  /** `agentTouched`: a WebSocket client (an agent's session) attached to this tab while it was held — only then has anything been left on the page that a reset must undo. */
-  release(tabId: string, agentTouched?: boolean): void;
+  release(tabId: string): void;
   createTab?(url?: string): Promise<CdpTab>;
   closeTab?(tabId: string): Promise<void>;
   /** Bring the tab to the front of the panel (no OS focus). */
@@ -54,7 +53,7 @@ export interface CdpPanelPort {
    * bring a background tab to the front and refuse frame-bound commands on a hidden pane.
    */
   beginAction?(tabId: string, kind: 'capture' | 'input' | 'other'): Promise<{ end(): void; touch?(): void }>;
-  /** #406: asked when an `Input.*` command has gone unacknowledged for INPUT_ACK_MS — a refusal text when the whole window paints nothing (DPMS off, a session lock: the dispatch will never be acked), else null (keep waiting). */
+  /** #406: asked when an `Input.*` command has gone unacknowledged for INPUT_ACK_MS — a refusal text when the whole window paints nothing (DPMS off, a session lock on Electron 33: never acked; 45.8.2 acks, #1159), else null (keep waiting). */
   windowDark?(): Promise<string | null>;
   /** #406: a screenshot of a tab that is not on screen (from its frame subscription), as base64; `null` = take the normal chain. */
   captureView?(tabId: string, params: Record<string, unknown>, info?: { deviceMetricsOverride: boolean }): Promise<string | null>;
@@ -129,8 +128,6 @@ const sessionGone = (): CdpError => new CdpError('Session with given id not foun
 interface TabState {
   channel: CdpTabChannel;
   refs: number;
-  /** A client session (not an in-process lease) attached since the debugger was acquired: sticky until it is released. */
-  agent: boolean;
   /** An `Emulation.setDeviceMetricsOverride` is in force on this tab (set by a client through the proxy, until cleared or the debugger is released). */
   metricsOverride?: boolean;
   unsub: Array<() => void>;
@@ -509,7 +506,7 @@ export class CdpProxyCore {
 
   // ── tab sessions ────────────────────────────────────────────────────────────
   /** Single-flight per tab: ONE `port.acquire` however many sessions attach at once (pre-review M1 — a second concurrent acquire used to be
-   *  released while the tab was still held, arming the host's reset + detach under a live session). Every caller then takes its own ref. */
+   *  released while the tab was still held, arming the host's detach under a live session). Every caller then takes its own ref. */
   private async acquireTab(tabId: string): Promise<TabState> {
     const have = this.tabs.get(tabId);
     if (have) {
@@ -520,7 +517,7 @@ export class CdpProxyCore {
     if (!flight) {
       flight = (async () => {
         const channel = await this.port.acquire(tabId);
-        const st: TabState = { channel, refs: 0, agent: false, unsub: [], children: new Set(), pending: new SessionPending() };
+        const st: TabState = { channel, refs: 0, unsub: [], children: new Set(), pending: new SessionPending() };
         st.unsub.push(channel.subscribe((m, p, sid) => this.onTabEventFromDebugger(tabId, st, m, p, sid)));
         st.unsub.push(channel.onDetach((reason) => this.onDebuggerDetached(tabId, reason)));
         this.tabs.set(tabId, st);
@@ -538,13 +535,12 @@ export class CdpProxyCore {
     if (--st.refs > 0) return;
     for (const u of st.unsub) u();
     this.tabs.delete(tabId);
-    this.port.release(tabId, st.agent);
+    this.port.release(tabId);
   }
 
   private async attachTab(c: ClientState, t: CdpTab): Promise<string> {
     const gen = this.generation.get(t.id) ?? 0;
     const st = await this.acquireTab(t.id);
-    st.agent = true;
     if ((this.generation.get(t.id) ?? 0) !== gen || this.tabs.get(t.id) !== st) {
       // the page was REPLACED while the debugger was being acquired: the hold is on the old one (cleaned up with it, or given back here)
       if (this.tabs.get(t.id) === st) this.releaseTab(t.id);

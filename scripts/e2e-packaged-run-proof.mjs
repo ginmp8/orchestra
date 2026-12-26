@@ -99,7 +99,7 @@ const env = {
   PATH: '/usr/local/bin:/usr/bin:/bin', HOME: FAKE_HOME, XDG_RUNTIME_DIR: privateRuntimeDir(), TMPDIR: path.join(RIG_DIR, 'tmp'),
   XDG_CONFIG_HOME: path.join(FAKE_HOME, '.config'), XDG_CACHE_HOME: path.join(FAKE_HOME, '.cache'),
   DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS, WAYLAND_DISPLAY: process.env.RIG_WAYLAND, SWAYSOCK: process.env.SWAYSOCK, LANG: 'C.UTF-8',
-  ELECTRON_OZONE_PLATFORM_HINT: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
+  XDG_SESSION_TYPE: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
   ORCHESTRA_HOME: ohome, ORCHESTRA_DEBUG_PORT: String(port), ORCHESTRA_SELF_TUNE_CMD: '/bin/true',
   CLAUDE_CONFIG_DIR: path.join(FAKE_HOME, '.claude-scratch'), // scratch account dir: the protected ~/.claude* are never handed over
   ...(EXE.endsWith('.AppImage') ? { APPIMAGE_EXTRACT_AND_RUN: '1' } : {}), // no FUSE mount to leak; unpacks under TMPDIR (inside the rig dir)

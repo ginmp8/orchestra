@@ -3,14 +3,14 @@
 // A tab the human cannot see is ATTACHED to the window and `setVisible(false)`'d (not removed), and stays THROTTLED while idle — today's cost
 // profile. An agent action on it takes a LEASE: `backgroundThrottling` goes off right before the action and back on after the last one (a short
 // linger), so the agent can screenshot / click / type on a background tab or a background workspace without bringing it to the front.
-// Measured on bare Electron 33 under sway (scripts/probe-hidden-drive-*, docs/codebase-map/browser-panel.md § Hidden-view drive):
+// Measured on bare Electron 33 under sway (scripts/probe-hidden-drive-*, browser-panel.md § Hidden-view drive); on 45.8.2 the product path is re-run by e2e-browser-hidden-drive.sh:
 //   · the flip is NECESSARY (flip-less: stale / no frame, 0/3) and SUFFICIENT for click+type (land ≤ 100 ms) and for a frame-subscription capture of a view
 //     that was composited after its current document loaded (fresh in ~35 ms);
 //   · `Page.captureScreenshot` on a hidden view is flaky even with the flip (1–2 of 3 runs): hidden captures come from the frame subscription instead;
 //   · a document that loaded while the view was hidden was never composited: it produces no frame and takes no input until it has been shown once
 //     ("surface": a short visible pulse BELOW the human's opaque tab, then hidden again);
 //   · a hidden-view capture that gets no frame in HIDDEN_FRAME_DEADLINE_MS fails with one honest message (a never-composited document, or a window on an undisplayed
-//     sway workspace where the CDP forms hang — measured: the frame subscription still delivers there). No verdict is cached: one dead tab must not refuse healthy ones.
+//     sway workspace on Electron 33, where the CDP forms hung; 45.8.2 delivers there, #1159). No verdict is cached: one dead tab must not refuse healthy ones.
 
 export const LINGER_MS = 600; // throttling stays off this long after the last action (an agent's next command usually follows within it)
 export const WATCHDOG_MS = 5000; // a lease nobody touched for this long is orphaned (its action died): force the flip-back — P7: linger + 5 s at most
@@ -37,14 +37,14 @@ export type ActionDecision =
   | { act: 'refuse'; reason: RefusalReason; message: string };
 
 export const NO_FRAME_MESSAGE =
-  'no frame arrived from this tab: either its page loaded while it was hidden and has not been on screen since, or the Orchestra window is on a desktop workspace that is not displayed (nothing paints there). ' +
-  'snapshot, eval, get, open, click and type still work; open the Browser pane (or switch to the desktop workspace holding Orchestra) and retry.';
+  'no frame arrived from this tab: either its page loaded while it was hidden and has not been on screen since, or the Orchestra window paints nothing right now. ' +
+  'snapshot, eval, get, open, click and type still work; open the Browser pane (or show the Orchestra window) and retry.';
 export const BEYOND_VIEWPORT_MESSAGE =
   'a full-page (beyond-the-viewport) screenshot of a tab nobody is looking at is not supported: it would be cropped to the viewport. ' +
   'bring the tab to the front with `orchestra browser tab <ref>` and retry, or take the screenshot without --full.';
 export const OFFSCREEN_MESSAGE =
-  'the Orchestra window is not painting right now (its desktop workspace is not displayed, or the screen is off or locked), so click, type, wheel and screenshot of a browser tab cannot run. ' +
-  'snapshot, eval, get and open still work; show the desktop workspace holding Orchestra (or wake / unlock the screen) and retry.';
+  'the Orchestra window is not painting right now (no frame arrives from it), so click, type, wheel and screenshot of a browser tab cannot run. ' +
+  'snapshot, eval, get and open still work; show the Orchestra window and retry.';
 export const STILL_LOADING_MESSAGE =
   "this tab's page is still loading, so it has no frame to capture and takes no input yet. retry in a moment — snapshot, eval, get and open work meanwhile.";
 export const COVER_GONE_MESSAGE =
@@ -53,10 +53,10 @@ export const COVER_GONE_MESSAGE =
 export const DEVICE_METRICS_MESSAGE =
   'a screenshot of a tab nobody is looking at does not honour Emulation.setDeviceMetricsOverride or clip.scale (it would come back at the wrong size): ' +
   'bring the tab to the front with `orchestra browser tab <ref>` and retry, or clear the emulation.';
-export const PAINT_PROBE_MS = 300; // the app window's own 1x1 capturePage() must answer within this, else the window paints nothing (an undisplayed sway workspace: it never answers)
+export const PAINT_PROBE_MS = 300; // the app window's own 1x1 capturePage() must answer within this, else the window paints nothing (Electron 33, undisplayed sway workspace: never answered)
 export const PAINT_VERDICT_TTL_MS = 750; // a burst of actions probes once
-export const INPUT_ACK_MS = 1000; // an Input.* command on a tab nobody sees that has not been acknowledged by then: ask whether the whole window paints (measured: a normal ack takes ≤ 450 ms, under DPMS off it never comes)
-export const NO_FRAME_TTL_MS = 10_000; // a MEASURED no-frame (a hung wake, a capture that got none, a UI probe that never answered) keeps the window "not painting" this long — sway's `visible:true` never overrides it; the probe's answer clears it earlier
+export const INPUT_ACK_MS = 1000; // an Input.* command on a tab nobody sees that has not been acknowledged by then: ask whether the whole window paints (measured: a normal ack takes ≤ 450 ms, under DPMS off it never came on 33; 45.8.2 acks, #1159)
+export const NO_FRAME_TTL_MS = 10_000; // a MEASURED no-frame (a hung wake, a capture that got none, a UI probe that never answered) keeps the window "not painting" this long; the probe's answer clears it earlier
 export const LOAD_SETTLE_MAX_MS = 6000; // how long a surfaced tab waits for a loading document before refusing with the true cause
 export const NEEDS_FIRST_PAINT_MESSAGE =
   'this tab has not been on screen since its page loaded, so it has no frame to capture and takes no input yet, and nothing is on screen to cover showing it briefly. ' +

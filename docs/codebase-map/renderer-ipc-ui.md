@@ -9,8 +9,9 @@ Files: `src/main/index.ts` (~1136 lines), `src/preload/index.ts`,
 Bootstrap order matters; several steps run *before* the window:
 - **CLI mode** `:17` — if `cli` is in argv, dynamically import the CLI module and
   exit (never touches GUI/store).
-- **Ozone platform** `:36` — decide Wayland vs X11 from `WAYLAND_DISPLAY` vs
-  `ELECTRON_OZONE_PLATFORM_HINT`; if mismatched, relaunch (guarded by
+- **Ozone platform** — `ozoneRestartTarget` (`src/shared/ozone-platform.ts`, #1159): compare the platform
+  Chromium chose with `WAYLAND_DISPLAY` / `ORCHESTRA_OZONE`; if mismatched, relaunch with
+  `--ozone-platform=` in argv (Electron ≥ 38 ignores `ELECTRON_OZONE_PLATFORM_HINT`; guarded by
   `ORCHESTRA_OZONE_RELAUNCHED`). Fixes HiDPI blur / white-screen on Wayland.
   An AppImage build re-execs `APPIMAGE_PATH` itself rather than using
   `app.relaunch()`, whose relauncher execs only after we exit — by which point

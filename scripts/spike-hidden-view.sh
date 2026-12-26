@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# #402 — hidden-view spike on Electron 33 under sway, inside the contained rig (own headless sway, scratch HOME).
+# #402 — hidden-view spike, measured on Electron 33; the key preset re-run on 45.8.2 (only the two +away classes changed), under sway, inside the contained rig (own headless sway, scratch HOME).
 # Usage: scripts/spike-hidden-view.sh <repo-dir> [--arms a,b,…|all] [--n 5] [--window 8] [--out dir]
 #   <repo-dir> a checkout with node_modules (the pinned Electron is read from there; no app build needed).
 # Prints the matrix; JSON in <out>/matrix.json. Re-run: nice -n 10 scripts/spike-hidden-view.sh "$PWD" --n 5

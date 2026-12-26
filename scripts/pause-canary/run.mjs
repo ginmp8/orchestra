@@ -163,8 +163,8 @@ function srcStamp() {
 }
 /** `pnpm run test` flips node_modules' better-sqlite3 to the node ABI; the packaged app needs the Electron one (afterPack fails otherwise): rebuild both when node_modules does not hold the Electron binding. */
 function ensureElectronAbi() {
-  const live = path.join(REPO, 'node_modules/.pnpm/better-sqlite3@11.10.0/node_modules/better-sqlite3/build/Release/better_sqlite3.node');
-  const el = fs.readdirSync(path.join(REPO, 'build', 'bus-abi')).find((f) => /abi130\.node$/.test(f));
+  const live = path.join(REPO, 'node_modules/better-sqlite3/build/Release/better_sqlite3.node');
+  const el = fs.readdirSync(path.join(REPO, 'build', 'bus-abi')).find((f) => /abi150\.node$/.test(f));
   if (el && fs.existsSync(live) && sh('cmp', ['-s', live, path.join(REPO, 'build', 'bus-abi', el)]).status === 0) return;
   say('app: node_modules does not hold the Electron-ABI better-sqlite3 — running build:bus-abi …');
   const r = sh('pnpm', ['run', 'build:bus-abi']);

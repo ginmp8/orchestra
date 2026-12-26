@@ -9,7 +9,7 @@
 //   policy-http     a COPY whose policy also allows http:/ws:                 → N2 must go RED (same clause, loosened instead of removed)
 //   policy-nohttps  a COPY whose policy lost https:/wss:                      → N1 must go RED (the https requests no longer succeed)
 //   nav             a COPY whose main-process navigation guard never fires    → I2 must go RED (a frame navigation reaches the listener)
-//   nav-key       a COPY whose guard keys a bloc on `event.frame` (throws from a frame's 2nd attempt) instead of `event.initiator` → C10 must go RED (one looping bloc silences another) (#416)
+//   nav-key       a COPY whose guard keys every bloc on the window's own frame instead of the bloc that asked → C10 must go RED (one looping bloc silences another) (#416)
 //   nav-shim      a COPY whose frame lost the in-frame navigation shim        → C8 must go RED (a target=_blank click is dropped by the sandbox, no confirmation) (#416)
 //   nav-bypass    a COPY whose navigation guard opens the URL instead of asking  → C1 must go RED (the URL reaches the listener with no confirmation) (#416)
 //   sandbox-api     a COPY whose frame lost its `sandbox` attribute (same-origin) → I3 must go RED (the frame reads the app's API object)
@@ -253,7 +253,7 @@ const MUTANTS = {
   'policy-nohttps': { clause: 'N1', ...swap(POL.script, "script-src 'unsafe-inline' blob:"),
     also: [swap(POL.style, "style-src 'unsafe-inline';"), swap(POL.img, 'img-src data: blob:'), swap(POL.font, 'font-src data:'), swap(POL.conn, 'connect-src data: blob:')] },
   nav: { clause: 'I2', dir: 'dist-electron', from: '"will-frame-navigate"', to: '"will-frame-navigatX"' },   // index.ts: ONE listener since #462 removed the attached-client window (#963: `count: 2` went stale → the nav arms crashed)
-  'nav-key': { clause: 'C10', dir: 'dist-electron', from: '.initiator', to: '.initiatorX' },
+  'nav-key': { clause: 'C10', dir: 'dist-electron', from: '.initiator', to: '.frame.top' }, // on Electron 33 reading `event.frame` was enough to share a key; 45 no longer throws there (#1159)
   'nav-shim': { clause: 'C8', dir: 'dist/assets', from: "closest('a[href]')", to: "closest('a[hrefX]')", also: [{ dir: 'dist/assets', from: 'location.href=String(u)', to: 'location.hrefX=String(u)' }] }, // both shim paths off
   'nav-bypass': { clause: 'C1', dir: 'dist-electron', from: '.showConfirmation(', to: '.open(' },
   'sandbox-api': { clause: 'I3', dir: 'dist/assets', from: 'sandbox:"allow-scripts"', to: '"data-x":"allow-scripts"' },
@@ -309,7 +309,7 @@ async function runArm(arm, lan) {
   sh('swaymsg', ['default_border', 'none']);
   const port = await freePort();
   const env = { PATH: `${world.stubDir}:/usr/local/bin:/usr/bin:/bin`, HOME: world.fakeHome, XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR, XDG_CONFIG_HOME: path.join(world.fakeHome, '.config'), XDG_CACHE_HOME: path.join(world.fakeHome, '.cache'),
-    WAYLAND_DISPLAY: RIG_WAYLAND, SWAYSOCK: process.env.SWAYSOCK, ELECTRON_OZONE_PLATFORM_HINT: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
+    WAYLAND_DISPLAY: RIG_WAYLAND, SWAYSOCK: process.env.SWAYSOCK, XDG_SESSION_TYPE: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
     ORCHESTRA_HOME: world.ohome, ORCHESTRA_DEBUG_PORT: String(port), ORCHESTRA_SELF_TUNE_CMD: '/bin/true', CLAUDE_CONFIG_DIR: world.cfg, LANG: 'C.UTF-8' };
   for (const k of ['HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'ORCHESTRA_HOME', 'CLAUDE_CONFIG_DIR']) mustBeScratch(`env.${k}`, env[k]);
   if ('DISPLAY' in env || env.WAYLAND_DISPLAY !== RIG_WAYLAND) refuse('child env would reach the human display');
@@ -334,7 +334,7 @@ async function runArm(arm, lan) {
   const clickButton = async (sel) => { const b = await cdp.eval(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`); await cdp.click(b.x, b.y); };
   const lines = (re) => appLog().split('\n').filter((l) => re.test(l));
   // #416 (review MAJOR 1): the silence after a dismissal is per BLOC. Bloc A is dismissed twice (escalating silence), then bloc B — dismissed once, silence expired — must
-  // surface on its SECOND attempt. Keyed on `event.frame` (throws from a frame's 2nd attempt ⇒ shared UNKNOWN bucket) B stays silenced ⇒ N10 RED.
+  // surface on its SECOND attempt. Keyed on one identity for every bloc (the window's frame) B stays silenced ⇒ C10 RED.
   async function keyPhase() {
     for (const [t, path_] of [['CleA', 'key-a'], ['CleB', 'key-b']]) {
       await inject(evText(`${t}-MARK\n` + fence(`html-render title="${t}"`, `<a href="${E}/${path_}" style="display:block;height:40px;line-height:40px;color:var(--bloc-accent)">go ${t}</a>`)));

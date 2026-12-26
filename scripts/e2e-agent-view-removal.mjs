@@ -591,7 +591,7 @@ async function bootApp(arm, opt = {}) {
     HOME: world.fakeHome, XDG_RUNTIME_DIR: privateRuntimeDir(),
     XDG_CONFIG_HOME: path.join(world.fakeHome, '.config'), XDG_CACHE_HOME: path.join(world.fakeHome, '.cache'),
     WAYLAND_DISPLAY: RIG.wayland, SWAYSOCK: RIG.swaysock, LANG: 'C.UTF-8',
-    ELECTRON_OZONE_PLATFORM_HINT: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
+    XDG_SESSION_TYPE: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
     ORCHESTRA_HOME: home, ORCHESTRA_DEBUG_PORT: String(port), ORCHESTRA_SELF_TUNE_CMD: '/bin/true',
     CLAUDE_CONFIG_DIR: world.account.configDir,
     ...(opt.env ?? {}),
@@ -896,7 +896,7 @@ function cliRun(app, args) {
   const env = {
     PATH: '/usr/bin:/bin', HOME: app.world.fakeHome, XDG_RUNTIME_DIR: app.env.XDG_RUNTIME_DIR,
     XDG_CONFIG_HOME: app.env.XDG_CONFIG_HOME, XDG_CACHE_HOME: app.env.XDG_CACHE_HOME,
-    WAYLAND_DISPLAY: RIG.wayland, ELECTRON_OZONE_PLATFORM_HINT: 'wayland', LANG: 'C.UTF-8',
+    WAYLAND_DISPLAY: RIG.wayland, XDG_SESSION_TYPE: 'wayland', LANG: 'C.UTF-8',
     ORCHESTRA_HOME: app.home, CLAUDE_CONFIG_DIR: app.world.account.configDir,
   };
   const pre = checkChildEnv(env, RIG.wayland);

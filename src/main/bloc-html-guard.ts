@@ -99,7 +99,7 @@ export function installBlocNavigationGate(gate: BlocNavigationGate | null): void
 }
 
 type FrameLike = { processId: number; routingId: number };
-/** The frame a bloc navigation comes FROM: `event.initiator` (stable across repeats), else `event.frame`; (-1,-1) when neither reads. `event.frame` alone THROWS ("Render frame was disposed") from a frame's 2nd attempt on — rig N5/N10. */
+/** The frame a bloc navigation comes FROM: `event.initiator` (who asked), else `event.frame` (what is navigated); (-1,-1) when neither reads. Electron 33's `event.frame` threw on a frame's 2nd attempt; 45's reads (#1159). */
 export function blocFrameInfo(event: { initiator?: FrameLike | null; frame?: FrameLike | null }): BlocFrameInfo {
   for (const read of [() => event.initiator, () => event.frame]) {
     try {

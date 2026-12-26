@@ -13,7 +13,7 @@
 // 7-27% silent loss without).
 //
 // RUNTIME. The packaged CLI runs INSIDE the Electron binary
-// (`Orchestra.AppImage cli …`, ELECTRON_RUN_AS_NODE, ABI 130), so it shares
+// (`Orchestra.AppImage cli …`, ELECTRON_RUN_AS_NODE, ABI 150), so it shares
 // main's native better-sqlite3 build. A `node dist-electron/cli.js send …` on
 // system node (ABI 127) therefore CANNOT construct a database — and must say so
 // in a sentence a human can act on, not a NODE_MODULE_VERSION stack trace. That
@@ -175,7 +175,7 @@ export function describeBusOpenFailure(err: unknown, file: string): string {
       `bus: cannot open ${file} — the better-sqlite3 native binding does not match this runtime ` +
       `(node ABI ${process.versions.modules}${process.versions.electron ? `, electron ${process.versions.electron}` : ', no electron'}).\n` +
       `  The bus verbs must run under the SAME runtime as the app: the packaged CLI is the Electron ` +
-      `binary itself (Orchestra.AppImage cli …, ELECTRON_RUN_AS_NODE=1), which is ABI 130.\n` +
+      `binary itself (Orchestra.AppImage cli …, ELECTRON_RUN_AS_NODE=1), which is ABI 150.\n` +
       `  Running dist-electron/cli.js under system node (ABI ${process.versions.modules}) cannot work — ` +
       `use the packaged 'orchestra' binary, or run 'pnpm run build:bus-abi' for a dev build at this ABI.\n` +
       `  Underlying error: ${raw}`

@@ -297,7 +297,7 @@ app.on('ready', async () => {
     HOME: cfgDir,
     XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR ?? `/run/user/${process.getuid?.() ?? 1000}`,
     WAYLAND_DISPLAY: display,
-    ELECTRON_OZONE_PLATFORM_HINT: 'wayland',
+    XDG_SESSION_TYPE: 'wayland',
     ELECTRON_DISABLE_SECURITY_WARNINGS: '1',
   };
   // DISPLAY must be absent: Electron falls back to X11 and reaches the human's

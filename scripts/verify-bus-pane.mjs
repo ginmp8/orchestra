@@ -72,7 +72,7 @@ const { build } = loadEsbuild();
 // Bundle the REAL pane module (plus the bits the probe needs to seed a bus) into
 // CJS that Electron's main process can require. `electron`, `better-sqlite3` and
 // `node-pty` stay external so the probe uses the RUNTIME's own copies — that is
-// the point of running under Electron at all (ABI 130, not node's 127).
+// the point of running under Electron at all (ABI 150, not node's 127).
 const entry = path.join(tmp, 'entry.ts');
 fs.writeFileSync(
   entry,
@@ -224,7 +224,7 @@ try {
       // screen even with a correct WAYLAND_DISPLAY.
       `XDG_RUNTIME_DIR=${process.env.XDG_RUNTIME_DIR || '/run/user/1000'}`,
       `WAYLAND_DISPLAY=${rigWayland}`,
-      'ELECTRON_OZONE_PLATFORM_HINT=wayland',
+      'XDG_SESSION_TYPE=wayland',
       `ORCHESTRA_HOME=${tmp}`,
       `PROBE_OUT=${outFile}`,
       'ELECTRON_DISABLE_SANDBOX=1',

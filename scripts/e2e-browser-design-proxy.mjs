@@ -34,7 +34,6 @@ const MUTANTS = {
   'design-hold-leak': { edits: [[/const ([\w$]+)=([\w$]+)==null\?void 0:\2\.designHold;!\2\|\|!\1\|\|\(\2\.designHold=null,\1\(\)\)/, 'const $1=$2==null?void 0:$2.designHold;!$2||!$1||($2.designHold=null)']], arms: ['design-pick'], why: 'a pick / cancel / disarm never gives the design-mode lease back' },
   'design-hold-removed': { edits: [[/([\w$]+)\.designHold\|\|\(\1\.designHold=await ([\w$]+)\.hold\(([\w$]+),\1\.id\)\),/, '']], arms: ['design-pick'], why: 'design mode keeps no lease while armed: every 150 ms poll attaches and detaches the debugger' },
   'pick-screenshot-dropped': { edits: [[/Promise\.race\(\[([\w$]+)\.channel\.send\(([\w$]+),([\w$]+)\),new Promise/, 'Promise.race([$2==="Page.captureScreenshot"?Promise.resolve({}):$1.channel.send($2,$3),new Promise']], arms: ['design-pick', 'design-while-agent'], why: 'the cropped element screenshot never reaches the pick' },
-  'reset-without-agent': { edits: [[/if\(([\w$]+)\.reset\)\{([\w$]+)\(([\w$]+)\);for/, 'if(true){$2($3);for']], arms: ['design-pick', 'design-lifecycle'], why: 'the agent-override reset runs even though no agent session ever held the tab (design mode alone writes to the human\'s page)' },
   'switch-leaves-the-old-workspace-armed': { file: 'renderer', edits: [[/([\w$]+)\.useEffect\(\(\)=>\(\)=>\{window\.orchestra\.browserDesignDisarm\(([\w$]+)\)\.catch\(\(\)=>\{\}\)\},\[\2\]\),/, '']], arms: ['design-lifecycle'], why: 'switching workspace while armed leaves the picker (overlay + lease) on the workspace the user left' },
   'reacquire-in-grace-attaches-again': { edits: [[/(function [\w$]+\(([\w$]+)\)\{)\2\.debugger\.isAttached\(\)\|\|(\2\.debugger\.attach\("1\.3"\)\})/, '$1$3']], arms: ['design-lifecycle'], why: 'the seat attaches on every acquire: a re-arm inside the grace (debugger still held) attaches twice and throws' },
   'lease-steals-attach': { edits: [[/this\.tabs\.get\(([\w$]+)\)===([\w$]+)&&this\.releaseTab\(\1\)/, 'this.port.release($1)']], arms: ['design-while-agent', 'design-then-agent'], why: 'releasing design mode\'s lease detaches the debugger from under the agent\'s session' },
@@ -230,7 +229,7 @@ async function main() {
   sh('swaymsg', ['default_border', 'none']);
   const port = await freePort();
   const env = { PATH: `${world.stubDir}:/usr/local/bin:/usr/bin:/bin`, HOME: world.fakeHome, XDG_RUNTIME_DIR: privateRuntimeDir(), DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS ?? '', XDG_CONFIG_HOME: path.join(world.fakeHome, '.config'), XDG_CACHE_HOME: path.join(world.fakeHome, '.cache'),
-    WAYLAND_DISPLAY: RIG_WAYLAND, SWAYSOCK: process.env.SWAYSOCK, ELECTRON_OZONE_PLATFORM_HINT: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
+    WAYLAND_DISPLAY: RIG_WAYLAND, SWAYSOCK: process.env.SWAYSOCK, XDG_SESSION_TYPE: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
     ORCHESTRA_HOME: world.ohome, ORCHESTRA_DEBUG_PORT: String(port), ORCHESTRA_SELF_TUNE_CMD: '/bin/true', CLAUDE_CONFIG_DIR: world.cfg, LANG: 'C.UTF-8', ORCHESTRA_CDP_TRACE: '1', ORCHESTRA_CDP_RELEASE_GRACE_MS: String(GRACE_MS) };
   for (const k of ['HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'ORCHESTRA_HOME', 'CLAUDE_CONFIG_DIR']) mustBeScratch(`env.${k}`, env[k]);
   if ('DISPLAY' in env || env.WAYLAND_DISPLAY !== RIG_WAYLAND) refuse('child env would reach the human display');
@@ -277,16 +276,16 @@ const environOf = (pid) => { try { return fs.readFileSync(`/proc/${pid}/environ`
 // ── driving helpers ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 const sel = (n) => JSON.stringify(n);
 const appLog = (ctx) => { try { return fs.readFileSync(path.join(ctx.world.ohome, 'logs/orchestra.log'), 'utf8'); } catch { return ''; } };
-/** Seat trace lines of `W` after byte offset `from`, in log order: `acquire attached|shared`, `release kept|pending`, `grace-over reset|plain`, `detached`, `force-detached`. */
+/** Seat trace lines of `W` after byte offset `from`, in log order: `acquire attached|shared`, `release kept|pending`, `detached`, `force-detached`. */
 function seatLines(ctx, W, from = 0) {
-  const re = new RegExp(`seat\\[${W.id.slice(0, 8)}\\] (t\\d+) (acquire|release|grace-over|reset-command|detached|force-detached)(?:[: ]+(\\w+))? ?[^\\n]*? isAttached=(true|false)`, 'g');
+  const re = new RegExp(`seat\\[${W.id.slice(0, 8)}\\] (t\\d+) (acquire|release|detached|force-detached)(?:[: ]+(\\w+))? ?[^\\n]*? isAttached=(true|false)`, 'g');
   const text = appLog(ctx).slice(from), out = [];
-  for (const m of text.matchAll(re)) out.push({ tab: m[1], op: m[2], what: m[2] === 'acquire' || m[2] === 'release' || m[2] === 'grace-over' ? m[3] : '', attached: m[4] === 'true' });
+  for (const m of text.matchAll(re)) out.push({ tab: m[1], op: m[2], what: m[2] === 'acquire' || m[2] === 'release' ? m[3] : '', attached: m[4] === 'true' });
   return out;
 }
-/** One attach, given back after the grace with NO agent reset, ending detached: a late 150 ms poll may add a lease/release pair inside the grace. */
+/** One attach, given back after the grace, ending detached: a late 150 ms poll may add a lease/release pair inside the grace. */
 const cleanSingleAttach = (lines) => lines.filter((l) => l.op === 'acquire' && l.what === 'attached').length === 1 && lines[lines.length - 1]?.op === 'detached' && lines[lines.length - 1].attached === false
-  && lines.some((l) => l.op === 'grace-over' && l.what === 'plain') && !lines.some((l) => l.op === 'reset-command') && lines.filter((l) => l.op === 'detached').length === 1;
+  && lines.filter((l) => l.op === 'detached').length === 1;
 const fmtLines = (lines) => lines.map((l) => `${l.op}${l.what ? ':' + l.what : ''}/${l.attached}`).join(' ');
 const logMark = (ctx) => appLog(ctx).length;
 const countWhat = (lines, op, what) => lines.filter((l) => l.op === op && l.what === what).length;
@@ -443,8 +442,7 @@ const ARM_FNS = {
     const lines = seatLines(ctx, W1, log0);
     clause(A, 'one-attach-for-arm-polls-pick-and-screenshot', countWhat(lines, 'acquire', 'attached') === 1 && lines.filter((l) => l.op === 'acquire').length === 1, `seat trace for ${W1.id} since arming (${lines.length} line(s)): ${fmtLines(lines)} — ~8 renderer polls and the cropped screenshot rode the ONE attach`);
     const last = lines[lines.length - 1];
-    clause(A, 'debugger-released-after-the-pick', last?.op === 'detached' && last.attached === false && lines.some((l) => l.op === 'release' && l.what === 'pending' && l.attached === true), `seat: ${fmtLines(lines)} — the last holder left (release pending, still attached during the ${GRACE_MS} ms grace), then the reset and ${last ? `\`${last.op}\` with isAttached=${last.attached}` : 'NOTHING'} (isAttached is Electron's own answer; ${Date.now() - pendingAt} ms after the pick landed)`);
-    clause(A, 'design-alone-writes-nothing-to-the-tab', lines.some((l) => l.op === 'grace-over' && l.what === 'plain') && !lines.some((l) => l.op === 'grace-over' && l.what === 'reset') && !lines.some((l) => l.op === 'reset-command'), `${lines.filter((l) => l.op === 'reset-command').length} reset command(s) sent; grace-over line: ${JSON.stringify(lines.find((l) => l.op === 'grace-over'))} — no agent session ever held this tab, so the agent-override reset (Emulation.*, UA, Fetch.disable…) is NOT sent to the human's page`);
+    clause(A, 'debugger-released-after-the-pick', last?.op === 'detached' && last.attached === false && lines.some((l) => l.op === 'release' && l.what === 'pending' && l.attached === true), `seat: ${fmtLines(lines)} — the last holder left (release pending, still attached during the ${GRACE_MS} ms grace), then ${last ? `\`${last.op}\` with isAttached=${last.attached}` : 'NOTHING'} (isAttached is Electron's own answer; ${Date.now() - pendingAt} ms after the pick landed)`);
     clause(A, 'no-attach-error-in-the-app-log', attachErrors(ctx, log0).length === 0, `app log since arming: ${attachErrors(ctx, log0).join(' | ') || 'no "already attached"/"not attached"/"Target closed"'}`);
     ctx.pickMark = mark;
     wholeScreen('design-pick-screen.png');
@@ -492,7 +490,7 @@ const ARM_FNS = {
     o3.close();
     await ui.eval(`window.orchestra.archiveWorkspace(${sel(W3.id)}).then(() => true)`);
     await waitFor(() => /cdp proxy for [^\n]*b398-three closed/.test(appLog(ctx).slice(log0)), 15000, 'the archived workspace\'s proxy to close').catch(() => {});
-    await sleep(GRACE_MS + 1500); // a grace timer left running on the destroyed tab would fire (reset a closed view) inside this window
+    await sleep(GRACE_MS + 1500); // a grace timer left running on the destroyed tab would fire (on a closed view) inside this window
     lines = seatLines(ctx, W3, log0);
     const tail = appLog(ctx).slice(log0);
     clause(A, 'archive-while-armed-leaves-no-seat-timer-or-proxy', fmtLines(lines) === 'acquire:attached/true force-detached/false' && /cdp proxy for [^\n]*b398-three closed/.test(tail) && !/\[ERROR\]/.test(tail), `seat: ${fmtLines(lines)}; proxy closed: ${/cdp proxy for [^\n]*b398-three closed/.test(tail)}; ERROR lines since arming: ${(tail.match(/\[ERROR\][^\n]*/g) ?? []).slice(0, 2).join(' | ') || 'none'}`);
@@ -525,7 +523,7 @@ const ARM_FNS = {
     await ui.eval(`window.orchestra.browserDesignDisarm(${sel(ctx.W1.id)}).then(() => true)`);
     await settle(ctx.W1, log0, 'detached');
     const after = seatLines(ctx, ctx.W1, log0);
-    clause(A, 're-arm-in-grace-ends-detached-with-no-reset', after[after.length - 1]?.op === 'detached' && after[after.length - 1].attached === false && after.filter((l) => l.op === 'detached').length === 1 && !after.some((l) => l.op === 'reset-command'), `seat: ${fmtLines(after)} (one attach for the whole arm/disarm/arm/disarm, detached once, nothing written to the page)`);
+    clause(A, 're-arm-in-grace-ends-detached', after[after.length - 1]?.op === 'detached' && after[after.length - 1].attached === false && after.filter((l) => l.op === 'detached').length === 1, `seat: ${fmtLines(after)} (one attach for the whole arm/disarm/arm/disarm, detached once)`);
     o1.close();
   },
 
@@ -543,13 +541,13 @@ const ARM_FNS = {
     const pickDoneAt = Date.now();
     assertPick(ctx, A, 'pick-during-wait', comp, rect, picksBefore + 1);
     clause(A, 'the-pick-finished-while-the-wait-was-still-running', !wait.isSettled() && pickDoneAt > wait.startedAt, `pick delivered ${pickDoneAt - wait.startedAt} ms after the wait started; the wait ${wait.isSettled() ? 'ALREADY RETURNED' : 'is still pending'}`);
-    await sleep(GRACE_MS + 1500); // longer than the seat's grace: a design lease that detached the agent's attach on release would be reset + detached by now
-    clause(A, 'agent-wait-still-running-past-the-grace', !wait.isSettled() && !seatLines(ctx, W1, log0).some((l) => l.op === 'grace-over' || l.op === 'detached'), `${GRACE_MS + 1500} ms after the pick: the wait is ${wait.isSettled() ? 'GONE' : 'still pending'}; seat: ${fmtLines(seatLines(ctx, W1, log0))}`);
+    await sleep(GRACE_MS + 1500); // longer than the seat's grace: a design lease that detached the agent's attach on release would be detached by now
+    clause(A, 'agent-wait-still-running-past-the-grace', !wait.isSettled() && !seatLines(ctx, W1, log0).some((l) => l.op === 'detached'), `${GRACE_MS + 1500} ms after the pick: the wait is ${wait.isSettled() ? 'GONE' : 'still pending'}; seat: ${fmtLines(seatLines(ctx, W1, log0))}`);
     await o.eval('window.__release = true');
     const r = await Promise.race([wait, sleep(30000).then(() => null)]);
     clause(A, 'agent-wait-survives-the-pick-and-completes', !!r && r.code === 0 && !/detach|not attached|closed|error/i.test(r.stderr), r ? show(r) : 'the wait never returned after the flag was set (the debugger was pulled from under it?)');
     const lines = seatLines(ctx, W1, log0);
-    clause(A, 'still-one-attach-and-no-detach-under-the-agent', countWhat(lines, 'acquire', 'attached') === 1 && !lines.some((l) => l.op === 'grace-over' || l.op === 'detached') && lines.every((l) => l.attached), `seat trace since the wait began: ${fmtLines(lines)} (the agent's daemon session holds the one attach; design mode shared it and left it alone)`);
+    clause(A, 'still-one-attach-and-no-detach-under-the-agent', countWhat(lines, 'acquire', 'attached') === 1 && !lines.some((l) => l.op === 'detached') && lines.every((l) => l.attached), `seat trace since the wait began: ${fmtLines(lines)} (the agent's daemon session holds the one attach; design mode shared it and left it alone)`);
     clause(A, 'no-attach-error-in-the-app-log', attachErrors(ctx, log0).length === 0, `app log since the wait began: ${attachErrors(ctx, log0).join(' | ') || 'clean'}`);
     const after = await cli(ctx, W1, ['eval', 'document.title']);
     clause(A, 'agent-still-drives-the-tab-afterwards', after.code === 0 && /Design fixture/.test(after.stdout), show(after));
@@ -581,7 +579,7 @@ const ARM_FNS = {
     assertPick(ctx, A, 'pick-agent-attached', comp, rect, picksBefore + 1);
     const ev2 = await cli(ctx, W2, ['eval', 'document.title']);
     const lines = seatLines(ctx, W2, log0);
-    clause(A, 'one-attach-and-the-agents-session-keeps-it-after-the-pick', countWhat(lines, 'acquire', 'attached') === 1 && !lines.some((l) => l.op === 'grace-over' || l.op === 'detached') && lines.every((l) => l.attached) && ev2.code === 0, `seat trace: ${fmtLines(lines)}; agent eval after the pick: ${show(ev2)}`);
+    clause(A, 'one-attach-and-the-agents-session-keeps-it-after-the-pick', countWhat(lines, 'acquire', 'attached') === 1 && !lines.some((l) => l.op === 'detached') && lines.every((l) => l.attached) && ev2.code === 0, `seat trace: ${fmtLines(lines)}; agent eval after the pick: ${show(ev2)}`);
     clause(A, 'no-attach-error-in-the-app-log', attachErrors(ctx, log0).length === 0, `app log since arming: ${attachErrors(ctx, log0).join(' | ') || 'clean'}`);
     wholeScreen('design-then-agent-screen.png');
   },

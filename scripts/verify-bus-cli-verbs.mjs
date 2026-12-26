@@ -515,7 +515,7 @@ record(
 // through the SHIPPED open()+send() from src/main/bus.ts — the exact write path
 // `orchestra bus send` reaches (index.ts's openBusForVerb() → bus.openBus() →
 // bus.send()) — with a long-lived reader attached throughout. Spike #109 arm 1's
-// shape, driven under ELECTRON_RUN_AS_NODE (ABI 130), which IS the packaged
+// shape, driven under ELECTRON_RUN_AS_NODE (ABI 150), which IS the packaged
 // CLI's runtime (spike condition 5: the AppImage's `cli` mode is Electron-as-node).
 //
 // THE CONTROL IS THE POINT. `busy_timeout=0` on the same rig MUST lose rows; the
@@ -525,12 +525,11 @@ record(
 //
 // RUNTIME OF THIS ARM: plain node (ABI 127), the SAME choice the accepted
 // scripts/verify-bus-contention.mjs (#114) makes, and for the same reason —
-// Electron 33's bundled Node rejects --experimental-strip-types both as a CLI
-// flag and in NODE_OPTIONS (measured), so a .ts writer cannot run under
-// ELECTRON_RUN_AS_NODE without a separate transpile step. The contention
+// Electron 33's bundled Node rejected --experimental-strip-types (45.8.2's Node 24
+// strips types, measured #1159; the arm was not moved). The contention
 // guarantee under test is a SQLite-level property (WAL + busy_timeout, set in
 // open()) and is independent of the JS ABI: the same open()+send() bytes run
-// under either. The packaged ABI-130 runtime is proven SEPARATELY and directly
+// under either. The packaged Electron-ABI runtime is proven SEPARATELY and directly
 // by T115.5a/b/c (a real Electron `orchestra bus send` constructs the DB, reads the
 // row back, and system-node-vs-Electron-ABI fails loudly). The .cjs reader and
 // count probes pin the per-ABI binding for whatever runtime they run under.
@@ -638,7 +637,7 @@ async function contentionArm(busyTimeoutMs, writers, inserts, tag) {
 
   // A long-lived reader attached for the whole arm — WAL's promise is that
   // readers never block writers, and without one this would be writers only.
-  // It pins the per-ABI binding for the runtime it runs under (ABI 130 here).
+  // It pins the per-ABI binding for the runtime it runs under (ABI 150 here).
   const readerJs = path.join(home, 'reader.cjs');
   fs.writeFileSync(
     readerJs,
@@ -723,7 +722,7 @@ async function contentionArm(busyTimeoutMs, writers, inserts, tag) {
 {
   const WRITERS = 10;
   const INSERTS = 100;
-  console.log(`\n[rig] T115.1 contention on ${contentionFsType} (writers run shipped open()+send() under node abi ${process.versions.modules}; packaged ABI 130 proven separately by T115.5)`);
+  console.log(`\n[rig] T115.1 contention on ${contentionFsType} (writers run shipped open()+send() under node abi ${process.versions.modules}; packaged ABI 150 proven separately by T115.5)`);
   if (contentionFsType === 'tmpfs') {
     console.log('[rig] WARNING: contention scratch is on TMPFS (RAM) — easier than the real disk the bus lives on.');
   }

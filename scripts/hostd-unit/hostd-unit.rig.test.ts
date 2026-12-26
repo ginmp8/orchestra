@@ -328,7 +328,7 @@ describe('the CLI starts the daemon (real systemctl --user + the built CLI)', { 
     }
     const pages = async (port: number): Promise<number> => JSON.parse(await new Promise<string>((res, rej) => http.get({ host: '127.0.0.1', port, path: '/json/list' }, (r) => { let b = ''; r.on('data', (d) => (b += d)); r.on('end', () => res(b)); }).on('error', rej))).filter((t: { type: string }) => t.type === 'page').length;
 
-    it('the unit stays active while the host runs, stop stops it, restart replaces it, no window, no display, headless hint', async () => {
+    it('the unit stays active while the host runs, stop stops it, restart replaces it, no window, no display, headless platform', async () => {
       const h = realHome();
       assert.equal(installHostdUnit({ exec: ELECTRON, args: h.args, env: h.unitEnv }, { envRead: h.env, linger: false }).ok, true);
       const host = await waitFor('the real host to take host.lock', () => lockOf(h.home), 60_000);
@@ -339,7 +339,7 @@ describe('the CLI starts the daemon (real systemctl --user + the built CLI)', { 
       assert.equal(lockOf(h.home)?.pid, host.pid);
       // Chromium overwrites /proc/<pid>/environ, so the env is read from the manager (what it started the host with) + proven by behaviour: the host did not relaunch itself, and it has no window
       const shown = sysctl('show', '--property=Environment', '--property=UnsetEnvironment', h.unit).stdout;
-      assert.match(shown, /ELECTRON_OZONE_PLATFORM_HINT=headless/);
+      assert.match(shown, /ORCHESTRA_ROLE=hostd/);
       assert.match(shown, /UnsetEnvironment=.*WAYLAND_DISPLAY/);
       assert.equal(await pages(h.dbg), 0, 'windows = 0 (CDP target list of the real host)');
       assert.equal(sysctl('restart', h.unit).status, 0);

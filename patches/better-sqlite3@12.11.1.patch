@@ -1,0 +1,27 @@
+diff --git a/src/util/macros.cpp b/src/util/macros.cpp
+index 2bd490a1656e566afa36d0606f26af5fa53cff5c..3fa67a25c6fbee84bd80deeca2a8bda872042b19 100644
+--- a/src/util/macros.cpp
++++ b/src/util/macros.cpp
+@@ -4,7 +4,8 @@
+ #define NODE_GETTER(name) void name(v8::Local<v8::Name> _, const v8::PropertyCallbackInfo<v8::Value>& info)
+ #define INIT(name) v8::Local<v8::Function> name(v8::Isolate* isolate, v8::Local<v8::External> data)
+ 
+-#if defined(V8_MAJOR_VERSION) && V8_MAJOR_VERSION >= 13
++// orchestra #1159: V8 15.6 (Electron 45) removed the V2 aliases; the plain names carry their behaviour again.
++#if defined(V8_MAJOR_VERSION) && V8_MAJOR_VERSION >= 13 && V8_MAJOR_VERSION < 15
+ // v8::Object::GetPrototype has been deprecated. See http://crbug.com/333672197
+ #define GET_PROTOTYPE(obj) ((obj)->GetPrototypeV2())
+ #else
+@@ -18,8 +19,11 @@
+ //   V8_INLINE Local<Object> Holder() const;
+ //   V8_DEPRECATE_SOON("Use Holder().")
+ //   V8_INLINE Local<Object> HolderV2() const;
+-#if defined(V8_MAJOR_VERSION) && V8_MAJOR_VERSION >= 13
++// orchestra #1159: V8 15.6 (Electron 45) removed the V2 aliases; the plain names carry their behaviour again.
++#if defined(V8_MAJOR_VERSION) && V8_MAJOR_VERSION >= 13 && V8_MAJOR_VERSION < 15
+ #define PROPERTY_HOLDER(info) (info).HolderV2()
++#elif defined(V8_MAJOR_VERSION) && V8_MAJOR_VERSION >= 15
++#define PROPERTY_HOLDER(info) (info).Holder()
+ #else
+ #define PROPERTY_HOLDER(info) (info).This()
+ #endif
