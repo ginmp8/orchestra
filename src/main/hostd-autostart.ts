@@ -4,6 +4,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { decideAppDaemonStart } from '../shared/app-daemon-start';
+import { awaitHost } from '../shared/window-relaunch';
 import { hasUserSystemd, hostdUnitInstalled, installHostdUnit, startHostdUnit } from './hostd-unit';
 import { peekHostRole, type HostLockDeps } from './host-lock';
 import { startForegroundHost } from '../cli/ensure-hostd';
@@ -12,9 +13,11 @@ import { startForegroundHost } from '../cli/ensure-hostd';
 export type DaemonForApp = { ok: true; started: 'live' | 'unit' | 'foreground'; owned?: import('node:child_process').ChildProcess } | { ok: false; why: string };
 
 /** `command` = the binary the foreground daemon runs (`undefined` = the one `resolveHostdCommand` finds). */
-export function ensureDaemonForApp(o: { appImage: string; lockDeps: HostLockDeps; log: (l: string) => void; command?: { exec: string; args: string[] }; waitMs?: number }): DaemonForApp {
+export function ensureDaemonForApp(o: { appImage: string; lockDeps: HostLockDeps; log: (l: string) => void; command?: { exec: string; args: string[] }; waitMs?: number; expectHostMs?: number }): DaemonForApp {
   const env = process.env;
-  const verdict = peekHostRole('app', o.lockDeps);
+  const nap = new Int32Array(new SharedArrayBuffer(4));
+  // #1206: `expectHostMs` = a restarting daemon relaunched this window: starting one now would race it
+  const verdict = awaitHost(() => peekHostRole('app', o.lockDeps), (v) => v === 'client', o.expectHostMs ?? 0, Date.now, () => void Atomics.wait(nap, 0, 0, 250));
   if (verdict === 'client') return { ok: true, started: 'live' };
   const d = decideAppDaemonStart({
     platform: process.platform,
@@ -33,7 +36,6 @@ export function ensureDaemonForApp(o: { appImage: string; lockDeps: HostLockDeps
   const r: { ok: boolean; error?: string; child?: import('node:child_process').ChildProcess } = d.start === 'unit' ? (d.install ? installHostdUnit({ exec: o.appImage, args: [], env: pin }, { start: true }) : startHostdUnit()) : startForegroundHost(env, o.command, { owned: customHome });
   if (!r.ok) return { ok: false, why: `no daemon is running and starting it failed (${how}): ${r.error ?? 'unknown error'}` };
   const deadline = Date.now() + (o.waitMs ?? 45_000);
-  const nap = new Int32Array(new SharedArrayBuffer(4));
   while (Date.now() < deadline) {
     if (peekHostRole('app', o.lockDeps) === 'client') {
       o.log(`daemon started (${how}) and holds the host lock — this app attaches as its client`);

@@ -40,7 +40,7 @@ const APP = '__featureRemoteFakeApp';
 const app = `globalThis.${APP}`;
 const FOLD = `[{ id: 'm1', role: 'user', text: 'first', rewindId: '11111111-1111-4111-8111-111111111111' }, { id: 'm2', role: 'user', text: 'second', rewindId: '22222222-2222-4222-8222-222222222222' }]`;
 const STUBS: Record<string, string> = {
-  './app-update-host': `export const appIdentity = () => ({ version: '0', startedAt: 1 }); export const appUpdateState = () => ({ kind: 'none' }); export const relaunchApp = () => ({ ok: false, code: 'dev' });`,
+  './app-update-host': `export const appIdentity = () => ({ version: '0', startedAt: 1 }); export const appUpdateState = () => ({ kind: 'none' }); export const relaunchAll = () => ({ ok: false, code: 'dev' });`,
   './store': `export const store = { get workspaces() { return ${app}.workspaces; }, repos: [{ path: '/r', name: 'r' }], accounts: [{ id: 'perso', label: 'Perso' }], getWorkspace: (id) => ${app}.workspaces.find((w) => w.id === id),
     upsertWorkspace: async (next) => { const i = ${app}.workspaces.findIndex((w) => w.id === next.id); ${app}.workspaces[i] = next; },
     getHumanWaits: () => ${app}.humanWaits ?? [], setHumanWaits: async (next) => { ${app}.humanWaits = next; } };`,

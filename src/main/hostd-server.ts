@@ -35,7 +35,7 @@ export interface AttachServerOpts {
   /** #846 handshake seam: answer the FIRST line of a connection (the reply line is written as is; `ok:false` ends the connection). Default: the built-in hello / helloAck. */
   /** The attach token (see HOSTD_ATTACH_TOKEN_NAME): every hello must carry it, or the connection is refused before anything is served. */
   token?: string;
-  answerHello?: (line: string) => { ok: boolean; reply: string; pid?: number };
+  answerHello?: (line: string) => { ok: boolean; reply: string; pid?: number; build?: string };
   /** #843 reverse-call seam: any client line that is not a `req` (e.g. `{rp}` replies) goes here with a writer to that client. */
   onClientFrame?: (frame: unknown, write: (frame: unknown) => void) => void;
   /** The attached client's socket closed (or was replaced): `detach()` of the reverse-call link. */
@@ -47,6 +47,8 @@ export interface AttachServerOpts {
 export interface AttachServer {
   readonly socketPath: string;
   clientCount(): number;
+  /** The attached app and the build its hello named (#1206), or null. */
+  client(): { build: string | null } | null;
   /** Push one message to the attached client (no client = dropped; the client re-pulls on attach). */
   push(ch: string, args: unknown[]): void;
   close(): Promise<void>;
@@ -91,7 +93,7 @@ export async function createAttachServer(opts: AttachServerOpts): Promise<Attach
     if (typeof t !== 'string' || !opts.token || t.length !== opts.token.length) return false;
     return crypto.timingSafeEqual(Buffer.from(t), Buffer.from(opts.token));
   };
-  let attached: { sock: net.Socket; pid: number } | null = null;
+  let attached: { sock: net.Socket; pid: number; build: string | null } | null = null;
   const write = (sock: net.Socket, m: HostMsg): void => {
     if (sock.destroyed) return;
     try {
@@ -201,7 +203,7 @@ export async function createAttachServer(opts: AttachServerOpts): Promise<Attach
             sock.end();
             return;
           }
-          attached = { sock, pid: r.pid ?? 0 };
+          attached = { sock, pid: r.pid ?? 0, build: r.build ?? null };
           opts.onAttach?.(rawWrite(sock));
           mine = true;
           sock.write(`${r.reply}\n`);
@@ -248,7 +250,7 @@ export async function createAttachServer(opts: AttachServerOpts): Promise<Attach
             sock.end();
             return;
           }
-          attached = { sock, pid: m.pid };
+          attached = { sock, pid: m.pid, build: m.appVersion || null };
           opts.onAttach?.(rawWrite(sock));
           mine = true;
           write(sock, { t: 'helloAck', protocol: HOSTD_PROTOCOL, hostPid, hostVersion: opts.hostVersion });
@@ -291,6 +293,7 @@ export async function createAttachServer(opts: AttachServerOpts): Promise<Attach
   return {
     socketPath: opts.socketPath,
     clientCount: () => (attached && !attached.sock.destroyed ? 1 : 0),
+    client: () => (attached && !attached.sock.destroyed ? { build: attached.build } : null),
     push(ch, args) {
       if (attached) write(attached.sock, { t: 'push', ch, args });
     },

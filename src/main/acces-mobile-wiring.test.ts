@@ -207,7 +207,7 @@ test('interrupt + rewind from the phone: the private channel only, the desktop\'
 });
 
 test('relaunch from the phone (Lucas 2026-10-20): the private channel only, the desktop banner\'s relaunch (any version), answer before quit, a write', () => {
-  assert.match(routes, /case '\/mobile\/relaunch':\n(?:\s*\/\/[^\n]*\n)*\s*return relaunchApp\(\{ requireUpdate: false, quitDelayMs: 500, by: 'phone' \}\);/);
+  assert.match(routes, /case '\/mobile\/relaunch':\n(?:\s*\/\/[^\n]*\n)*\s*return relaunchAll\(\{ requireUpdate: false, quitDelayMs: 500, by: 'phone' \}\);/);
   assert.match(routes, /app: appIdentity\(\),/, 'the list carries the running app: the phone tells a NEW app from a stream blip');
   assert.doesNotMatch(hooks, /\/mobile\/relaunch/, 'not on the hooks socket any agent can reach');
   const host = read('src/main/app-update-host.ts');

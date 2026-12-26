@@ -445,12 +445,16 @@ export const APP_JS = `(function () {
     if (a && typeof a.startedAt === 'number') appNow = a;
     if ((rl.state !== 'wait' && rl.state !== 'late') || !appNow || appNow.startedAt === rl.from) return;
     rlStop();
-    rlShow('done', 'Orchestra relancé (v' + appNow.version + ').');
+    var done = 'Orchestra relancé (v' + appNow.version + ').';
+    // #1206: the computer's window could not follow: said, and kept on screen until « OK »
+    if (rl.warning) { rlShow('partial', done + ' Mais ' + rl.warning + '.'); return; }
+    rlShow('done', done);
     rl.hide = setTimeout(function () { if (rl.state === 'done') rlShow('idle'); }, 8000);
   }
   function rlRun() {
     if (rl.state !== 'confirm' && rl.state !== 'error') return;
     rl.from = appNow ? appNow.startedAt : null;
+    rl.warning = '';
     rlShow('busy', 'Relance…');
     fetch('/api/relaunch', { method: 'POST', headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' })
       .then(function (r) {
@@ -462,7 +466,7 @@ export const APP_JS = `(function () {
       })
       .then(function (j) {
         if (!j) return;
-        if (j.ok) rlWait(false);
+        if (j.ok) { rl.warning = j.warning || ''; rlWait(false); }
         else rlShow('error', 'Relance impossible : ' + (j.error || 'refusée') + '. Orchestra tourne toujours.');
       })
       .catch(function () { if (rl.state === 'busy') rlWait(true); });

@@ -14,8 +14,8 @@ export interface RelaunchDeps {
   systemdManaged(): boolean;
   /** #460 `restartHostdUnit` (systemctl --user restart; keepers keep pid + start time). null = not wired. */
   restartUnit(): (() => Promise<{ ok: boolean; error?: string }>) | null;
-  /** Start the detached `sh` of the exec form; throws when it cannot. */
-  spawnExec(argv: string[]): void;
+  /** Start the detached `sh` of the exec form (`env` over its own); throws when it cannot. */
+  spawnExec(argv: string[], env?: RelaunchOpts['env']): void;
   quit(): void;
   after(fn: () => void, ms: number): void;
   now(): number;
@@ -23,7 +23,8 @@ export interface RelaunchDeps {
 }
 
 export type RelaunchResult = { ok: boolean; code?: string; error?: string };
-export interface RelaunchOpts { requireUpdate: boolean; quitDelayMs: number; by: string }
+/** `env`: extra variables of the process that comes back (exec form only); `undefined` removes one. */
+export interface RelaunchOpts { requireUpdate: boolean; quitDelayMs: number; by: string; env?: Record<string, string | undefined> }
 
 export function createRelauncher(d: RelaunchDeps): (o: RelaunchOpts) => RelaunchResult {
   let relaunchingAt = 0;
@@ -61,7 +62,7 @@ export function createRelauncher(d: RelaunchDeps): (o: RelaunchOpts) => Relaunch
       return { ok: true };
     }
     try {
-      d.spawnExec(relaunchArgv(d.pid, d.target));
+      d.spawnExec(relaunchArgv(d.pid, d.target), o.env);
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message : String(e) };
     }

@@ -10,7 +10,10 @@ import { platform } from './platform';
 import { scoped } from './logger';
 import { createWatcher } from './watchers';
 import { createAppUpdateMonitor, type AppUpdateMonitor } from './app-update';
-import { createRelauncher } from './app-relaunch';
+import { createRelauncher, type RelaunchResult } from './app-relaunch';
+import { relaunchEverything, runningVersions, type EverythingResult } from './relaunch-everything';
+import { captureRelaunchPlace } from './window-place';
+import { RELAUNCH_PLACE_ENV, serializeRelaunchPlace } from '../shared/window-relaunch';
 import { createAppStrip } from './app-strip';
 import { bindDaemonBuild } from './hostd-handshake-wiring';
 import type { AppUpdateState, RelaunchRole } from '../shared/app-update';
@@ -133,9 +136,9 @@ export const relaunchApp = createRelauncher({
   role: relaunchRole,
   systemdManaged: () => BOOT_SYSTEMD,
   restartUnit: () => hostdRestart,
-  spawnExec: (argv) => {
+  spawnExec: (argv, extra) => {
     // #462: the daemon's relaunch outside systemd (a foreground daemon) must come back AS the daemon — index.ts stripped ORCHESTRA_ROLE from process.env at boot
-    const env = BOOT_HOSTD ? { ...process.env, ORCHESTRA_ROLE: 'hostd' } : process.env;
+    const env = { ...process.env, ...(BOOT_HOSTD ? { ORCHESTRA_ROLE: 'hostd' } : {}), ...extra };
     spawn('/bin/sh', argv, { detached: true, stdio: 'ignore', env }).unref();
   },
   quit: () => app.quit(),
@@ -147,6 +150,24 @@ export const relaunchApp = createRelauncher({
   log: (m) => log.info(m),
 });
 
+/** #1206: « Relancer » asked from the daemon (phone, CLI), run by the OPEN WINDOW: it comes back on its workspace, without the focus. */
+export async function relaunchThisWindow(payload: unknown): Promise<RelaunchResult> {
+  const p = (payload ?? {}) as { requireUpdate?: unknown; by?: unknown };
+  monitor?.check();
+  // only the image THIS process runs counts here: the strip also reports a daemon that is behind, which is not the window's business
+  if (p.requireUpdate === true && monitor?.current().kind !== 'installed') return { ok: false, code: 'no-update', error: 'aucune nouvelle version installée' };
+  const place = await captureRelaunchPlace();
+  // an activation token from the first launch would hand the new window the focus
+  const env = { [RELAUNCH_PLACE_ENV]: serializeRelaunchPlace(place), XDG_ACTIVATION_TOKEN: undefined, DESKTOP_STARTUP_ID: undefined };
+  // the answer must reach the daemon before the quit
+  return relaunchApp({ requireUpdate: false, quitDelayMs: 500, by: typeof p.by === 'string' ? p.by : 'daemon', env });
+}
+
+/** #1206: the daemon's « Relancer » — the open window, then this process. */
+export function relaunchAll(o: { requireUpdate: boolean; quitDelayMs: number; by: string }): Promise<EverythingResult> {
+  return relaunchEverything(o, { self: relaunchApp, log: (m) => log.info(m) });
+}
+
 /** The desktop banner's « Relancer »: only when a newer app is installed. */
 export function relaunchInstalled(): { ok: boolean; error?: string } {
   return relaunchApp({ requireUpdate: true, quitDelayMs: 0, by: 'desktop' });
@@ -154,6 +175,9 @@ export function relaunchInstalled(): { ok: boolean; error?: string } {
 
 /** Called ONCE at module scope from index.ts. */
 export function registerAppUpdateIpc(): void {
-  ipcMain.handle(APP_UPDATE_PULL_CHANNEL, (): AppUpdateState => appUpdateState());
-  ipcMain.handle(APP_UPDATE_RELAUNCH_CHANNEL, () => relaunchInstalled());
+  // Served by the daemon: the app answers these two channels itself. `running` = `orchestra app update` (#1206).
+  ipcMain.handle(APP_UPDATE_PULL_CHANNEL, (): AppUpdateState => ({ ...appUpdateState(), running: runningVersions(app.getVersion()) }));
+  // `hostd` = the attached window's own banner, which relaunches itself; anything else is a CLI call (no event)
+  ipcMain.handle(APP_UPDATE_RELAUNCH_CHANNEL, (e) =>
+    (e as { hostd?: boolean } | undefined)?.hostd ? relaunchInstalled() : relaunchAll({ requireUpdate: true, quitDelayMs: 0, by: 'cli' }));
 }

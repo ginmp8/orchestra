@@ -40,8 +40,8 @@ export const FLEET_REGISTRY_ENTRIES: CliRegistryEntry[] = [
   readOn('sandbox', 'control', 'sandboxControlState', 'Which machine holds control of a sandbox workspace'),
   writeOn('sandbox', 'take-control', 'takeSandboxControl', 'Take control of a sandbox workspace for this machine'),
   // app
-  read('app', 'update', 'appUpdateState', 'The « new version installed » state'),
-  write('app', 'relaunch', 'relaunchInstalled', 'Relaunch into the installed version'),
+  read('app', 'update', 'appUpdateState', 'The « new version installed » state, and the versions the daemon and the open window run'),
+  write('app', 'relaunch', 'relaunchInstalled', 'Relaunch into the installed version: the daemon and the open window'),
   read('app', 'claude-update', 'claudeCodeUpdateState', 'The « Claude Code update available » state'),
   write('app', 'claude-update-run', 'runClaudeCodeUpdate', 'Run `claude update` (resolves when it ended)'),
   write('app', 'claude-update-ack', 'ackClaudeCodeUpdate', 'Dismiss the Claude Code update notice'),

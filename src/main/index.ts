@@ -125,6 +125,8 @@ if (!ORCHESTRA_CLI_MODE && process.platform === 'linux') {
 // binary instead of the user's worktree. One choke point here covers every
 // current and future spawn site. `APPIMAGE_PATH` kept the value for the two
 // places that legitimately need it (the relaunch above, the CLI shim).
+/** #1206: set = this start is a « Relancer » asked from outside the computer (read before the strip below). */
+let relaunchPlace = parseRelaunchPlace(process.env[RELAUNCH_PLACE_ENV]);
 if (!ORCHESTRA_CLI_MODE) {
   stripProcessLocalEnv(process.env);
 }
@@ -205,8 +207,11 @@ import { isClaudeAuthUrl } from '../shared/accounts';
 import { setAppQuitting } from './keeper-client';
 import { humanGateResolveHandler } from './human-gates';
 import { registerMemoryBannerIpc } from './memory-banner-host';
-import { registerAppUpdateIpc, watchInstalledApp, stopAppUpdate, appUpdateState, relaunchInstalled } from './app-update-host';
+import { registerAppUpdateIpc, watchInstalledApp, stopAppUpdate, appUpdateState, relaunchInstalled, relaunchThisWindow } from './app-update-host';
 import { relaunchAppAndDaemon } from './app-relaunch';
+import { applyRelaunchPlace } from './window-place';
+import { parseRelaunchPlace, RELAUNCH_PLACE_ENV, WINDOW_RELAUNCH_METHOD } from '../shared/window-relaunch';
+import { addHostRequestHandlers } from './hostd-reverse-wiring';
 import { registerClaudeCodeUpdateIpc } from './claude-code-update-host';
 import { apiHandlers, METHOD_IPC_CHANNELS, openUrlExternally } from './api-handlers';
 import { noteClientsChanged, openLocal } from './host-clients';
@@ -374,7 +379,11 @@ function installRendererRecovery(win: BrowserWindow): void {
 async function createClientWindow(link: HostdClient): Promise<void> {
   Menu.setApplicationMenu(null);
   const windowIcon = path.join(__dirname, '../dist/icon.png');
+  const relaunched = relaunchPlace;
+  relaunchPlace = null; // only the first window of this process
+  if (relaunched) await applyRelaunchPlace(relaunched);
   mainWindow = new BrowserWindow({
+    show: !relaunched,
     width: 1400,
     height: 900,
     minWidth: 900,
@@ -387,6 +396,7 @@ async function createClientWindow(link: HostdClient): Promise<void> {
   });
   mainWindow.setMenuBarVisibility(false);
   const win = mainWindow;
+  if (relaunched) win.showInactive();
   const send = (channel: string, ...args: unknown[]) => {
     if (!win.isDestroyed()) win.webContents.send(channel, ...args);
   };
@@ -410,6 +420,7 @@ async function createClientWindow(link: HostdClient): Promise<void> {
   const appLocal: Record<string, (...args: any[]) => unknown> = { appUpdateState: () => appUpdateState(), relaunchInstalled: () => relaunchAppAndDaemon({ updateKind: () => appUpdateState().kind, callDaemon: () => link.call('relaunchInstalled', []), relaunchLocal: relaunchInstalled, log: (m) => log.info(m) }) };
   watchInstalledApp();
   const { forwarded, local } = installForwarders(ipcMain, link, METHOD_IPC_CHANNELS, { ...terminals, ...appLocal });
+  addHostRequestHandlers({ [WINDOW_RELAUNCH_METHOD]: relaunchThisWindow }); // #1206: the daemon's « Relancer » (phone, CLI)
   log.info(`attached to the daemon: ${forwarded.length} host channel(s) forwarded, ${local.length} terminal channel(s) run in the app`);
   // #1187: the window verbs the daemon forwards (`orchestra profile …`, `panel …`)
   if (frontend) initWindowActions({ ...frontend, commands: windowCommands, login: terminals as unknown as import('./window-actions').LoginActions, accounts: () => link.call('listAccounts', []) as Promise<Array<{ id: string; label?: string }>> });
@@ -701,6 +712,7 @@ if (!ORCHESTRA_CLI_MODE) {
           lockDeps,
           log: (l) => log.info(l),
           command: APPIMAGE_PATH ? { exec: APPIMAGE_PATH, args: [] } : { exec: process.execPath, args: [app.getAppPath()] },
+          expectHostMs: relaunchPlace ? 20_000 : 0,
         });
         if (d.ok) {
           attachAsClient = true;

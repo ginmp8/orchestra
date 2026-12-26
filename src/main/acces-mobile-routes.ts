@@ -3,7 +3,7 @@
 // HUMAN's origin (a fleet-pause bypass by decision), so it must be reachable only from the process that checked the Tailscale
 // identity + token (#338 review M1).
 
-import { appIdentity, appUpdateState, relaunchApp } from './app-update-host';
+import { appIdentity, appUpdateState, relaunchAll } from './app-update-host';
 import { store } from './store';
 import { sdkAnswerAskUserQuestion, sdkAnswerPermission, sdkInterrupt, sdkListRepoSkills, sdkListSkills, sdkLiveAnswerables, sdkRewind, sdkRewindPreview, sdkSend, sdkSlashCommands, sdkStopMany } from './agent-sdk';
 import { mergeSlashItems, PHONE_EXCLUDED } from '../shared/slash-menu';
@@ -159,9 +159,9 @@ async function dispatch(route: string, msg: Record<string, unknown>): Promise<un
         return sdkAnswerPermission(ws.id, msg.requestId, msg.behavior);
       }
       case '/mobile/relaunch':
-        // « Relancer Orchestra » from the phone: the desktop banner's quit + exec of the installed app, whatever its version. The quit
-        // waits 500 ms so this answer reaches the phone first; the phone then waits for a NEW app (`app.startedAt`) to answer.
-        return relaunchApp({ requireUpdate: false, quitDelayMs: 500, by: 'phone' });
+        // « Relancer Orchestra » from the phone: the open window of the computer (#1206) then this process, whatever their version. The
+        // quit waits 500 ms so this answer reaches the phone first; the phone then waits for a NEW app (`app.startedAt`) to answer.
+        return relaunchAll({ requireUpdate: false, quitDelayMs: 500, by: 'phone' });
       case '/mobile/interrupt':
         // The desktop's ■ / Esc — the SAME sdkInterrupt (acces-mobile-control.ts).
         return controls.interrupt(msg);

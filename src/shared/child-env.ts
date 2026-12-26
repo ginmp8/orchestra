@@ -34,6 +34,7 @@ export const PROCESS_LOCAL_ENV_VARS = [
   'OWD',
   'ORCHESTRA_OZONE_RELAUNCHED',
   'ORCHESTRA_ROLE', // #455: the windowless host's role marker — a child Orchestra (a dev build in a Run tab) must not boot as a daemon
+  'ORCHESTRA_RELAUNCH_PLACE', // #1206: read once by the relaunched window
 ] as const;
 
 /**

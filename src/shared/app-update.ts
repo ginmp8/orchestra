@@ -10,7 +10,10 @@ export interface InstalledIdentity {
 
 /** `daemon` (#846): set when the strip compares against a RUNNING daemon (app role) that is older than the installed file — the version
  *  that daemon runs, the app's own `getAppVersion` would answer the app's. */
-export type AppUpdateState = { kind: 'none' } | { kind: 'installed'; version: string | null; key: string; daemon?: string | null };
+export type AppUpdateState = ({ kind: 'none' } | { kind: 'installed'; version: string | null; key: string; daemon?: string | null }) & {
+  /** #1206, the daemon's answer to `orchestra app update`: its version and the open window's (null = no window open). */
+  running?: { daemon: string; window: string | null };
+};
 
 export const APP_UPDATE_NONE: AppUpdateState = { kind: 'none' };
 

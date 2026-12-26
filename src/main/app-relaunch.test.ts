@@ -76,15 +76,25 @@ test('decideRelaunchMode: only a daemon inside a unit restarts the unit', () => 
   for (const [role, systemdManaged] of [['hostd', false], ['app', true], ['host', true], ['app', false]] as const) assert.equal(decideRelaunchMode({ role, systemdManaged }), 'exec');
 });
 
-test('host wiring: app-update-host binds createRelauncher, the phone route still calls relaunchApp, the strip is computed against the daemon', () => {
+test('host wiring: app-update-host binds createRelauncher, the phone route relaunches everything (#1206), the strip is computed against the daemon', () => {
   const read = (p: string) => fs.readFileSync(path.join(import.meta.dirname, '../..', p), 'utf8');
   const host = read('src/main/app-update-host.ts');
   assert.match(host, /export const relaunchApp = createRelauncher\(/);
   assert.match(host, /spawn\('\/bin\/sh', argv, \{ detached: true, stdio: 'ignore', env \}\)/);
-  assert.match(host, /BOOT_HOSTD \? \{ \.\.\.process\.env, ORCHESTRA_ROLE: 'hostd' \} : process\.env/, '#462: a relaunched daemon comes back as the daemon');
+  assert.match(host, /\.\.\.process\.env, \.\.\.\(BOOT_HOSTD \? \{ ORCHESTRA_ROLE: 'hostd' \} : \{\}\), \.\.\.extra/, '#462: a relaunched daemon comes back as the daemon');
   assert.match(read('src/main/app-strip.ts'), /decideStrip\(\{ boot: m\?\.current\(\)/);
   assert.match(host, /bindDaemonBuild\(setDaemonBuild\)/, 'the attach client (#457) feeds the strip');
   assert.match(host, /strip\.hasDaemon\(\) \? 'app'/);
   assert.match(host, /BOOT_SYSTEMD = !!process\.env\.INVOCATION_ID && !!process\.env\.ORCHESTRA_HOSTD_UNIT/, 'INVOCATION_ID alone is not « I am the unit’s MainPID »');
-  assert.match(read('src/main/acces-mobile-routes.ts'), /relaunchApp\(\{ requireUpdate: false, quitDelayMs: 500, by: 'phone' \}\)/);
+  assert.match(read('src/main/acces-mobile-routes.ts'), /relaunchAll\(\{ requireUpdate: false, quitDelayMs: 500, by: 'phone' \}\)/);
+  // #1206: the open window is asked first; the window's own banner keeps relaunching the daemon alone (no double order)
+  assert.match(host, /relaunchEverything\(o, \{ self: relaunchApp/);
+  assert.match(host, /\.hostd \? relaunchInstalled\(\) : relaunchAll\(\{ requireUpdate: true, quitDelayMs: 0, by: 'cli' \}\)/);
+  assert.match(host, /running: runningVersions\(app\.getVersion\(\)\)/);
+  assert.match(read('src/main/hostd-host.ts'), /bindAttachedWindow\(\(\) => server\?\.client\(\) \?\? null\)/);
+  const index = read('src/main/index.ts');
+  assert.match(index, /addHostRequestHandlers\(\{ \[WINDOW_RELAUNCH_METHOD\]: relaunchThisWindow \}\)/);
+  assert.match(index, /if \(relaunched\) await applyRelaunchPlace\(relaunched\);\n\s*mainWindow = new BrowserWindow\(\{\n\s*show: !relaunched,/);
+  assert.match(index, /if \(relaunched\) win\.showInactive\(\);/);
+  assert.match(index, /expectHostMs: relaunchPlace \? 20_000 : 0,/);
 });
