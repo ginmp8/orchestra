@@ -13,6 +13,7 @@ import {
   decideCookieSync,
   expiryOverHeld,
   FAILURE,
+  keptCookie,
   panelCookieKey,
   panelDetailsFor,
   type ChromeCookie,
@@ -21,6 +22,7 @@ import {
   type ChromeSyncStatus,
   type HeldCookie,
   type PanelCookieDetails,
+  type PanelSessionCookie,
 } from '../shared/chrome-sync.ts';
 import { isSiteExcluded, type ChromeSyncSettings } from '../shared/chrome-sync-settings.ts';
 import { BUILTIN_SECRET, ChromeStoreError, decryptValue, deriveKey, encryptionOf, findCookieStore, readCookieRows, sweepCopies } from './chrome-store.ts';
@@ -43,6 +45,8 @@ export interface PanelCookieJar {
   setByCdp(cookies: Array<Record<string, unknown>>): Promise<number[]>;
   /** The cookies it holds that have an expiry, partition keys included. */
   persistent(): Promise<HeldCookie[]>;
+  /** Its session cookies, partition keys included. */
+  sessions(): Promise<PanelSessionCookie[]>;
   flush(): Promise<void>;
   /** Every change of the jar, ours included. */
   watch(listener: (cookie: ChangedCookie, cause: string, removed: boolean) => void): () => void;
@@ -206,12 +210,38 @@ export function createChromeSync(deps: ChromeSyncDeps): ChromeSync {
     attached = null;
   };
 
+  /** Our own write: its `changed` event is not the panel's. */
+  const expectEcho = (a: Attached, c: ChromeCookie): string => {
+    const pkey = panelCookieKey(c.hostKey, c.path, c.name);
+    a.pending.set(pkey, [...(a.pending.get(pkey) ?? []), { value: c.value, until: deps.now() + ECHO_MS }]);
+    if (c.expiresAtMs === null) a.syncedSession.set(pkey, (a.syncedSession.get(pkey) ?? new Set()).add(c.value));
+    return pkey;
+  };
+
+  /** A session cookie we copied and will not copy again (off, or its site exclu) is the panel's from now on: it gets the profile's
+   *  keep-alive, or the next restart signs the panel out. */
+  const handOver = async (a: Attached, settings: ChromeSyncSettings): Promise<void> => {
+    const ours = (domain: string): boolean => !settings.enabled || isSiteExcluded(domain, settings.excludedSites);
+    const keys = [...a.syncedSession.keys()].filter((k) => ours((JSON.parse(k) as string[])[0]));
+    if (keys.length === 0) return;
+    const kept = (await a.jar.sessions())
+      .filter((c) => keys.includes(panelCookieKey(c.domain, c.path, c.name)) && a.syncedSession.get(panelCookieKey(c.domain, c.path, c.name))?.has(c.value))
+      .map((c) => keptCookie(c, deps.now()));
+    const pkeys = kept.map((c) => expectEcho(a, c));
+    const refused = new Set(kept.length > 0 ? await a.jar.setByCdp(kept.map(cdpCookieFor)) : []);
+    refused.forEach((i) => unexpect(a, pkeys[i], kept[i].value));
+    for (const k of keys) if (![...refused].some((i) => pkeys[i] === k)) a.syncedSession.delete(k); // a refused one is tried again
+    await a.jar.flush();
+  };
+
   /** null = success. */
   const pass = async (): Promise<string | null | typeof OFF> => {
     const off = deps.disabled?.();
     if (off) return off;
     const a = attach(); // even when off: the panel's own changes stay dated
-    const { enabled, excludedSites } = deps.settings();
+    const settings = deps.settings();
+    if (a) await handOver(a, settings);
+    const { enabled, excludedSites } = settings;
     if (!enabled) return OFF;
     if (!a) return FAILURE.noProfile;
     const store = findCookieStore(deps.chromeDir());
@@ -262,12 +292,6 @@ export function createChromeSync(deps: ChromeSyncDeps): ChromeSync {
       if (c.expiresAtMs === null) a.sessionCopied.set(key, c.updatedAtMs);
       else a.ledger.copied[key] = c.updatedAtMs;
     };
-    const expectEcho = (c: ChromeCookie): string => {
-      const pkey = panelCookieKey(c.hostKey, c.path, c.name);
-      a.pending.set(pkey, [...(a.pending.get(pkey) ?? []), { value: c.value, until: deps.now() + ECHO_MS }]);
-      if (c.expiresAtMs === null) a.syncedSession.set(pkey, (a.syncedSession.get(pkey) ?? new Set()).add(c.value));
-      return pkey;
-    };
 
     for (const { row, meta } of wanted) {
       const kind = encryptionOf(row);
@@ -297,7 +321,7 @@ export function createChromeSync(deps: ChromeSyncDeps): ChromeSync {
         byCdp.push({ cookie, meta, key });
         continue;
       }
-      const pkey = expectEcho(cookie);
+      const pkey = expectEcho(a, cookie);
       try {
         await a.jar.set(panelDetailsFor(cookie));
         noteCopied(meta, key);
@@ -311,7 +335,7 @@ export function createChromeSync(deps: ChromeSyncDeps): ChromeSync {
     const last = deps.settings();
     const batch = last.enabled ? byCdp.filter(({ cookie }) => !isSiteExcluded(cookie.hostKey, last.excludedSites)) : [];
     if (batch.length > 0) {
-      const pkeys = batch.map(({ cookie }) => expectEcho(cookie));
+      const pkeys = batch.map(({ cookie }) => expectEcho(a, cookie));
       const no = new Set(await a.jar.setByCdp(batch.map(({ cookie }) => cdpCookieFor(cookie))));
       batch.forEach(({ cookie, meta, key }, i) => {
         if (no.has(i)) {

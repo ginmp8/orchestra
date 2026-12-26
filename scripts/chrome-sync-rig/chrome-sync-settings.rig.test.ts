@@ -107,6 +107,24 @@ test('4. excluding a site leaves the panel\'s sign-in there; removing it from th
   await becomes(app, 'sid', 'chrome-next');
 });
 
+for (const [how, method, arg] of [
+  ['its site is excluded', 'chromeSyncExclude', 'fixture.test'],
+  ['the synchro is off', 'chromeSyncSetEnabled', false],
+] as const) {
+  test(`a sign-in copied as a session cookie survives a restart once ${how}`, { timeout: 180_000 }, async (t) => {
+    const w = await newWorld(t);
+    w.store.write({ host: 'app.fixture.test', name: 'sid', value: 'sess', expiresMs: null });
+    let app = await w.startApp(site);
+    await succeeded(app);
+    await becomes(app, 'sid', 'sess');
+    assert.ok((await settings(app, method, arg)).ok);
+    await waitFor('the keep-alive on the copied sign-in', async () => (await app.cookies()).find((c) => c.name === 'sid')?.session === false, 10_000);
+    await app.quit();
+    app = await w.startApp(site);
+    assert.match(await app.open(), /sid=sess/);
+  });
+}
+
 test('5. an invalid or duplicate site is refused with the reason, and the list is unchanged', { timeout: 120_000 }, async (t) => {
   const w = await newWorld(t);
   const app = await w.startApp(site);

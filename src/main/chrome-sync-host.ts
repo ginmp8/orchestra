@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { BrowserProfileId } from '../shared/types';
 import { profilePartition } from '../shared/browser-profile.ts';
-import { FAILURE, type HeldCookie } from '../shared/chrome-sync.ts';
+import { FAILURE, type HeldCookie, type PanelSessionCookie } from '../shared/chrome-sync.ts';
 import { isIsolatedInstance } from '../shared/password-store.ts';
 import { createChromeSync, installChromeSync, runChromeSyncPass, type ChromeSync, type PanelCookieJar } from './chrome-sync.ts';
 import { chromeProfileDir, findCookieStore } from './chrome-store.ts';
@@ -48,6 +48,11 @@ function principalJar(id: BrowserProfileId): PanelCookieJar {
       const [answer] = await cdp('Network.getAllCookies', [{}]);
       if (!answer) throw new Error('chrome-sync: the panel cookies could not be read');
       return (answer as { cookies: Array<HeldCookie & { session: boolean }> }).cookies.filter((c) => !c.session);
+    },
+    sessions: async () => {
+      const [answer] = await cdp('Network.getAllCookies', [{}]);
+      if (!answer) throw new Error('chrome-sync: the panel cookies could not be read');
+      return (answer as { cookies: Array<PanelSessionCookie & { session: boolean }> }).cookies.filter((c) => c.session);
     },
     flush: () => ses.cookies.flushStore(),
     watch: (listener) => {

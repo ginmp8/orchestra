@@ -75,6 +75,38 @@ export function chromeCookieKey(c: Pick<ChromeCookieMeta, 'hostKey' | 'path' | '
   return JSON.stringify([c.hostKey, c.path || '/', c.name, c.partitionKey?.topLevelSite ?? '', c.partitionKey?.hasCrossSiteAncestor ?? false]);
 }
 
+/** A panel SESSION cookie as the CDP reports it. */
+export interface PanelSessionCookie {
+  domain: string;
+  path: string;
+  name: string;
+  value: string;
+  secure: boolean;
+  httpOnly: boolean;
+  sameSite?: 'Strict' | 'Lax' | 'None';
+  partitionKey?: CookiePartitionKey;
+  sourceScheme?: ChromeCookieMeta['sourceScheme'];
+  sourcePort?: number;
+}
+
+/** That cookie with the profile's keep-alive (#400): for one the synchro will not copy again (#1162: off, or a site exclu). */
+export function keptCookie(c: PanelSessionCookie, nowMs: number): ChromeCookie {
+  return {
+    hostKey: c.domain,
+    name: c.name,
+    value: c.value,
+    path: c.path,
+    secure: c.secure,
+    httpOnly: c.httpOnly,
+    sameSite: c.sameSite === 'None' ? 'no_restriction' : c.sameSite === 'Lax' ? 'lax' : c.sameSite === 'Strict' ? 'strict' : 'unspecified',
+    expiresAtMs: nowMs + PROMOTED_COOKIE_TTL_S * 1000,
+    updatedAtMs: nowMs,
+    partitionKey: c.partitionKey ?? null,
+    sourceScheme: c.sourceScheme ?? 'Unset',
+    sourcePort: c.sourcePort ?? -1,
+  };
+}
+
 /** A panel cookie that has an expiry, as the CDP reports it (`expires` in seconds). */
 export interface HeldCookie {
   domain: string;

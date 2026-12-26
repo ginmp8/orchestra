@@ -51,7 +51,7 @@ test('1. the synchro turns off and on; off survives a restart; turning it on run
   const first = app(file);
   assert.equal(first.view().enabled, true, 'on by default');
   first.setEnabled(false);
-  assert.equal(first.passes.length, 0, 'turning off runs no pass');
+  assert.equal(first.passes.length, 1, 'turning off asks for the pass that hands the copied sign-ins over');
   const restarted = app(file);
   assert.equal(restarted.view().enabled, false, 'off survives a restart');
   assert.equal(restarted.store.read().enabled, false, 'and is what a pass reads');
@@ -78,7 +78,7 @@ test('3. an added site covers its subdomains in the list a pass reads', () => {
   assert.deepEqual(read, ['example.com']);
   for (const host of ['.example.com', 'accounts.example.com']) assert.ok(isSiteExcluded(host, read), host);
   assert.ok(!isSiteExcluded('example.org', read));
-  assert.equal(a.passes.length, 0, 'excluding asks for no pass');
+  assert.equal(a.passes.length, 1, 'excluding asks for the pass that hands the site’s sign-ins over');
 });
 
 test('4. removing a site from the list resumes it with a pass at once', () => {
@@ -88,10 +88,10 @@ test('4. removing a site from the list resumes it with a pass at once', () => {
   a.exclude('other.test');
   assert.ok(a.include('example.com').ok);
   assert.deepEqual(app(file).store.read().excludedSites, ['other.test']);
-  assert.equal(a.passes.length, 1);
+  assert.equal(a.passes.length, 3, 'two exclusions, one removal');
   a.setEnabled(false);
   a.include('other.test');
-  assert.equal(a.passes.length, 1, 'off: removing runs no pass');
+  assert.equal(a.passes.length, 4, 'off: removing runs no pass');
 });
 
 test('5. an invalid or duplicate site is refused with the reason, and the list is unchanged', () => {
@@ -117,6 +117,7 @@ test('6. no agent can change the settings: a foreign sender is refused, and no a
   const a = app(file);
   a.exclude('example.com');
   const before = fs.readFileSync(file, 'utf8');
+  const asked = a.passes.length;
   const foreign = { sender: { id: 2, mainFrame: null }, senderFrame: {} };
   const frame = {};
   const subframe = { sender: { id: 1, mainFrame: frame }, senderFrame: {} };
@@ -126,7 +127,7 @@ test('6. no agent can change the settings: a foreign sender is refused, and no a
     }
   }
   assert.equal(fs.readFileSync(file, 'utf8'), before);
-  assert.equal(a.passes.length, 0);
+  assert.equal(a.passes.length, asked);
 
   // The daemon serves HOST_API_METHODS to the CLI, the phone and Slack; the CLI grammar is CLI_REGISTRY.
   const ops = ['chromeSyncState', 'chromeSyncSetEnabled', 'chromeSyncExclude', 'chromeSyncInclude'];

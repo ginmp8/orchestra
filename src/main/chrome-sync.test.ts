@@ -26,6 +26,7 @@ function setup(secret: ChromeSyncDeps['secret'] = async () => ({ ok: true, secre
     },
     setByCdp: async () => [],
     persistent: async () => [],
+    sessions: async () => [],
     flush: async () => {},
     watch: (l) => ((listener = l), () => (listener = null)),
   };
@@ -217,5 +218,26 @@ test('the time of the last successful pass outlives the instance, the synchro of
   w.settings.enabled = true;
   w.chrome.setVersion(1);
   assert.deepEqual(await w.make().run(), { lastSuccessAt: good, lastFailure: FAILURE.format });
+});
+
+test('a copied session cookie the synchro stops covering gets the keep-alive once, and is not a panel change', async () => {
+  const w = setup();
+  const written: Array<{ name: string; value: string; expires?: number }> = [];
+  w.jar.sessions = async () => w.writes.map((x) => ({ domain: x.name === 'out' ? 'a.test' : 'c.test', path: '/', name: x.name, value: x.value, secure: false, httpOnly: true }));
+  w.jar.setByCdp = async (cookies) => (written.push(...(cookies as typeof written)), []);
+  w.chrome.write({ host: 'a.test', name: 'out', value: '1', expiresMs: null }, { host: 'c.test', name: 'in', value: '2', expiresMs: null });
+  const sync = w.make();
+  await sync.run();
+  assert.deepEqual(written, []);
+  w.settings.excludedSites = ['a.test'];
+  await sync.run();
+  await sync.run();
+  assert.deepEqual(written.map((c) => c.name), ['out']);
+  assert.ok((written[0].expires ?? 0) * 1000 > Date.now() + 29 * 86_400_000);
+  w.settings.enabled = false;
+  await sync.run();
+  assert.deepEqual(written.map((c) => c.name), ['out', 'in']);
+  sync.stop();
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(w.partition, LEDGER_FILE), 'utf8')).panel, {});
 });
 

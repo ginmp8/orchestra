@@ -468,7 +468,9 @@ Settings > Browser turns the synchro Chrome on/off, shows its last pass + failur
 - **The pass** (`main/chrome-sync.ts`) obeys them through `ChromeSyncDeps.settings` (wired in `chrome-sync-host.ts`), re-read before each
   write: off = Chrome is not read and the status keeps the last real pass (panel changes stay dated); a site exclu is filtered before
   `decideCookieSync`, CDP batch included. Turning on and removing a site ask for a pass.
-  `lastSuccessAt` is kept in the pass's ledger, so it survives a restart.
+  `lastSuccessAt` is kept in the pass's ledger, so it survives a restart. A SESSION cookie it copied and will not copy again (off, or its
+  site just excluded) gets the profile keep-alive (`handOver`), so a restart does not sign the panel out; excluding and turning off ask
+  for a pass for that.
 - Rigs: the criteria in `pnpm run test:chrome-sync` (`chrome-sync-settings.rig.test.ts`), the dialog on screen `pnpm run test:chrome-sync-settings`.
 
 ## Profils navigateur (#400, ADR 0010; #1160, ADR 0019) — the profil principal, navigation éphémère

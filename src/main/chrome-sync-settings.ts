@@ -81,7 +81,7 @@ export function createChromeSyncSettingsService(deps: ChromeSyncSettingsDeps) {
       if (typeof on !== 'boolean') return { ok: false, reason: 'invalid', message: 'On or off is required.', view: view() };
       const was = deps.store.read();
       deps.store.write({ enabled: on, excludedSites: was.excludedSites });
-      if (on && !was.enabled) runPass();
+      if (on !== was.enabled) runPass(); // on: copy at once; off: the pass hands the copied session sign-ins to the panel
       return done();
     },
     exclude(raw: unknown): ChromeSyncResult {
@@ -89,6 +89,7 @@ export function createChromeSyncSettingsService(deps: ChromeSyncSettingsDeps) {
       const check = checkNewSite(raw, now.excludedSites);
       if (!check.ok) return { ok: false, reason: check.reason, message: check.message, view: view() };
       deps.store.write({ ...now, excludedSites: [...now.excludedSites, check.site] });
+      if (now.enabled) runPass(); // the pass hands that site's copied session sign-ins to the panel
       return done();
     },
     /** Takes a site off the list; the synchro resumes for it at once. */
