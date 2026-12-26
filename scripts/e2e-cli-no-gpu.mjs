@@ -15,6 +15,8 @@ const ELECTRON = path.join(ROOT, 'node_modules/electron/dist/electron');
 const MAIN = path.join(ROOT, 'dist-electron/main.js');
 const DELAY_MS = 2500; // the host answers late: Chromium's GPU process has started (and failed, unfixed) by then
 const NOISE = /ANGLE|EGL|viz_main|gpu|X display|bus\.cc|Display\.cpp/i;
+// Electron 45 race, also on master (1 run in 24): a native thread logs this ONE line before the app's `log-level` applies (#1165 choice).
+const KNOWN_DBUS_RACE = /^\[\d+:[\d/.]+:ERROR:dbus\/bus\.cc:\d+\] Failed to connect to the bus: Could not parse server address: .*\n?/gm;
 
 for (const [what, p] of [['the Electron binary', ELECTRON], ['the built main bundle (run `vite build`)', MAIN]]) {
   if (!fs.existsSync(p)) { console.error(`RIG-PRECONDITION: ${what} is missing: ${p}`); process.exit(2); }
@@ -69,6 +71,8 @@ const COMMANDS = [
 const outputs = [];
 for (const c of COMMANDS) {
   const r = await runCli(c.args);
+  const raced = (r.stderr.match(KNOWN_DBUS_RACE) ?? []).length;
+  if (raced) { console.log(`note: ${c.name}: ${raced} known dbus race line(s) ignored`); r.stderr = r.stderr.replace(KNOWN_DBUS_RACE, ''); }
   outputs.push(r);
   const noise = (r.stdout + r.stderr).split('\n').filter((l) => NOISE.test(l));
   arm(`${c.name}: exit ${c.code}, stderr empty, no ANGLE/EGL/viz/X-display/dbus line`, r.code === c.code && r.stderr === '' && noise.length === 0, `exit=${r.code} stderr=${JSON.stringify(r.stderr.slice(0, 300))}`);
