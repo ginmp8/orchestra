@@ -30,7 +30,7 @@ import {
   LeaseBook,
   CAPTURE_DEADLINE_MS,
   NO_FRAME_MESSAGE,
-  cropRect,
+  clipOutsideViewport, cropRect, OUTSIDE_VIEWPORT_MESSAGE,
   decideTabAction,
   parkedBounds,
   type ActionKind,
@@ -1406,8 +1406,9 @@ export async function navigate(
   // default (active-tab) form opens the panel.
   const tab = tabId === undefined ? (ensurePanel(wsId), getActiveTab(wsId)) : resolveTab(wsId, tabId);
   if (!tab) return getState(wsId);
-  await loadIn(tab, to);
-  focusIfShown(tab);
+  const loading = loadIn(tab, to);
+  focusIfShown(tab); // at the START: at load end it would pull the keyboard from a human gone back to the composer meanwhile
+  await loading;
   return getState(wsId);
 }
 
@@ -1694,6 +1695,8 @@ async function captureTabFrameNow(wsId: string, tabId: BrowserTabId | undefined,
     const tab = resolveTab(wsId, tabId);
     const wc = liveContents(tab);
     if (!tab || !wc) throw new Error(`no browser panel open for workspace ${wsId}`);
+    const view = tab.view.getBounds();
+    if (clipOutsideViewport(opts.clip, view.width, view.height)) throw new Error(OUTSIDE_VIEWPORT_MESSAGE);
     // without this, a renderer that went idle after the last action answers with the state from BEFORE it (measured: 3 of 25, output off)
     await within<unknown>(wc.executeJavaScript(PRESENTED).catch(() => 0), 500, 0);
     const img = await freshFrame(wc);
@@ -1703,7 +1706,7 @@ async function captureTabFrameNow(wsId: string, tabId: BrowserTabId | undefined,
     }
     const size = img.getSize();
     // agent-browser sends an element's clip in VIEWPORT coordinates, like the frame: cropped as is, scrolled or not
-    const rect = cropRect(opts.clip, size.width, size.height, size.width / Math.max(1, tab.view.getBounds().width));
+    const rect = cropRect(opts.clip, size.width, size.height, size.width / Math.max(1, view.width));
     const out = rect ? img.crop(rect) : img;
     return (opts.format === 'jpeg' ? out.toJPEG(Math.max(0, Math.min(100, opts.quality ?? 80))) : out.toPNG()).toString('base64');
   } finally {

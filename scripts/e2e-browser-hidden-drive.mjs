@@ -900,6 +900,20 @@ const ARM_FNS = {
     let same = 0;
     if (top && down && top.data.length === down.data.length) for (let i = 0; i < top.data.length; i++) if (Math.abs(top.data[i] - down.data[i]) <= 8) same++;
     clause(A, 'element-screenshot-is-the-element-on-a-scrolled-page-too', !!top && top.w < 300 && same >= top.data.length * 0.97, `button ${refs.count}: ${said.join(' at y=0, ')} at y=100; ${top ? Math.round((same / top.data.length) * 100) : 0} % of the pixels equal`);
+    // an element NOT in view (scrolled past, or below the fold) is refused, and the advised scroll then gets its picture
+    const low = /button "Low\s*"[^\n]*ref=(e\d+)/.exec(refs.r.stdout)?.[1];
+    const out = [];
+    for (const [ref, y] of [[refs.count, 1000], [`@${low}`, 0]]) {
+      await cli(ctx, W, ['eval', `window.scrollTo(0,${y})`]); await sleep(1200);
+      const file = path.join(OUT, `c5-off-${y}.png`); fs.rmSync(file, { force: true });
+      const r = await cli(ctx, W, ['screenshot', ref, file]);
+      out.push({ ref, y, code: r.code, said: /not wholly inside the viewport/.test(r.stderr + r.stdout), file: fs.existsSync(file) });
+    }
+    await cli(ctx, W, ['scrollintoview', `@${low}`]); await sleep(1200);
+    const lowFile = path.join(OUT, 'c5-low.png'); fs.rmSync(lowFile, { force: true });
+    const lowShot = await cli(ctx, W, ['screenshot', `@${low}`, lowFile]);
+    const I = lowShot.code === 0 && fs.existsSync(lowFile) ? decodePng(fs.readFileSync(lowFile)) : null;
+    clause(A, 'element-screenshot-out-of-view-is-refused-then-works-once-scrolled-to', !!low && out.every((o) => o.code !== 0 && o.said && !o.file) && !!I && I.w < 300, `${JSON.stringify(out)}; after scrollintoview: ${I ? `${I.w}×${I.h}` : show(lowShot)}`);
   },
   /** c6: the human then opens the pane: same page, tab and state, he can use it; closing it lets the agent go on */
   async c6(ctx) {
@@ -993,6 +1007,16 @@ const ARM_FNS = {
     const focus1 = await composerFocus(ctx);
     clause(A, 'focus-and-view-unmoved', !!focus0?.onComposer && focus1?.onComposer === true && human0.active === human1.active && human0.tabs === human1.tabs && n > 0 && landed === n,
       `composer focused before ${focus0?.onComposer}, after ${focus1?.onComposer}; ${n} keys typed on the compositor while the agent worked, ${landed} in the composer (running count ${trail.join(',')}); ${JSON.stringify(human0)} → ${JSON.stringify(human1)}`);
+    // the human's OWN slow navigation: back in the composer during the load, the keyboard stays there when it ends
+    await ctx.ui.eval(`(window.orchestra.browserNavigate(${sel(ctx.W1.id)}, ${sel(`${ctx.FIX}/slow?ms=4000`)}), true)`);
+    await sleep(500);
+    await wlClick({ runtimeDir: XDG, display: RIG_WAYLAND, x: Math.round(at.x), y: Math.round(at.y), width: screen.width, height: screen.height });
+    await sleep(300);
+    const typeThree = async () => { const c = await composed(); for (let i = 0; i < 3; i++) await keys.type(); await sleep(500); return (await composed()) - c; };
+    const during = await typeThree();
+    await sleep(5000);
+    const afterLoad = await typeThree();
+    clause(A, 'the-humans-slow-navigation-does-not-take-the-keyboard-back-when-it-ends', during === 3 && afterLoad === 3, `${during}/3 keys in the composer during the load, ${afterLoad}/3 after it ended`);
     await clickSel(ctx, 'button[aria-label="Hide browser pane"]'); await sleep(500);
   },
   /** c8: an idle hidden page stays throttled (never acted on, and after an action); the memory budget is judged by scripts/measure-hidden-views.sh (docs/evidence/1164-*) */

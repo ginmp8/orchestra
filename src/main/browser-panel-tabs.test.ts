@@ -678,6 +678,30 @@ test('a navigation never takes the native keyboard by itself; only the human nav
   assert.equal(wcOf(tab).focuses, 2);
 });
 
+test('an element screenshot of something not wholly in view is refused, never a blank or cut picture (#1164)', async () => {
+  const ws = newWs();
+  openShown(ws);
+  const view = viewOf(bp.getActiveTab(ws)!) as any;
+  const { width, height } = view.getBounds();
+  for (const clip of [{ x: 10, y: -700, width: 70, height: 30 }, { x: 10, y: height + 100, width: 70, height: 30 }, { x: width - 20, y: 10, width: 70, height: 30 }]) {
+    await assert.rejects(bp.captureTabFrame(ws, undefined, { clip }), /not wholly inside the viewport.*scrollintoview/s);
+  }
+  assert.ok(await bp.captureTabFrame(ws, undefined, { clip: { x: 0, y: 0, width, height } }));
+});
+
+test('the human\'s navigation gives the page the keyboard when it STARTS, not when the load ends (#1164)', async () => {
+  const ws = newWs();
+  openShown(ws);
+  const wc = wcOf(bp.getActiveTab(ws)!);
+  let loaded!: () => void;
+  wc.loadURL = () => new Promise<void>((r) => (loaded = r));
+  const nav = bp.navigate(ws, 'http://localhost:1/slow');
+  assert.equal(wc.focuses, 1);
+  loaded();
+  await nav;
+  assert.equal(wc.focuses, 1);
+});
+
 test('two screenshots of one tab never overlap (#406)', async () => {
   const ws = newWs();
   const tab = bp.ensurePanel(ws).tabs[0]!;

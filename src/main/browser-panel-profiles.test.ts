@@ -32,6 +32,7 @@ class WebContents {
   setBackgroundThrottling() {} beginFrameSubscription() {} endFrameSubscription() {}
   loadURL(u) { this.loaded.push(u); this.url = u; if (globalThis.__bpSyncStartLoading) for (const f of (this.handlers['did-start-loading'] || [])) f(); return Promise.resolve(); }
   reload() {}
+  focus() {}
   getURL() { return this.url; } getTitle() { return this.title; }
   close() {
     this.destroyed = true; this.closed++; this._view.webContents = undefined;

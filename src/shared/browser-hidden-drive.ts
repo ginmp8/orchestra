@@ -139,6 +139,14 @@ export function cropRect(clip: { x: number; y: number; width: number; height: nu
   return { x, y, width, height };
 }
 
+export const OUTSIDE_VIEWPORT_MESSAGE =
+  'the element is not wholly inside the viewport, so its picture would be blank or cut. scroll it into view (`orchestra browser scrollintoview <ref>`) and retry; ' +
+  'for one larger than the viewport, take a plain `screenshot`.';
+/** A frame holds the viewport only: a clip (viewport CSS px) not wholly inside it would be clamped by {@link cropRect} into a wrong picture. */
+export function clipOutsideViewport(clip: { x: number; y: number; width: number; height: number } | undefined, viewportW: number, viewportH: number): boolean {
+  return !!clip && (clip.x < -1 || clip.y < -1 || clip.x + clip.width > viewportW + 1 || clip.y + clip.height > viewportH + 1);
+}
+
 /** A CDP screenshot that asks for content beyond the viewport (`captureBeyondViewport` with a `clip` larger than it): `capturePage()` can only return the viewport. */
 export function clipBeyondViewport(params: { captureBeyondViewport?: unknown; clip?: { x: number; y: number; width: number; height: number } }, viewportW: number, viewportH: number): boolean {
   const c = params.clip;

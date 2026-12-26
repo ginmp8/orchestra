@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   hiddenCaptureRefusal, DEVICE_METRICS_MESSAGE, BEYOND_VIEWPORT_MESSAGE,
-  clipBeyondViewport,
+  clipBeyondViewport, clipOutsideViewport,
   LINGER_MS, LeaseBook, NO_FRAME_MESSAGE, WATCHDOG_MS, cropRect, decideTabAction, parkedBounds, DEFAULT_VIEWPORT,
 } from './browser-hidden-drive.ts';
 import type { Surface } from './browser-hidden-drive.ts';
@@ -95,6 +95,13 @@ test('cropRect: a CDP clip is clamped into the frame and scaled by the device pi
   assert.deepEqual(cropRect({ x: 10, y: 20, width: 100, height: 50 }, 1600, 1200, 2), { x: 20, y: 40, width: 200, height: 100 });
   assert.deepEqual(cropRect({ x: 700, y: 500, width: 500, height: 500 }, 800, 600), { x: 700, y: 500, width: 100, height: 100 }, 'clamped to the frame');
   assert.deepEqual(cropRect({ x: -50, y: -50, width: 100, height: 100 }, 800, 600), { x: 0, y: 0, width: 100, height: 100 });
+});
+
+test('clipOutsideViewport: a clip not wholly inside the viewport (1 px of rounding allowed); no clip = nothing to judge', () => {
+  const at = (x: number, y: number) => ({ x, y, width: 100, height: 50 });
+  assert.equal(clipOutsideViewport(undefined, 800, 600), false);
+  for (const c of [at(0, 0), at(700, 550), at(-0.5, -0.5), at(700.9, 550.9)]) assert.equal(clipOutsideViewport(c, 800, 600), false, JSON.stringify(c));
+  for (const c of [at(0, -700), at(0, 900), at(0, 580), at(750, 0), at(-40, 0)]) assert.equal(clipOutsideViewport(c, 800, 600), true, JSON.stringify(c));
 });
 
 test('clipBeyondViewport: only a captureBeyondViewport request whose clip exceeds the viewport is unsupported on a hidden view', () => {
