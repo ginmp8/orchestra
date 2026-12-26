@@ -5671,6 +5671,16 @@ button.danger-primary:active {
 /* the always-on at-rest warning (own rules: this dialog no longer borrows #389's .secrets-notice) */
 .bp-warning { display: flex; gap: 8px; align-items: flex-start; font-size: 12px; line-height: 1.5; color: var(--yellow); background: color-mix(in srgb, var(--yellow) 8%, transparent); border: 1px solid color-mix(in srgb, var(--yellow) 38%, transparent); border-radius: 6px; padding: 8px 10px; }
 .bp-warning-icon { flex: none; }
+.cs-section { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid rgba(255, 255, 255, 0.08); padding-top: 12px; }
+.cs-section h3 { margin: 0; font-size: 13px; }
+.cs-section .sound-hint { margin: 0; }
+.cs-toggle { display: flex; align-items: center; gap: 8px; font-size: 12.5px; cursor: pointer; }
+.cs-status { font-size: 12px; color: var(--text-dim); }
+.cs-problem { font-size: 12px; line-height: 1.5; color: var(--yellow); overflow-wrap: anywhere; }
+.cs-sites-title { font-size: 12.5px; font-weight: 500; margin-top: 4px; }
+.cs-add-row { display: flex; gap: 8px; }
+.cs-add-row .accounts-input { flex: 1 1 auto; min-width: 0; }
+.cs-add-row button { flex: 0 0 auto; white-space: nowrap; }
 /* The panel's profile chip + the inline choice bar. INLINE on purpose: a dropdown would open over the native
    WebContentsView, which paints above the DOM. */
 .browser-profile-btn { display: inline-flex; align-items: center; gap: 5px; flex: 0 1 auto; max-width: 150px; height: 34px; padding: 0 9px; border: none; border-radius: 8px; background: transparent; color: var(--text); font-size: 12px; cursor: pointer; }

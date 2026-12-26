@@ -379,7 +379,8 @@ export function setBrowserProfileResolver(fn: ((wsId: string) => BrowserProfileI
   profileOf = fn;
 }
 
-/** The synchro Chrome's own session cookies (#1161) keep their attributes: they are not promoted. It copies them again at the next start. */
+/** The synchro Chrome's own session cookies (#1161) keep their attributes: they are not promoted. It copies them again at the next start, and
+ *  gives the keep-alive itself to those it stops covering (#1162: off, or a site exclu). */
 let syncWroteSessionCookie: ((ses: Electron.Session, cookie: Electron.Cookie) => boolean) | null = null;
 export function setSyncCookieProbe(fn: ((ses: Electron.Session, cookie: Electron.Cookie) => boolean) | null): void {
   syncWroteSessionCookie = fn;
