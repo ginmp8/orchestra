@@ -793,11 +793,23 @@ test('transcript: one in-flight message holding several (an ARRAY prompt) shows 
 
 test('transcript: messages kept across an interrupt open the next turn as ONE string line and show one each', () => {
   assert.match(joined(), /"content":"KEPT-ONE first\.\\nKEPT-TWO\\nwith two lines\."/, 'control: the CLI merged them');
-  assert.deepEqual(bubbles().slice(4), [['KEPT-ONE', 0, '05', ['04']], ['KEPT-TWO\nwith', 0, null, ['05']]]);
+  assert.deepEqual(bubbles().slice(4, 6), [['KEPT-ONE', 0, '05', ['04']], ['KEPT-TWO\nwith', 0, null, ['05']]]);
 });
 
 test('transcript: a line holding several messages has one restore point', () => {
   const content = [{ type: 'text', text: 'one' }, { type: 'text', text: 'two' }];
   const users = transcriptToEvents(lines([{ type: 'user', uuid: 'x', message: { role: 'user', content } }]), ctx()).flatMap((e) => (e.type === 'user-message' ? [e] : []));
   assert.deepEqual(users.map((e) => e.rewindId), ['x', undefined]);
+});
+
+test('transcript: a waiting message taken back between two merged ones leaves them apart, the human\'s not swallowed by the agent\'s', () => {
+  assert.match(joined(), /"content":"TAKEN-BACK never read\."/, 'control: the CLI had queued it between the two');
+  const last = transcriptToEvents(joined(), ctx()).flatMap((e) => (e.type === 'user-message' ? [[e.text, e.origin ?? null]] : [])).slice(7);
+  assert.deepEqual(last, [['LEFT-ONE from the coordinator.', 'peer: coordinator'], ['LEFT-TWO typed by the human.', null]]);
+});
+
+test('transcript: a merged line that cannot be split loses no message, even when it starts with an agent\'s', () => {
+  const content = "[message from agent 'c' (ws-c)]\nfrom the agent\n\nReply with: orchestra bus send --type status --to ws-c \"<reply>\"\nfrom the human";
+  const [user] = transcriptToEvents(lines([{ type: 'user', uuid: 'b', mergedSendUuids: ['a'], message: { role: 'user', content } }]), ctx()).flatMap((e) => (e.type === 'user-message' ? [e] : []));
+  assert.ok(user.text.includes('from the agent') && user.text.includes('from the human'));
 });

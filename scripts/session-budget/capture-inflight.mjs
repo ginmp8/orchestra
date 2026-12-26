@@ -1,6 +1,7 @@
 // Regenerates src/shared/fixtures/inflight-transcript.jsonl (#1213): the transcript the REAL `claude` CLI writes when messages are sent during a turn.
 // Zero tokens (local fake API), no egress. Orchestra is not involved in the capture — it is the SDK's streaming input, priority `next` / `now`.
-// `--joined` regenerates inflight-joined-transcript.jsonl instead: several messages sent as ONE array, and two kept across an interrupt (Escape).
+// `--joined` regenerates inflight-joined-transcript.jsonl instead: several messages sent as ONE array, two kept across an interrupt
+// (Escape), and a waiting one taken back (`cancelAsyncMessage`) from between two that the CLI then merges.
 //   bwrap --dev-bind / / --unshare-net --unshare-pid --proc /proc --tmpfs /tmp --die-with-parent node --experimental-strip-types scripts/session-budget/capture-inflight.mjs
 import fs from 'node:fs';
 import path from 'node:path';
@@ -39,7 +40,8 @@ const api = await startFakeApi({
       step++;
       if (step === 1) return bash('sleep 4; echo slow-done', { description: 'slow command' });
       if (step === 3) return bash('sleep 8; echo slow-done', { description: 'slow command' });
-      return { text: `REPLY-${step}` };
+      // Slow text-only reply: the three messages of the take-back turn wait behind it.
+      return { text: `REPLY-${step}`, ...(step === 5 ? { delayMs: 3000 } : {}) };
     }
     // The first turn is plain: what a rewind of OPENING-A must keep.
     if (!all.includes('OPENING-A')) return { text: 'REPLY-0' };
@@ -152,6 +154,15 @@ if (joined) {
   await until(1);
   send(3, 'OPENING-K run the long command.');
   await until(3);
+  send(6, 'OPENING-L answer in words.');
+  while (step < 5) await sleep(100);
+  await sleep(1000);
+  send(7, formatPeerMessage('coordinator', 'ws-peer', 'LEFT-ONE from the coordinator.'), { priority: 'next' });
+  send(8, 'TAKEN-BACK never read.', { priority: 'next' });
+  send(9, 'LEFT-TWO typed by the human.', { priority: 'next' });
+  await sleep(300);
+  if (!(await q.cancelAsyncMessage(uuid(8)))) throw new Error('capture: the CLI did not take the message back');
+  await until(5);
 } else {
   send(11, 'OPENING-0 say hello.');
   await until(1);

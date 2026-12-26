@@ -43,10 +43,19 @@ const sentIn = (row: string): string | undefined => {
   return held[0]?.text;
 };
 
-let opened: Promise<{ desktop: string[]; phone: El[] }> | undefined;
+/** The second capture (`--joined`): an array send, messages kept across an interrupt, one taken back between two merged ones. */
+const JOINED = path.join(ROOT, 'src', 'shared', 'fixtures', 'inflight-joined-transcript.jsonl');
+const SENT_JOINED: { text: string; agent?: string }[] = [
+  { text: 'OPENING-J run the slow command.' }, { text: 'JOINED-ONE plain.' }, { text: 'JOINED-TWO with its screenshot.' },
+  { text: 'OPENING-K run the long command.' }, { text: 'KEPT-ONE first.' }, { text: 'KEPT-TWO' }, { text: 'OPENING-L answer in words.' },
+  { text: 'LEFT-ONE from the coordinator.', agent: 'coordinator' }, { text: 'LEFT-TWO typed by the human.' },
+];
+
+type View = { desktop: string[]; phone: El[] };
+let opened: Promise<View & { joined: View }> | undefined;
 const reopen = () => (opened ??= open());
 
-async function open(): Promise<{ desktop: string[]; phone: El[] }> {
+async function open(): Promise<View & { joined: View }> {
   register(pathToFileURL(path.join(ROOT, 'scripts', '.r2-resolve-hook.mjs')).href, pathToFileURL(`${ROOT}/scripts/`));
   const { initPlatform } = await import('./platform/index.ts');
   initPlatform({
@@ -63,15 +72,19 @@ async function open(): Promise<{ desktop: string[]; phone: El[] }> {
   const { getMobileConversation } = await import('./acces-mobile-feed.ts');
   const { CONVERSATION_JS } = await import('../acces-mobile/conversation.ts');
 
-  // The captured transcript, as the conversation of one workspace.
-  const worktree = path.join(scratch, 'repo');
-  fs.mkdirSync(worktree, { recursive: true });
-  const sessionId = lines.find((e) => e.sessionId).sessionId;
-  const dir = path.join(process.env.CLAUDE_CONFIG_DIR!, 'projects', mangleProjectDir(worktree));
-  fs.mkdirSync(dir, { recursive: true });
-  fs.copyFileSync(FIXTURE, path.join(dir, `${sessionId}.jsonl`));
+  // Each captured transcript, as the conversation of one workspace.
   await store.load();
-  await store.upsertWorkspace({ id: 'w1', name: 'w1', kind: 'scratch', repoPath: '', worktreePath: worktree, status: 'idle', createdAt: Date.now(), hasInput: true, sdkSessionId: sessionId } as never);
+  const plant = async (id: string, fixture: string) => {
+    const worktree = path.join(scratch, `repo-${id}`);
+    fs.mkdirSync(worktree, { recursive: true });
+    const sessionId = JSON.parse(fs.readFileSync(fixture, 'utf8').split('\n').find((l) => l.includes('"sessionId"'))!).sessionId;
+    const dir = path.join(process.env.CLAUDE_CONFIG_DIR!, 'projects', mangleProjectDir(worktree));
+    fs.mkdirSync(dir, { recursive: true });
+    fs.copyFileSync(fixture, path.join(dir, `${sessionId}.jsonl`));
+    await store.upsertWorkspace({ id, name: id, kind: 'scratch', repoPath: '', worktreePath: worktree, status: 'idle', createdAt: Date.now(), hasInput: true, sdkSessionId: sessionId } as never);
+  };
+  await plant('w1', FIXTURE);
+  await plant('w2', JOINED);
 
   // Desktop: esbuild comes with vite; React and the other packages stay external.
   const require = createRequire(import.meta.url);
@@ -88,12 +101,12 @@ async function open(): Promise<{ desktop: string[]; phone: El[] }> {
   globalThis.setInterval = ((f: () => void, ms?: number) => realInterval(f, ms).unref()) as typeof setInterval;
   const { transcriptRows } = await import(pathToFileURL(outfile).href);
   globalThis.setInterval = realInterval;
-  const history: AgentEvent[] = await sdk.sdkHistory('w1');
-  const desktop: string[] = transcriptRows('w1', history);
-
   // Phone: the page script, reading what main projects for it.
-  const phone = await renderPhone(CONVERSATION_JS, await getMobileConversation('w1'));
-  return { desktop, phone };
+  const view = async (id: string): Promise<View> => {
+    const history: AgentEvent[] = await sdk.sdkHistory(id);
+    return { desktop: transcriptRows(id, history), phone: await renderPhone(CONVERSATION_JS, id, await getMobileConversation(id)) };
+  };
+  return { ...(await view('w1')), joined: await view('w2') };
 }
 
 after(() => {
@@ -137,6 +150,22 @@ test('2. reopened, every message shows exactly once, in reading order, with its 
       assert.match(node.textContent, /image/i, `phone: ${s.text} says it carries an image`);
     }
   }
+});
+
+test('2. (merged and joined shapes) a line holding several messages shows each once with its sender; a taken-back one is absent', async () => {
+  const { joined } = await reopen();
+  const held = (text: string) => SENT_JOINED.filter((s) => text.includes(s.text)).map((s) => s.text);
+  const rows = joined.desktop.filter((r) => held(r).length);
+  const onPhone = joined.phone.filter((n) => n.dataset.kind === 'user');
+  assert.deepEqual(rows.flatMap(held), SENT_JOINED.map((s) => s.text), 'desktop: once each, one per row, in order');
+  assert.equal(rows.length, SENT_JOINED.length);
+  assert.deepEqual(onPhone.flatMap((n) => held(n.textContent)), SENT_JOINED.map((s) => s.text), 'phone');
+  assert.equal(onPhone.length, SENT_JOINED.length);
+  for (const [i, s] of SENT_JOINED.entries()) {
+    assert.equal(rows[i].includes('av-peer-run'), !!s.agent, `desktop sender: ${s.text}`);
+    assert.equal(onPhone[i].has('peer-row'), !!s.agent, `phone sender: ${s.text}`);
+  }
+  assert.ok(![...joined.desktop, ...joined.phone.map((n) => n.textContent)].some((r) => r.includes('TAKEN-BACK')));
 });
 
 test('3. the CLI\'s queue bookkeeping lines and task notices make no extra bubble', async () => {
@@ -197,7 +226,7 @@ class El {
 }
 
 /** The rows of the conversation list after the page script opened the workspace on `projection`. */
-async function renderPhone(script: string, projection: unknown): Promise<El[]> {
+async function renderPhone(script: string, id: string, projection: unknown): Promise<El[]> {
   const root = new El();
   const sandbox: Record<string, unknown> = {
     window: {},
@@ -211,14 +240,14 @@ async function renderPhone(script: string, projection: unknown): Promise<El[]> {
       hidden: false,
     },
     localStorage: { getItem: () => 't'.repeat(43), setItem() {} },
-    location: { hash: '#w=w1' },
+    location: { hash: `#w=${id}` },
     Event: class { type: string; constructor(t: string) { this.type = t; } },
     setTimeout: (f: () => void) => setImmediate(f), clearTimeout() {}, setInterval: () => 0, clearInterval() {},
     AbortController, TextDecoder, Date, Math,
     fetch: (url: string) => (url.startsWith('/api/conversation') ? Promise.resolve({ ok: true, status: 200, json: async () => projection }) : new Promise(() => {})),
   };
   vm.runInNewContext(script, sandbox);
-  (sandbox.window as { OrchestraConversation: { open(id: string, row: unknown, n: number): void } }).OrchestraConversation.open('w1', { name: 'w1' }, 0);
+  (sandbox.window as { OrchestraConversation: { open(id: string, row: unknown, n: number): void } }).OrchestraConversation.open(id, { name: id }, 0);
   for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r));
   return root.querySelector('.conv-lines')!.children;
 }

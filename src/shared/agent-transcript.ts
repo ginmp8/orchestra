@@ -261,6 +261,28 @@ export function readSendIds(line: string): string[] {
   return ids.filter((u): u is string => typeof u === 'string' && !!u);
 }
 
+/** `count` of the queued texts, in order, that joined by `\n` make `content` — latest first; gaps are messages taken back while
+ *  waiting (the CLI's `dequeue` lines say nothing about which). Null when no such choice exists. */
+function queuedParts(content: string, count: number, enqueued: readonly string[]): string[] | null {
+  const failed = new Set<string>();
+  const walk = (rest: string, left: number, below: number): string[] | null => {
+    const key = `${rest.length}:${left}:${below}`;
+    if (failed.has(key)) return null;
+    for (let i = below - 1; i >= left - 1; i--) {
+      const part = enqueued[i];
+      if (left === 1) {
+        if (part === rest) return [part];
+      } else if (rest.endsWith(`\n${part}`)) {
+        const head = walk(rest.slice(0, -part.length - 1), left - 1, i);
+        if (head) return [...head, part];
+      }
+    }
+    failed.add(key);
+    return null;
+  };
+  return walk(content, count, enqueued.length);
+}
+
 /** The content of each message of a `user` line the CLI merged from `count` waiting ones; null when it cannot be told apart.
  *  Block content: a message is its attachments then its text block. String content: the CLI's `enqueue` lines hold the texts. */
 function splitMerged(content: unknown, count: number, enqueued: readonly string[]): unknown[] | null {
@@ -277,12 +299,7 @@ function splitMerged(content: unknown, count: number, enqueued: readonly string[
     if (open.length) groups.push(open);
     return groups.length === count ? groups : null;
   }
-  if (typeof content !== 'string') return null;
-  for (let end = enqueued.length; end >= count; end--) {
-    const parts = enqueued.slice(end - count, end);
-    if (parts.join('\n') === content) return parts;
-  }
-  return null;
+  return typeof content === 'string' ? queuedParts(content, count, enqueued) : null;
 }
 
 /** Convert raw transcript JSONL text into an ordered AgentEvent list. Unparsable
@@ -343,6 +360,8 @@ export function transcriptToEvents(
   const pushUserText = (
     text: string,
     extra: { rewindId?: string; sourceUuids?: string[]; images?: AgentImage[]; origin?: string },
+    /** `text` may hold several messages: never read as ONE agent's (the reply footer would cut what follows it). */
+    several = false,
   ): boolean => {
     // INTER-AGENT DELIVERIES ALREADY ON DISK (issue #56). The live path now tags
     // peer messages structurally at the dispatcher, but the ~1141 already
@@ -354,7 +373,7 @@ export function transcriptToEvents(
     // the full `[message from agent '<branch>' (<id>)]` header line, so prose
     // that merely quotes the phrase does not match (unit-tested, and the anchor
     // is mutation-tested). A live turn already carrying an origin is left alone.
-    if (!extra.origin) {
+    if (!extra.origin && !several) {
       const rec = recognizeFormattedPeerMessage(text);
       if (rec) {
         text = rec.body;
@@ -382,9 +401,10 @@ export function transcriptToEvents(
     content: unknown,
     extra: { rewindId?: string; sourceUuids?: string[]; origin?: string },
     synthetic: boolean,
+    several = false,
   ): void => {
     if (typeof content === 'string') {
-      if (!synthetic && content.trim()) pushUserText(content, extra);
+      if (!synthetic && content.trim()) pushUserText(content, extra, several);
       return;
     }
     if (!Array.isArray(content)) return;
@@ -501,7 +521,7 @@ export function transcriptToEvents(
           ...(rewindId && i === 0 ? { rewindId } : {}),
           ...(ids.length ? { sourceUuids: ids } : {}),
           ...(origin ? { origin } : {}),
-        }, synthetic);
+        }, synthetic, merged.length > 0 && !parts);
       });
       // A line holding several messages (joined, or merged and not split) has ONE restore point: its first bubble.
       out.slice(lineStart).filter((e) => e.type === 'user-message').slice(1).forEach((e) => delete (e as { rewindId?: string }).rewindId);

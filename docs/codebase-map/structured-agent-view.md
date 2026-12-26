@@ -111,7 +111,9 @@ also force `display: block !important`, since `.av-view:not(.active)` is
   opening message gets a `rewindId` (a merged line: the first bubble), so no
   Rewind / resume-from-here on the others, and a rewind of the opener drops them.
   Merged BLOCK content splits at each text block; merged STRING content is split
-  from the `queue-operation` `enqueue` texts (else one bubble). Task-notification
+  from the `queue-operation` `enqueue` texts, in order, gaps allowed (a waiting
+  message taken back leaves its `enqueue` line; the `dequeue`s name nothing) —
+  else one bubble, never read as one agent's (the reply footer would cut the rest). Task-notification
   `queued_command`s render nothing. `sourceUuids` also dedupes the live/history
   merge (`mergeHistoryIntoLive`) and marks a prompt read (`unreadPrompts`). A
   `now` message is recorded by the CLI as an ordinary `user` line (CLI 2.1.355).
