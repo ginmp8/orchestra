@@ -87,12 +87,12 @@ The desktop's ■ / Esc and the user bubble's ↺, with the desktop's own calls.
 | `src/main/activity.ts` `settleInterruptedTurn` | the CLI fires NO Stop hook on a user interrupt (its transcript has no `stop_hook_summary` after « [Request interrupted by user] »), so the store stayed `running` for good — desktop dot included. `agent-sdk.ts` calls it at the `result` when `interruptRequested` is set: `running → idle`, no bell / toast |
 
 ## Relaunch from the phone (Lucas 2026-10-20)
-The desktop banner's « Relancer » (quit, then exec the INSTALLED app once this process is gone), from the phone, whatever the version. Contract: `#relaunchBtn` (header ↻), `#appUpdate .upd-go`, `#relaunch[data-state=idle|confirm|busy|wait|late|done|error]`, `#rlMsg`, `#rlGo`, `#rlCancel`.
+The desktop banner's « Relancer » (quit, then exec the INSTALLED app once this process is gone), from the phone, whatever the version. Contract: `#relaunchBtn` (header ↻), `#appUpdate .upd-go`, `#relaunch[data-state=idle|confirm|busy|wait|late|done|partial|error]`, `#rlMsg`, `#rlGo`, `#rlCancel`. Since #1206 the computer's open window relaunches too (`relaunchAll`, `hostd.md`); `partial` = Orchestra relaunched but the window kept its version (its `warning`, on screen until « OK »).
 | File | Role |
 |---|---|
 | `src/shared/app-update.ts` | `relaunchRefusal` (PURE): no installed app (dev build) / desktop without a newer install / target not an executable file ⇒ refused BEFORE anything quits |
 | `src/main/app-update-host.ts` | `relaunchApp({requireUpdate, quitDelayMs, by})`: refusal → `spawn('/bin/sh', relaunchArgv…)` → quit (phone: after 500 ms so the answer leaves first); a repeat within 60 s answers ok without a second script; `relaunchInstalled` = the desktop (`requireUpdate: true`); `appIdentity()` = `{version, startedAt}` of this process |
-| `src/main/acces-mobile-routes.ts` | `/mobile/relaunch` (private channel only); `/mobile/workspaces` carries `app: appIdentity()` |
+| `src/main/acces-mobile-routes.ts` | `/mobile/relaunch` (private channel only) → `relaunchAll`; `/mobile/workspaces` carries `app: appIdentity()` |
 | `src/acces-mobile/server.ts` | `POST /api/relaunch` → `/mobile/relaunch` (no body, 15 s), in the in-flight write bound |
 | `src/acces-mobile/page.ts` | ↻ ⇒ confirmation (nothing sent) ⇒ ONE POST ⇒ `wait` (polls the list every 3 s) ⇒ `done` « Orchestra relancé (vX) » only when `app.startedAt` differs from the one seen before the tap (a stream blip is not a relaunch); a 502 / lost reply waits too (the quit may cut the answer); 2 min without a new app ⇒ `late` (« vérifie sur l’ordinateur », still waiting); a refusal ⇒ `error` « … Orchestra tourne toujours » |
 Accepted risk (the reason it was desktop-only until 2026-10-20): an installed app that fails to start leaves the phone cut off — only the computer can relaunch it; the confirmation says so.

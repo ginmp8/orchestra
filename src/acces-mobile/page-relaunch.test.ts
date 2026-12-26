@@ -108,6 +108,23 @@ test('relaunch: « Relancer » sends ONE authenticated POST (a double tap too), 
   assert.equal(p.posts.length, 1, 'waiting never re-sends');
 });
 
+test('relaunch: the computer’s window stayed on the old version — said once the new app answers, and it stays on screen (#1206)', async () => {
+  const p = run();
+  await p.settle();
+  p.relaunchReplies.push({ status: 200, body: { ok: true, warning: 'la fenêtre de l’ordinateur tourne toujours en v0.5.497 (x) — relance-la sur l’ordinateur' } });
+  await p.tap('relaunchBtn');
+  await p.tap('rlGo');
+  assert.equal(p.panel().state, 'wait');
+  p.newApp('0.5.504', 99_000);
+  await p.advance(3000);
+  assert.equal(p.panel().state, 'partial');
+  assert.equal(p.panel().msg, 'Orchestra relancé (v0.5.504). Mais la fenêtre de l’ordinateur tourne toujours en v0.5.497 (x) — relance-la sur l’ordinateur.');
+  await p.advance(60_000);
+  assert.deepEqual([p.panel().state, p.panel().hidden, p.panel().cancel], ['partial', false, 'OK'], 'it does not go away by itself');
+  await p.tap('rlCancel');
+  assert.equal(p.panel().hidden, true);
+});
+
 test('relaunch: a refusal from main says why and that Orchestra still runs; « Réessayer » sends again', async () => {
   const p = run();
   await p.settle();

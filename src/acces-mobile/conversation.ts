@@ -910,7 +910,7 @@ body.v1{background:var(--surface);color:var(--text);font:15px/1.4 -apple-system,
 .v1 .update .upd-go,.v1 .rl .btn2{min-height:36px;padding:0 14px;border-radius:10px;background:var(--raised);border:1px solid var(--hair2);color:var(--text);font-weight:600;flex:none}
 .v1 .rl-btn{width:36px;height:36px;margin-left:12px;border-radius:50%;display:grid;place-items:center;background:var(--raised);border:1px solid var(--hair2);color:var(--text);font:400 20px/1 var(--mono);flex:none}
 .v1 .rl{margin:10px 0 2px;padding:10px 12px;border-radius:12px;background:var(--raised);box-shadow:inset 3px 0 0 var(--accent);font-size:13.5px;line-height:1.4}
-.v1 .rl[data-state="error"],.v1 .rl[data-state="late"]{box-shadow:inset 3px 0 0 var(--red)}
+.v1 .rl[data-state="error"],.v1 .rl[data-state="late"],.v1 .rl[data-state="partial"]{box-shadow:inset 3px 0 0 var(--red)}
 .v1 .rl[data-state="done"]{box-shadow:inset 3px 0 0 var(--green)}
 .v1 .rl-acts{display:flex;gap:8px;justify-content:flex-end;margin-top:8px} .v1 .rl-acts .btn{margin-top:0;height:36px}
 .v1 .scan video{width:100%;max-height:70vh;object-fit:cover;border-radius:16px}

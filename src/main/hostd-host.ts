@@ -19,6 +19,7 @@ import { focusHostMethods, withFocusSeams } from './hostd-focus';
 import { profilesHostMethods } from './hostd-profiles';
 import { bindCallWindow } from './call-window.ts';
 import { createWindowFallback } from './window-fallback.ts';
+import { bindAttachedWindow } from './relaunch-everything.ts';
 
 const hlog = scoped('hostd');
 let server: AttachServer | null = null;
@@ -73,6 +74,7 @@ export async function startHostdAttachServer(captured: ReadonlyMap<string, (even
   // #458: the attached app IS the desktop client — `desktopAttached` reads the link, its attach / detach edge re-raises what was parked across a restart
   const focusSeams = withFocusSeams({ ...reverseServerSeams() }); // #843 reverse calls + #842 focus
   const link = bindDaemonLink(() => server?.clientCount() ?? 0);
+  bindAttachedWindow(() => server?.client() ?? null); // #1206: « Relancer » moves the open window too
   server = await createAttachServer({
     token,
     socketPath: defaultAttachSocketPath(orchestraHome()),

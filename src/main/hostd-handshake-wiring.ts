@@ -34,7 +34,7 @@ export function clientHandshake(build: string, pid: number = process.pid, protoc
 /** The daemon's `answerHello` for `createAttachServer`: #846's reply (attach / refused with the side to restart) plus the daemon's pid; `pid` of the hello feeds the same-pid replacement. */
 export function serverHandshake(build: string, hostPid: number = process.pid, protocol: number = HOSTD_PROTOCOL) {
   const daemon = { build, protocol };
-  return (line: string): { ok: boolean; reply: string; pid?: number } => {
+  return (line: string): { ok: boolean; reply: string; pid?: number; build?: string } => {
     const r = answerHello(line, daemon);
     let pid: number | undefined;
     try {
@@ -43,6 +43,6 @@ export function serverHandshake(build: string, hostPid: number = process.pid, pr
     } catch {
       /* a non-JSON first line is a protocol-0 client: refused by answerHello */
     }
-    return { ok: r.attach, reply: JSON.stringify({ ...(JSON.parse(r.reply) as object), hostPid }), pid };
+    return { ok: r.attach, reply: JSON.stringify({ ...(JSON.parse(r.reply) as object), hostPid }), pid, build: r.client?.build };
   };
 }
