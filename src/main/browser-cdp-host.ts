@@ -84,7 +84,7 @@ export function makePanelPort(wsId: string): CdpPanelPort {
         await Promise.race([wc.loadURL('about:blank').catch(() => undefined), new Promise((r) => setTimeout(r, 5000))]);
       }
       // The proxy is the ONLY attacher (#398): design mode and the pre-CLI primitives lease this same attach (`attachLease`). The seat
-      // shares it by refcount; the last holder leaving starts the grace period, then the agent's overrides are reset and it detaches.
+      // shares it by refcount; the last holder leaving starts the grace period, then it detaches, which drops the agent's overrides.
       const live = bp.tabContents(wsId, tabId);
       if (!live) throw new Error(`browser tab ${tabId} has no live view`);
       const channel = seatChannel(live);

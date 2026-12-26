@@ -1820,7 +1820,7 @@ export async function beginAgentAction(wsId: string, tabId: BrowserTabId | undef
     if (kind !== 'other' && Date.now() - noFrameAt < NO_FRAME_TTL_MS) throw new Error(OFFSCREEN_MESSAGE); // the human's own tab too: a measured no-frame is remembered, the 2nd action does not wait the ack bound again
     return NOOP_LEASE;
   }
-  if (kind !== 'other' && !(await windowPaints())) throw new Error(OFFSCREEN_MESSAGE); // BEFORE any capture / pulse: nothing paints, so they would hang and pin the page unthrottled
+  if (kind !== 'other' && !(await windowPaints())) throw new Error(OFFSCREEN_MESSAGE); // BEFORE any capture / pulse: nothing paints, so they would hang
   if (d.act === 'surface-then-lease') await surfaceTab(tab, cover as Tab);
   const id = `${wsId}/${tab.id}`;
   tabKeys.set(tab, id);

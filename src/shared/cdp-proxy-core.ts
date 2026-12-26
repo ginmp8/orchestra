@@ -506,7 +506,7 @@ export class CdpProxyCore {
 
   // ── tab sessions ────────────────────────────────────────────────────────────
   /** Single-flight per tab: ONE `port.acquire` however many sessions attach at once (pre-review M1 — a second concurrent acquire used to be
-   *  released while the tab was still held, arming the host's reset + detach under a live session). Every caller then takes its own ref. */
+   *  released while the tab was still held, arming the host's detach under a live session). Every caller then takes its own ref. */
   private async acquireTab(tabId: string): Promise<TabState> {
     const have = this.tabs.get(tabId);
     if (have) {

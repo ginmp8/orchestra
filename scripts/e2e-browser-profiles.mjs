@@ -224,7 +224,7 @@ app.whenReady().then(async () => {
 });
 `);
   const env = { PATH: '/usr/bin:/bin', HOME: world.fakeHome, XDG_RUNTIME_DIR: XDG, XDG_CONFIG_HOME: path.join(world.fakeHome, '.config'), XDG_CACHE_HOME: path.join(world.fakeHome, '.cache'),
-    WAYLAND_DISPLAY: RIG_WAYLAND, ELECTRON_OZONE_PLATFORM_HINT: 'wayland', LANG: 'C.UTF-8', SEED_USERDATA: path.join(world.ohome, 'userData'), SEED_URL: url, SEED_COOKIES: JSON.stringify(byProfile),
+    WAYLAND_DISPLAY: RIG_WAYLAND, LANG: 'C.UTF-8', SEED_USERDATA: path.join(world.ohome, 'userData'), SEED_URL: url, SEED_COOKIES: JSON.stringify(byProfile),
     ...(process.env.DBUS_SESSION_BUS_ADDRESS ? { DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS } : {}) };
   sh(path.join(APP_DIR, 'node_modules/electron/dist/electron'), [script, '--ozone-platform=wayland', '--password-store=basic'], { env, timeout: 60000 });
 }

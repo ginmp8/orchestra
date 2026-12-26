@@ -366,13 +366,16 @@ function declare() {
     assert.ok(emu.left.spinMs < 2 * emu.clean.spinMs && emu.uaRestored, `the throttle and the user agent are dropped too (${JSON.stringify(emu)})`);
 
     // (b) no statement about Electron 33 is left without saying what 45 does
-    const hits = sh('git', ['grep', '-nE', 'Electron[ -]?33|33\\.4\\.11', '--', 'src', 'scripts', 'docs', 'README.md', ':!docs/evidence', ':!docs/research', ':!scripts/electron-upgrade', ':!src/shared/naming-migration-script.test.ts']).split('\n').filter(Boolean);
+    const hits = sh('git', ['grep', '-nE', 'Electron[ -]?33|33\\.4\\.11', '--', 'src', 'scripts', 'docs', 'README.md', 'CLAUDE.md', '.claude', ':!docs/evidence', ':!docs/research', ':!scripts/electron-upgrade', ':!src/shared/naming-migration-script.test.ts']).split('\n').filter(Boolean);
     const stale = hits.filter((h) => {
       const [file, line] = h.split(':');
       const lines = fs.readFileSync(path.join(REPO, file), 'utf8').split('\n');
       return !/\b45\b|45\.\d/.test(lines.slice(Math.max(0, line - 5), Number(line) + 4).join('\n'));
     });
     assert.deepEqual(stale, [], 'each statement names the Electron 45 outcome beside it');
+    // (c) statements of behaviour this update removed never say « 33 »: none may be left, agent docs included
+    const gone = spawnSync('git', ['grep', '-nE', 'PLATFORM_HINT=wayland|agent-only reset|reset [+] detach|reset without an agent|[+] unpin|hidden window produces no frames', '--', 'src', 'scripts', 'docs/codebase-map', 'CLAUDE.md', '.claude', ':!scripts/electron-upgrade'], { cwd: REPO, encoding: 'utf8' });
+    assert.deepEqual([gone.status, gone.stdout], [1, ''], 'no removed workaround or refusal is described as current');
   }, { timeout: 300000 });
 
   test('8 the browser, hostd and packaged-app rigs are all still run by CI', () => {

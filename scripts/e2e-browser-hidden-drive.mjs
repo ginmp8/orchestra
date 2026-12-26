@@ -937,6 +937,32 @@ const ARM_FNS = {
       const rate = await rateOf(id); await back();
       clause(A, 'undisplayed-window-driven-view-still-throttled-36s-after', r1.every((x) => !x.err) && rate <= 2, `actions answered (${r1.map((x) => x.ms + ' ms').join(', ')}); timers/s 36 s later with the desktop away: ${rate} (limit 2)`);
     }
+    { // the tab the human has IN FRONT, desktop away: no lease and no wake on that path, so it is judged on its own
+      const own = [];
+      for (let i = 0; i < 6; i++) {
+        const raw = await rawProxyClient(ctx.ep[ctx.W1.id].wsUrl);
+        const tid = await waitFor(async () => (await raw.call('Target.getTargets')).result?.targetInfos?.find((x) => x.url === ctx.URL.a)?.targetId ?? null, 8000, "proxy target for the human's tab");
+        const sid = (await raw.call('Target.attachToTarget', { targetId: tid, flatten: true })).result.sessionId;
+        const timed = async (method, params) => { const t0 = Date.now(); const r = await Promise.race([raw.callOn(sid, method, params), sleep(8000).then(() => ({ error: { message: 'NO ANSWER in 8 s' } }))]); return { ms: Date.now() - t0, err: r.error?.message ?? null, result: r.result }; };
+        const run = async (expression) => (await raw.callOn(sid, 'Runtime.evaluate', { expression, returnByValue: true })).result?.result?.value;
+        away(); await sleep(1500);
+        const want = PALETTE[(i + 7) % PALETTE.length], hex = want.map((v) => v.toString(16).padStart(2, '0')).join('');
+        await run(`document.body.style.minHeight = '4000px'; scrollTo(0, 0); window.__own = 0; if (!window.__ownOn) { window.__ownOn = 1; addEventListener('mousedown', () => window.__own++, true); } (() => { let d = document.getElementById('own'); if (!d) { d = document.createElement('div'); d.id = 'own'; d.style.cssText = 'position:fixed;inset:0;z-index:99999'; document.body.appendChild(d); } d.style.background = '#${hex}'; })()`); await sleep(150);
+        if (await run("getComputedStyle(document.getElementById('own')).backgroundColor") !== `rgb(${want.join(', ')})`) throw new Error("the rig did not paint the human's tab");
+        const shot = await timed('Page.captureScreenshot', { format: 'png' });
+        let seen = shot.err ?? 'no image';
+        if (shot.result?.data) { const I = decodePng(Buffer.from(shot.result.data, 'base64')); const c = blockColor(I, I.w >> 1, I.h >> 1, 8); seen = near(c, want, 14) ? 'fresh' : `stale ${JSON.stringify(c)}`; }
+        const press = await timed('Input.dispatchMouseEvent', { type: 'mousePressed', x: 300, y: 300, button: 'left', clickCount: 1 });
+        await timed('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 300, y: 300, button: 'left', clickCount: 1 });
+        const turn = await timed('Input.dispatchMouseEvent', wheel);
+        await sleep(400);
+        const clicks = await run('window.__own'), y = await run('scrollY');
+        await run("document.getElementById('own')?.remove()");
+        raw.close(); await back();
+        own.push({ seen, click: press.err ?? (clicks > 0 ? 'landed' : 'lost'), wheel: turn.err ?? (y > 0 ? 'landed' : 'lost'), ms: Math.max(shot.ms, press.ms, turn.ms) });
+      }
+      clause(A, 'undisplayed-window-the-humans-own-tab-answers-and-takes-effect', own.every((r) => r.seen === 'fresh' && r.click === 'landed' && r.wheel === 'landed' && r.ms <= 2500), `${own.length} runs on the tab in front, desktop away: ${JSON.stringify(own.slice(0, 6))}`);
+    }
     { // a desktop switch landing around an action: the flip alone re-throttles the page (Electron 33 left it pinned until displayed again; 45.8.2 does not)
       const offsets = [0, 150, 300, 450, 600, 900], race = [];
       for (const [k, off] of offsets.entries()) {
@@ -1138,7 +1164,7 @@ const ARM_FNS = {
       let big = null;
       if (i === 1) big = await raw.callOn(sid, 'Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, width: 800, height: 9000, scale: 1 } });
       const tEnd = Date.now(); raw.close();
-      await sleep(Math.max(0, tEnd + 3200 - Date.now())); // linger + the sweep + the unpin capture, then measure
+      await sleep(Math.max(0, tEnd + 3200 - Date.now())); // linger + the sweep, then measure
       const o = await Cdp.connect((await targetOf(ctx, id)).webSocketDebuggerUrl);
       const a = await o.eval('__hd.ticks()'), ta = Date.now(); await sleep(1000); const rate = +(((await o.eval('__hd.ticks()')) - a) / ((Date.now() - ta) / 1000)).toFixed(1); o.close();
       runs.push({ kind, id, bare, mode, againTicks, fresh, color, want: hex, ms, rate, navErr: nav.error?.message ?? null, shotErr: shot.error?.message ?? null, big });
