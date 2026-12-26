@@ -45,6 +45,9 @@ export const SETTINGS_ENTRIES: CliRegistryEntry[] = [
   s('save-linear-key', 'saveLinearKey', 'store the Linear key, read from stdin', [pos('key', 'string')], { writes: true, secret: true }),
   s('clear-linear-key', 'clearLinearKey', 'forget the stored Linear key', [], { writes: true }),
   s('set-bus-switches', 'setBusSwitches', 'flip bus switches (the NEXT run freezes them)', [PATCH('switches')], { writes: true }),
+  // #1187: the window's own preferences (served by the attached app)
+  s('window-prefs', 'windowPrefs', "the window's preferences: sound, sidebar and transcript density, voice dictionary (needs the app open)"),
+  s('set-window-pref', 'setWindowPref', 'set one window preference (needs the app open)', [pos('key', 'string'), pos('value', 'json')], { writes: true }),
 ];
 
 export const ACCOUNT_ENTRIES: CliRegistryEntry[] = [
@@ -64,6 +67,9 @@ export const ACCOUNT_ENTRIES: CliRegistryEntry[] = [
   a('workspace-accounts', 'getWorkspaceAccounts', 'the account each workspace logs in as'),
   a('refresh', 'refreshAccounts', 'recompute workspace → account and refetch usage', [], { writes: true }),
   a('inheritables', 'listGlobalInheritables', 'what ~/.claude offers to inherit (skills, MCP servers)'),
+  // #1187: the login terminal is drawn by the window (served by the attached app); `account login <account>` starts it
+  a('login-stop', 'accountLoginStop', "stop an account's login terminal (needs the app open)", [pos('account', 'string')], { writes: true }),
+  a('login-open-url', 'accountLoginOpenUrl', "open a claude.ai sign-in URL in an account's own login window (needs the app open)", [pos('account', 'string'), pos('url', 'string')], { writes: true }),
 ];
 
 /** The front verbs of `settings` over the key table — documented, dispatched by src/cli/settings-cmd.ts (each calls the per-method entries above). */

@@ -18,7 +18,8 @@ ADR 0010 made every panel start signed out and let only the human attach a profi
 
 ## Consequences
 
-- Supersedes the default and the "only the human attaches" rule of ADR 0010. Its other rules stand: cookies unencrypted on disk, the limits on what CDP can lift from the jar, human-only profile management.
+- Supersedes the default and the "only the human attaches" rule of ADR 0010. Its other rules stand: cookies unencrypted on disk, the limits on what CDP can lift from the jar.
+- **Replaced by ADR 0016 (2026-12-26, #1187):** « human-only profile management » (a rule kept from ADR 0010) and, in the synchro Chrome, « no agent can change these settings » (#1162): agents manage profiles (`orchestra profile …`) and the synchro (`orchestra chrome-sync …`) with the human's authority. « The human can put a workspace in navigation éphémère » holds for an agent too.
 - A site that rotates its token on each use may sign the human's Chrome out when the panel rotates first. The answer is a **site exclu**.
 - The connexion assistée never hands the secret to the agent, but the agent drives the page: a hostile one could read a field once it is filled.
 - 1Password approves per terminal (measured: four detached calls asked four times, three calls in one terminal asked once), so all requests go through one terminal Orchestra owns.

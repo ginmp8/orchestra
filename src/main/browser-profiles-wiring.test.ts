@@ -1,13 +1,12 @@
-// Profils navigateur (#400, spec story 26 / ADR 0010): "only the human attaches, switches or creates a profile". The
-// behavioural half is browser-profiles-ipc.test.ts (the sender guard); THIS file pins, by source position, what the
-// rig cannot load (Electron-bound index.ts / api-handlers.ts / preload) and that NO agent-facing surface can reach a
-// profile operation: no CLI verb, no socket route, no agent tool, no mobile route. Each arm has a positive control
-// (the same scan MUST find the operation in the human wiring) — a scan that could not match proves nothing.
-// Mutants: scripts/mutate-browser-profiles.mjs.
+// Profils navigateur (#400, ADR 0010), reachable from the CLI since #1187 (ADR 0016): the verbs come from the ONE registry and reach the SAME service as
+// the window, through the app. THIS file pins, by source position, what the rig cannot load (Electron-bound index.ts / api-handlers.ts / preload) and that
+// no surface has a HAND-WRITTEN side path to a profile operation (CLI files, socket routes, agent session, phone routes, the CDP proxy). Each arm has a
+// positive control (the same scan MUST find the operation in the window wiring). Mutants: scripts/mutate-browser-profiles.mjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { CLI_REGISTRY } from '../shared/cli-registry.ts';
 
 const SRC = path.join(process.cwd(), 'src');
 const read = (rel: string) => fs.readFileSync(path.join(SRC, rel), 'utf8');
@@ -34,7 +33,8 @@ const AGENT_SURFACES = [
   'shared/cdp-proxy-core.ts',
 ];
 
-test('NO agent-facing surface (CLI, socket routes, MCP browser tools, agent session, phone routes) names a profile operation', () => {
+test('#1187 the profile verbs are registry entries (served through the app), never a hand-written side path', () => {
+  assert.deepEqual(CLI_REGISTRY.filter((e) => e.noun === 'profile').map((e) => e.verb).sort(), ['attach', 'create', 'delete', 'list', 'rename']);
   for (const f of AGENT_SURFACES) {
     assert.doesNotMatch(code(f), OPS, `${f} reaches a profile operation`);
     assert.doesNotMatch(code(f), VERBS, `${f} offers a profile verb`);
@@ -83,10 +83,11 @@ test('preload ↔ registrar: each OrchestraAPI method invokes the channel the re
   }
 });
 
-test('index.ts installs the human wiring ONCE, at module scope, reading the main window lazily', () => {
+test('index.ts installs the window wiring ONCE, and hands its service to the window verbs', () => {
   const idx = (code('main/index.ts') + '\n' + code('main/host-services.ts'));
   assert.equal([...idx.matchAll(/initBrowserProfiles\(/g)].length, 1);
-  assert.match(idx, /^ {2}initBrowserProfiles\(\(\) => mainWindow\?\.webContents\.id \?\? null\);$/m);
+  assert.match(idx, /^ {2}const profilesService = initBrowserProfiles\(\);$/m);
+  assert.match(idx, /frontend = \{ profiles: profilesService,/, 'the verbs call the window\'s own service');
   assert.match(idx, /flushProfileStorage\(\);/, 'sign-ins are flushed at quit');
 });
 

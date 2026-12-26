@@ -48,8 +48,18 @@ const { registryEntryForMethod } = await import(`${TREE}/src/shared/cli-registry
 const notYet901 = SETTINGS_READS_OWNED_BY_901.filter((m) => !registryEntryForMethod(m));
 const { SETTINGS_KEYS } = await import(`${TREE}/src/shared/cli-settings-keys.ts`);
 
+// The `ui.*` keys (#1187) are the window's: the app's REAL action over the window's REAL order handler, on in-memory preferences.
+const { windowActions } = await import(`${TREE}/src/main/window-actions.ts`);
+const { runWindowCommand } = await import(`${TREE}/src/renderer/window-commands.ts`);
+const prefs = { sound: 'knock', sidebar: { font: 11.5, rowH: 28, gap: 2 }, transcript: { font: 14, col: 1600 }, voiceDictionary: '' };
+const appWindow = windowActions({
+  command: async (c) => runWindowCommand(c, {
+    isPanelOpen: () => false, setPanelOpen: () => {}, setDesignArmed: () => {}, addDesignPick: () => {}, refresh: () => {}, prefs: () => prefs, soundIds: () => ['knock', 'none'],
+    setSound: (id) => { prefs.sound = id; }, setSidebar: (n) => { prefs.sidebar = n; }, setTranscript: (n) => { prefs.transcript = n; }, setVoiceDictionary: (v) => { prefs.voiceDictionary = v; },
+  }),
+});
 // The registrar-owned pair (index.ts `bus:setSwitches`) — the same two functions that channel runs.
-const handlers = { ...apiHandlers, busSwitches: async () => getLiveSwitches(), setBusSwitches: async (n) => { await setLiveSwitches(n); return getLiveSwitches(); } };
+const handlers = { ...apiHandlers, busSwitches: async () => getLiveSwitches(), setBusSwitches: async (n) => { await setLiveSwitches(n); return getLiveSwitches(); }, windowPrefs: async () => appWindow.windowPrefs(), setWindowPref: async (k, v) => appWindow.setWindowPref(k, v) };
 const { callRouteReply } = await import(`${TREE}/src/main/call-route-host.ts`);
 const { resolveHostHandler } = await import(`${TREE}/src/main/host-method-table.ts`);
 const { appendCallJournal, readCallJournal } = await import(`${TREE}/src/main/call-journal.ts`);

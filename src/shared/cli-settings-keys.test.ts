@@ -1,20 +1,22 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { HOST_API_METHODS } from './host-api-split.ts';
+import { FRONTEND_ONLY_COMMANDS, HOST_API_METHODS } from './host-api-split.ts';
+
+const callable = (m: string): boolean => HOST_API_METHODS.includes(m) || m in FRONTEND_ONLY_COMMANDS;
 import { SETTINGS_KEYS, buildSetArgs, displaySettingValue, findSettingsKey, parseSettingValue, readSettingValue } from './cli-settings-keys.ts';
 import { SETTINGS_ACCOUNT_REGISTRY_ENTRIES, SETTINGS_READS_OWNED_BY_901 } from './cli-registry-settings.ts';
 import { refuseArgvSecret } from './cli-secret-args.ts';
 
-test('every key names real host methods, registered as entries, with unique names', () => {
+test('every key names real host or window methods, registered as entries, with unique names', () => {
   assert.equal(new Set(SETTINGS_KEYS.map((k) => k.key)).size, SETTINGS_KEYS.length);
   const entries = new Set([...SETTINGS_ACCOUNT_REGISTRY_ENTRIES.map((e) => e.method), ...SETTINGS_READS_OWNED_BY_901]); // the two reads are #901's entries (open point 6)
-  for (const k of SETTINGS_KEYS) for (const m of [k.getMethod, k.setMethod]) if (m) { assert.ok(HOST_API_METHODS.includes(m), m); assert.ok(entries.has(m), m); }
+  for (const k of SETTINGS_KEYS) for (const m of [k.getMethod, k.setMethod]) if (m) { assert.ok(callable(m), m); assert.ok(entries.has(m), m); }
 });
 
-test('registry entries: methods are host methods, (noun, verb) unique, a secret entry is a write or a check, secret last-arg convention', () => {
+test('registry entries: methods are host or window methods, (noun, verb) unique, a secret entry is a write or a check, secret last-arg convention', () => {
   const seen = new Set<string>();
   for (const e of SETTINGS_ACCOUNT_REGISTRY_ENTRIES) {
-    assert.ok(HOST_API_METHODS.includes(e.method), e.method);
+    assert.ok(callable(e.method), e.method);
     assert.ok(!seen.has(`${e.noun} ${e.verb}`), `${e.noun} ${e.verb} twice`);
     seen.add(`${e.noun} ${e.verb}`);
     if (e.secret) assert.ok(e.args.length > 0 && e.args.every((a) => a.positional));

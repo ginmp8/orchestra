@@ -2,9 +2,8 @@
 import { ipcMain } from 'electron';
 import path from 'node:path';
 import { runChromeSyncPass, chromeSyncStatus } from './chrome-sync';
-import { createChromeSyncSettingsService, createChromeSyncSettingsStore } from './chrome-sync-settings.ts';
+import { createChromeSyncSettingsService, createChromeSyncSettingsStore, type ChromeSyncSettingsService } from './chrome-sync-settings.ts';
 import { registerChromeSyncSettingsIpc } from './chrome-sync-settings-ipc.ts';
-import type { ProfileIpcEvent } from './browser-profiles-ipc.ts';
 import { log } from './logger';
 import { platform } from './platform';
 
@@ -13,16 +12,17 @@ export const chromeSyncSettingsStore = createChromeSyncSettingsStore(() =>
   path.join(platform.getUserDataDir(), 'orchestra', 'chrome-sync.json'),
 );
 
-export function initChromeSyncSettings(getMainWebContentsId: () => number | null): void {
-  registerChromeSyncSettingsIpc({
-    ipc: { handle: (channel, fn) => ipcMain.handle(channel, (e, ...args) => fn(e as unknown as ProfileIpcEvent, ...args)) },
-    getMainWebContentsId,
-    service: createChromeSyncSettingsService({
-      store: chromeSyncSettingsStore,
-      runPass: runChromeSyncPass,
-      status: chromeSyncStatus,
-      warn: (m, e) => log.warn(m, e),
-    }),
-    log: { warn: (m) => log.warn(m), error: (m, e) => log.error(m, e) },
+export function initChromeSyncSettings(): ChromeSyncSettingsService {
+  const service = createChromeSyncSettingsService({
+    store: chromeSyncSettingsStore,
+    runPass: runChromeSyncPass,
+    status: chromeSyncStatus,
+    warn: (m, e) => log.warn(m, e),
   });
+  registerChromeSyncSettingsIpc({
+    ipc: { handle: (channel, fn) => ipcMain.handle(channel, (_e, ...args) => fn(...args)) },
+    service,
+    log: { error: (m, e) => log.error(m, e) },
+  });
+  return service; // #1187: `orchestra chrome-sync …` calls the same service
 }

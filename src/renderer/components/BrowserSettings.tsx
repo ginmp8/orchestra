@@ -22,6 +22,7 @@ export function BrowserSettings({ onClose }: Props) {
   // ALWAYS shown (review F1): cookies are not encrypted at rest on this build whatever the keyring says — no state to wait for (story 25: choose knowingly).
   const warning = PROFILE_AT_REST_WARNING;
   const workspaces = useStore((s) => s.workspaces);
+  const profilesRefresh = useStore((s) => s.windowRefresh['browser-profiles'] ?? 0); // #1187: a command changed the list
 
   useEffect(() => {
     let cancelled = false;
@@ -35,7 +36,7 @@ export function BrowserSettings({ onClose }: Props) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [profilesRefresh]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -102,7 +103,7 @@ export function BrowserSettings({ onClose }: Props) {
           Every workspace’s browser panel carries the “{principal?.name ?? 'Principal'}” profile: sign-ins kept across restarts
           and shared by all of them. From the panel’s URL bar you can put one workspace in ephemeral browsing: signed out,
           nothing kept. The profile also keeps session-only cookies (no expiry): each is kept for 30 days after its last
-          change. Only you can change this — agents cannot.
+          change. Agents can change these settings too (<code>orchestra profile</code>, <code>orchestra chrome-sync</code>).
         </div>
         <div className="bp-body">
           {!loaded ? (

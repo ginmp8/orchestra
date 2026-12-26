@@ -24,25 +24,22 @@ const tmpFile = () => {
 function app(file: string) {
   const passes: number[] = [];
   const status = { lastSuccessAt: null as number | null, lastFailure: null as string | null };
-  const handlers = new Map<string, (e: any, ...args: any[]) => unknown>();
+  const handlers = new Map<string, (...args: any[]) => unknown>();
   const store = createChromeSyncSettingsStore(() => file);
   registerChromeSyncSettingsIpc({
     ipc: { handle: (c, fn) => handlers.set(c, fn) },
-    getMainWebContentsId: () => 1,
     service: createChromeSyncSettingsService({ store, runPass: async () => void passes.push(1), status: () => ({ ...status }), warn: () => {} }),
-    log: { warn: () => {}, error: () => {} },
+    log: { error: () => {} },
   });
-  const frame = {};
-  const human = { sender: { id: 1, mainFrame: frame }, senderFrame: frame };
-  const call = (channel: string, arg?: unknown, from: unknown = human) => handlers.get(channel)!(from, arg);
+  const call = (channel: string, arg?: unknown) => handlers.get(channel)!(arg);
   return {
     passes,
     status,
     store,
     view: () => call('chromeSync:state') as ChromeSyncView,
-    setEnabled: (on: unknown, from?: unknown) => call('chromeSync:setEnabled', on, from) as ChromeSyncResult,
-    exclude: (s: unknown, from?: unknown) => call('chromeSync:exclude', s, from) as ChromeSyncResult,
-    include: (s: unknown, from?: unknown) => call('chromeSync:include', s, from) as ChromeSyncResult,
+    setEnabled: (on: unknown) => call('chromeSync:setEnabled', on) as ChromeSyncResult,
+    exclude: (s: unknown) => call('chromeSync:exclude', s) as ChromeSyncResult,
+    include: (s: unknown) => call('chromeSync:include', s) as ChromeSyncResult,
   };
 }
 
@@ -112,46 +109,21 @@ test('5. an invalid or duplicate site is refused with the reason, and the list i
   }
 });
 
-test('6. no agent can change the settings: a foreign sender is refused, and no agent surface has the operations', () => {
-  const file = tmpFile();
-  const a = app(file);
-  a.exclude('example.com');
-  const before = fs.readFileSync(file, 'utf8');
-  const asked = a.passes.length;
-  const foreign = { sender: { id: 2, mainFrame: null }, senderFrame: {} };
-  const frame = {};
-  const subframe = { sender: { id: 1, mainFrame: frame }, senderFrame: {} };
-  for (const from of [foreign, subframe]) {
-    for (const r of [a.setEnabled(false, from), a.exclude('other.test', from), a.include('example.com', from)]) {
-      assert.ok(!r.ok && r.reason === 'not-human');
-    }
-  }
-  assert.equal(fs.readFileSync(file, 'utf8'), before);
-  assert.equal(a.passes.length, asked);
-
-  // The daemon serves HOST_API_METHODS to the CLI, the phone and Slack; the CLI grammar is CLI_REGISTRY.
+test('6. reversed by #1187: an agent changes the settings by command — the registry\'s verbs, the same service, no hand-written side path', () => {
   const ops = ['chromeSyncState', 'chromeSyncSetEnabled', 'chromeSyncExclude', 'chromeSyncInclude'];
   for (const m of ops) assert.ok(FRONTEND_ONLY_API_METHODS.includes(m) && !HOST_API_METHODS.includes(m), m);
-  assert.deepEqual(CLI_REGISTRY.filter((e) => /chrome/i.test(`${e.noun} ${e.verb}`)), []);
+  assert.deepEqual(CLI_REGISTRY.filter((e) => e.noun === 'chrome-sync').map((e) => `${e.verb} ${e.method} ${e.writes}`), [
+    'state chromeSyncState false', 'set chromeSyncSetEnabled true', 'exclude chromeSyncExclude true', 'include chromeSyncInclude true',
+  ]);
   const src = path.join(process.cwd(), 'src');
   const surfaces = [
     ...fs.readdirSync(path.join(src, 'cli')).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts')).map((f) => `cli/${f}`),
-    'main/hooks-server.ts', 'main/api-handlers.ts', 'main/agent-sdk.ts', 'main/acces-mobile-routes.ts', 'main/slack-routes.ts',
-    'main/browser-cdp-host.ts', 'main/browser-cdp-proxy.ts',
+    'main/hooks-server.ts', 'main/agent-sdk.ts', 'main/acces-mobile-routes.ts', 'main/slack-routes.ts', 'main/browser-cdp-host.ts', 'main/browser-cdp-proxy.ts',
   ];
   const names = /chromeSync(SetEnabled|Exclude|Include)\b|chromeSync:(setEnabled|exclude|include)|chrome-sync-settings|ChromeSyncSettings(Store|Service|Ipc)/;
   const read = (rel: string) => fs.readFileSync(path.join(src, rel), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-  assert.match(read('main/chrome-sync-settings-host.ts'), names, 'positive control: the scan sees the human wiring');
-  for (const f of surfaces) {
-    // api-handlers names the members once, in the union of what its table OMITS: judge the table and the handlers.
-    let text = read(f);
-    if (f === 'main/api-handlers.ts') {
-      const at = text.indexOf('export const METHOD_IPC_CHANNELS');
-      assert.ok(at > 0, 'the channel table was found');
-      text = text.slice(at);
-    }
-    assert.doesNotMatch(text, names, `${f} reaches the Chrome sync settings`);
-  }
+  assert.match(read('main/chrome-sync-settings-host.ts'), names, 'positive control: the scan sees the window wiring');
+  for (const f of surfaces) assert.doesNotMatch(read(f), names, `${f} has a side path to the Chrome sync settings`);
 });
 
 test('an unreadable or corrupt settings file reads as OFF and says so; turning on writes a new one', () => {

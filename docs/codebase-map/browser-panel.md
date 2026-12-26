@@ -97,8 +97,11 @@ pattern.
   created a native `WebContentsView` per workspace visited), `browserWidth`, a
   toolbar toggle, a `.pane-resizer`, and inline
   `flex: 0 0 ${browserWidth}px`. The set of open panes is `browserOpenIds`
-  (`store.ts`), written ONLY by the human — the toolbar toggle and the sidebar
-  row's mark (§ « An agent is browsing »). No agent command writes it (#1165). Its
+  (`store.ts`), written by the toolbar toggle, the sidebar
+  row's mark (§ « An agent is browsing ») and `orchestra panel open|close` (#1187, `setBrowserPaneOpen`; never changes the workspace
+  shown). No `orchestra browser` command writes it (#1165). The design-mode armed flag is in the store too (`designArmed`): the
+  button and `orchestra panel design-arm` set it, the panel's effect arms the page, unmount clears it; the last pick is kept in
+  `browser-panel.ts` `lastDesignPick` for `panel design-result`. Its
   `isActive` is gated off when a full-page overlay (Bus / Resources /
   Help) covers the pane row, because a `WebContentsView` composits **above**
   the DOM and would otherwise show through — and also whenever a **modal
@@ -474,8 +477,8 @@ Settings > Browser turns the synchro Chrome on/off, shows its last pass + failur
 
 - **Rules** `shared/chrome-sync-settings.ts` (`normalizeSite` / `checkNewSite` / `isSiteExcluded`). **Store + operations** `main/chrome-sync-settings.ts`:
   `<userData>/orchestra/chrome-sync.json` is the APP's file (the partitions live there); absent = on, unreadable or corrupt = OFF.
-- **Human-only**: `main/chrome-sync-settings-ipc.ts` (`chromeSync:*`, sender-checked like the profile channels), wired by `chrome-sync-settings-host.ts`;
-  no CLI verb, socket, phone or Slack route. UI: `renderer/components/ChromeSyncSettings.tsx`.
+- **Who changes them**: the window (`main/chrome-sync-settings-ipc.ts`, `chromeSync:*`, wired by `chrome-sync-settings-host.ts`; UI
+  `renderer/components/ChromeSyncSettings.tsx`) and any agent (`orchestra chrome-sync state|set|exclude|include`, #1187: the same service, or the daemon's over the same file with no app).
 - **The pass** (`main/chrome-sync.ts`) obeys them through `ChromeSyncDeps.settings` (wired in `chrome-sync-host.ts`), re-read before each
   write: off = Chrome is not read and the status keeps the last real pass (panel changes stay dated); a site exclu is filtered before
   `decideCookieSync`, CDP batch included. Turning on and removing a site ask for a pass.
@@ -506,7 +509,7 @@ created. The HUMAN can put one workspace in **navigation éphémère** from the 
   case-insensitively among the OTHER profiles), `partitionFor(wsId, profileId|undefined)` / `profilePartition` (throws on a non-minted id — free
   text never reaches a partition name), `mainProfile`, `adoptMainProfile`, `effectiveProfileId`, `decideAttach` (only the principal or éphémère;
   `record` = what goes on the workspace, `changed:false` = nothing to rebuild), `decideDelete` (never the principal; the records to forget),
-  `isHumanProfileCaller`, `PROFILE_AT_REST_WARNING` (the always-on warning).
+  `PROFILE_AT_REST_WARNING` (the always-on warning).
 - **Service — `src/main/browser-profiles.ts`** (Electron-free, `browser-profiles.test.ts`): `create/rename/remove/attach`, serialized (a second click
   waits for the first). **Delete order matters** (never the principal): every record naming the profile is cleared (as an explicit `undefined`, because the renderer
   MERGES a `workspace:update`, an absent key would keep the old value there — and an open panel still on it is moved; the only writers into
@@ -540,14 +543,11 @@ created. The HUMAN can put one workspace in **navigation éphémère** from the 
 - **Back to navigation éphémère forgets the old ephemeral session (review F9).** A workspace's ephemeral partition is an in-memory session that lives as long as the process,
   so detaching (or deleting its profile) would hand back sign-ins made BEFORE the attach. `assign(ws, null)` from the principal first
   clears that session (`clearEphemeral`: storage + cache + auth cache); going back to the principal or an already-ephemeral workspace never does (that session may be on screen).
-- **ONLY the human can change a profile (story 26).** The five channels (`browserProfiles:list|create|rename|delete`, `browser:profileAttach`) are
-  registered by `registerBrowserProfilesIpc` (`browser-profiles-ipc.ts`) — deliberately NOT in `api-handlers.ts`'s generic table (omitted from
-  `ServableApi`; same split as `pause-ui-host.ts`). Every WRITE refuses (`not-human`, logged) unless the sender is the app's own main window top
-  frame (`isHumanProfileCaller`; fail closed on an unknown frame / no main window). No CLI verb, no hooks-socket route, no `mcp__browser__*` tool,
-  no mobile route exists — `browser-profiles-wiring.test.ts` scans every agent surface for the operations (with a positive control) and
-  `scripts/e2e-browser-profiles.mjs` arm `human` drives them for real (CLI verbs → rc≠0, socket routes → `{}`, the agent's page has no bridge, a
-  hidden FOREIGN window invoking all four write channels over the main-process inspector → `not-human`, nothing moved; the app's own window works).
-  A spawn writes no record at all (below).
+- **Who changes a profile (#1187, ADR 0016: no human-only action).** The window: five channels (`browserProfiles:list|create|rename|delete`,
+  `browser:profileAttach`, `browser-profiles-ipc.ts`), NOT in `api-handlers.ts`'s generic table (omitted from `ServableApi`). An agent:
+  `orchestra profile list|create|rename|delete|attach` (registry → `call-window.ts` → the same service in the app, by id or name; `attach … ephemeral`).
+  With no app open the daemon serves list / create / rename / attach on its records (`window-fallback.ts`); delete needs the app (it erases the partition).
+  No hand-written side path: `browser-profiles-wiring.test.ts` scans the CLI, hooks socket, phone and CDP surfaces. Rig arm `cli` of `scripts/e2e-browser-profiles.mjs`.
 - **Partition-wide / cross-site cookie access is refused for a profile workspace** (OPS ruling 2026-10-26; #395's fix round + its seam review + #400's review F2/F3).
   `agent-browser cookies clear` reaches the CDP as `Network.clearBrowserCookies`, which wipes the WHOLE partition — with a profile shared by workspaces A and B, A's agent
   would sign B out. The rule is `decideAgentCdp({method, params, profileId, pageUrl, frameUrls})` (`shared/browser-profile.ts`), asked by `makePanelPort.refuseMethod`
@@ -1212,7 +1212,7 @@ discovery and "create target" onto the panel tabs (Electron has no `Target.creat
   (png painted, jpeg+quality, default path), `click` (ref, coordinates, miss control), `type`, `form-input` (fill replaces, input/change events),
   `evaluate`, `scroll`, `load-wait` (`open` returns after the load), `panel-stays-closed` / `agent-mark` / `mark-click` / `human-pane` / `mark-fit` / `skill-no-reveal` (#1165, § « An agent is browsing »), `hidden-panel` (the removed server's
   rule: screenshot/click/mouse/press/type/fill refused fast, nothing queued; open/snapshot/get/eval/wait/scroll/cookies/storage keep working),
-  `skill-profile` (the skill's signed-in-pane claims on the composed build: on the principal `cookies get` works, `cookies clear` / a foreign-site `cookies set` are refused, no agent profile verb; in navigation éphémère, the control, `cookies clear` runs), `skill-tabs` (the skill's Tabs section on the composed build: `tab list` marks who opened each tab, a ref does not survive a tab switch, the human's tab cannot be closed — `browser_tab_not_owner`, the agent's own can), `focus` (the skill's "not observed to move the human's keyboard focus", per documented command — an OBSERVATION: nothing reachable in this rig moves the composer's focus, not a compositor click, a CDP click, `Page.bringToFront`, nor a main-process `webContents.focus()`, so the instrument has no positive control and no mutant), `table` (the skill's remaining commands: dblclick, hover, check/uncheck, select, focus, get value, is visible, reload, `snapshot -c/-s/-d`, `--annotate`, `scroll --selector`) and `skill` (the skill exists in a NEW worktree the app just
+  `skill-profile` (the skill's signed-in-pane claims on the composed build: on the principal `cookies get` works, `cookies clear` / a foreign-site `cookies set` are refused, `orchestra browser` has no profile command; in navigation éphémère, the control, `cookies clear` runs), `skill-tabs` (the skill's Tabs section on the composed build: `tab list` marks who opened each tab, a ref does not survive a tab switch, the human's tab cannot be closed — `browser_tab_not_owner`, the agent's own can), `focus` (the skill's "not observed to move the human's keyboard focus", per documented command — an OBSERVATION: nothing reachable in this rig moves the composer's focus, not a compositor click, a CDP click, `Page.bringToFront`, nor a main-process `webContents.focus()`, so the instrument has no positive control and no mutant), `table` (the skill's remaining commands: dblclick, hover, check/uncheck, select, focus, get value, is visible, reload, `snapshot -c/-s/-d`, `--annotate`, `scroll --selector`) and `skill` (the skill exists in a NEW worktree the app just
   created, byte-equal to `BROWSER_SKILL`; its example completes the fixture flow; the same flow with a label not on the page / without the click / with the old bracket-only ref regex
   FAILS). `hidden-wait` is the hidden-pane `wait`/`errors` observations on their OWN never-shown workspace (W4): split out of `hidden-panel` because a refusal that HANGS parks the workspace's agent-browser daemon and turned a later visible-pane CONTROL red (INVALID verdict, found by the post-reboot sweep; the retired `frames-guard` mutant did it). Since #406 `hidden-panel` asserts the LIFT — `fill` / `screenshot` / `click` / `type` / `press` / `hover` / `mouse` WORK on a background workspace's tab and the human's workspace is untouched; its must-FAIL is the `hidden-refused` mutant (re-adds the refusal to the built chunk). The `hidden-wait` observations (`wait "<sel>"` on a never-shown pane, `errors`) are unchanged and still hold. 14 in-place bundle mutants (`--list`), each restored byte-exact + `cmp`.
 - **Measured differences from the removed tools** (all in the skill): `type` / `keyboard type` = `Input.insertText` exactly like the old `type` (no

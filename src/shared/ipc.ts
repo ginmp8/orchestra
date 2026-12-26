@@ -22,6 +22,7 @@ import type { VagueDelays, VagueMarks } from './vague-human.ts';
 import type { BlocNavigationRequest } from './bloc-html-navigation.ts';
 import type { VoiceEvent, VoiceStartOptions } from './voice';
 import type { DesignPick } from './design-mode';
+import type { WindowCommandEnvelope, WindowCommandReply, WindowPrefs } from './window-verbs';
 import type { WorktreeSizes } from './worktree-sizes';
 import type { InboxActionOutcome, InboxBlock } from './inbox-blocks';
 import type { BusDivergenceReport } from './bus-mirror';
@@ -665,6 +666,13 @@ export interface OrchestraAPI {
    *  captured {@link DesignPick}. Polled rather than pushed because the picker
    *  deliberately holds no CDP event subscription (one debugger, one attach). */
   browserDesignPoll: (wsId: string) => Promise<DesignPick | { cancelled: true } | null>;
+
+  // #1187 (ADR 0016: every action has a command) — the window's preferences, read / written for `orchestra settings … ui.…`, and the orders the
+  // app passes on to its window on behalf of a command (open a panel, arm design mode, re-read what a command changed).
+  windowPrefs: () => Promise<WindowPrefs>;
+  setWindowPref: (key: string, value: string | number) => Promise<{ ok: true } | { ok: false; error: string }>;
+  windowCommandReply: (id: number, reply: WindowCommandReply) => Promise<void>;
+  onWindowCommand: (cb: (order: WindowCommandEnvelope) => void) => () => void;
 
   onPtyData: (cb: (id: string, data: string) => void) => () => void;
   onPtyExit: (cb: (id: string, code: number) => void) => () => void;

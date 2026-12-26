@@ -62,6 +62,7 @@ import {
 } from './pty';
 import { setActiveWorkspace } from './hibernation.ts';
 import './call-tools-overrides.ts'; // #900: registers the /call adapters of repo set-scripts / repo add
+import './call-window.ts'; // #1187: the window verbs are forwarded to the attached app
 import { configureHostdFocus, setActiveWorkspace as setHostdActiveWorkspace } from './hostd-focus.ts';
 import { sampleResources } from './resources';
 import { getHookSocketPath } from './hooks-server';
@@ -236,6 +237,10 @@ type ServableApi = Omit<
   | 'claudeCodeUpdateState'
   | 'runClaudeCodeUpdate'
   | 'ackClaudeCodeUpdate'
+  // #1187 — the window's preferences and orders (`window:*`) are registered by registerWindowCommands() (src/main/window-commands.ts): the app's own renderer answers them.
+  | 'windowPrefs'
+  | 'setWindowPref'
+  | 'windowCommandReply'
   // #400 — the profils navigateur channels are registered by registerBrowserProfilesIpc() (src/main/browser-profiles-ipc.ts): every write is sender-checked to
   // the app's own window, so none of them may be reachable as a "served" method.
   | 'browserProfiles'

@@ -6,15 +6,18 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import {
   FRONTEND_ONLY_API_METHODS,
-  FRONTEND_ONLY_REASONS,
-  FRONTEND_PUSH_REASONS,
+  FRONTEND_ONLY_COMMANDS,
+  FRONTEND_PUSH_COMMANDS,
   FRONTEND_PUSH_SUBSCRIPTIONS,
   HOST_API_METHODS,
   HOST_PUSH_SUBSCRIPTIONS,
   HOST_REGISTRAR_CHANNELS,
+  WINDOW_PLUMBING_METHODS,
+  WINDOW_PLUMBING_PUSHES,
 } from './host-api-split.ts';
 
 import { CLI_REGISTRY } from './cli-registry.ts';
+import { COMMANDS } from '../cli/help.ts';
 
 const root = path.resolve(import.meta.dirname, '../..');
 const ts = createRequire(import.meta.url)('typescript') as typeof import('typescript');
@@ -76,17 +79,43 @@ test('#457 C1 — every HOST member has an ipcMain channel (METHOD_IPC_CHANNELS 
   for (const m of FRONTEND_ONLY_API_METHODS) if (table[m]) assert.ok(!hostChannels.has(table[m]), `${m}'s channel is not a host channel`);
 });
 
-/** A window-only member an agent is denied without a stated reason; a command a reason names must exist. */
-function reasonProblems(reasons: Readonly<Record<string, string>>): string[] {
-  const known = (noun: string, verb: string): boolean => noun === 'browser' || CLI_REGISTRY.some((e) => e.noun === noun && e.verb === verb) || (noun === 'account' && verb === 'login');
-  return Object.entries(reasons).flatMap(([m, why]) => [
-    ...(why.trim().split(/\s+/).length < 5 ? [`${m}: no real reason ("${why}")`] : []),
-    ...[...why.matchAll(/`orchestra (\S+) ([a-z-]+)[^`]*`/g)].filter(([, n, v]) => !known(n, v)).map(([cmd]) => `${m}: ${cmd} is not a command`),
-  ]);
+/** Commands that are hand-written in the CLI (not registry entries) and may be named as « already does it ». */
+const HAND_WRITTEN = ['orchestra account login', 'orchestra account check', 'orchestra browser sign-in'];
+
+/** The members whose action another member's command already does. */
+const SAME_AS: Readonly<Record<string, string>> = { pickDirectory: 'addRepo', getAppVersion: 'appUpdateState' };
+
+/** What is wrong with a window member's command: it must be a registry entry (naming that member when the member is a method) or a hand-written command that exists. */
+function commandProblems(commands: Readonly<Record<string, string>>, methods: boolean): string[] {
+  return Object.entries(commands).flatMap(([member, command]) => {
+    const [, noun, verb] = /^orchestra (\S+) ([a-z-]+)$/.exec(command) ?? [];
+    if (!noun) return [`${member}: « ${command} » is not a command (orchestra <noun> <verb>) — no « human-only » reason is accepted (ADR 0016)`];
+    const entry = CLI_REGISTRY.find((e) => e.noun === noun && e.verb === verb);
+    if (entry) return methods && entry.method !== member && entry.method !== SAME_AS[member] ? [`${member}: ${command} serves ${entry.method}, not ${member}`] : [];
+    return HAND_WRITTEN.includes(command) ? [] : [`${member}: ${command} is not a command`];
+  });
 }
 
-test('every window-only member says why an agent does not get it, and a command it names exists', () => {
-  assert.deepEqual(reasonProblems({ ...FRONTEND_ONLY_REASONS, ...FRONTEND_PUSH_REASONS }), []);
-  assert.equal(reasonProblems({ brandNew: '' }).length, 1, 'must-FAIL: no reason');
-  assert.equal(reasonProblems({ brandNew: 'agents use `orchestra app no-such-verb` for this' }).length, 1, 'must-FAIL: a command that does not exist');
+test('#1187 every window-only member names the command that does the same — no « human-only » reason', () => {
+  assert.deepEqual(commandProblems(FRONTEND_ONLY_COMMANDS, true), []);
+  assert.deepEqual(commandProblems(FRONTEND_PUSH_COMMANDS, false), []);
+  assert.match(commandProblems({ brandNew: 'human-only by design: the human decides' }, true)[0], /human-only/);
+  assert.equal(commandProblems({ brandNew: 'orchestra app no-such-verb' }, true).length, 1, 'must-FAIL: a command that does not exist');
+  assert.equal(commandProblems({ browserNavigate: 'orchestra panel back' }, true).length, 1, 'must-FAIL: a command of another action');
+  for (const c of HAND_WRITTEN) {
+    const [, noun] = c.split(' ');
+    assert.ok(COMMANDS.some((x) => x.name === noun), `${c}: the CLI has no ${noun} command`);
+  }
+});
+
+/** The CLOSED list of window plumbing. Adding a member means editing this test: say why no action is behind it. */
+const PLUMBING_METHODS = ['pathForFile', 'browserSetBounds', 'ptyWrite', 'ptyResize', 'voiceAvailable', 'voiceStart', 'voicePcm', 'voiceStop', 'reportUsage', 'windowCommandReply'];
+const PLUMBING_PUSHES = ['onHostLink', 'onPtyData', 'onPtyExit', 'onVoiceEvent', 'onWindowCommand'];
+
+test('#1187 the window plumbing is a closed list, and nothing is both plumbing and an action', () => {
+  assert.deepEqual(Object.keys(WINDOW_PLUMBING_METHODS).sort(), [...PLUMBING_METHODS].sort());
+  assert.deepEqual(Object.keys(WINDOW_PLUMBING_PUSHES).sort(), [...PLUMBING_PUSHES].sort());
+  for (const m of PLUMBING_METHODS) assert.ok(!(m in FRONTEND_ONLY_COMMANDS) && !CLI_REGISTRY.some((e) => e.method === m), m);
+  for (const m of PLUMBING_PUSHES) assert.ok(!(m in FRONTEND_PUSH_COMMANDS), m);
+  for (const [m, why] of Object.entries({ ...WINDOW_PLUMBING_METHODS, ...WINDOW_PLUMBING_PUSHES })) assert.ok(why.trim().split(/\s+/).length >= 4, `${m}: say what the plumbing is`);
 });

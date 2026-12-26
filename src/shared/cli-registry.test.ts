@@ -3,10 +3,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CLI_REGISTRY, NOUN_HELP, registryNouns } from './cli-registry.ts';
 import { registryProblems } from './cli-registry-check.ts';
-import { HOST_API_METHODS, HOST_PUSH_SUBSCRIPTIONS } from './host-api-split.ts';
+import { FRONTEND_ONLY_COMMANDS, HOST_API_METHODS, HOST_PUSH_SUBSCRIPTIONS, WINDOW_PLUMBING_METHODS } from './host-api-split.ts';
 import { parseNounInvocation, renderNounHelp, isGrammarNoun } from './cli-grammar.ts';
 
-const real = { hostMethods: HOST_API_METHODS, pushSubscriptions: HOST_PUSH_SUBSCRIPTIONS, registry: CLI_REGISTRY };
+const real = { hostMethods: HOST_API_METHODS, pushSubscriptions: HOST_PUSH_SUBSCRIPTIONS, windowMethods: Object.keys(FRONTEND_ONLY_COMMANDS), registry: CLI_REGISTRY };
 
 test('6. completeness: every host method / push subscription is registered (no pending list), every entry names a host method — and a drifted copy is RED', () => {
   assert.deepEqual(registryProblems(real), [], 'the real lists agree');
@@ -25,10 +25,10 @@ test('6. completeness: every host method / push subscription is registered (no p
   assert.ok(invented.some((p) => p.includes('noSuchHostMethod')), invented.join('\n'));
 });
 
-test('frontend-only members are in neither list (the registry never claims a window-bound method)', async () => {
-  const { FRONTEND_ONLY_API_METHODS } = await import('./host-api-split.ts');
+test('#1187 the registry claims the window actions and never its plumbing', () => {
   const claimed = new Set(CLI_REGISTRY.map((e) => e.method));
-  for (const m of FRONTEND_ONLY_API_METHODS) assert.ok(!claimed.has(m), m);
+  for (const m of Object.keys(WINDOW_PLUMBING_METHODS)) assert.ok(!claimed.has(m), m);
+  assert.ok(claimed.has('browserProfileDelete') && claimed.has('chromeSyncSetEnabled') && claimed.has('browserDesignArm'), 'window actions are registered');
 });
 
 test('every registered noun has a help line; a noun is a grammar noun', () => {

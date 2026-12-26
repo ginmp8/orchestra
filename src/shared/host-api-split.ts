@@ -170,53 +170,61 @@ export const HOST_API_METHODS: readonly string[] = [
   'readSetupLog',
 ];
 
-/** Request/response members kept in the app: interactive PTYs (`ptyWrite`/`ptyResize`, and the terminals that start them), the browser panel (`browser*`, #843 does the agent side),
- *  voice, the Bloc HTML guard, native dialogs and the questions about the app itself (`getAppVersion` would answer the DAEMON's).
- *  Each member says WHY no agent gets it, or names the command that does the same (checked by host-api-split.test.ts). */
-export const FRONTEND_ONLY_REASONS: Readonly<Record<string, string>> = {
-  pickDirectory: 'a native folder dialog; the CLI takes the path as an argument',
-  pathForFile: 'the path of a file dropped on the window; the CLI takes the path as an argument',
-  openExternal: 'opens the human\'s default browser on a link they clicked',
-  getAppVersion: 'answers for the window itself; `orchestra app update` gives the installed and running versions',
-  blocNavigationPending: 'the window\'s own question about a link clicked in a Bloc HTML',
-  answerBlocNavigation: 'human-only by design: the human\'s consent to leave a Bloc HTML',
-  accountLoginStart: 'an interactive terminal drawn in the window; started by `orchestra account login`',
-  accountLoginStop: 'an interactive terminal drawn in the window; started by `orchestra account login`',
-  accountLoginOpenUrl: 'an interactive terminal drawn in the window; started by `orchestra account login`',
-  revealLogs: 'opens the file manager; `orchestra log path` gives the path',
-  ptyWrite: 'an interactive terminal drawn in the window; an agent has its own shell',
-  ptyResize: 'an interactive terminal drawn in the window; an agent has its own shell',
-  browserShow: 'places the native view inside the window; an agent has no geometry to set',
-  browserHide: 'places the native view inside the window; an agent has no geometry to set',
-  browserNavigate: 'agents drive the panel with `orchestra browser open`',
-  browserBack: 'agents drive the panel with `orchestra browser back`',
-  browserForward: 'agents drive the panel with `orchestra browser forward`',
-  browserReload: 'agents drive the panel with `orchestra browser reload`',
-  browserSetBounds: 'places the native view inside the window; an agent has no geometry to set',
-  browserState: 'agents drive the panel with `orchestra browser get url`',
-  browserAgentBrowsing: 'the sidebar\'s own reading of the mark; an agent knows it browses',
-  browserTabNew: 'agents drive the panel with `orchestra browser tab new`',
-  browserTabActivate: 'agents drive the panel with `orchestra browser tab`',
-  browserTabClose: 'agents drive the panel with `orchestra browser tab close`',
-  browserProfiles: 'human-only by design: an agent never manages the human\'s logged-in browser profiles (ADR 0009)',
-  browserProfileCreate: 'human-only by design: an agent never manages the human\'s logged-in browser profiles (ADR 0009)',
-  browserProfileRename: 'human-only by design: an agent never manages the human\'s logged-in browser profiles (ADR 0009)',
-  browserProfileDelete: 'human-only by design: an agent never manages the human\'s logged-in browser profiles (ADR 0009)',
-  browserProfileAttach: 'human-only by design: an agent never manages the human\'s logged-in browser profiles (ADR 0009)',
-  chromeSyncState: 'human-only by design: the settings of the synchro Chrome decide which of the human\'s sign-ins the panel gets (ADR 0019)',
-  chromeSyncSetEnabled: 'human-only by design: an agent never turns the synchro Chrome on or off',
-  chromeSyncExclude: 'human-only by design: an agent never changes the excluded sites',
-  chromeSyncInclude: 'human-only by design: an agent never changes the excluded sites',
-  browserDesignArm: 'the human\'s own click in the page (design mode); its result reaches the agent as a prompt',
-  browserDesignDisarm: 'the human\'s own click in the page (design mode); its result reaches the agent as a prompt',
-  browserDesignPoll: 'the human\'s own click in the page (design mode); its result reaches the agent as a prompt',
-  voiceAvailable: 'the window\'s microphone; an agent has no voice',
-  voiceStart: 'the window\'s microphone; an agent has no voice',
-  voicePcm: 'the window\'s microphone; an agent has no voice',
-  voiceStop: 'the window\'s microphone; an agent has no voice',
-  reportUsage: 'the window counting its own gestures; the CLI counts its commands itself',
+/** Request/response members kept in the app (they answer in the window's process): each one is an ACTION with the command that does it (#1187, ADR 0016:
+ *  every action of the app has a command, no human-only exception). A `orchestra <noun> <verb>` naming a registry entry of the member itself is served by
+ *  the attached app (main/call-window.ts); another command named here already does the same. host-api-split.test.ts checks both. */
+export const FRONTEND_ONLY_COMMANDS: Readonly<Record<string, string>> = {
+  pickDirectory: 'orchestra repo add',
+  getAppVersion: 'orchestra app update',
+  openExternal: 'orchestra app open-url',
+  revealLogs: 'orchestra log reveal',
+  blocNavigationPending: 'orchestra bloc pending',
+  answerBlocNavigation: 'orchestra bloc answer',
+  accountLoginStart: 'orchestra account login',
+  accountLoginStop: 'orchestra account login-stop',
+  accountLoginOpenUrl: 'orchestra account login-open-url',
+  browserShow: 'orchestra panel open',
+  browserHide: 'orchestra panel close',
+  browserState: 'orchestra panel state',
+  browserNavigate: 'orchestra panel navigate',
+  browserBack: 'orchestra panel back',
+  browserForward: 'orchestra panel forward',
+  browserReload: 'orchestra panel reload',
+  browserTabNew: 'orchestra panel tab-new',
+  browserTabActivate: 'orchestra panel tab-activate',
+  browserTabClose: 'orchestra panel tab-close',
+  browserAgentBrowsing: 'orchestra panel browsing',
+  browserDesignArm: 'orchestra panel design-arm',
+  browserDesignDisarm: 'orchestra panel design-disarm',
+  browserDesignPoll: 'orchestra panel design-result',
+  browserProfiles: 'orchestra profile list',
+  browserProfileCreate: 'orchestra profile create',
+  browserProfileRename: 'orchestra profile rename',
+  browserProfileDelete: 'orchestra profile delete',
+  browserProfileAttach: 'orchestra profile attach',
+  chromeSyncState: 'orchestra chrome-sync state',
+  chromeSyncSetEnabled: 'orchestra chrome-sync set',
+  chromeSyncExclude: 'orchestra chrome-sync exclude',
+  chromeSyncInclude: 'orchestra chrome-sync include',
+  windowPrefs: 'orchestra settings window-prefs',
+  setWindowPref: 'orchestra settings set-window-pref',
 };
-export const FRONTEND_ONLY_API_METHODS: readonly string[] = Object.keys(FRONTEND_ONLY_REASONS);
+
+/** Window PLUMBING: no action behind it, so no command. A CLOSED list — host-api-split.test.ts pins it, so adding a member here is a visible decision. */
+export const WINDOW_PLUMBING_METHODS: Readonly<Record<string, string>> = {
+  pathForFile: 'the path of a file dropped on the window',
+  browserSetBounds: 'the pixel geometry of the native view inside the window',
+  ptyWrite: 'the raw bytes typed in a terminal drawn in the window',
+  ptyResize: 'the size in cells of a terminal drawn in the window',
+  voiceAvailable: 'whether the window can record microphone samples',
+  voiceStart: 'the microphone samples of the window',
+  voicePcm: 'the microphone samples of the window',
+  voiceStop: 'the microphone samples of the window',
+  reportUsage: 'the window counting its own gestures (the CLI counts its commands itself)',
+  windowCommandReply: 'the window answering an order the host passed on from a command',
+};
+
+export const FRONTEND_ONLY_API_METHODS: readonly string[] = [...Object.keys(FRONTEND_ONLY_COMMANDS), ...Object.keys(WINDOW_PLUMBING_METHODS)];
 
 /** The `on*` push subscriptions the host drives: the daemon's `platform.broadcast` reaches the window on the same channel. */
 export const HOST_PUSH_SUBSCRIPTIONS: readonly string[] = [
@@ -249,19 +257,22 @@ export const HOST_PUSH_SUBSCRIPTIONS: readonly string[] = [
   'onWorkspaceAccountsUpdate',
   'onReposUpdate',];
 
-/** The `on*` subscriptions fed by the app itself (PTYs, voice, the browser panel, the Bloc guard, the account login window). */
-export const FRONTEND_PUSH_REASONS: Readonly<Record<string, string>> = {
-  onHostLink: 'the window\'s own link to the daemon; the CLI reports a host that does not answer on each call',
-  onBlocNavigation: 'the window\'s own question about a link clicked in a Bloc HTML',
-  onAccountLoginDone: 'an interactive terminal drawn in the window; started by `orchestra account login`',
-  onPtyData: 'an interactive terminal drawn in the window; an agent has its own shell',
-  onPtyExit: 'an interactive terminal drawn in the window; an agent has its own shell',
-  onVoiceEvent: 'the window\'s microphone; an agent has no voice',
-  onBrowserEvent: 'agents drive the panel with `orchestra browser snapshot`',
-  onBrowserAgentBrowsing: 'the sidebar\'s own reading of the mark; an agent knows it browses',
-  onBrowserSignIn: 'tells the human which sign-in he is about to approve; the agent reads the answer of `orchestra browser sign-in`',
+/** The `on*` subscriptions fed by the app itself. A push is not an action: it names the command that reads the same thing, or it is plumbing (closed list). */
+export const FRONTEND_PUSH_COMMANDS: Readonly<Record<string, string>> = {
+  onBlocNavigation: 'orchestra bloc pending',
+  onBrowserEvent: 'orchestra panel state',
+  onBrowserAgentBrowsing: 'orchestra panel browsing',
+  onBrowserSignIn: 'orchestra browser sign-in',
+  onAccountLoginDone: 'orchestra account check',
 };
-export const FRONTEND_PUSH_SUBSCRIPTIONS: readonly string[] = Object.keys(FRONTEND_PUSH_REASONS);
+export const WINDOW_PLUMBING_PUSHES: Readonly<Record<string, string>> = {
+  onHostLink: 'the window\'s own link to the daemon',
+  onPtyData: 'the raw bytes of a terminal drawn in the window',
+  onPtyExit: 'the end of a terminal drawn in the window',
+  onVoiceEvent: 'the transcript of the window\'s microphone',
+  onWindowCommand: 'an order the host passes on to the window (the commands that cause it are the registry\'s)',
+};
+export const FRONTEND_PUSH_SUBSCRIPTIONS: readonly string[] = [...Object.keys(FRONTEND_PUSH_COMMANDS), ...Object.keys(WINDOW_PLUMBING_PUSHES)];
 
 /** The members whose ipcMain channel is NOT in `METHOD_IPC_CHANNELS`: their registrar (bus-pane, pause-ui-host, …) owns it. member → channel. */
 export const HOST_REGISTRAR_CHANNELS: Readonly<Record<string, string>> = {
@@ -306,6 +317,9 @@ export const FRONTEND_ONLY_IPC_CHANNELS: readonly string[] = [
   'chromeSync:setEnabled',
   'chromeSync:exclude',
   'chromeSync:include',
+  'window:prefs',
+  'window:setPref',
+  'window:commandReply',
 ];
 
 const hostSet = new Set(HOST_API_METHODS);

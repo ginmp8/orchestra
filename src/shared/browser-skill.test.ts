@@ -32,7 +32,7 @@ test('the skill covers every topic the ticket names (compact snapshot-with-refs,
   const need: Array<[string, RegExp]> = [
     ['snapshot with refs', /snapshot -i/], ['refs addressed as @eN', /@e3/], ['click', /click @e5/], ['fill', /fill @e3/], ['type', /keyboard type/], ['press', /press Enter/], ['wait', /wait "#result"/],
     ['tab commands', /tab list.*tab new.*tab close/s], ['tab ownership', /only the tabs YOU opened/], ['screenshot to a file read with Read', /screenshot.*\*\*Read\*\*/s], ['stale ref recovery', /browser_stale_ref[\s\S]*snapshot[\s\S]*again/],
-    ['chaining in one call', new RegExp(BROWSER_SKILL_EXAMPLE_HEADING)], ['set -e', /set -e/], ['the pane is signed in and comes first', /description:[^\n]*already signed in: use it FIRST/], ['never says it starts signed out', /^(?![\s\S]*starts signed out)/], ['cannot manage profiles', /cannot create, rename, delete or switch profiles/], ['focus', /not observed to move the human's keyboard focus/],
+    ['chaining in one call', new RegExp(BROWSER_SKILL_EXAMPLE_HEADING)], ['set -e', /set -e/], ['the pane is signed in and comes first', /description:[^\n]*already signed in: use it FIRST/], ['never says it starts signed out', /^(?![\s\S]*starts signed out)/], ['profiles have commands', /orchestra profile list/], ['focus', /not observed to move the human's keyboard focus/],
     ['drives in place, no bring-to-front', /drives it IN PLACE/], ['out of sight (another desktop, screen off or locked)', /screen off or locked/], ['a screenshot is the current state', /current state/], ['never opens the pane', /never open the pane/], ['full-page / emulated refusal', /full-page screenshot[\s\S]*emulated viewport/], ['design mode needs tab <ref>', /design-mode picker works on the ACTIVE tab[\s\S]*tab <ref>/], ['profile refusals', /cookies clear[\s\S]*shared sign-in/], ['cookie removal recipe', /cookies set NAME "" --expires 1[\s\S]*no `cookies delete NAME` or `cookies rm NAME`[\s\S]*exit 0, do nothing/], ['errors caveat', /`errors` prints blank lines/],
   ];
   for (const [what, re] of need) assert.match(BROWSER_SKILL, re, what);
@@ -62,4 +62,11 @@ test('wiring: installHooks writes the skill into every worktree, from this modul
   // already-installed worktrees only reinstall when the HOOKS_VERSION digest moves: the skill text must be IN it
   const hv = src.slice(src.indexOf('const HOOKS_VERSION'), src.indexOf(".digest('hex')"));
   assert.match(hv, /\bBROWSER_SKILL,/, 'HOOKS_VERSION must hash BROWSER_SKILL, or a worktree that already carries the stamp never gets the skill');
+});
+
+test('#1187 every `orchestra <noun> <verb>` the skill shows for the panel, profiles, synchro and bloc is a registry entry', async () => {
+  const { CLI_REGISTRY } = await import('./cli-registry.ts');
+  const shown = [...BROWSER_SKILL.matchAll(/orchestra (panel|profile|chrome-sync|bloc) ([a-z][a-z-]*)/g)].map((m) => `${m[1]} ${m[2]}`);
+  assert.ok(shown.length >= 6);
+  for (const c of shown) assert.ok(CLI_REGISTRY.some((e) => `${e.noun} ${e.verb}` === c), c);
 });
