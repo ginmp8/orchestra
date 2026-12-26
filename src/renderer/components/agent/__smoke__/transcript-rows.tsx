@@ -2,7 +2,7 @@
 // store's merge, the real render items and the real row component, rendered to static HTML.
 import { renderToStaticMarkup } from 'react-dom/server';
 import { useStore } from '../../../store';
-import { ItemSlot } from '../../StructuredView';
+import { ItemSlot } from '../../AgentView';
 import { RewindContext } from '../rewind-context';
 import { buildRenderItems } from '../../../../shared/agent-render-items';
 import { canForkFrom } from '../../../../shared/fork-session';
