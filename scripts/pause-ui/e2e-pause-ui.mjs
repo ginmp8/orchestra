@@ -3,6 +3,7 @@
 //   arm `ui`  : the chosen option's controls/badges/progress/refusals (added with the UI — see ui-arm.mjs).
 // Usage (via the .sh): <app-dir | --packaged <bin>> --live-home <real $HOME> [--out dir] [--label name] [--arms ipc,ui] [--expect-red]
 //   --expect-red = the must-FAIL arm (run against a build WITHOUT the feature, e.g. master): exit 0 only if every `G*` clause is RED and every `ctl/*` clause GREEN.
+import '../lib/rig-supervise.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Cdp, FLEET, IDS, NAME_OF, REPO, buildWorld, git, launchApp, liveBusOpenedBy, liveCanary, makeGuard, makeRecorder, md5, sh, sleep, waitFor } from './lib.mjs';

@@ -5,6 +5,7 @@
 //   measure-hidden-views.sh <repo-dir> --stage main|n160|a2 [--batch-min 40] [--out dir] [--ns 1,8,40] [--pages idle,busy,heavy] [--reps 5]
 //   knobs: --dev (short settle/window, set "dev", never counted) · --only <id-substring>
 //   no rig needed:  --summarize-only [--out dir] · --export-jsonl <file> · --verdict <jsonl>   (run with node --experimental-strip-types)
+import './lib/rig-supervise.mjs';
 import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';

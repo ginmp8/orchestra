@@ -1,5 +1,6 @@
 // #1161 — the synchro Chrome, one test per acceptance criterion, on the product's own modules in a windowless Electron (harness.ts) against a
 // fixture Chrome store, a private keyring and a fixture site. `pnpm run test:chrome-sync`.
+import '../lib/rig-supervise.mjs';
 import assert from 'node:assert/strict';
 import { randomBytes, createHash } from 'node:crypto';
 import fs from 'node:fs';

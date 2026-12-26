@@ -37,6 +37,7 @@
 //                the phone is back on its list without them, the desktop leaves the archived pane; an archived / unknown id is refused
 //                swipe: TRUSTED touches — a vertical drag scrolls, a left swipe reveals « Archiver » (no sideways scroll), its tap archives
 // Usage: scripts/e2e-acces-mobile.sh <app-dir> [--out <dir>]
+import './lib/rig-supervise.mjs';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';

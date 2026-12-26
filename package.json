@@ -259,6 +259,7 @@
     "test:bloc-budget-2": "pnpm run build:bundles && bash scripts/e2e-bloc-budget.sh \"$PWD\" --arms no-ceiling,box-old,failed-height,no-slot-pin,no-focus-keep,bare-focus-pin,no-row-pin,watchdog-mount",
     "measure:bloc-frames": "bash scripts/measure-bloc-frames.sh \"$PWD\"",
     "test:bloc-html": "pnpm run build:bundles && bash scripts/e2e-bloc-html.sh \"$PWD\"",
+    "test:rig-shutdown": "bash scripts/e2e-contained-rig.sh node scripts/e2e-rig-shutdown.mjs",
     "test:agent-view-removal": "pnpm run build:bundles && bash scripts/e2e-agent-view-removal.sh \"$PWD\"",
     "test:sidebar-orca": "pnpm run build:bundles && bash scripts/e2e-sidebar-orca-drive.sh \"$PWD\"",
     "test:fixtures": "node scripts/fixtures/self-test.mjs",

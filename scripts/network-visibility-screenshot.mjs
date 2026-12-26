@@ -6,6 +6,7 @@
 // auto-restart (watchdog RestartRow, expanded), api-retry (persistent notice),
 // none (control: no stall → nothing amber). DOM half + pixel half per state.
 
+import './lib/rig-supervise.mjs';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';

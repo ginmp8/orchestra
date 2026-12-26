@@ -24,6 +24,7 @@
 //
 // Run (inside headless-sway-e2e): RIG_WAYLAND=wayland-N node scripts/context-panel-scroll-screenshot.mjs
 
+import './lib/rig-supervise.mjs';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';

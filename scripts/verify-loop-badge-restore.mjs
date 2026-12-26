@@ -20,12 +20,14 @@
  * Usage: node scripts/verify-loop-badge-restore.mjs   (repo root, after
  *        `npx vite build`)
  */
+import './lib/rig-supervise.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import net from 'node:net';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { spawn, execSync } from 'node:child_process';
+import { closeApp } from './lib/rig-app.mjs';
 
 const REPO = process.cwd();
 const RUN = path.join(os.tmpdir(), `loopbadge-e2e-1494e2ef-${process.pid}`);
@@ -480,13 +482,8 @@ try {
   check('screenshot captured (paint half)', !!h1, shot1);
   console.log(`[artifact] screenshot: ${shot1}`);
 } finally {
-  try {
-    app.kill('SIGTERM');
-  } catch {}
+  await closeApp(app);
   for (const srv of fakeKeepers) try { srv.close(); } catch {}
-  try {
-    sway.kill('SIGTERM');
-  } catch {}
   // Remove the transcript dirs seeded into the REAL ~/.claude/projects.
   for (const dir of transcriptDirs) try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
 }

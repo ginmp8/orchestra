@@ -14,6 +14,7 @@
 //   made parent-named — it already landed uncounted — which #383 must not break), ctl/* = controls.
 // --expect-red = the must-FAIL arm (run against a pre-#383 build): exit 0 only if every A* is RED and every K*/ctl is GREEN.
 // Usage (via scripts/e2e-rename-authority.sh): <app-dir> --live-home <real $HOME> [--out dir] [--label name] [--expect-red]
+import './lib/rig-supervise.mjs';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -21,6 +22,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startFakeApi } from './session-budget/fake-anthropic-api.mjs';
+import { closeApp } from './lib/rig-app.mjs';
 
 const argv = process.argv.slice(2);
 const flag = (n, d) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : d; };
@@ -305,9 +307,7 @@ async function main() {
     clause('rig/completed', false, `ABORTED: ${e.stack || e}`);
   } finally {
     cdp?.close();
-    try { process.kill(-app.pid, 'SIGTERM'); } catch {}
-    await sleep(2000);
-    try { process.kill(-app.pid, 'SIGKILL'); } catch {}
+    await closeApp(app);
     for (const p of listProcsByHome(W.ohome)) { try { process.kill(p, 'SIGKILL'); } catch {} }
     await sleep(500);
     const left = listProcsByHome(W.ohome);

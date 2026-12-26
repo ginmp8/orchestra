@@ -9,6 +9,7 @@
 // `orchestra browser wait --fn` is in flight on the same tab) · design-then-agent (design armed first, the agent attaches second).
 // Usage (via scripts/e2e-browser-design-proxy.sh): <app-dir> --live-home <real $HOME> [--arm a,b] [--list] [--mutant <name>] [--out dir]
 //   --mutant <name>: patch the BUILT bundle in place (byte-exact backup, `cmp`-verified restore) and require the mutant's arms RED and every control GREEN.
+import './lib/rig-supervise.mjs';
 import { execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -18,6 +19,7 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { abLayout as abLayoutFor } from '../src/main/agent-browser-daemon.ts';
 import { privateRuntimeDir } from './lib/rig-runtime.mjs';
+import { closeApp } from './lib/rig-app.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const argv = process.argv.slice(2);
@@ -254,9 +256,7 @@ async function main() {
     clause('rig', 'completed', false, `ABORTED: ${e.stack || e}`);
   } finally {
     ui?.close();
-    try { process.kill(-app.pid, 'SIGTERM'); } catch {}
-    await sleep(2000);
-    try { process.kill(-app.pid, 'SIGKILL'); } catch {}
+    await closeApp(app);
     try { fixture.kill('SIGKILL'); } catch {}
     { // agent-browser daemons the host started carry no ORCHESTRA_HOME: find them by the scratch socket dir, then remove that dir (only THIS ORCHESTRA_HOME's hashed one)
       const l = abLayoutFor(world.ohome, privateRuntimeDir());

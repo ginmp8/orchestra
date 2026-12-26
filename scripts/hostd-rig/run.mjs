@@ -10,6 +10,7 @@
 //   appnohost         criterion 5 (#462)  the app role with no daemon and ORCHESTRA_NO_AUTOSTART=1 never hosts: it exits 1 with the prompt, takes no host lock, binds no socket — and no member is woken by it
 //   mf-keeper-respawn, mf-secondhost-unguarded, mf-liveprobe-unguarded, mf-appnohost-ignored   the must-FAIL arms (criterion 7)
 // Exit: 0 every arm as expected · 1 an arm FAILED · 3 VOID (host below the bar, tooling missing: nothing measured).
+import '../lib/rig-supervise.mjs';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -127,12 +128,13 @@ async function inner() {
   function startProc(R, tag, { role = 'hostd', app = R.rig.appBin, extra = {} } = {}) {
     const logf = path.join(R.rig.H, `${tag}-${Date.now()}.log`);
     const env = { ...R.baseEnv, ORCHESTRA_SELF_TUNE_CMD: '/bin/true', ...(role ? { ORCHESTRA_ROLE: role } : {}), ...extra };
-    // `ulimit -c 0`: the headless daemon dies of a Chromium FATAL (SIGTRAP) on SIGTERM; on a runner whose core_pattern pipes to apport that dump holds it in D state for minutes (#857, CI run 48780260909).
+    // `ulimit -c 0`: a headless daemon that dies of a Chromium FATAL (SIGTRAP); on a runner whose core_pattern pipes to apport that dump holds it in D state for minutes (#857, CI run 48780260909).
     const p = spawn('/bin/sh', ['-c', 'ulimit -c 0; exec "$0" "$@"', app, '--ozone-platform=wayland'], { cwd: R.rig.H, env, stdio: ['ignore', fs.openSync(logf, 'w'), fs.openSync(logf, 'a')], detached: true });
     const exited = new Promise((r) => p.once('exit', (c, s) => r({ code: c, signal: s })));
     return { p, logf, exited, t0: Date.now() };
   }
-  const stopProc = (h, sig = 'SIGTERM') => { try { process.kill(-h.p.pid, sig); } catch { /* gone */ } };
+  // SIGTERM goes to the main process only (a group SIGTERM crashes Electron); the hard kill takes the group.
+  const stopProc = (h, sig = 'SIGTERM') => { try { if (sig === 'SIGKILL') process.kill(-h.p.pid, 'SIGKILL'); else process.kill(h.p.pid, sig); } catch { /* gone */ } };
   /** SIGTERM + a BOUNDED wait (#857: an unbounded `await exited` hung the CI group 20 min with no line saying why). A hang prints the log tail + the group's processes, SIGKILLs, and reads as `hung: true`. */
   const stopWait = async (h, label, ms = 60000) => {
     stopProc(h);

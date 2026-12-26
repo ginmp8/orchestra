@@ -44,6 +44,7 @@
  * worktrees and no Orchestra state are needed — it isolates exactly the axis
  * under test (the CLI's exit path on a pipe).
  */
+import './lib/rig-supervise.mjs';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';

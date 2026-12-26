@@ -7,6 +7,7 @@
 // REAL path, zero tokens: the PACKAGED app (a session's `orchestra` shim needs it) in a headless sway (scripts/e2e-contained-rig.sh), scratch ORCHESTRA_HOME / HOME / CLAUDE_CONFIG_DIR,
 // the REAL keepers + `claude` CLI against a scripted local fake Anthropic API, the `pause` switch ON for the scratch fleet's runs only. NEVER pauses a real run (D6).
 // Exit: 0 every drill PASS (full shape) / every proof arm as expected · 4 green but PARTIAL (not 4 exercises × ≥ 3 cycles / --only) · 1 a drill FAILED (a bug report with raw evidence — never a lowered bar) · 3 VOID (host below the 6 GB / load-20 bar, tooling missing: nothing measured).
+import '../lib/rig-supervise.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

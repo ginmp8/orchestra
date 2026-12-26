@@ -2,6 +2,7 @@
 // Drive the BUILT app twice over the SAME scratch home: boot 1 opens the first row, a trusted click opens another workspace,
 // the app quits; boot 2 must reopen on the clicked one. State assertions (the sidebar's `.ws-item.active`, localStorage) AND screenshots.
 // Run through scripts/e2e-reopen-last-workspace.sh (own sway, env allowlist, scratch account dir).
+import './lib/rig-supervise.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import net from 'node:net';

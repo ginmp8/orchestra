@@ -9,6 +9,7 @@
 //   D  UNFIXED counterpart (must-FAIL): the same package WITHOUT resources/pinned-node → the "keeper on the bundled runtime" clause is FALSE, the keeper itself still starts
 // Terminator: `PINNED-NODE-APP: ALL PASS (N/N)` (rc 0). A missing terminator is not a pass.
 
+import './lib/rig-supervise.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import net from 'node:net';

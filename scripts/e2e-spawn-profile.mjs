@@ -9,6 +9,7 @@
 //   a4  a HOSTILE /spawn body cannot record anything on the new workspace nor touch ws-bare's choice; no CLI verb switches a profile
 //   a5  the skill the app INSTALLED in a spawned worktree says the pane is signed in and comes first
 // Usage: scripts/e2e-spawn-profile.sh <app-dir> [--arms a1,a2,…] [--out <dir>]   (build first: pnpm run build:bundles && pnpm run build:bus-abi)
+import './lib/rig-supervise.mjs';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';

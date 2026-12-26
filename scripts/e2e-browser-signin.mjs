@@ -4,6 +4,7 @@
 // the app's remote-debugging port (renderer DOM, the panel's page), a raw CDP client on the agent's proxy, and grep over every file written.
 //
 // Usage (via scripts/e2e-browser-signin.sh): <app-dir> --live-home <real $HOME> [--arm c1,c2] [--list] [--out dir]
+import './lib/rig-supervise.mjs';
 import { execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -14,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocket as WS } from 'ws';
 import { privateRuntimeDir } from './lib/rig-runtime.mjs';
 import { startSigninSite } from './fixtures/signin/server.mjs';
+import { closeApp } from './lib/rig-app.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const argv = process.argv.slice(2);
@@ -456,9 +458,7 @@ async function main() {
     clause('rig', 'completed', false, `ABORTED: ${e.stack || e}`);
   } finally {
     ui?.close();
-    try { process.kill(-app.pid, 'SIGTERM'); } catch {}
-    await sleep(2500);
-    try { process.kill(-app.pid, 'SIGKILL'); } catch {}
+    await closeApp(app);
     site.close();
     for (const p of listProcsByHome(world.ohome)) { try { process.kill(p, 'SIGKILL'); } catch {} }
     let left = listProcsByHome(world.ohome);

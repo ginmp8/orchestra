@@ -8,6 +8,7 @@
 // Usage (via the .sh): <app-dir | --packaged <bin>> --live-home <real $HOME> [--out dir] [--label name] [--no-chip] [--expect-red]
 //   --no-chip     skip the warning-chip clauses (the chip waits for the D4 pick)
 //   --expect-red  the must-FAIL arm: against a build WITHOUT the feature (master) every G-clause must be RED and every ctl/* clause GREEN.
+import '../lib/rig-supervise.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { IDS, NAME_OF, REPO, FLEET, buildWorld, crop, decodePng, diffPx, distinctColours, launchApp, liveBusOpenedBy, liveCanary, makeGuard, makeRecorder, pixelsNear, sh, sleep, waitFor } from '../pause-ui/lib.mjs';

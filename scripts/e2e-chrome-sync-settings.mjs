@@ -1,6 +1,7 @@
 // #1162 — Settings > Browser, the synchro Chrome, clicked on the BUILT app (real window, real daemon, two runs of the app) in the contained rig's own
 // headless sway. Clauses are named after the ticket's criteria (C1–C5). Invented sites.
 // Usage: scripts/e2e-chrome-sync-settings.sh <app-dir> [--out <dir>]
+import './lib/rig-supervise.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { contain, launch, sleep, waitFor, md5 } from './lib/bloc-rig.mjs';

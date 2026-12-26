@@ -257,7 +257,7 @@ test('driver source: teardown is robust — the app/bus group leaders are record
   const boot = d.slice(d.indexOf('async function bootApp'), d.indexOf('async function stopApp'));
   assert.doesNotMatch(boot, /\brefuse\(/, 'a violation inside an arm must reach the finally (reap), not process.exit');
   assert.match(d, /for \(const sig of \['SIGINT', 'SIGTERM', 'SIGHUP'\]\) process\.on\(sig, \(\) => \{/);
-  assert.match(d, /function killGroup\(g, sig\) \{ if \(g && isAlive\(g\.pid, g\.start\)\)/, 'a group is killed only while its recorded leader is the same process');
+  assert.match(d, /function killGroup\(g\) \{ if \(g && isAlive\(g\.pid, g\.start\)\)/, 'a group is killed only while its recorded leader is the same process');
   assert.match(d, /groups\.length === 0/, 'teardown also counts populated process groups');
 });
 

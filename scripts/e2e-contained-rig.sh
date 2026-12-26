@@ -26,10 +26,12 @@
 #
 # Usage:  scripts/e2e-contained-rig.sh <command...>
 #   Exports WAYLAND_DISPLAY / SWAYSOCK / XDG_RUNTIME_DIR (private) / ORCHESTRA_HOME /
-#   HOME (isolated) and runs <command...> with an ALLOWLIST env. Tears the compositor
-#   down on exit. A driver MUST take XDG_RUNTIME_DIR from its own process.env — a
+#   HOME (isolated) and runs <command...> with an ALLOWLIST env. lib/rig-run.py closes the
+#   apps, then the compositor, on exit. A driver MUST take XDG_RUNTIME_DIR from its own process.env — a
 #   hard-coded /run/user/<uid> in a driver re-opens the hole the preflight closes.
 set -Eeuo pipefail
+# #1178: under the supervisor — however this rig ends, its apps are closed first and its compositor last.
+. "$(dirname "${BASH_SOURCE[0]}")/lib/rig-supervise.sh"
 
 # A mutation run (scripts/e2e-contained-rig-mutants.mjs) stamps the file it breaks; if that run was SIGKILLed the
 # broken preflight would stay on disk for every rig user — so a stamped file refuses to run outside a mutation run.
@@ -118,13 +120,9 @@ reap_private_daemons() {
     kill "${p}" 2>/dev/null || true
   done < <(ss -xlpnH 2>/dev/null | grep -F " ${RIG_XDG}/" | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u)
 }
+# The compositor is NOT stopped here: the supervisor (lib/rig-run.py) stops it after every app of this rig (#1178).
 cleanup() {
   local rc=$?
-  if [[ -n "${SWAYPID}" ]] && kill -0 "${SWAYPID}" 2>/dev/null; then
-    kill "${SWAYPID}" 2>/dev/null || true
-    sleep 1
-    kill -9 "${SWAYPID}" 2>/dev/null || true
-  fi
   reap_private_daemons
   # Census of the private world at exit: a `keyring`/`p11-kit` entry here is the proof something
   # reached for a keyring and found OUR dir (empty of the human's daemon), not the human's.

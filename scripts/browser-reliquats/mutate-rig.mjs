@@ -3,6 +3,7 @@
 // can see it (REAL headless Chromium, the real tick with the production deps, the real Pause dure) and requires the NAMED check(s) to go RED. A clean control per arm gates the harness; every anchor must
 // match EXACTLY ONCE. HEAVY (real browsers): hold the heavy-rig token + MemAvailable ≥ 6 GB. Two layers that cover each other are removed TOGETHER (an `edits` list), like the unit harness does.
 //   node scripts/browser-reliquats/mutate-rig.mjs [--only <id>[,<id>…]]   →  last line: BROWSER-RIG-MUTANTS: PASS|FAIL (n/N caught)
+import '../lib/rig-supervise.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

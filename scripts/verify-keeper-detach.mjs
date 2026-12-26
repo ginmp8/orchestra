@@ -17,6 +17,7 @@
  * Usage: node scripts/verify-keeper-detach.mjs   (from the repo root, after
  *        `npx vite build && pnpm run build:cli && pnpm run build:keeper`)
  */
+import './lib/rig-supervise.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -73,9 +74,7 @@ const sway = spawn('sway', ['-c', swayCfg], {
   },
   stdio: 'ignore',
 });
-// However this process ends — a normal exit, `process.exit(1)` in PREFLIGHT, or a signal — it must not strand THIS sway (ppid 1)
-// nor the credentials copy made below: exit handlers run on process.exit, and a signal is turned into one.
-process.on('exit', () => { try { sway.kill('SIGKILL'); } catch { /* gone */ } });
+// However this process ends the supervisor closes this sway after the apps; the credentials copy made below is removed here: exit handlers run on process.exit, and a signal is turned into one.
 for (const [sig, code] of [['SIGINT', 130], ['SIGTERM', 143]]) process.on(sig, () => process.exit(code));
 const wayland = await waitFor(
   'sway wayland socket',
@@ -470,7 +469,6 @@ try {
   } catch {
     /* gone */
   }
-  sway.kill('SIGKILL');
 }
 
 // The borrowed login's config dir must be exactly as it was before any app boot (review F4 on #225).

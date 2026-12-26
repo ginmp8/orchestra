@@ -13,6 +13,7 @@
 // (pid + start time, from the private bus's peer list and the app's own process tree).
 //
 // Usage (via scripts/e2e-keyring.sh): <app-dir> --live-home <real $HOME> [--arms a,b] [--out dir] [--label name] | --preflight-only
+import './lib/rig-supervise.mjs';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -22,6 +23,7 @@ import zlib from 'node:zlib';
 import { privateRuntimeDir } from './lib/rig-runtime.mjs';
 import { descendantsOf, isAlive, procStat, signalIfSame } from './lib/rig-procs.mjs';
 import { absolutePieces, physicalForms, physicalPath } from './lib/rig-paths.mjs';
+import { closeApp } from './lib/rig-app.mjs';
 import { SETTINGS_GEAR, openSettingsMenu, settingItem } from './lib/settings-menu.mjs';
 import {
   armWorldChecks, busConfigChecks, driverWorldChecks, envHumanRuntimeRefs, failed, humanRuntimeDir, buildSocketScan, parseUnixSockets, physicalWorldChecks, referencesHumanRuntime,
@@ -313,19 +315,22 @@ const unixListenersUnder = (dirs) => parseUnixSockets(fs.readFileSync('/proc/net
 function signalTracked(w, pid, sig) { const st = w.tracked.get(pid); if (st) signalIfSame(pid, st, sig); } // identity re-read at signal time
 const groupAlive = (pid) => { try { process.kill(-pid, 0); return true; } catch { return false; } };
 /** kill a detached process GROUP only while its recorded leader is still the same process (a pgid is the leader's pid) */
-function killGroup(g, sig) { if (g && isAlive(g.pid, g.start)) { try { process.kill(-g.pid, sig); } catch {} } }
+function killGroup(g) { if (g && isAlive(g.pid, g.start)) { try { process.kill(-g.pid, 'SIGKILL'); } catch {} } }
+const closeProc = async (g) => { if (g && isAlive(g.pid, g.start)) await closeApp(g.pid); };
 async function reapWorld(w) {
   try { const peers = busPeerPids(w); const rows = ssRows(new Set(peers.flatMap((p) => inodesOf(fdTargetsOf(p))))); for (const p of peers) if (holdsArmSocket(w, p, rows)) track(w, p); } catch {}
   if (w.busProc) for (const p of descendantsOf(w.busProc.pid)) track(w, p);
   if (w.appProc) for (const p of descendantsOf(w.appProc.pid)) track(w, p); // keepers detach and outlive the app
   try { const hp = +fs.readFileSync(w.hungPidFile, 'utf8'); if (hp > 1 && readList(`/proc/${hp}/cmdline`).join(' ') === 'sleep 30' && readList(`/proc/${hp}/environ`).includes(`XDG_RUNTIME_DIR=${w.run}`)) track(w, hp); } catch {}
-  for (const sig of ['SIGTERM', 'SIGKILL']) { killGroup(w.appProc, sig); killGroup(w.busProc, sig); for (const pid of w.tracked.keys()) signalTracked(w, pid, sig); await sleep(sig === 'SIGTERM' ? 1500 : 300); }
+  await closeProc(w.appProc); // the app BEFORE its bus: Electron aborts when the bus goes away under it
+  for (const sig of ['SIGTERM', 'SIGKILL']) { for (const pid of w.tracked.keys()) signalTracked(w, pid, sig); await sleep(sig === 'SIGTERM' ? 1500 : 300); }
+  killGroup(w.busProc);
 }
 // A killed / interrupted driver must not strand an arm's bus, daemon or Electron: SIGKILL what the current arm tracked, by identity, then leave.
 let activeWorld = null;
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => {
   const w = activeWorld;
-  if (w) { killGroup(w.appProc, 'SIGKILL'); killGroup(w.busProc, 'SIGKILL'); for (const [pid, st] of w.tracked) signalIfSame(pid, st, 'SIGKILL'); }
+  if (w) { killGroup(w.appProc); killGroup(w.busProc); for (const [pid, st] of w.tracked) signalIfSame(pid, st, 'SIGKILL'); }
   process.exit(130);
 });
 
@@ -377,9 +382,7 @@ async function bootApp(w, spec) {
 async function stopApp(a, w) {
   a?.cdp?.close();
   if (w?.appProc) for (const p of descendantsOf(w.appProc.pid)) track(w, p); // keepers detach: record the whole tree BEFORE the main process dies
-  killGroup(w?.appProc, 'SIGTERM');
-  await sleep(2500);
-  killGroup(w?.appProc, 'SIGKILL');
+  await closeProc(w?.appProc);
   await sleep(300);
 }
 

@@ -22,11 +22,13 @@
  * Usage: node scripts/verify-history-synthetic-filter.mjs   (repo root, after
  *        `npx vite build`)
  */
+import './lib/rig-supervise.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
+import { closeApp } from './lib/rig-app.mjs';
 
 const REPO = process.cwd();
 const RUN = path.join(os.tmpdir(), `histfilter-e2e-5bcf5445-${process.pid}`);
@@ -267,8 +269,7 @@ try {
     console.log(`[artifact] screenshot: ${shotPath} (md5 ${hash})`);
   }
 } finally {
-  try { app.kill('SIGTERM'); } catch { /* already gone */ }
-  try { sway.kill('SIGTERM'); } catch { /* already gone */ }
+  await closeApp(app);
   try { fs.rmSync(tsDir, { recursive: true, force: true }); } catch { /* leave for manual cleanup */ }
 }
 

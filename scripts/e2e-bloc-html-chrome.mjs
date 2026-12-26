@@ -6,12 +6,14 @@
 // Arms (each = one app boot): `real` = the build as is, every clause GREEN; each other arm boots a COPY with ONE guard removed and must turn exactly its
 // own clause RED (plus the clauses it legitimately feeds, listed in MUTANTS[arm].also), every control and every other clause GREEN.
 //   clip C1 · hover S0 · ghost S0 · source S1 · overlap S1 · tab A2 · perm P1 · popover P4 · ask P2 · askpre P5 · pane P3 · srccap S3 · label A1 · esc E1 · leak E5 · escframe E2 · focus E4 · trap E7 · single L1
+import './lib/rig-supervise.mjs';
 import net from 'node:net';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { closeApp } from './lib/rig-app.mjs';
 const argv = process.argv.slice(2);
 const flag = (n, d) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : d; };
 const APP_DIR = argv[0] && !argv[0].startsWith('--') ? fs.realpathSync(argv[0]) : null;
@@ -498,9 +500,7 @@ async function runArm(arm) {
     clause(arm, 'rig/arm-completed', false, `ARM ABORTED: ${e.stack || e}`);
   } finally {
     cdp?.close();
-    try { process.kill(-app.pid, 'SIGTERM'); } catch {}
-    await sleep(2000);
-    try { process.kill(-app.pid, 'SIGKILL'); } catch {}
+    await closeApp(app);
     for (const p of listProcsByHome(world.ohome)) { try { process.kill(p, 'SIGKILL'); } catch {} }
     await sleep(500);
     const left = listProcsByHome(world.ohome);

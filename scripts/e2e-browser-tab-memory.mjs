@@ -5,11 +5,13 @@
 // running app, app present in MY sway, the billed pid is `--type=renderer`, the fixture page really holds the memory. MUST-FAIL: run this same driver on a build WITHOUT #394 — the attribution clauses go RED.
 //
 // Usage (via scripts/e2e-browser-tab-memory.sh): <app-dir> --live-home <real $HOME> --fixture-dir <dir> [--out dir] [--label name] [--heavy-mb N] [--no-monitor]
+import './lib/rig-supervise.mjs';
 import { execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import { closeApp } from './lib/rig-app.mjs';
 
 const argv = process.argv.slice(2);
 const flag = (n, d) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : d; };
@@ -243,10 +245,8 @@ async function main() {
     clause('rig/completed', false, `ABORTED: ${e.stack || e}`);
   } finally {
     cdp?.close();
-    try { process.kill(-app.pid, 'SIGTERM'); } catch {}
     try { fixture.kill('SIGTERM'); } catch {}
-    await sleep(2000);
-    try { process.kill(-app.pid, 'SIGKILL'); } catch {}
+    await closeApp(app);
     for (const p of listProcsByHome(world.ohome)) { try { process.kill(p, 'SIGKILL'); } catch {} }
     await sleep(500);
     const left = listProcsByHome(world.ohome);

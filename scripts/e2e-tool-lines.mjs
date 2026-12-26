@@ -10,6 +10,7 @@
 //
 // Usage (via scripts/e2e-tool-lines.sh): <app-dir> --live-home <real $HOME> [--out dir] [--label name] [--expect-red]
 // --expect-red = the must-FAIL arm: exit 0 only if every L clause is RED and every control GREEN.
+import './lib/rig-supervise.mjs';
 import { execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -19,6 +20,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { closeApp } from './lib/rig-app.mjs';
 
 const require_ = createRequire(import.meta.url);
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -344,9 +346,7 @@ async function runArm() {
     clause(arm, 'rig/arm-completed', false, `ARM ABORTED: ${e.stack || e}`);
   } finally {
     cdp?.close();
-    try { process.kill(-app.pid, 'SIGTERM'); } catch {}
-    await sleep(2000);
-    try { process.kill(-app.pid, 'SIGKILL'); } catch {}
+    await closeApp(app);
     for (const p of listProcsByHome(world.ohome)) { try { process.kill(p, 'SIGKILL'); } catch {} }
     await sleep(500);
     const left = listProcsByHome(world.ohome);

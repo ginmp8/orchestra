@@ -9,6 +9,7 @@
 //              has ORCHESTRA_BRANCH_AUTO=0; the CONTROL (a human-created workspace) DOES receive it with BRANCH_AUTO=1 — the instrument can say "yes"
 //   promote/*  spawn → promote keeps the name (story 14)
 // Usage: scripts/e2e-spawn-name.sh <app-dir> [--out <dir>]   (build first: pnpm run build:bundles && pnpm run build:bus-abi)
+import './lib/rig-supervise.mjs';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';

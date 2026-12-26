@@ -3,6 +3,7 @@
 // (scripts/command-output/e2e-command-output.sh). The backfill arm opens a workspace whose on-disk transcript is the REAL capture (scripts/fixtures/payloads/local-command.capture.json).
 // Usage (via the .sh): <app-dir> --live-home <real $HOME> --claude <abs path of the real CLI> --containment netns+pidns [--out dir] [--label name] [--expect fixed|master]
 //   --expect master = the must-FAIL arm against a build WITHOUT the fix: the bubble shows, the output row does NOT (the ticket's symptom, reproduced on the real app).
+import '../lib/rig-supervise.mjs';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';

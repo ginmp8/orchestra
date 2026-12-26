@@ -1,5 +1,6 @@
 // #1164 — runs INSIDE the contained rig (measure-offscreen-drive.sh): one fresh Electron per mechanism arm, at most one at a time.
 // Usage: measure-offscreen-drive.sh <repo-dir> [--arms a,b] [--electron <dist/electron>] [--export <file.jsonl>] [--scenarios displayed,away,dpms,lock]
+import './lib/rig-supervise.mjs';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';

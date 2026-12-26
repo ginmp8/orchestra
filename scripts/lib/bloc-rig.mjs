@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import { closeApp } from './rig-app.mjs';
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const md5 = (b) => crypto.createHash('md5').update(b).digest('hex');
@@ -123,9 +124,7 @@ export async function launch(ctx, { appDir, armDir, tag, w, h, args = [], extraE
   let cdp;
   const stop = async () => {
     cdp?.close();
-    try { process.kill(-app.pid, 'SIGTERM'); } catch {}
-    await sleep(2000);
-    try { process.kill(-app.pid, 'SIGKILL'); } catch {}
+    await closeApp(app);
     for (const p of listProcsByHome(world.ohome)) { try { process.kill(p, 'SIGKILL'); } catch {} }
     await sleep(500);
     return listProcsByHome(world.ohome);

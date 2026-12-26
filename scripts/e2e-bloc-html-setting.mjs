@@ -6,6 +6,7 @@
 // The instruction half (the model's context, new / resumed / running / sub-agent) is NOT here: scripts/session-budget/bloc-html.mjs.
 //
 // Usage (via scripts/e2e-bloc-html-setting.sh): <app-dir> --live-home <real $HOME> [--out dir] [--label name]
+import './lib/rig-supervise.mjs';
 import { execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -13,6 +14,7 @@ import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 import { handedEnvProblems, privateRuntimeDir } from './lib/rig-runtime.mjs';
+import { closeApp } from './lib/rig-app.mjs';
 import { SETTINGS_GEAR, openSettingsMenu } from './lib/settings-menu.mjs';
 
 const argv = process.argv.slice(2);
@@ -139,9 +141,7 @@ async function launch(label) {
   let cdp;
   const stop = async () => {
     cdp?.close();
-    try { process.kill(-app.pid, 'SIGTERM'); } catch {}
-    await sleep(2500);
-    try { process.kill(-app.pid, 'SIGKILL'); } catch {}
+    await closeApp(app);
     for (const p of listProcsByHome(world.ohome)) { try { process.kill(p, 'SIGKILL'); } catch {} }
     await sleep(500);
     const left = listProcsByHome(world.ohome);
@@ -269,9 +269,7 @@ async function launch3(label, { mutant }) {
   let cdp;
   const stop = async () => {
     cdp?.close();
-    try { process.kill(-app.pid, 'SIGTERM'); } catch {}
-    await sleep(2500);
-    try { process.kill(-app.pid, 'SIGKILL'); } catch {}
+    await closeApp(app);
     for (const p of listProcsByHome(w3.ohome)) { try { process.kill(p, 'SIGKILL'); } catch {} }
     await sleep(500);
     const left = listProcsByHome(w3.ohome);

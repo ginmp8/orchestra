@@ -16,6 +16,7 @@
 //   sandbox-loop    the same copy, a looping bloc                             → I4 must go RED (the window freezes)
 // A mutant arm passes only if its named clause is RED, every control GREEN, and its OTHER evaluated N/I-clauses GREEN (it removes ONE guard).
 // The mutation is applied to a disposable COPY (counted == 1 per string); the built app dir is md5-compared before/after.
+import './lib/rig-supervise.mjs';
 import { execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -24,6 +25,7 @@ import https from 'node:https';
 import net from 'node:net';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { closeApp } from './lib/rig-app.mjs';
 
 const argv = process.argv.slice(2);
 const flag = (n, d) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : d; };
@@ -671,9 +673,7 @@ async function runArm(arm, lan) {
     clause(arm, 'rig/arm-completed', false, `ARM ABORTED: ${e.stack || e}`);
   } finally {
     cdp?.close();
-    try { process.kill(-app.pid, 'SIGTERM'); } catch {}
-    await sleep(2000);
-    try { process.kill(-app.pid, 'SIGKILL'); } catch {}
+    await closeApp(app);
     for (const p of listProcsByHome(world.ohome)) { try { process.kill(p, 'SIGKILL'); } catch {} }
     await sleep(500);
     const left = listProcsByHome(world.ohome);

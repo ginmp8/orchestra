@@ -18,6 +18,7 @@
 // display in RIG_WAYLAND, and refuses if X11 DISPLAY is set. No test window may
 // ever reach the user's screen (ledger #123 §Briefing).
 
+import './lib/rig-supervise.mjs';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';

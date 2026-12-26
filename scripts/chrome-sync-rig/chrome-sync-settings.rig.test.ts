@@ -1,6 +1,7 @@
 // #1162 — one test per acceptance criterion, from what Settings > Browser invokes (the app window's `window.orchestra`, real preload + IPC) to
 // the panel's cookies, on the product's modules wired as index.ts wires them (harness.ts), a fixture Chrome store and a fixture site.
 // Part of `pnpm run test:chrome-sync`. The dialog's clicks and lines on screen: scripts/e2e-chrome-sync-settings.mjs.
+import '../lib/rig-supervise.mjs';
 import assert from 'node:assert/strict';
 import { after, before, test, type TestContext } from 'node:test';
 import { buildHarness, Site, sleep, waitFor, World, WS, type App } from './world.ts';

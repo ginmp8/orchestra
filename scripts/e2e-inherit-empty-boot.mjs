@@ -10,6 +10,7 @@
 //
 // Usage: scripts/e2e-inherit-empty-boot.sh <app-dir> [--arm a,b] [--list]   (own headless sway, env -i allowlist)
 
+import './lib/rig-supervise.mjs';
 import path from 'node:path';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -18,6 +19,7 @@ import { spawn, execFileSync } from 'node:child_process';
 // Imported before anything re-homes: live dirs are captured at its load.
 import { REAL_HOMES, checkScratch, liveCanary, canaryDiff } from './.scratch-guard.mjs';
 import { privateRuntimeDir } from './lib/rig-runtime.mjs';
+import { closeApp } from './lib/rig-app.mjs';
 
 const ARMS = ['refuse_live_seed', 'boot_empty', 'ui_unrelated_save', 'ui_deselect'];
 const argv = process.argv.slice(2);
@@ -151,9 +153,7 @@ async function boot(arm, seed) {
   app.close = async () => {
     app.cdp?.close();
     if (!app.exited && app.pid) {
-      try { process.kill(-app.pid, 'SIGTERM'); } catch { /* gone */ }
-      await sleep(1500);
-      try { process.kill(-app.pid, 'SIGKILL'); } catch { /* gone */ }
+      await closeApp(app);
     }
     // the app must not outlive us: nothing whose cmdline names this arm root may remain
     const left = execFileSync('ps', ['-eo', 'pid,args'], { encoding: 'utf8' }).split('\n').filter((l) => l.includes(armRoot) && !l.includes('ps -eo'));

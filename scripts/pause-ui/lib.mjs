@@ -7,6 +7,7 @@ import net from 'node:net';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
+import { closeApp } from '../lib/rig-app.mjs';
 
 export const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -182,9 +183,7 @@ export async function launchApp({ appDir, packaged, world, guard, rigWayland, si
   const cdp = await Cdp.connect(target.webSocketDebuggerUrl);
   await cdp.send('Page.enable');
   return { app, cdp, port, target, logFile, kill: async () => {
-    try { process.kill(-app.pid, 'SIGTERM'); } catch { /* gone */ }
-    await sleep(2000);
-    try { process.kill(-app.pid, 'SIGKILL'); } catch { /* gone */ }
+    await closeApp(app);
     for (const p of listProcsByHome(world.ohome)) { try { process.kill(p, 'SIGKILL'); } catch { /* gone */ } }
     await sleep(500);
     return listProcsByHome(world.ohome);

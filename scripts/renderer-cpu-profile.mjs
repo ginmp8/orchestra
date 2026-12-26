@@ -22,6 +22,7 @@
 //   label:  'master' | 'fix' (for the output filename)
 //   panes:  how many structured panes to mount (default 6)
 
+import './lib/rig-supervise.mjs';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, writeFileSync, readFileSync, rmSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
@@ -727,7 +728,6 @@ function cleanupOwnFiles() {
 
 async function teardown(swayPid) {
   for (const c of children) { try { c.kill('SIGKILL'); } catch {} }
-  try { if (swayPid) process.kill(swayPid, 'SIGKILL'); } catch {}
   cleanupOwnFiles();
 }
 

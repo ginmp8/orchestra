@@ -1,5 +1,6 @@
 // #406 phase 2 design probe runner (inside the contained rig, via scripts/probe-hidden-drive.sh): one fresh Electron per (scenario, flip arm, rep),
 // capture order alternating fwd/rev, prints one JSON line per run + a per-scenario summary. Usage: probe-hidden-drive.sh <repo> [--scen A,B,C,D,E] [--flip flip,noflip] [--n 5] [--attach-ms 800] [--others 8] [--out dir]
+import './lib/rig-supervise.mjs';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';

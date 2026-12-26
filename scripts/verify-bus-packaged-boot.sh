@@ -13,6 +13,7 @@
 # ever reach the user's screen — see the headless-sway-e2e skill.
 
 set -uo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/lib/rig-supervise.sh"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APPIMAGE="$ROOT/release/Orchestra.AppImage"
 RIG_PID=$$
@@ -44,7 +45,6 @@ MARK_G_DEC=$(( (RIG_PID / 251) % 256 ))
 MARK_B_DEC=$(( RIG_PID % 251 + 5 ))
 
 cleanup() {
-  [ -n "$SWAY_PID" ] && kill "$SWAY_PID" 2>/dev/null
   if [ -n "${KEEP_WORK:-}" ]; then echo "  (kept rig dir: $WORK)"; else rm -rf "$WORK"; fi
 }
 trap cleanup EXIT

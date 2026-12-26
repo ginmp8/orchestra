@@ -33,6 +33,7 @@
 //   RIG_APP       path to the built AppImage/electron entry
 //   RIG_CDP_PORT  devtools port
 
+import './lib/rig-supervise.mjs';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';

@@ -7,6 +7,7 @@
   "scripts/check-no-app-host.mjs",
   "scripts/check-no-bus-run-stale.mjs",
   "scripts/check-no-old-verbs-in-generated.mjs",
+  "scripts/check-rig-electron.mjs",
   "scripts/check-rig-paths.mjs",
   "scripts/check-run-position-single-reader.mjs",
   "scripts/check-single-debugger-attacher.mjs",
@@ -19,6 +20,7 @@
   "src/shared/fanout-role-texts.test.ts"
  ],
  "tests": [
+    "src/shared/rig-electron-check.test.ts",
   "src/cli/fanout-contract-plan.test.ts",
   "src/cli/fanout-deliver.test.ts",
   "src/cli/fanout-demonstrated.test.ts",
@@ -229,6 +231,8 @@
   "src/shared/workspace-cleanup.test.ts"
  ],
  "excluded": {
+  "scripts/chrome-sync-rig/chrome-sync.rig.test.ts": "a rig: it boots real processes; its own test:* script runs it in CI",
+  "src/shared/rig-shutdown.test.ts": "starts and kills process trees, several seconds; the CI suite runs it",
   "scripts/cli-surface/cli-surface.test.mjs": "a rig: it boots hosts or real processes; its own test:* script runs it in CI",
   "scripts/electron-upgrade/upgrade.rig.test.mjs": "a rig: it boots hosts or real processes; run by hand (LOCAL_ONLY in .github/ci-rigs.json)",
   "scripts/host-role/criteria.test.mjs": "a rig: it boots hosts or real processes; its own test:* script runs it in CI",

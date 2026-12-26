@@ -12,6 +12,7 @@
 // Usage (via scripts/e2e-browser-hidden-drive.sh): <app-dir> --live-home <real $HOME> [--arm a,b] [--list] [--mutant <name>] [--runs8 48] [--runs40 24] [--out dir]
 //   --check-anchors <app-dir>: dry, every mutant edit still matches the built chunk exactly once.
 //   --mutant <name>: patch the BUILT bundle in place (byte-exact backup, `cmp`-verified restore), run, and require the mutant's arms RED and every ctl/* clause GREEN.
+import './lib/rig-supervise.mjs';
 import { execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -24,6 +25,7 @@ import { WebSocket as WS } from 'ws';
 import { abLayout } from '../src/main/agent-browser-daemon.ts';
 import { privateRuntimeDir } from './lib/rig-runtime.mjs';
 import { wlClick } from './lib/wl-click.mjs';
+import { closeApp } from './lib/rig-app.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const argv = process.argv.slice(2);
@@ -90,7 +92,7 @@ const memAvailKb = () => Number(/MemAvailable:\s+(\d+)/.exec(fs.readFileSync('/p
 const memTimer = setInterval(() => {
   try {
     const kb = memAvailKb(); memMinKb = Math.min(memMinKb, kb);
-    if (kb < 6500000 && !memAborted) { memAborted = true; console.log(`ABORT: MemAvailable ${kb} kB < 6.5 GB — the fleet memory guard floor; killing the app`); const pid = CURCTX?.app?.pid; if (pid) { try { process.kill(-pid, 'SIGTERM'); } catch {} } }
+    if (kb < 6500000 && !memAborted) { memAborted = true; console.log(`ABORT: MemAvailable ${kb} kB < 6.5 GB — the fleet memory guard floor; killing the app`); const pid = CURCTX?.app?.pid; if (pid) void closeApp(pid); }
   } catch { /* meminfo unreadable: the clause below reports min=Infinity */ }
 }, 1000);
 memTimer.unref();
@@ -359,9 +361,7 @@ async function main() {
   } finally {
     ctx.ui?.close();
     ctx.keys?.stop();
-    if (ctx.app) { try { process.kill(-ctx.app.pid, 'SIGTERM'); } catch {} }
-    await sleep(2000);
-    if (ctx.app) { try { process.kill(-ctx.app.pid, 'SIGKILL'); } catch {} }
+    await closeApp(ctx.app);
     try { fixture?.kill('SIGKILL'); } catch {}
     { // daemons a leaked mutant run may have left (they carry no ORCHESTRA_HOME), then the scratch socket dir — only ever THIS ORCHESTRA_HOME's hashed one
       const l = abLayout(world.ohome, XDG);

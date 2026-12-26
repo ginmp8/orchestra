@@ -1,6 +1,7 @@
 // #1137 — the judging model and the judge's error count on the BUILT app (real daemon, real `claude` for the agents AND for the judge) inside the contained
 // rig's own headless sway, against a LOCAL FAKE Anthropic API (zero tokens). Clauses are named after the ticket's criteria (C1, C2, C3, C6). Invented names.
 // Usage: scripts/e2e-wait-judge.sh <app-dir> [--out <dir>]
+import './lib/rig-supervise.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';

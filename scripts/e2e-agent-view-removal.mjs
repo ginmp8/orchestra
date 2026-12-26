@@ -44,6 +44,7 @@
 // retention = a PASSED arm's bulky state is deleted (app.log + screenshots kept), a FAILED arm keeps everything, and
 // stale rig dirs are pruned only by `pruneStaleRigDirs` (owner-marked, >24 h, unreferenced, not KEEP-marked); the wrapper deletes nothing.
 
+import './lib/rig-supervise.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import net from 'node:net';

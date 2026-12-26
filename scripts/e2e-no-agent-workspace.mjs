@@ -11,6 +11,7 @@
 //   display/*  a host with no display: clear refusal (CLI preflight) — and NOT a false refusal when the app answers
 //   soak/*     (--soak <s>) one lot every 30 s for <s> seconds with an app quit + reopen in the middle: every lot read, none lost
 // Usage: scripts/e2e-no-agent-workspace.sh <app-dir> [--soak <seconds>] [--out <dir>]
+import './lib/rig-supervise.mjs';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
