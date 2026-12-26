@@ -157,6 +157,7 @@ import type {
   AgentEffortLevel,
   AgentEvent,
   BackgroundTask,
+  AgentQueuedPrompt,
   AgentInitEvent,
   AgentImage,
   AgentMcpServer,
@@ -336,6 +337,10 @@ interface Session {
   takingBack: Set<string>;
   /** The running turn already has the message that opened it: a later read is mid-turn (no rewind target). */
   turnHasOpener: boolean;
+  /** Set only by {@link __detachSessionForTests}: a quit app handles no more frames. */
+  detached?: boolean;
+  /** Every uuid a CLI frame has named: a late restore must not list a message read meanwhile. */
+  namedUuids: Set<string>;
   /** #252 fleet PAUSE: queue entries the HUMAN typed (composer / Send now / toolbar). While the
    *  session's run is paused {@link promptStream} drains only these; AUTO turns wait for the lift.
    *  Pruned in emitQueueUpdate. */
@@ -1275,51 +1280,88 @@ const readsMidTurn = (session: Session): boolean =>
   session.capabilities === undefined ? session.unexplainedTurnSeen === true : session.capabilities.includes('msg_lifecycle_v1');
 // (unknown + a turn running = a keeper reattach: the CLI Orchestra launched supports it, and its init is a turn away)
 
-/** CLI 2.1.355 drops a PDF from a message it reads MID-TURN (an image passes; measured #1214): each one is written to
- *  the worktree's git-ignored `.orchestra/attachments/` and named in the message, so the model can Read it. */
-function namingPdfFiles(wsId: string, msg: SDKUserMessage, images: AgentImage[] | undefined): SDKUserMessage {
-  const pdfs = (images ?? []).filter((i) => i.mediaType === 'application/pdf');
+/** A message's attachments as files in the worktree's git-ignored `.orchestra/attachments/`, named by its uuid. */
+function writeAttachments(wsId: string, uuid: string | undefined, images: AgentImage[] | undefined): Array<{ path: string; mediaType: string }> {
   const cwd = store.getWorkspace(wsId)?.worktreePath;
-  if (pdfs.length === 0 || !cwd) return msg;
-  const paths: string[] = [];
+  if (!images?.length || !cwd) return [];
   try {
     const dir = path.join(cwd, '.orchestra', 'attachments');
     fs.mkdirSync(dir, { recursive: true });
     const ignore = path.join(cwd, '.orchestra', '.gitignore');
     if (!fs.existsSync(ignore)) fs.writeFileSync(ignore, '*\n');
-    pdfs.forEach((pdf, i) => {
-      const file = path.join(dir, `${msg.uuid}-${i + 1}.pdf`);
-      fs.writeFileSync(file, Buffer.from(pdf.dataBase64, 'base64'));
-      paths.push(file);
+    let pdf = 0;
+    let picture = 0;
+    return images.map((a) => {
+      const isPdf = a.mediaType === 'application/pdf';
+      const file = path.join(dir, isPdf ? `${uuid}-${++pdf}.pdf` : `${uuid}-${++picture}.${a.mediaType.split('/')[1] ?? 'img'}`);
+      fs.writeFileSync(file, Buffer.from(a.dataBase64, 'base64'));
+      return { path: file, mediaType: a.mediaType };
     });
   } catch (err) {
-    log.warn(`agent-sdk: could not write the PDF of a message of ${wsId}`, err);
-    return msg;
+    log.warn(`agent-sdk: could not write the attachments of a message of ${wsId}`, err);
+    return [];
   }
-  const note = paths.map(pdfNote).join('\n');
+}
+
+/** The files of {@link writeAttachments} read back; a missing one is skipped. */
+function readAttachments(files: PendingPrompt['files']): AgentImage[] {
+  return (files ?? []).flatMap((f) => {
+    try {
+      return [{ mediaType: f.mediaType, dataBase64: fs.readFileSync(f.path).toString('base64') }];
+    } catch {
+      return [];
+    }
+  });
+}
+
+/** CLI 2.1.355 drops a PDF from a message it reads MID-TURN (an image passes; measured #1214): each one is written to
+ *  disk and named in the message, so the model can Read it. */
+function namingPdfFiles(wsId: string, msg: SDKUserMessage, images: AgentImage[] | undefined): SDKUserMessage {
+  const pdfs = (images ?? []).filter((i) => i.mediaType === 'application/pdf');
+  if (pdfs.length === 0) return msg;
+  const files = writeAttachments(wsId, msg.uuid, pdfs);
+  if (files.length === 0) return msg;
+  const note = files.map((f) => pdfNote(f.path)).join('\n');
   const copy: SDKUserMessage = { ...msg, message: { ...msg.message } };
   setQueueEntryText(copy, [queueEntryText(msg), note].filter(Boolean).join('\n\n'));
   return copy;
 }
 
-/** The CLI holds it now. Recorded on its pending prompt: the CLI's keeper outlives the app (`restoreHanded`). */
+/** The CLI holds it now. Recorded on its pending prompt, attachments included: the CLI's keeper outlives the app (`restoreHanded`). */
 function markHanded(session: Session, w: WaitingEntry): void {
   w.handed = true;
-  void mutatePendingPrompts(session.wsId, (pending) => (pending.some((p) => p.id === w.uuid) ? pending.map((p) => (p.id === w.uuid ? { ...p, handed: true } : p)) : null));
+  const files = writeAttachments(session.wsId, w.uuid, w.images);
+  const held = { handed: true, ...(files.length ? { files } : {}) };
+  // A message with no text has no pending prompt yet (`sdkSend`): it gets one, for the reattach and the recovery.
+  void mutatePendingPrompts(session.wsId, (pending) =>
+    pending.some((p) => p.id === w.uuid)
+      ? pending.map((p) => (p.id === w.uuid ? { ...p, ...held } : p))
+      : files.length ? [...pending, { id: w.uuid, key: pendingPromptKey({ text: w.text }), text: w.text, at: Date.now(), ...held }] : null,
+  );
 }
 
-/** After an app relaunch the reattached CLI still holds what it was handed and has not read: back in the tray, where it
- *  can be cancelled, and into the conversation when read. */
-function restoreHanded(session: Session): void {
-  const held = normalizePendingPrompts(store.getWorkspace(session.wsId)?.sdkPendingPrompts).filter((p) => p.handed && !waitingByUuid(session, p.id));
-  for (const p of held) {
-    sentThisRun.add(p.id);
+/** After an app relaunch the reattached CLI may still hold what it was handed: what the transcript does not show as read is
+ *  back in the tray, attachments included; what it read while the app was away is in the history, not above the composer. */
+async function restoreHanded(session: Session): Promise<void> {
+  const handed = normalizePendingPrompts(store.getWorkspace(session.wsId)?.sdkPendingPrompts).filter((p) => p.handed);
+  if (handed.length === 0) return;
+  for (const p of handed) sentThisRun.add(p.id); // before any await: opening the pane forgets older prompts
+  const read = new Set(await sentIdsOnDisk(session.wsId, handed.map((p) => p.id)));
+  if (sessions.get(session.wsId) !== session) return;
+  for (const p of handed) {
+    if (read.has(p.id) || session.namedUuids.has(p.id)) {
+      void dropPendingPromptById(session.wsId, p.id);
+      continue;
+    }
+    if (waitingByUuid(session, p.id)) continue;
     session.cliReceived.add(p.id);
     session.humanTurns.add(p.id);
-    const msg: SDKUserMessage = { type: 'user', parent_tool_use_id: null, uuid: p.id as ReturnType<typeof randomUUID>, message: { role: 'user', content: p.text } };
-    session.waiting.push({ id: p.id, uuid: p.id, text: p.text, handed: true, atOnce: true, msg, prefix: '' });
+    const images = readAttachments(p.files);
+    const content = images.length ? [...images.map(attachmentContentBlock), ...(p.text ? [{ type: 'text' as const, text: p.text }] : [])] : p.text;
+    const msg: SDKUserMessage = { type: 'user', parent_tool_use_id: null, uuid: p.id as ReturnType<typeof randomUUID>, message: { role: 'user', content: content as SDKUserMessage['message']['content'] } };
+    session.waiting.push({ id: p.id, uuid: p.id, text: p.text, handed: true, atOnce: true, msg, prefix: '', ...(images.length ? { images } : {}) });
   }
-  if (held.length > 0) emitQueueUpdate(session);
+  emitQueueUpdate(session);
 }
 
 /** A read message leaves the tray and enters the conversation at this point (#1212's `markMessagesRead` has settled its receipt). */
@@ -1717,6 +1759,7 @@ async function consume(session: Session): Promise<void> {
   try {
     for await (const raw of session.q) {
       const msg = raw as unknown as SdkMessage;
+      if (session.detached) continue;
       // Progress stamp (issue #90): refreshed by EVERY message, so a turn that
       // is still emitting anything at all is provably alive and the gate
       // watchdog will never touch it. See Session.lastStreamAt.
@@ -1765,6 +1808,7 @@ async function consume(session: Session): Promise<void> {
       markMessagesRead(session, named, streamNow);
       // A CLI that turned out not to name what it read (reattached, older): what it holds is read when its turn ends.
       if (msg.type === 'result' && !readsMidTurn(session)) noteRead(session, session.waiting.filter((w) => w.handed).map((w) => w.uuid));
+      for (const u of named) session.namedUuids.add(u);
       if (named.length) noteRead(session, named); // #1214: BEFORE the frame is emitted — the message sits above the reply to it
       // A message the CLI cancelled on its own (a cancel-pending mark) will never be read.
       const life = msg as { type?: string; state?: string; command_uuid?: string };
@@ -2293,6 +2337,7 @@ async function ensureSessionInner(wsId: string): Promise<Session> {
     takingBack: new Set(),
     cliReceived: new Set(),
     turnHasOpener: true,
+    namedUuids: new Set(),
     humanTurns: new Set(),
     answerTurns: new Set(),
     localTurn: false,
@@ -2495,7 +2540,7 @@ async function ensureSessionInner(wsId: string): Promise<Session> {
                   live.unexplainedTurnSeen = true;
                   live.mainTurnSeen = true; // the turn is the one running before: not a new start
                   notifyTurnStart(wsId);
-                  restoreHanded(live); // #1214
+                  void restoreHanded(live); // #1214
                 }
               }
             }, dockerRelaySpecFor(sdkEnv.ORCHESTRA_RUN_ID, remote, ws),
@@ -3224,6 +3269,10 @@ function mutatePendingPrompts(
   return next;
 }
 
+/** The waiting messages as every surface shows them (window, CLI, phone). */
+const waitingRows = (session: Session): AgentQueuedPrompt[] =>
+  session.waiting.map((w) => ({ id: w.id, text: w.text || attachmentLabel((w.images ?? []).map((i) => i.mediaType)), typedByUser: w.atOnce }));
+
 /** Publish the messages sent and not yet read. Called after every change to them, so the tray cannot drift. */
 function emitQueueUpdate(session: Session): void {
   const live = new Set<string>([...session.queue.flatMap((m) => (m.uuid ? [m.uuid as string] : [])), ...session.waiting.map((w) => w.uuid)]);
@@ -3232,7 +3281,7 @@ function emitQueueUpdate(session: Session): void {
     session.wsId,
     stamp(session.ctx, {
       type: 'queue-update',
-      queued: session.waiting.map((w) => ({ id: w.id, text: w.text || attachmentLabel((w.images ?? []).map((i) => i.mediaType)), typedByUser: w.atOnce })),
+      queued: waitingRows(session),
     }),
   );
 }
@@ -3313,14 +3362,15 @@ export function __detachSessionForTests(wsId: string): void {
   if (!session) return;
   session.stopping = true;
   session.cleared = true;
+  session.detached = true;
   for (const w of session.waiting) sentThisRun.delete(w.uuid);
   sessions.delete(wsId);
 }
 
 /** #896 — the waiting messages as the tray shows them (the CLI's `agent queue-list`). [] with no live session. */
-export function sdkQueueList(wsId: string): Array<{ id: string; text: string }> {
+export function sdkQueueList(wsId: string): AgentQueuedPrompt[] {
   const session = sessions.get(wsId);
-  return session ? session.waiting.map((w) => ({ id: w.id, text: w.text })) : [];
+  return session ? waitingRows(session) : [];
 }
 
 /** #896 — the session's live background tasks (the `bgTasks` the window's tasks panel folds); [] with no live session. */
@@ -4082,7 +4132,7 @@ async function recoverPendingPromptsInner(wsId: string, history: AgentEvent[]): 
       // owed — it must be the SAME delivery as a racing wake's claim (deduped), never a second copy.
       const cur = store.getWorkspace(wsId);
       const isOwedBrief = !!cur?.lastTask && p.text.trim() === cur.lastTask.trim();   // dedupe only bites while a claimed brief is in flight, so a delivered brief is unaffected
-      await sdkSend(wsId, p.text, undefined, p.peer ? { kind: 'peer', ...p.peer } : undefined, undefined, false, isOwedBrief);
+      await sdkSend(wsId, p.text, p.files ? readAttachments(p.files) : undefined, p.peer ? { kind: 'peer', ...p.peer } : undefined, undefined, false, isOwedBrief);
     } catch (err) {
       if (isPauseRefusal(err)) {
         unsent.push(...missing.slice(i));

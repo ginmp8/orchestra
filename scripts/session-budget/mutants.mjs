@@ -67,8 +67,24 @@ export const MUTANTS = {
   },
   'if-no-restore': {
     file: '/src/main/agent-sdk.ts',
-    find: /                  restoreHanded\(live\); \/\/ #1214\n/g,
+    find: /                  void restoreHanded\(live\); \/\/ #1214\n/g,
     replace: '',
+  },
+  // The phone / CLI list goes back to bare id + text.
+  'if-bare-queue-list': {
+    file: '/src/main/agent-sdk.ts',
+    find: /  return session \? waitingRows\(session\) : \[\];\n/g,
+    replace: '  return session ? session.waiting.map((w) => ({ id: w.id, text: w.text })) : [];\n',
+  },
+  'if-no-read-filter': {
+    file: '/src/main/agent-sdk.ts',
+    find: /  const read = new Set\(await sentIdsOnDisk\(session\.wsId, handed\.map\(\(p\) => p\.id\)\)\);\n/g,
+    replace: '  const read = new Set<string>();\n',
+  },
+  'if-restore-bare': {
+    file: '/src/main/agent-sdk.ts',
+    find: /    const images = readAttachments\(p\.files\);\n/g,
+    replace: '    const images: AgentImage[] = [];\n',
   },
   'if-no-carry': {
     file: '/src/main/agent-sdk.ts',

@@ -38,6 +38,12 @@ export const CLAUSES = {
   'cli-turn-opener': ['cliturn', (r) => r.rewindable === true && r.midTurn === false && r.once],
   // An app relaunch keeps what the CLI holds in the tray: cancellable, or shown once when read.
   'relaunch': ['relaunch', (r) => JSON.stringify(r.inTray) === '["K1-HELD note"]' && r.shownOnce === 1 && r.sentOnce && r.cancelled === true && r.never],
+  // The phone shows a waiting row as the desktop does: an attachment named, an agent's sender and its end-of-turn timing.
+  'phone-rows': ['phone', (r) => JSON.stringify(r.rows) === '[["(image)",null,false],["build is green","impl-7",true]]'],
+  // What the CLI read while the app was away is not listed as waiting.
+  'relaunch-read-away': ['away', (r) => r.running && r.tray.length === 0 && r.history === 1 && r.pending === 0],
+  // A restored row keeps its attachments through an edit.
+  'relaunch-edit-attachments': ['restored', (r) => r.edited === true && r.image && r.old === 0],
   // 10: a restart with an unread message delivers it exactly once, with its picture.
   'restart': ['restart', (r) => r.before.tray.length === 1 && r.before.sent === 0 && r.once && r.image && r.pendingLeft === 0 && r.keptOnFailure],
 };
@@ -57,13 +63,16 @@ export function judge(res) {
 
 /** Each mutant removes one behaviour (mutants.mjs `if-*`) and must fail exactly these clauses. */
 export const PROOF = {
-  'if-hold-until-turn-end': ['same-turn', 'read-on-name', 'edit', 'attachments', 'question', 'clock-same-turn', 'relaunch'],
+  'if-hold-until-turn-end': ['same-turn', 'read-on-name', 'edit', 'attachments', 'question', 'clock-same-turn', 'relaunch', 'relaunch-read-away', 'relaunch-edit-attachments'],
   'if-no-parts': ['joined-parts'],
   'if-no-opener-reset': ['cli-turn-opener'],
-  'if-no-restore': ['relaunch'],
+  'if-no-restore': ['relaunch', 'relaunch-read-away', 'relaunch-edit-attachments'],
+  'if-bare-queue-list': ['phone-rows'],
+  'if-no-read-filter': ['relaunch-read-away'],
+  'if-restore-bare': ['relaunch-edit-attachments'],
   'if-read-at-send': ['read-on-name', 'next-turn', 'cancel', 'edit', 'attachments', 'question', 'joined-parts', 'restart'],
-  'if-no-take-back': ['cancel', 'edit'],
-  'if-resend-same-uuid': ['edit'],
+  'if-no-take-back': ['cancel', 'edit', 'relaunch-edit-attachments'],
+  'if-resend-same-uuid': ['edit', 'relaunch-edit-attachments'],
   'if-slash-as-text': ['slash'],
   'if-no-prearm': ['next-turn', 'clock-next-turn'],
   'if-read-restarts-clock': ['read-on-name', 'clock-same-turn'],

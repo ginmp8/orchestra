@@ -45,6 +45,8 @@ const api = await startFakeApi({
   reply: (rec) => {
     if (!(rec.tools > 0)) return undefined;
     const last = newInput(rec.messages);
+    // the reply that follows a message read while the app was away is streamed slowly: the turn still runs at the reattach
+    if (last.includes('tool_result') && last.includes('AWAY')) return { text: 'DONE', stallMs: 9000 };
     // A tool result: the model changes its plan when the SAME request carries a steering message.
     if (last.includes('tool_result')) return { text: last.includes('STEER') ? 'CHANGED-PLAN' : 'DONE' };
     const tool = /RUN-TOOL(\d+)/.exec(last);
@@ -94,6 +96,8 @@ initPlatform({
 const { store } = await import(`${REPO}/src/main/store.ts`);
 const sdk = await import(`${REPO}/src/main/agent-sdk.ts`);
 const keeper = await import(`${REPO}/src/main/keeper-client.ts`);
+const phoneFeed = await import(`${REPO}/src/main/acces-mobile-feed.ts`); // the phone's own binding
+const { formatPeerMessage } = await import(`${REPO}/src/shared/peer-messages.ts`);
 const { foldEvents, emptySession } = await import(`${REPO}/src/shared/agent-events.ts`);
 await store.load?.();
 
@@ -112,7 +116,10 @@ const used = [];
 async function workspace(id) {
   used.push(id);
   events.set(id, []);
-  await store.upsertWorkspace({ id, name: id, kind: 'scratch', repoPath: '', worktreePath: repoDir, status: 'idle', createdAt: Date.now(), hasInput: true });
+  // Its own directory: sessions sharing one would RESUME each other's transcript, and every check would read the others' turns.
+  const dir = path.join(root, id);
+  fs.cpSync(repoDir, dir, { recursive: true });
+  await store.upsertWorkspace({ id, name: id, kind: 'scratch', repoPath: '', worktreePath: dir, status: 'idle', createdAt: Date.now(), hasInput: true });
   return id;
 }
 const evs = (ws) => events.get(ws) ?? [];
@@ -129,6 +136,23 @@ const times = (hay, needle) => hay.split(needle).length - 1;
 /** How many times the last request carrying `marker` carries it. */
 const copies = (marker) => times(JSON.stringify(requestsWith(marker).at(-1)?.messages ?? []), marker);
 const toolResultRequest = (marker) => requestsWith(marker).find((r) => newInput(r.messages).includes('tool_result'));
+
+const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+/** A message handed during a tool call, then the app goes away (the keeper and CLI live on) and comes back. */
+async function relaunched(id, marker, held, seconds = 20, whileAway, images) {
+  const ws = await workspace(id);
+  await send(ws, `${marker} RUN-TOOL${seconds}`);
+  await waitTool(ws);
+  await send(ws, held, images);
+  await sleep(800);
+  sdk.__detachSessionForTests(ws);
+  events.set(ws, []);
+  await whileAway?.();
+  await sdk.sdkAttachIfDetached(ws);
+  await sdk.forgetPreviousRunPrompts(ws); // as opening the conversation does
+  if (!whileAway) await until('the tray to show it again', () => tray(ws).includes(held), 15_000);
+  return ws;
+}
 
 const scenarios = {
   // Criteria 1, 3 and the Status part of 9: two messages during a command.
@@ -347,27 +371,42 @@ const scenarios = {
   },
   // The app is relaunched while the CLI (in its keeper) holds an unread message: still in the tray, cancellable, read once.
   async relaunch() {
-    const relaunched = async (id, marker) => {
-      const ws = await workspace(id);
-      await send(ws, `${marker} RUN-TOOL20`);
-      await waitTool(ws);
-      await send(ws, `${marker}-HELD note`);
-      await sleep(800);
-      sdk.__detachSessionForTests(ws);
-      events.set(ws, []);
-      await sdk.sdkAttachIfDetached(ws);
-      await sdk.forgetPreviousRunPrompts(ws); // as opening the conversation does
-      await until('the tray to show it again', () => tray(ws).includes(`${marker}-HELD note`), 15_000);
-      return ws;
-    };
-    const kept = await relaunched('ws-if-relaunch', 'K1');
+    const kept = await relaunched('ws-if-relaunch', 'K1', 'K1-HELD note');
     const inTray = tray(kept);
     await until('it to be read', () => userEvent(kept, 'K1-HELD note'), 45_000);
     await sleep(1500);
-    const gone = await relaunched('ws-if-relaunch-cancel', 'K2');
+    const gone = await relaunched('ws-if-relaunch-cancel', 'K2', 'K2-HELD note');
     const cancelled = await sdk.sdkQueueRemove(gone, trayId(gone, 'K2-HELD note'));
     await sleep(100);
     return { inTray, shownOnce: of(kept, 'user-message').filter((e) => e.text === 'K1-HELD note').length, sentOnce: copies('K1-HELD') === 1, cancelled, never: requestsWith('K2-HELD').length === 0 && tray(gone).length === 0 };
+  },
+  // What the phone is told about waiting messages, through its own feed binding.
+  async phone() {
+    const ws = await workspace('ws-if-phone');
+    await send(ws, 'P14 RUN-TOOL6');
+    await waitTool(ws);
+    await send(ws, '', [{ mediaType: 'image/png', dataBase64: PNG }]);
+    await sdk.sdkSend(ws, formatPeerMessage('impl-7', 'abc-id', 'build is green'), undefined, { kind: 'peer', from: 'abc-id', name: 'impl-7' });
+    const conversation = await phoneFeed.getMobileConversation(ws);
+    return { rows: conversation.lines.filter((l) => l.waiting).map((l) => [l.text, l.from ?? null, l.atTurnEnd === true]) };
+  },
+  // Read while the app was away: in the history, not above the composer.
+  async away() {
+    const ws = await relaunched('ws-if-away', 'K3', 'K3-HELD AWAY note', 3, async () => {
+      await until('the CLI to read it while the app is away', () => requestsWith('K3-HELD').length > 0, 30_000);
+      await sleep(500);
+    });
+    await sleep(1500);
+    const history = (await sdk.sdkHistory(ws)).filter((e) => e.type === 'user-message' && e.text.includes('K3-HELD')).length;
+    return { tray: tray(ws), history, pending: (store.getWorkspace(ws)?.sdkPendingPrompts ?? []).filter((p) => p.text.includes('K3-HELD')).length, running: sdk.sdkRunningTurn(ws) !== null };
+  },
+  // A restored row keeps its picture when edited.
+  async restored() {
+    const ws = await relaunched('ws-if-restored', 'K4', 'K4-HELD note', 6, undefined, [{ mediaType: 'image/png', dataBase64: PNG }]);
+    const edited = await sdk.sdkQueueEdit(ws, trayId(ws, 'K4-HELD note'), 'K4-NEW note');
+    await until('the new text to reach the model', () => requestsWith('K4-NEW').length > 0, 45_000);
+    const last = requestsWith('K4-NEW').at(-1);
+    return { edited, image: (last.attachments ?? []).some((a) => a.type === 'image' && a.bytes === PNG.length), old: requestsWith('K4-HELD').length };
   },
   // Criterion 10: the session restarts while a message is unread.
   async restart() {
