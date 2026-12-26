@@ -14,7 +14,9 @@ const call = { t: Date.now(), args, tty, terminal, stdinTty: !!process.stdin.isT
 const log = () => fs.appendFileSync(path.join(dir, 'calls.jsonl'), JSON.stringify(call) + '\n');
 const die = (message) => { log(); process.stderr.write(`[ERROR] 2026/12/25 00:00:00 ${message}\n`); process.exit(1); };
 const flag = (n) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined; };
-const out = (s) => { log(); process.stdout.write(s); };
+// like the real op 2.44: coloured JSON on a terminal, unless told not to
+const colour = (s) => (process.stdout.isTTY && !args.includes('--no-color') ? s.replace(/[[\]{}]|"[^"]*"/g, '\x1b[1m$&\x1b[0m') : s);
+const out = (s) => { log(); process.stdout.write(colour(s)); };
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 const vault = JSON.parse(read('vault.json', '{"accounts":[],"items":[]}'));

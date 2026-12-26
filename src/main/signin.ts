@@ -147,7 +147,8 @@ export class ConnexionAssistee {
   // ── `op` ──────────────────────────────────────────────────────────────────────
 
   private async op(bin: string, args: string[]): Promise<string> {
-    const r: OpRun | null = await this.deps.terminal.run(bin, args, this.deps.approvalMs);
+    // op colours its JSON on a terminal: without --no-color nothing parses
+    const r: OpRun | null = await this.deps.terminal.run(bin, [...args, '--no-color'], this.deps.approvalMs);
     if (!r) throw new Stop('timeout', `nobody approved in 1Password within ${Math.round(this.deps.approvalMs / 1000)} s. Tell the human; do not retry.`);
     if (r.code === 126 || r.code === 127) throw new Stop('op-missing', 'the 1Password CLI (`op`) cannot be run on this computer. Tell the human.');
     if (r.code !== 0) {
