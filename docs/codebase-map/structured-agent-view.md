@@ -119,8 +119,12 @@ also force `display: block !important`, since `.av-view:not(.active)` is
   `scripts/session-budget/capture-inflight.mjs`; tests
   `src/main/inflight-history.test.ts` + rig `pnpm run test:inflight-history`
   (rewind + crash recovery over the real CLI, also past the 4 MB tail, mutant arms).
-  Limit: an image-only message inside a merged line cannot be told apart (one
-  bubble holds its image).
+  An ARRAY prompt (messages joined into one send) shows one bubble per text
+  block, images with the text they precede; any line holding several messages has
+  ONE rewind target (its first bubble). Fixture
+  `inflight-joined-transcript.jsonl` (`capture-inflight.mjs --joined`: array
+  prompt + messages kept across an interrupt). Limit: an image-only message
+  inside a merged line cannot be told apart (its image joins the next bubble).
 - **Teardown waits for the old CLI** (`killKeeperIf` after `sdkStop`): a graceful
   stop exits on the keeper's clock, and a send right after attached to that
   dying, uncut CLI and lost its prompt (~5% at immediate send).

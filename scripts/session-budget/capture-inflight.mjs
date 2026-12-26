@@ -1,5 +1,6 @@
 // Regenerates src/shared/fixtures/inflight-transcript.jsonl (#1213): the transcript the REAL `claude` CLI writes when messages are sent during a turn.
 // Zero tokens (local fake API), no egress. Orchestra is not involved in the capture — it is the SDK's streaming input, priority `next` / `now`.
+// `--joined` regenerates inflight-joined-transcript.jsonl instead: several messages sent as ONE array, and two kept across an interrupt (Escape).
 //   bwrap --dev-bind / / --unshare-net --unshare-pid --proc /proc --tmpfs /tmp --die-with-parent node --experimental-strip-types scripts/session-budget/capture-inflight.mjs
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,7 +10,8 @@ import { startFakeApi } from './fake-anthropic-api.mjs';
 import { formatPeerMessage } from '../../src/shared/peer-messages.ts';
 
 const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..');
-const out = path.join(repoRoot, 'src', 'shared', 'fixtures', 'inflight-transcript.jsonl');
+const joined = process.argv.includes('--joined');
+const out = path.join(repoRoot, 'src', 'shared', 'fixtures', joined ? 'inflight-joined-transcript.jsonl' : 'inflight-transcript.jsonl');
 const root = '/tmp/inflight-capture';
 const home = path.join(root, 'home');
 const cfgDir = path.join(home, '.claude');
@@ -33,6 +35,12 @@ const api = await startFakeApi({
   reply: (rec) => {
     if (!(rec.tools > 0)) return undefined;
     const all = JSON.stringify(rec.messages);
+    if (joined) {
+      step++;
+      if (step === 1) return bash('sleep 4; echo slow-done', { description: 'slow command' });
+      if (step === 3) return bash('sleep 8; echo slow-done', { description: 'slow command' });
+      return { text: `REPLY-${step}` };
+    }
     // The first turn is plain: what a rewind of OPENING-A must keep.
     if (!all.includes('OPENING-A')) return { text: 'REPLY-0' };
     step++;
@@ -83,10 +91,22 @@ const q = query({
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let results = 0;
 let sessionId = '';
+const image = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG } };
 const consume = (async () => {
   for await (const m of q) {
     if (m.session_id) sessionId = m.session_id;
-    if (m.type === 'assistant') {
+    if (joined && m.type === 'assistant' && m.message.content.some((b) => b.type === 'tool_use')) {
+      const escape = step >= 3;
+      void sleep(1500).then(async () => {
+        // One message holding several (each one's images in front of its text block), read during the turn.
+        if (!escape) return send(2, [{ type: 'text', text: 'JOINED-ONE plain.' }, image, { type: 'text', text: 'JOINED-TWO with its screenshot.' }], { priority: 'next' });
+        send(4, 'KEPT-ONE first.', { priority: 'next' });
+        send(5, 'KEPT-TWO\nwith two lines.', { priority: 'next' });
+        await sleep(1000);
+        await q.interrupt();
+      });
+    }
+    if (m.type === 'assistant' && !joined) {
       for (const b of m.message.content) {
         if (b.type !== 'tool_use') continue;
         const cmd = String(b.input.command ?? '');
@@ -103,7 +123,7 @@ const consume = (async () => {
         }
       }
     }
-    if (m.type === 'user' && JSON.stringify(m.message.content).includes('slow-done')) {
+    if (!joined && m.type === 'user' && JSON.stringify(m.message.content).includes('slow-done')) {
       void sleep(1000).then(() => send(5, 'TOO-LATE one more thing.', { priority: 'next' }));
     }
     if (m.type === 'result') {
@@ -113,7 +133,7 @@ const consume = (async () => {
 })();
 
 // Step 4's reply is being streamed: send the three that will be merged.
-const lateGroup = (async () => {
+const lateGroup = joined ? null : (async () => {
   while (step < 4) await sleep(100);
   await sleep(1000);
   send(8, 'MERGED-ONE typed by the human.', { priority: 'next' });
@@ -127,13 +147,20 @@ const until = async (n) => {
     await sleep(100);
   }
 };
-send(11, 'OPENING-0 say hello.');
-await until(1);
-send(1, 'OPENING-A run the slow command.');
-await lateGroup;
-await until(4);
-send(6, 'OPENING-D run the long command.');
-await until(5);
+if (joined) {
+  send(1, 'OPENING-J run the slow command.');
+  await until(1);
+  send(3, 'OPENING-K run the long command.');
+  await until(3);
+} else {
+  send(11, 'OPENING-0 say hello.');
+  await until(1);
+  send(1, 'OPENING-A run the slow command.');
+  await lateGroup;
+  await until(4);
+  send(6, 'OPENING-D run the long command.');
+  await until(5);
+}
 await sleep(1500);
 end = true;
 push?.();

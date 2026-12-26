@@ -391,19 +391,15 @@ export function transcriptToEvents(
     const blocks = content as TranscriptBlock[];
     // Reconstruct pasted images so a reopened workspace shows them instead of
     // silently dropping them (the live echo carried them via makeUserMessage,
-    // but the on-disk backfill used to skip `image` blocks entirely). The SDK
-    // serializes a user turn as `[...image blocks, text block]`; we gather the
-    // images and attach them to the turn's user-message.
-    const images: AgentImage[] = [];
+    // but the on-disk backfill used to skip `image` blocks entirely). A message
+    // is `[...image blocks, text block]`, and several joined into one array
+    // (#1213) keep that order: an image goes with the text block that FOLLOWS it.
+    let images: AgentImage[] = [];
+    let bubble: AgentEvent | undefined;
     for (const b of blocks) {
       const att = attachmentFromBlock(b); // image OR pasted PDF document
       if (att) images.push(att);
-    }
-    let imagesAttached = false;
-    // Attach the images to the FIRST text block so they render on the same
-    // bubble; emit any remaining text blocks plain.
-    for (const b of blocks) {
-      if (b?.type === 'tool_result' && typeof b.tool_use_id === 'string') {
+      else if (b?.type === 'tool_result' && typeof b.tool_use_id === 'string') {
         out.push(
           st(ctx, {
             type: 'tool-result',
@@ -424,17 +420,16 @@ export function transcriptToEvents(
           }),
         );
       } else if (!synthetic && b?.type === 'text' && typeof b.text === 'string' && b.text.trim()) {
-        const emitted = pushUserText(b.text, {
-          ...(!imagesAttached && images.length > 0 ? { images } : {}),
-          ...extra,
-        });
-        if (emitted) imagesAttached = true;
+        if (pushUserText(b.text, { ...(images.length > 0 ? { images } : {}), ...extra })) {
+          bubble = out[out.length - 1];
+          images = [];
+        }
       }
     }
-    // An image-only turn (no caption) still renders a bubble with the images.
-    if (!synthetic && !imagesAttached && images.length > 0) {
-      out.push(st(ctx, { type: 'user-message', text: '', images, ...extra }));
-    }
+    // Images after the last text belong to its bubble; an image-only turn (no caption) still renders one with them.
+    if (synthetic || images.length === 0) return;
+    if (bubble?.type === 'user-message') bubble.images = [...(bubble.images ?? []), ...images];
+    else out.push(st(ctx, { type: 'user-message', text: '', images, ...extra }));
   };
 
   const entries: TranscriptEnvelope[] = [];
@@ -499,17 +494,17 @@ export function transcriptToEvents(
       const parts = merged.length ? splitMerged(content, merged.length + 1, enqueued) : null;
       const sent = merged.length && rewindId ? [...merged, rewindId] : [];
       // Only the FIRST bubble of a merged line carries the line's rewind target: the others have no restore point of their own.
+      const lineStart = out.length;
       (parts ?? [content]).forEach((part, i) => {
         const ids = parts ? sent.slice(i, i + 1) : sent;
-        const from = out.length;
         pushContent(part, {
           ...(rewindId && i === 0 ? { rewindId } : {}),
           ...(ids.length ? { sourceUuids: ids } : {}),
           ...(origin ? { origin } : {}),
         }, synthetic);
-        // A merged line that could not be split shows several bubbles from one part: still one rewind target.
-        if (merged.length && !parts) out.slice(from).filter((e) => e.type === 'user-message').slice(1).forEach((e) => delete (e as { rewindId?: string }).rewindId);
       });
+      // A line holding several messages (joined, or merged and not split) has ONE restore point: its first bubble.
+      out.slice(lineStart).filter((e) => e.type === 'user-message').slice(1).forEach((e) => delete (e as { rewindId?: string }).rewindId);
       continue;
     }
 

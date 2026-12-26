@@ -780,3 +780,24 @@ test('merged line that cannot be split: every send uuid is read, one bubble keep
   assert.deepEqual(users.map((e) => e.rewindId), ['c', undefined]);
   assert.deepEqual(readSendIds(JSON.stringify(line)), ['c', 'a', 'b']);
 });
+
+// Real CLI captures (`capture-inflight.mjs --joined`): the two shapes a live view shows as several messages.
+const joined = (): string => fs.readFileSync(new URL('./fixtures/inflight-joined-transcript.jsonl', import.meta.url), 'utf8');
+const bubbles = () =>
+  transcriptToEvents(joined(), ctx()).flatMap((e) => (e.type === 'user-message' ? [[e.text.split(' ')[0], e.images?.length ?? 0, e.rewindId?.slice(-2) ?? null, e.sourceUuids?.map((u) => u.slice(-2)) ?? null]] : []));
+
+test('transcript: one in-flight message holding several (an ARRAY prompt) shows one per text block, each image with the text it precedes', () => {
+  assert.match(joined(), /"type":"queued_command","prompt":\[/, 'control: the CLI kept the array');
+  assert.deepEqual(bubbles().slice(1, 3), [['JOINED-ONE', 0, null, ['02']], ['JOINED-TWO', 1, null, ['02']]]);
+});
+
+test('transcript: messages kept across an interrupt open the next turn as ONE string line and show one each', () => {
+  assert.match(joined(), /"content":"KEPT-ONE first\.\\nKEPT-TWO\\nwith two lines\."/, 'control: the CLI merged them');
+  assert.deepEqual(bubbles().slice(4), [['KEPT-ONE', 0, '05', ['04']], ['KEPT-TWO\nwith', 0, null, ['05']]]);
+});
+
+test('transcript: a line holding several messages has one restore point', () => {
+  const content = [{ type: 'text', text: 'one' }, { type: 'text', text: 'two' }];
+  const users = transcriptToEvents(lines([{ type: 'user', uuid: 'x', message: { role: 'user', content } }]), ctx()).flatMap((e) => (e.type === 'user-message' ? [e] : []));
+  assert.deepEqual(users.map((e) => e.rewindId), ['x', undefined]);
+});
