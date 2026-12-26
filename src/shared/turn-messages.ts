@@ -24,13 +24,13 @@ export const turnUuids = (messages: TurnMessages): string[] => [...messages].fla
 export const readInput = (messages: TurnMessages): string =>
   [...messages.values()].filter((m) => !m.awaiting).map((m) => m.input).join('\n\n');
 
-/** At a result of OUR turn: which messages it settles (named by it, or already read) and which the CLI still holds —
- *  those open its next turn by themselves. A result naming none of them (a CLI that names no turn) settles the whole set. */
+/** At a result of OUR turn: which messages it settles (the ones it names) and which the CLI still holds — those open its next
+ *  turn by themselves. A result naming none of them (a CLI that names no turn) settles the whole set. */
 export function splitAtResult(messages: TurnMessages, named: readonly string[]): { settled: TurnMessages; unread: TurnMessages } {
   const names = new Set(named);
   const all = !named.some((uuid) => messages.has(uuid));
   const settled: TurnMessages = new Map();
   const unread: TurnMessages = new Map();
-  for (const [uuid, m] of messages) (all || names.has(uuid) || !m.awaiting ? settled : unread).set(uuid, m);
+  for (const [uuid, m] of messages) (all || names.has(uuid) ? settled : unread).set(uuid, m);
   return { settled, unread };
 }

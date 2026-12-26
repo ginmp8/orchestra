@@ -27,7 +27,7 @@ function arms(run, key, names) {
     return r;
   };
 }
-const arm = arms(runTurnMessagesArm, 'turnMessages', ['several', 'watchdog', 'late', 'cli-turn', 'pause-human', 'pause-auto', 'single']);
+const arm = arms(runTurnMessagesArm, 'turnMessages', ['several', 'watchdog', 'receipt-timeout', 'crash', 'late', 'cli-turn', 'pause-human', 'pause-auto', 'single']);
 const measured = arms(runInflightArm, 'inflight', ['image', 'permission', 'question', 'interrupt-keep', 'interrupt-takeback', 'restart-kill', 'restart-close', 'restart-interrupt-close']);
 
 test('1. everything keyed on the message of the turn accepts a set', async () => {
@@ -35,7 +35,7 @@ test('1. everything keyed on the message of the turn accepts a set', async () =>
   assert.ok(r.before.turn && r.afterPeer.turn === r.before.turn && r.mid.turn === r.before.turn, 'the running turn keeps its identity while messages join it');
   assert.ok(r.mid.toolStillRunning && r.mid.queued === 0, 'both messages were handed to the CLI while the turn ran');
   assert.deepEqual(r.mid.pending, ['P1', 'P2', 'P3'], 'pending-prompt record: every message of the turn is owed');
-  assert.deepEqual(r.afterRecovery.pending, ['P1', 'P2', 'P3'], 'the recovery pass reads every message of the turn as live');
+  assert.deepEqual(r.afterRecovery.pendingIds, r.mid.pendingIds, 'the recovery pass reads every message of the turn as live: nothing re-sent');
   assert.equal(r.mid.receipt, null, 'delivery receipt: handed over is not read');
   assert.equal(r.receipts.P2.outcome, 'started');
   assert.equal(r.receipts.P3.outcome, 'started');
@@ -49,6 +49,14 @@ test('1. everything keyed on the message of the turn accepts a set', async () =>
   assert.equal(w.releasedWhileNotSilent, false);
   assert.equal(w.released, true, 'stuck-turn watchdog: the unread message counts as waiting on the gate');
   assert.deepEqual([w.end.gateHeld, w.end.receipt?.outcome], [false, 'dropped']);
+
+  const t = await arm('receipt-timeout');
+  assert.deepEqual([t.atTimeout.receipt.outcome, t.atTimeout.toolStillRunning, t.atTimeout.pending], ['timeout', true, ['P1']], 'a receipt that times out takes its message back');
+  assert.deepEqual([t.end.turnEnds, t.requests], [1, [['P1'], ['P1']]], 'and the model never reads it');
+
+  const c = await arm('crash');
+  assert.equal(c.mid.receipt, null);
+  assert.equal(c.end.receipt.outcome, 'dropped', 'a CLI that dies with an unread message answers its receipt');
 });
 
 test('2. a result that names several messages settles all of them and only them; a turn the CLI started releases no other', async () => {

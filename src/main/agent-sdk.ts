@@ -1837,7 +1837,7 @@ async function consume(session: Session): Promise<void> {
     // worker shutdown, kill) left the folded view `running` forever — elapsed
     // timer counting up, composer stuck on "Queue", interrupt a dead button.
     const hadOpenTurn = session.turnGate !== null && !session.cleared;
-    const undelivered = session.cleared ? 0 : session.queue.length;
+    const undelivered = session.cleared ? 0 : session.queue.length + awaitingCount(session.gateTurnMessages); // #1212: handed over and never read, too
     if (undelivered > 0) {
       // Queued turns that never reached the model: their user-message echoes
       // are already in the transcript, so say plainly that they were dropped —
@@ -3406,6 +3406,7 @@ export async function sdkSendAwaitingStart(
     if (uuid) {
       deliveryWatchers.delete(uuid);
       dequeueUnstartedTurn(wsId, uuid);
+      if (!(await takeBackFromRunningTurn(wsId, uuid))) return 'started';
     }
   }
   return result;
@@ -3447,6 +3448,22 @@ function dequeueUnstartedTurn(wsId: string, uuid: string): void {
   void dropPendingPrompt(wsId, withdrawnText);
   emitQueueUpdate(session);
   log.info(`agent-sdk: withdrew unstarted turn ${uuid} for ${wsId} after delivery timeout`);
+}
+
+/** #1212: a message handed to the running turn and still unread is taken back from the CLI before its sender falls back to the inbox.
+ *  False = the CLI had already taken it (it IS delivered). A CLI that cannot answer leaves it 'timeout' (a duplicate beats a loss). */
+async function takeBackFromRunningTurn(wsId: string, uuid: string): Promise<boolean> {
+  const session = sessions.get(wsId);
+  if (!session?.gateTurnMessages.get(uuid)?.awaiting) return true;
+  const q = session.q as unknown as { cancelAsyncMessage(id: string): Promise<boolean> };
+  try {
+    if (!(await q.cancelAsyncMessage(uuid))) return false;
+  } catch (err) {
+    log.warn(`agent-sdk: could not take back ${uuid} for ${wsId}`, err);
+    return true;
+  }
+  releaseCancelledTurn(session, { cancelled: [uuid] });
+  return true;
 }
 
 /** ── Issue #90: the stranded-turn-gate watchdog ─────────────────────────────
@@ -4077,6 +4094,7 @@ function releaseCancelledTurn(session: Session, receipt: unknown): void {
     const m = session.gateTurnMessages.get(uuid);
     if (!m) continue;
     for (const id of [uuid, ...m.absorbed]) gone.add(id);
+    if (m.awaiting) rollbackWakeForWithdrawnTurn(session.wsId, m.input); // #172: a wake order cancelled unread fires again
     settleDelivery(uuid, false);
     session.gateTurnMessages.delete(uuid);
   }

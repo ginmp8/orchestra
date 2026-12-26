@@ -126,13 +126,13 @@ const pending = () => (store.getWorkspace(WS)?.sdkPendingPrompts ?? []).map((p) 
 const toolRunning = () => (sdk.sdkPauseActivity(WS)?.openTools.length ?? 0) > 0;
 const state = () => ({
   turn: sdk.sdkRunningTurn(WS), gateHeld: sdk.sdkGateProbe(WS)?.gateHeld ?? null, human: sdk.sdkHumanTurnInFlight(WS),
-  pending: pending(), queued: sdk.sdkQueueList(WS).length, queuedHuman: sdk.sdkQueuedHumanPrompts(WS), turnEnds: turnEnds.length,
+  pending: pending(), pendingIds: (store.getWorkspace(WS)?.sdkPendingPrompts ?? []).map((p) => p.id), queued: sdk.sdkQueueList(WS).length, queuedHuman: sdk.sdkQueuedHumanPrompts(WS), turnEnds: turnEnds.length,
 });
 const midTurn = () => sdk.__setMidTurnPriorityForTests(() => 'next');
 const receipts = {};
-const sendAwaiting = (tag, text, origin = 'auto') => {
+const sendAwaiting = (tag, text, origin = 'auto', waitMs = timeoutMs) => {
   receipts[tag] = null;
-  void sdk.sdkSendAwaitingStart(WS, `MARK-${tag} ${text}`, undefined, timeoutMs, origin).then((outcome) => (receipts[tag] = { outcome, at: Date.now() }));
+  void sdk.sdkSendAwaitingStart(WS, `MARK-${tag} ${text}`, undefined, waitMs, origin).then((outcome) => (receipts[tag] = { outcome, at: Date.now() }));
 };
 /** Handed to the running turn: it has left Orchestra's own queue. */
 const handedOver = (n) => until(() => sdk.sdkQueueList(WS).length === 0 && pending().length >= n, 'the hand-over');
@@ -193,6 +193,26 @@ try {
     await until(() => turnEnds.length >= 3, 'the turn of P2');
     await sleep(1000);
     out.end = state();
+  } else if (arm === 'receipt-timeout') {
+    sendAwaiting('P1', 'DO-SLEEP 5');
+    await until(toolRunning, 'the tool');
+    midTurn();
+    sendAwaiting('P2', 'not read in time', 'auto', 1000);
+    await until(() => receipts.P2 !== null, 'the receipt');
+    out.atTimeout = { ...state(), receipt: receipts.P2, toolStillRunning: toolRunning() };
+    await until(() => turnEnds.length >= 1, 'the turn end');
+    await sleep(2000);
+    out.end = state();
+  } else if (arm === 'crash') {
+    sendAwaiting('P1', 'HANG');
+    await until(() => requests().length >= 1, 'the hung request');
+    midTurn();
+    sendAwaiting('P2', 'never read');
+    await handedOver(2);
+    out.mid = { receipt: receipts.P2 };
+    process.kill((await keeper.probeKeeper(WS)).pid, 'SIGKILL');
+    await until(() => receipts.P2 !== null, 'the receipt of the unread message');
+    out.end = { receipt: receipts.P2 };
   } else if (arm === 'watchdog') {
     sendAwaiting('P1', 'HANG');
     await until(() => requests().length >= 1, 'the hung request');
