@@ -1,4 +1,4 @@
-// #1045 (spec #1044) — the ONE list of Orchestra's 56 features and of the parts (host / frontend methods, CLI verbs, phone and Slack operations) that make each one.
+// #1045 (spec #1044) — the ONE list of Orchestra's 55 features and of the parts (host / frontend methods, CLI verbs, phone and Slack operations) that make each one.
 // `act` = a deliberate use, counted; `background` = never counted (a method that serves both a gesture and a refresh is background); `plumbing` = no feature, left out of the report.
 // feature-catalogue.test.ts fails when a method, a verb or an operation belongs to none. See docs/codebase-map/feature-report.md.
 
@@ -99,15 +99,12 @@ export const FEATURE_CATALOGUE: readonly Feature[] = [
   feature(20, 'voice', 'Voice dictation', { frontend: 'voiceStart' }, { frontend: 'voiceAvailable voicePcm voiceStop' }),
   feature(21, 'handoff', 'Handoff', { cli: 'agent handoff' }),
   // ── Code
-  feature(22, 'diff-review', 'Diff and review',
-    { host: 'applyReviewPatch sendReviewToAgent', cli: 'review stats, review diff, review staged-diff, review apply-patch, review send, workspace set-base' },
-    { host: 'getDiffStats getReviewDiff getStagedDiff' }),
+  feature(22, 'diff-review', 'Diff stats and base branch', { cli: 'review stats, workspace set-base' }, { host: 'getDiffStats' }),
   feature(23, 'ci-checks', 'CI checks', { host: 'fixChecks', cli: 'review checks, review fix-checks' }, { host: 'findChecks' }),
   feature(24, 'switch-branch', 'Switch branch', { host: 'switchBranch', cli: 'review branches, review switch-branch' }, { host: 'listBranches' }),
   feature(25, 'repo-scripts', 'Repo scripts',
-    { host: 'setRepoScripts retrySetup', frontend: 'runScriptStart runScriptStop', cli: 'repo scripts, repo set-scripts, repo setup-retry, repo setup-log' },
-    { host: 'getRepoScripts readSetupLog', frontend: 'runScriptScrollback runScriptStatus' }),
-  feature(26, 'neovim', 'Neovim', {}, { frontend: 'nvimStart' }),
+    { host: 'setRepoScripts retrySetup', cli: 'repo scripts, repo set-scripts, repo setup-retry, repo setup-log' },
+    { host: 'getRepoScripts readSetupLog' }),
   feature(27, 'repo-sync', 'Repo sync',
     { host: 'syncRepoBase setRepoDefaultBranch', cli: 'repo sync, repo sync-states, repo branches, repo default-branch, watch repo-sync-state' },
     { host: 'listRepoSyncStates listRepoBranches' }),

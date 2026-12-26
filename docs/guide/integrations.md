@@ -10,7 +10,7 @@ When an agent finishes while the window is unfocused, Orchestra plays a chime â€
 
 ## Per-repo scripts & secrets
 
-Covered in [Workspaces & sessions](workspaces.md#per-repo-scripts): setup / run / archive scripts per repo, plus per-repo agent environment variables with encrypted secret storage.
+Covered in [Workspaces & sessions](workspaces.md#per-repo-scripts): setup / archive scripts per repo, plus per-repo agent environment variables with encrypted secret storage.
 
 ## In-app help
 

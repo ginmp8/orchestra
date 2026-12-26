@@ -107,7 +107,7 @@ interface State {
    *  drained into its composer, keyed by workspace id.
    *
    *  This queue is what makes a pick survive a composer that is not mounted:
-   *  the user can be on the Run or Diff tab, or on another workspace entirely, arm
+   *  the user can be on another workspace entirely, arm
    *  design mode, click an element, and the pick waits here until the composer
    *  mounts and drains it. Putting the pick in the STORE rather than pushing it
    *  at a component is the whole reason requirement "deliver even if the
@@ -199,9 +199,6 @@ interface State {
    *  list to reopen the *previous* workspace rather than snapping to the first
    *  row in sidebar order. Session-only; not persisted. */
   openHistory: string[];
-  /** The active workspace tab. `structured` is the Agent view (its tab reads "Agent"; the identifier keeps
-   *  its old name per ADR 0007). There is no terminal value: no agent surface is a PTY any more. */
-  view: 'structured' | 'run' | 'diff';
   /** Which top-level surface fills the main pane: the normal workspace panes,
    *  or the full-page Resources view (opened from the sidebar footer). The
    *  workspace panes stay mounted underneath so xterm scrollback survives a
@@ -210,7 +207,6 @@ interface State {
   loaded: boolean;
 
   setActive: (id: string | null) => void;
-  setView: (v: 'structured' | 'run' | 'diff') => void;
   /** Dev/verifier seam: inject a synthetic {@link AgentEvent} for a workspace
    *  through the SAME RAF-batched fold path as a real `agent:event`. Lets the
    *  E2E verifier drive the structured view deterministically (assert
@@ -333,9 +329,6 @@ export const useStore = create<State>((set, get) => ({
   browserSettingsOpen: false,
   activeId: null,
   openHistory: [],
-  // Every workspace opens on the Agent view. A `terminal` value left in localStorage by the
-  // removed "Default agent view" setting (`orchestra:defaultAgentView`) is never read.
-  view: 'structured',
   page: 'workspaces',
   loaded: false,
 
@@ -364,10 +357,6 @@ export const useStore = create<State>((set, get) => ({
       // clear the unread bookmark the user left for themselves.
       if (ws?.markedUnread) void get().setUnread(id, false);
     }
-  },
-  setView: (v) => {
-    if (v === 'diff' && get().view !== 'diff') reportGesture('diff-open');
-    set({ view: v });
   },
   __injectAgentEvent: (workspaceId, event) => enqueueAgentEvent(workspaceId, event),
   resolveAgentPermission: (workspaceId, requestId, kind = 'permission') => {
@@ -881,7 +870,7 @@ window.orchestra.onAgentContext((id, tokens) => {
 // the app's hottest channel: streaming `text-delta`s can fire dozens of times
 // per assistant turn, all sharing the one ordered main→renderer IPC channel. A
 // setState per delta would re-render the message list on every token and jank
-// the stream (the same failure the terminal's `term-write-queue` solves). So
+// the stream. So
 // events are RAF-batched: the queue accumulates every event that arrives within
 // an animation frame, then flushes them here in ONE store commit — each touched
 // workspace's frame-slice folded in a single `foldEvents` call. `foldEvent`/

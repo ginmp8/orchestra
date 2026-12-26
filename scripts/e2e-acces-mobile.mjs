@@ -51,6 +51,7 @@ import jsQR from 'jsqr';
 import { PNG } from 'pngjs';
 import QRCode from 'qrcode';
 import { GIF as BLOC_GIF, PROBES_BLOCKED as BLOC_PROBES, blocReply } from './acces-mobile-bloc-probe.mjs';
+import { SETTINGS_GEAR, openSettingsMenu } from './lib/settings-menu.mjs';
 
 const argv = process.argv.slice(2);
 const flag = (n, d) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : d; };
@@ -338,7 +339,7 @@ try {
   clause('ctl/app-identity-path', target.url.includes(APP_DIR) && !target.url.includes('app.asar'), `target url ${target.url}`);
   cdp = await Cdp.connect(target.webSocketDebuggerUrl);
   await cdp.send('Page.enable');
-  await waitFor(() => cdp.eval(`!!document.querySelector('[data-am-open]')`), 60000, 'the Accès mobile header button');
+  await waitFor(() => cdp.eval(`!!document.querySelector('${SETTINGS_GEAR}')`), 60000, 'the settings button');
   const bundle = (await cdp.eval(`[...document.querySelectorAll('script[src]')].map((s) => s.src)`)).find((s) => /assets\/index-.*\.js/.test(s));
   const frameId = (await cdp.send('Page.getResourceTree')).frameTree.frame.id;
   const rc = await cdp.send('Page.getResourceContent', { frameId, url: bundle });
@@ -1078,7 +1079,7 @@ try {
   // settings dialog in the app: health, serve command; TRUSTED toggle off/on
   await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 895 });
   const preDlg = await cdp.eval(`!!document.querySelector('.acces-mobile-settings')`);
-  await cdp.clickSel('[data-am-open]');
+  await cdp.clickSel(await openSettingsMenu(cdp, 'mobile'));
   await waitFor(() => cdp.eval(`(document.querySelector('[data-am-health]')||{}).dataset?.amHealth === 'listening'`), 15000, 'dialog health listening');
   const D = await cdp.eval(`(() => { const d = document.querySelector('.acces-mobile-settings'); const r = d.getBoundingClientRect(); return { health: d.querySelector('[data-am-health]').textContent, cmd: d.querySelector('[data-am-serve-cmd]').textContent, login: d.querySelector('[data-am-login]').value, inView: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight }; })()`);
   clause('settings/dialog', !preDlg && D.inView && /private local socket/.test(D.health) && D.cmd === `sudo tailscale serve --bg --https=${SERVE_PORT} unix:${SOCK}` && D.login === LOGIN, `dialog false->true, in viewport ${D.inView}; "${D.health}"; "${D.cmd}"`);
@@ -1217,7 +1218,7 @@ try {
   const ensureDialog = async () => {
     if (await cdp.eval(`!!document.querySelector('.acces-mobile-settings')`)) return;
     await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 895 });
-    await cdp.clickSel('[data-am-open]');
+    await cdp.clickSel(await openSettingsMenu(cdp, 'mobile'));
     await waitFor(() => cdp.eval(`!!document.querySelector('.acces-mobile-settings [data-am-host]')`), 15000, 'the Accès mobile dialog');
   };
   const typeInto = async (sel, text) => {
@@ -1430,7 +1431,7 @@ try {
   appPid = Number(await waitFor(() => (fs.existsSync(app2PidFile) ? fs.readFileSync(app2PidFile, 'utf8').trim() : null), 10000, 'the new app pid'));
   const target2 = await waitFor(async () => (await (await fetch(`http://127.0.0.1:${cdpPort2}/json`)).json()).find((x) => x.type === 'page' && x.url.includes('dist/index.html')) || null, 60000, 'the relaunched app page').catch(() => null);
   if (target2) { cdp = await Cdp.connect(target2.webSocketDebuggerUrl); await cdp.send('Page.enable'); }
-  const booted = target2 ? await waitFor(() => cdp.eval(`!!document.querySelector('[data-am-open]')`), 60000, 'the relaunched app UI').catch(() => false) : false;
+  const booted = target2 ? await waitFor(() => cdp.eval(`!!document.querySelector('${SETTINGS_GEAR}')`), 60000, 'the relaunched app UI').catch(() => false) : false;
   const bannerAfter = booted ? await cdp.eval(deskBanner) : 'n/a';
   const serverBack = await waitFor(() => serverPids(TOKEN_FILE).length > 0 && sockConnects(SOCK), 30000, 'the phone server back').catch(() => false);
   clause('update/relaunch', rec === 'old-gone 0' && appPid !== oldPid && booted && bannerAfter === null && !!serverBack, `trusted « Relancer » ⇒ old app ${oldPid} exited, the installed app started after it (« ${rec} »), new app ${appPid} booted=${booted}, banner after boot ${JSON.stringify(bannerAfter)}, phone server back=${!!serverBack}`);
@@ -1484,7 +1485,7 @@ try {
   let appAlive = true; try { process.kill(appPid, 0); } catch { appAlive = false; }
   const target3 = await waitFor(async () => (await (await fetch(`http://127.0.0.1:${cdpPort2}/json`)).json()).find((x) => x.type === 'page' && x.url.includes('dist/index.html')) || null, 60000, 'the app page after the daemon relaunch').catch(() => null);
   if (target3) { cdp = await Cdp.connect(target3.webSocketDebuggerUrl); await cdp.send('Page.enable'); }
-  const booted3 = target3 ? await waitFor(() => cdp.eval(`!!document.querySelector('[data-am-open]')`), 60000, 'the reattached app UI').catch(() => false) : false;
+  const booted3 = target3 ? await waitFor(() => cdp.eval(`!!document.querySelector('${SETTINGS_GEAR}')`), 60000, 'the reattached app UI').catch(() => false) : false;
   const done = await waitFor(async () => { const p = await phone.eval(rlPanel); return p.state === 'done' ? p : null; }, 90000, 'the phone says « relancé »').catch(async () => phone.eval(rlPanel));
   saveShot('phone-relaunch-done.png', await phone.shot());
   await waitFor(() => sockConnects(SOCK), 60000, 'the phone server of the new daemon').catch(() => null);

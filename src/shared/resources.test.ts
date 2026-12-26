@@ -28,8 +28,6 @@ const proc = (
 
 test('classifyPtyId maps the pty id scheme', () => {
   assert.deepEqual(classifyPtyId('ws-1'), { kind: 'agent', workspaceId: 'ws-1' });
-  assert.deepEqual(classifyPtyId('ws-1:run'), { kind: 'run', workspaceId: 'ws-1' });
-  assert.deepEqual(classifyPtyId('ws-1:nvim'), { kind: 'nvim', workspaceId: 'ws-1' });
   assert.deepEqual(classifyPtyId('account-login:acc'), { kind: 'login', workspaceId: null });
 });
 

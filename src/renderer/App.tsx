@@ -3,10 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useStore } from './store';
 import { Sidebar, OrchestratorIcon, ZapIcon } from './components/Sidebar';
 import { BranchPicker } from './components/BranchPicker';
-import { NvimView } from './components/NvimView';
 import { BrowserPanel } from './components/BrowserPanel';
-import { RunTerminal } from './components/RunTerminal';
-import { DiffPane } from './components/DiffPane';
 import { StructuredView } from './components/StructuredView';
 import { SetupBanner } from './components/SetupBanner';
 import { PromptQueueBanner } from './components/PromptQueueBanner';
@@ -25,7 +22,6 @@ import { DialogHost, dialog } from './components/Dialog';
 import { playFinishedChime } from './chime';
 import { hasLiveParent } from '../shared/notify-scope';
 import { dlog } from './debug';
-import type { RepoEntry } from '../shared/types';
 import { isScratchLike } from '../shared/types';
 import { computeMountedIds } from '../shared/mounted-panes';
 
@@ -33,14 +29,9 @@ import { computeMountedIds } from '../shared/mounted-panes';
 // once. The cap dates from when every pane was an xterm holding a WebGL context
 // (Chromium force-loses contexts past ~16 per page and the GPU process buckles,
 // turning the content area black); the Agent view holds none, but 12 still bounds
-// the DOM/scroll state kept alive, leaves headroom for the occasional
-// RunTerminal/login WebGL context, and keeps the dozen most-recent workspaces
+// the DOM/scroll state kept alive and keeps the dozen most-recent workspaces
 // instantly switchable. Older panes unmount and cold-boot (~1-2s) on reopen.
 const MAX_MOUNTED_PANES = 12;
-
-const NVIM_WIDTH_KEY = 'orchestra.nvimPaneWidthPx';
-const NVIM_WIDTH_DEFAULT = 520;
-const NVIM_WIDTH_MIN = 280;
 
 const BROWSER_WIDTH_KEY = 'orchestra.browserPaneWidthPx';
 const BROWSER_WIDTH_DEFAULT = 640;
@@ -48,10 +39,6 @@ const BROWSER_WIDTH_MIN = 360;
 function loadBrowserWidth(): number {
   const raw = Number(localStorage.getItem(BROWSER_WIDTH_KEY));
   return Number.isFinite(raw) && raw >= BROWSER_WIDTH_MIN ? raw : BROWSER_WIDTH_DEFAULT;
-}
-function loadNvimWidth(): number {
-  const raw = Number(localStorage.getItem(NVIM_WIDTH_KEY));
-  return Number.isFinite(raw) && raw >= NVIM_WIDTH_MIN ? raw : NVIM_WIDTH_DEFAULT;
 }
 
 const SIDEBAR_WIDTH_KEY = 'orchestra.sidebarWidthPx';
@@ -105,12 +92,9 @@ export function App() {
   // `tools` and `repoSync` are deliberately not subscribed here — they're read
   // by the Sidebar rows that need them.
   const workspaces = useStore((s) => s.workspaces);
-  const repos = useStore((s) => s.repos);
   const activeId = useStore((s) => s.activeId);
   const helpOpen = useStore((s) => s.helpOpen);
   const setHelpOpen = useStore((s) => s.setHelpOpen);
-  const view = useStore((s) => s.view);
-  const setView = useStore((s) => s.setView);
   const page = useStore((s) => s.page);
   const load = useStore((s) => s.load);
   const loaded = useStore((s) => s.loaded);
@@ -120,12 +104,6 @@ export function App() {
   const refreshAllStats = useStore((s) => s.refreshAllStats);
   const refreshSizes = useStore((s) => s.refreshSizes);
   const refreshTickets = useStore((s) => s.refreshTickets);
-  const findRepo = (path: string): RepoEntry | undefined => repos.find((r) => r.path === path);
-  // Whether the active workspace's `run` script PTY is live. Drives the
-  // toolbar Play/Stop button so the app can be launched without opening the
-  // Run panel. Kept in sync via `scripts:runStatus` (on workspace switch) and
-  // the global pty exit event.
-  const [runLive, setRunLive] = useState(false);
   // Debounced signal that the *set* of workspaces changed (add/remove), used to
   // re-seed the stats/size/PR/Linear polls so a freshly-added workspace gets its
   // first fetch promptly instead of waiting a whole interval. Debounced because a
@@ -153,8 +131,6 @@ export function App() {
       prev[0] === activeId ? prev : [activeId, ...prev.filter((id) => id !== activeId)],
     );
   }, [activeId]);
-  const [nvimOpen, setNvimOpen] = useState(false);
-  const [nvimWidth, setNvimWidth] = useState<number>(() => loadNvimWidth());
   // PER-WORKSPACE browser-pane open state, written only by the human (the toolbar toggle, the sidebar row's mark): no agent command
   // opens the pane or changes the layout (#1165).
   const browserOpenIds = useStore((s) => s.browserOpenIds);
@@ -192,38 +168,7 @@ export function App() {
     load();
   }, [load]);
 
-  // Drag to resize the nvim pane. Width is clamped so the terminal pane keeps
-  // at least NVIM_WIDTH_MIN too, and persisted on drag end.
-  const onResizerMouseDown = (e: React.MouseEvent) => {
-    e.preventDefault();
-    const row = paneRowRef.current;
-    if (!row) return;
-    const startX = e.clientX;
-    const startWidth = nvimWidth;
-    const rowRect = row.getBoundingClientRect();
-    const maxWidth = Math.max(NVIM_WIDTH_MIN, rowRect.width - NVIM_WIDTH_MIN);
-    const onMove = (ev: MouseEvent) => {
-      const delta = startX - ev.clientX;
-      const next = Math.max(NVIM_WIDTH_MIN, Math.min(maxWidth, startWidth + delta));
-      setNvimWidth(next);
-    };
-    const onUp = () => {
-      document.removeEventListener('mousemove', onMove);
-      document.removeEventListener('mouseup', onUp);
-      document.body.style.cursor = '';
-      document.body.style.userSelect = '';
-      setNvimWidth((w) => {
-        localStorage.setItem(NVIM_WIDTH_KEY, String(w));
-        return w;
-      });
-    };
-    document.addEventListener('mousemove', onMove);
-    document.addEventListener('mouseup', onUp);
-    document.body.style.cursor = 'col-resize';
-    document.body.style.userSelect = 'none';
-  };
-
-  // Drag to resize the browser pane (mirrors the nvim resizer). Width is clamped
+  // Drag to resize the browser pane . Width is clamped
   // so the primary pane keeps at least BROWSER_WIDTH_MIN too, persisted on end.
   const onBrowserResizerMouseDown = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -403,23 +348,11 @@ export function App() {
   });
   const mountedWorkspaces = liveWorkspaces.filter((w) => mountedIds.has(w.id));
   // Both scratch and orchestrator sessions are non-git and repo-less, so they
-  // get the same treatment for the GIT-ONLY surfaces (no Diff/Run/PR).
-  // `isScratch` here means "scratch-like", covering both kinds. NOTE: the
-  // Agent view is NOT git-gated — the main-process SDK path is kind-agnostic
-  // (agent-sdk.ts even appends the ORCHESTRATOR_BRIEF for orchestrators), so
-  // scratch and orchestrator sessions get the Agent tab, only lacking Run/Diff.
+  // get no branch chips in the toolbar.
+  // `isScratch` here means "scratch-like", covering both kinds.
   const isScratch = !!active && isScratchLike(active);
   const isOrchestrator = active?.kind === 'orchestrator'; // run-position: non-run — header chip of the repo-less session kind
 
-  // A scratch-like session is non-git and has no repo, so the git-only `run`
-  // view is unavailable. If the user had it selected and then switches to such a
-  // session, fall back to the Agent view so the pane isn't left blank. The
-  // `structured` view stays valid for every kind, so it is NOT forced away.
-  // `diff` is git-only for the same reason as `run` (a scratch/orchestrator
-  // session has no worktree to diff), so it falls back the same way.
-  useEffect(() => {
-    if (isScratch && (view === 'run' || view === 'diff')) setView('structured');
-  }, [isScratch, view, setView]);
   const onRestart = async () => {
     if (!active) return;
     if (active.status === 'running') {
@@ -437,54 +370,6 @@ export function App() {
       void dialog.error(`Could not restart agent: ${(e as Error).message}`);
     }
   };
-  // Keep the toolbar Play/Stop button in sync with the actual run-script PTY.
-  // Re-query on workspace switch (the pty may have been started elsewhere —
-  // e.g. from the Run panel) and clear when it exits.
-  useEffect(() => {
-    if (!activeId) {
-      setRunLive(false);
-      return;
-    }
-    let cancelled = false;
-    void window.orchestra
-      .runScriptStatus(activeId)
-      .then((live) => {
-        if (!cancelled) setRunLive(live);
-      })
-      .catch(() => {});
-    const offExit = window.orchestra.onPtyExit((id) => {
-      if (id === `${activeId}:run`) setRunLive(false);
-    });
-    // #612: a no-agent workspace's command is detached — no PTY exit event ever tells the button it ended: re-ask the host while that workspace is active
-    const poll = active?.noAgent === true
-      ? setInterval(() => void window.orchestra.runScriptStatus(activeId).then((live) => { if (!cancelled) setRunLive(live); }).catch(() => {}), 3000)
-      : null;
-    return () => {
-      cancelled = true;
-      offExit();
-      if (poll) clearInterval(poll);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeId, active?.noAgent]);
-
-  const onToggleRun = async () => {
-    if (!active) return;
-    try {
-      if (runLive) {
-        await window.orchestra.runScriptStop(active.id);
-        setRunLive(false);
-      } else {
-        // The Run panel may not be mounted, so there's no xterm to measure.
-        // Start with sane default dims; the panel resizes the pty (idempotently)
-        // when the user later opens it.
-        await window.orchestra.runScriptStart(active.id, 80, 24);
-        setRunLive(true);
-      }
-    } catch (e) {
-      void dialog.error(`Could not ${runLive ? 'stop' : 'start'} run script: ${(e as Error).message}`);
-    }
-  };
-
   return (
     <div
       ref={appRef}
@@ -584,75 +469,7 @@ export function App() {
                   </>
                 )}
               </div>
-              {/* View controls — what fills the pane. The nvim pane-toggle is
-                  a view control too, so it lives beside the tabs rather than
-                  stranded at the far edge of the toolbar. */}
               <div className="toolbar-views">
-              <div className="tabs">
-                <button
-                  className={`tab ${view === 'structured' ? 'active' : ''}`}
-                  onClick={() => setView('structured')}
-                  title="Agent view — streaming messages, tool cards, diffs, permission prompts (Claude Agent SDK)"
-                >
-                  Agent
-                </button>
-                {!isScratch && (() => {
-                  const repo = findRepo(active.repoPath);
-                  const hasRun = !!repo?.scripts?.run;
-                  // Tab stays visible without a run script so users notice the
-                  // affordance and discover the gear-icon entry point.
-                  return (
-                    <button
-                      className={`tab ${view === 'run' ? 'active' : ''}`}
-                      onClick={() => setView('run')}
-                      title={
-                        hasRun
-                          ? 'Spawn the configured run script (dev server, etc.)'
-                          : 'No run script configured for this repo — click to learn more'
-                      }
-                    >
-                      Run
-                      {!hasRun && <span className="tab-dim"> · setup</span>}
-                    </button>
-                  );
-                })()}
-                {!isScratch && (
-                  <button
-                    className={`tab ${view === 'diff' ? 'active' : ''}`}
-                    onClick={() => setView('diff')}
-                    title="Review this workspace's diff — stage hunks, comment on lines, send a review to the agent"
-                  >
-                    Diff
-                  </button>
-                )}
-              </div>
-              <button
-                className={`pane-toggle ${nvimOpen ? 'active' : ''}`}
-                onClick={() => {
-                  if (!nvimOpen) reportGesture('file-pane');
-                  setNvimOpen((v) => !v);
-                }}
-                title={nvimOpen ? 'Hide file pane' : 'Show file pane'}
-                aria-label={nvimOpen ? 'Hide file pane' : 'Show file pane'}
-                aria-pressed={nvimOpen}
-              >
-                <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-                  <path
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.3"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M2.5 3.25A1.25 1.25 0 0 1 3.75 2h8.5A1.25 1.25 0 0 1 13.5 3.25v9.5A1.25 1.25 0 0 1 12.25 14h-8.5A1.25 1.25 0 0 1 2.5 12.75v-9.5Z"
-                  />
-                  <path
-                    stroke="currentColor"
-                    strokeWidth="1.3"
-                    strokeLinecap="round"
-                    d="M10 2.5v11"
-                  />
-                </svg>
-              </button>
               <button
                 className={`pane-toggle ${browserOpen ? 'active' : ''}`}
                 onClick={toggleBrowser}
@@ -672,9 +489,6 @@ export function App() {
               </button>
               </div>
               <div className="toolbar-sep" aria-hidden="true" />
-              {/* Actions — things that DO something to the workspace: restart
-                  the agent, start/stop the run script, and the PR call-to-
-                  action pinned at the far right. */}
               <div className="toolbar-actions">
               <button
                 className="restart-btn"
@@ -698,34 +512,13 @@ export function App() {
                   <polyline points="21 4 21 9 16 9" />
                 </svg>
               </button>
-              {!isScratch && !!findRepo(active.repoPath)?.scripts?.run && (
-                <button
-                  className={`run-toggle-btn ${runLive ? 'running' : ''}`}
-                  onClick={() => void onToggleRun()}
-                  title={runLive ? 'Stop the run script' : 'Run the app (run script)'}
-                  aria-label={runLive ? 'Stop the run script' : 'Run the app'}
-                  aria-pressed={runLive}
-                >
-                  {runLive ? (
-                    <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" focusable="false">
-                      <rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor" />
-                    </svg>
-                  ) : (
-                    <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" focusable="false">
-                      <path fill="currentColor" d="M8 5v14l11-7z" />
-                    </svg>
-                  )}
-                </button>
-              )}
               </div>
             </div>
             {/* SetupBanner sits ABOVE .pane-row, not inside .pane. Inside,
                 the active Agent view uses `position: absolute; inset: 0`
-                and would eclipse the banner on the Agent tab. Above the
+                and would eclipse the banner. Above the
                 row, it's a normal flex child taking its natural height when
-                visible, zero when null. The `setup-` key prefix avoids
-                colliding with sibling keys (RunTerminal also keys by
-                `active.id`). */}
+                visible, zero when null. */}
             {/* Memory banner (#289, D-pick3): GLOBAL — the same one on every workspace — above the pane row like the banners around it. */}
             <SignInBanner />
             <HostLinkBanner />
@@ -747,57 +540,20 @@ export function App() {
                 switches. Every workspace kind (worktree, scratch, orchestrator)
                 has an SDK session — the main-process path is kind-agnostic — so
                 none are excluded. No terminal is mounted for the agent: the
-                Run script, nvim and login are the only terminals. */}
+                account login is the only terminal. */}
             <div
               ref={paneRowRef}
-              className={`pane-row ${nvimOpen ? 'with-nvim' : ''}`}
+              className="pane-row"
             >
               <div className="pane">
                 {mountedWorkspaces.map((ws) => (
                   <StructuredView
                     key={`structured-${ws.id}`}
                     workspaceId={ws.id}
-                    isActive={ws.id === activeId && view === 'structured'}
+                    isActive={ws.id === activeId}
                   />
                 ))}
-                {/* Mounted only while selected, unlike the Agent views above: the
-                    pane holds no scrollback worth preserving and refetches on
-                    activation anyway, so keeping it mounted would cost DOM for
-                    a large diff with nothing to show for it. Annotations are
-                    component-local and therefore reset on tab-away — V1 scope;
-                    lifting them into the store is the follow-up. */}
-                {view === 'diff' && !isScratch && (
-                  <DiffPane key={`diff-${active.id}`} workspaceId={active.id} isActive={true} />
-                )}
-                {view === 'run' && (
-                  <RunTerminal
-                    // Prefix keeps the key distinct from the sibling panes'
-                    // (they key by the same workspace id) so React never reuses
-                    // fibers across component types.
-                    key={`run-${active.id}`}
-                    workspaceId={active.id}
-                    isActive={true}
-                    hasRunScript={!!findRepo(active.repoPath)?.scripts?.run || active.noAgent === true}
-                  />
-                )}
               </div>
-              {nvimOpen && (
-                <>
-                  <div
-                    className="pane-resizer"
-                    role="separator"
-                    aria-orientation="vertical"
-                    aria-label="Resize file pane"
-                    onMouseDown={onResizerMouseDown}
-                  />
-                  <div
-                    className="nvim-pane"
-                    style={{ flex: `0 0 ${nvimWidth}px` }}
-                  >
-                    <NvimView workspaceId={active.id} isActive={nvimOpen} />
-                  </div>
-                </>
-              )}
               {browserOpen && (
                 <>
                   <div

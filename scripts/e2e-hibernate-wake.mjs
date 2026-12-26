@@ -18,7 +18,6 @@
 //   recent_activity  ★ must-PASS  a real submit/stop at +4 min, sweep at +6 →
 //                      only 2 min idle → NOT hibernated (proves the funnel stamps)
 //   control_6h       — no guard present, 6 h idle → hibernated (rig CAN hibernate)
-//   guard_run_pty    ★ live `<ws>:run` PTY, 6 h idle → NOT hibernated
 //   guard_turn       ★ a turn in flight (status running), 6 h idle → NOT hibernated
 //   wake_after       ★ (a) hibernate, then a bus insert + real wake sweep → resumed
 //                      by `sdkSessionId`, the ORDER turn appears and is ANSWERED,
@@ -83,7 +82,7 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ARM = process.argv[2] ?? 'window_6min';
 const ARMS = [
   'window_4min', 'window_6min', 'recent_activity', 'control_6h',
-  'guard_run_pty', 'guard_turn', 'wake_after', 'teardown_chip', 'wake_during_teardown',
+  'guard_turn', 'wake_after', 'teardown_chip', 'wake_during_teardown',
   'hibernate_exit1', 'fresh_record', 'bg_task', 'bg_task_done', 'bg_task_healed',
   'level_only', 'level_only_healed', 'level_after_done', 'fleet_unread_wake', 'toplevel_unread',
   'reliquat_10min', 'reliquat_31min', 'reliquat_none_5min', 'reliquat_fast', 'reliquat_delay_hot', 'reliquat_unknown',
@@ -136,7 +135,6 @@ const sdk = await import(`${REPO}/src/main/agent-sdk.ts`);
 const delivery = await import(`${REPO}/src/main/sdk-delivery.ts`);
 const hib = await import(`${REPO}/src/main/hibernation.ts`);
 const act = await import(`${REPO}/src/main/activity.ts`);
-const pty = await import(`${REPO}/src/main/pty.ts`);
 const busMod = await import(`${REPO}/src/main/bus.ts`);
 const wake = await import(`${REPO}/src/main/bus-wake.ts`);
 const { isWakeOrder } = await import(`${REPO}/src/shared/bus-wake.ts`);
@@ -241,7 +239,7 @@ const wsNow = () => store.getWorkspace(WS);
 // (or the guard under test) stands between it and hibernation — else a 'not hibernated' is vacuous.
 const eligibleIfOld = (over = {}) => shouldHibernate(wsNow(), {
   now: Date.now(), lastActivityAt: 0, isActive: false, hasLiveSdk: true,
-  hasLiveRunPty: false, hasLiveBackgroundTask: false, thresholdMs: resolveHibernateAfterMs(undefined), monotonicIdleMs: Number.MAX_SAFE_INTEGER, admissionHeld: false, liveReliquats: 0, reliquatDelayMs: 30 * MIN, ...over,
+  hasLiveBackgroundTask: false, thresholdMs: resolveHibernateAfterMs(undefined), monotonicIdleMs: Number.MAX_SAFE_INTEGER, admissionHeld: false, liveReliquats: 0, reliquatDelayMs: 30 * MIN, ...over,
 });
 const live = () => delivery.sdkSessionLive(WS);
 const turnEnds = () => events.filter((e) => e.ev.type === 'turn-end').length;
@@ -316,14 +314,6 @@ if (ARM === 'window_4min' || ARM === 'window_6min') {
   const hibernated = await hib.sweepHibernation();
   Object.assign(out, { hibernated, live: live() });
   ok = hibernated.length === 1 && !live();
-} else if (ARM === 'guard_run_pty') {
-  await pty.startPty({ id: `${WS}:run`, cwd: tmpHome, command: 'sleep', args: ['3600'], cols: 80, rows: 24 });
-  const runPtyLive = pty.isRunning(`${WS}:run`);
-  skewMs = 6 * 60 * MIN;
-  const hibernated = await hib.sweepHibernation();
-  Object.assign(out, { runPtyLive, hibernated, live: live() });
-  ok = runPtyLive && hibernated.length === 0 && live() && calls[0].interruptStartedAt === 0;
-  pty.stopPty(`${WS}:run`);
 } else if (ARM === 'guard_turn') {
   calls[0].hold = true;                               // the next turn never ends
   await delivery.sdkStartAndDeliver(WS, 'long turn');
@@ -338,7 +328,7 @@ if (ARM === 'window_4min' || ARM === 'window_6min') {
   // positive control: only the missing coordinator stands between it and hibernation
   const controlEligible = shouldHibernate({ ...wsNow(), parentId: 'coord-1' }, {
     now: Date.now(), lastActivityAt: 0, isActive: false, hasLiveSdk: true,
-    hasLiveRunPty: false, hasLiveBackgroundTask: false, thresholdMs: resolveHibernateAfterMs(undefined), monotonicIdleMs: Number.MAX_SAFE_INTEGER, admissionHeld: false, liveReliquats: 0, reliquatDelayMs: 30 * MIN });
+    hasLiveBackgroundTask: false, thresholdMs: resolveHibernateAfterMs(undefined), monotonicIdleMs: Number.MAX_SAFE_INTEGER, admissionHeld: false, liveReliquats: 0, reliquatDelayMs: 30 * MIN });
   const hibernated = await hib.sweepHibernation();
   Object.assign(out, { controlEligible, hibernated, live: live(), autoUnread: !!wsNow().autoUnread });
   ok = controlEligible && hibernated.length === 0 && live() && wsNow().autoUnread === true;

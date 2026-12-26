@@ -17,6 +17,7 @@ import net from 'node:net';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { closeApp } from './lib/rig-app.mjs';
+import { SETTINGS_GEAR, openSettingsMenu, settingItem } from './lib/settings-menu.mjs';
 
 const argv = process.argv.slice(2);
 const flag = (n, d) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : d; };
@@ -138,7 +139,7 @@ function liveCanary() {
   return snap;
 }
 
-const SEL = { open: '[aria-label="Memory guard settings"]', dialog: '[aria-label="Memory guard"]' };
+const SEL = { open: settingItem('memory'), dialog: '[aria-label="Memory guard"]' };
 const dom = (cdp) => cdp.eval(`(() => {
   const q = (s) => document.querySelector(s), R = (el) => { if (!el) return null; const b = el.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right, width: b.width, height: b.height }; };
   const dlg = q(${JSON.stringify(SEL.dialog)}), chip = q('[data-mg-chip]'), fill = q('.mg-gauge-fill'), gauge = q('.mg-gauge');
@@ -189,7 +190,7 @@ async function main() {
     const target = await waitFor(async () => { const r = await fetch(`http://127.0.0.1:${port}/json`); return (await r.json()).find((x) => x.type === 'page' && x.url.includes('dist/index.html')) || null; }, 60000, 'the app page target');
     clause('ctl/app-identity-path', target.url.includes(APP_DIR) && !target.url.includes('app.asar'), `target url ${target.url} ⊇ ${APP_DIR}`);
     cdp = await Cdp.connect(target.webSocketDebuggerUrl); await cdp.send('Page.enable');
-    await waitFor(() => cdp.eval(`!!document.querySelector(${JSON.stringify(SEL.open)})`), 60000, 'the Memory guard header button');
+    await waitFor(() => cdp.eval(`!!document.querySelector('${SETTINGS_GEAR}')`), 60000, 'the settings button');
     const srcs = await cdp.eval(`[...document.querySelectorAll('script[src]')].map((s) => s.src)`); const bundle = srcs.find((s) => /assets\/index-.*\.js/.test(s));
     const onDisk = bundle && path.join(APP_DIR, 'dist', bundle.split('/dist/')[1]);
     const frameId = (await cdp.send('Page.getResourceTree')).frameTree.frame.id; const rc_ = await cdp.send('Page.getResourceContent', { frameId, url: bundle });
@@ -207,6 +208,7 @@ async function main() {
 
     // ── S0: open the dialog with a TRUSTED click ──
     const pre = await dom(cdp);
+    await openSettingsMenu(cdp, 'memory');
     const btn = await cdp.eval(`(() => { const b = document.querySelector(${JSON.stringify(SEL.open)}).getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2, inView: b.top >= 0 && b.bottom <= innerHeight && b.left >= 0 && b.right <= innerWidth }; })()`);
     if (!btn.inView) throw new Error(`header button not in the viewport: ${JSON.stringify(btn)}`);
     await cdp.click(btn.x, btn.y);
@@ -291,6 +293,7 @@ async function main() {
     const done = await cdp.eval(`(() => { const b = [...document.querySelectorAll('${SEL.dialog} .btn')].find((x) => x.textContent.trim() === 'Done').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`);
     await cdp.click(done.x, done.y);
     await waitFor(async () => !(await dom(cdp)).open, 5000, 'the dialog to close');
+    await openSettingsMenu(cdp, 'memory');
     await cdp.click(btn.x, btn.y);
     const s6 = await settled((d) => d.open && d.live !== '—', 'the dialog to reopen');
     clause('S6/reopen-shows-stored', s6.admission === '6' && s6.critical === '3' && s6.toggle === true && !s6.error, `reopened: inputs ${s6.admission}/${s6.critical}, toggle ${s6.toggle}`);

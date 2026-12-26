@@ -54,8 +54,6 @@ const MUTANTS = [
   // ── the 3 KEEP clauses the verifier's own mutants found unpinned (ledger c/6133999354), pinned by the #233 follow-up ──
   { id: 'R14_exit_floor_loses_its_identity_guard', clause: 'a live successor\'s dot is not floored by the predecessor\'s teardown', edits: [[AS, "    if (sessions.get(session.wsId) === session) {\n      sessions.delete(session.wsId);", "    {\n      sessions.delete(session.wsId);"]], tests: [], rig: { arm: SEAMS, clause: 'restart/a-live-successors-dot-is-not-floored' } },
   { id: 'R15_hook_script_never_increments_seq', clause: 'the installed hook script numbers its spool lines', edits: [[WS, "    seq=\\$((cur + 1))", "    seq=\\$((cur + 0))"]], tests: [], rig: { arm: KEPT, clause: 'hook/seq-is-strictly-increasing' } },
-  { id: 'R17_run_terminal_never_loads_its_webgl_addon', clause: 'the Run terminal loads the WebGL addon into the terminal', edits: [['src/renderer/components/RunTerminal.tsx', "      term.loadAddon(webgl);\n", "      void webgl;\n"]], tests: [T.wiring] },
-  { id: 'R16_run_terminal_loses_its_webgl_renderer', clause: 'the Run terminal instantiates the WebGL addon', edits: [['src/renderer/components/RunTerminal.tsx', "      webgl = new WebglAddon();\n", "      webgl = null;\n"]], tests: [T.wiring] },
 ];
 
 // ── instrument checks that need no app ──

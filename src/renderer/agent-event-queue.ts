@@ -1,7 +1,7 @@
 /**
  * RAF-batched sink for the `agent:event` channel (the structured agent view).
  *
- * Modeled on `term-write-queue.ts`. `agent:event` is the hottest main→renderer
+ * `agent:event` is the hottest main→renderer
  * channel in the structured view — streaming `text-delta`s can fire dozens of
  * times per assistant turn, and every event shares the one ordered IPC channel
  * with the status dot and everything else. Folding each delta into the store
@@ -16,7 +16,7 @@
  * different workspaces are kept in separate buckets so one session's flood
  * can't reorder another's stream.
  *
- * A latency fast path mirrors term-write-queue: the first event arriving into
+ * A latency fast path: the first event arriving into
  * an idle queue schedules a frame; a burst within that frame coalesces. There
  * is no byte budget here — an AgentEvent is small and `foldEvents` is O(events);
  * the win is purely collapsing N setStates into one per frame.

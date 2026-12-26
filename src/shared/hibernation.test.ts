@@ -45,7 +45,6 @@ function signals(over: Partial<HibernationSignals> = {}): HibernationSignals {
     lastActivityAt: NOW - THRESHOLD - 1000,
     isActive: false,
     hasLiveSdk: true,
-    hasLiveRunPty: false,
     hasLiveBackgroundTask: false,
     thresholdMs: THRESHOLD,
     monotonicIdleMs: 0,
@@ -101,11 +100,6 @@ test('a sandbox-hosted workspace is skipped (remote process, no local RAM)', () 
 // --- condition: not archived
 test('an archived workspace is skipped', () => {
   assert.equal(shouldHibernate(ws({ archived: true }), signals()), false);
-});
-
-// --- condition: no live run-script PTY
-test('a live run-script PTY blocks hibernation', () => {
-  assert.equal(shouldHibernate(ws(), signals({ hasLiveRunPty: true })), false);
 });
 
 // --- condition: idle longer than the threshold
@@ -357,7 +351,6 @@ const GUARDS: Array<[string, Partial<Workspace>, Partial<HibernationSignals>]> =
   ['/loop', { loopingSince: 1 }, {}],
   ['background task', {}, { hasLiveBackgroundTask: true }],
   ['active pane', {}, { isActive: true }],
-  ['run-script PTY', {}, { hasLiveRunPty: true }],
   ['sandbox-hosted', { host: { kind: 'sandbox', endpoint: 'ws://box:1234' } }, {}],
   ['archived', { archived: true }, {}],
   ['no live process', {}, { hasLiveSdk: false }],
@@ -458,7 +451,6 @@ test('#326 every OTHER guard still applies to a member with Reliquats past the d
   assert.equal(shouldHibernate(member({ status: 'running' }), signals(past)), false);
   assert.equal(shouldHibernate(member({ status: 'waiting' }), signals(past)), false);
   assert.equal(shouldHibernate(member(), signals({ ...past, isActive: true })), false);
-  assert.equal(shouldHibernate(member(), signals({ ...past, hasLiveRunPty: true })), false);
   assert.equal(shouldHibernate(member(), signals({ ...past, hasLiveBackgroundTask: true })), false);
   assert.equal(shouldHibernate(member({ loopingSince: 1 } as Partial<Workspace>), signals(past)), false);
   assert.equal(shouldHibernate(member(), signals({ ...past, thresholdMs: HIBERNATION_DISABLED })), false, 'the kill switch stays one');

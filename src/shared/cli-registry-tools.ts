@@ -1,7 +1,7 @@
 // #900 (CLI 2/10, spec #890, ADR 0016) — the workspace-tools nouns of the CLI registry: `repo`, `review`, `ticket`. One entry per host method; the grammar, the help and the
 // /call route's write journal (`writes`) are generated from these rows by #904's machinery (cli-registry.ts spreads `TOOLS_REGISTRY_ENTRIES` into CLI_REGISTRY; #903 reads it).
-// Arg names are the `OrchestraAPI` parameter names (pinned by the test) except the two OBJECT parameters — `scripts` of setRepoScripts, `input` of applyReviewPatch —
-// which the registry's arg types cannot carry: they are flags here and `src/main/call-tools-overrides.ts` folds them back into the object the window's handler takes.
+// Arg names are the `OrchestraAPI` parameter names (pinned by the test) except the OBJECT parameter `scripts` of setRepoScripts,
+// which the registry's arg types cannot carry: it is flags here and `src/main/call-tools-overrides.ts` folds them back into the object the window's handler takes.
 import type { CliArg, CliRegistryEntry } from './cli-registry.ts';
 
 const arg = (name: string, type: CliArg['type'], required = true, positional = true): CliArg => ({ name, type, required, positional });
@@ -33,8 +33,8 @@ export const REPO_ENTRIES: readonly CliRegistryEntry[] = [
   row('repo', 'branches', 'listRepoBranches', 'Local branches of a registered repository', { args: [REPO] }),
   row('repo', 'default-branch', 'setRepoDefaultBranch', 'Set the branch new workspaces of the repository are cut from', { args: [REPO, arg('branch', 'string')], writes: true }),
   row('repo', 'slack-wait-messages', 'setRepoSlackWaitMessages', 'Post (true) or never post (false) a Slack message for the waits of this repository; the global switch is settings slack.wait-messages', { args: [REPO, arg('on', 'boolean')], writes: true }),
-  row('repo', 'scripts', 'getRepoScripts', "The repository's setup / run / archive scripts", { args: [REPO] }),
-  row('repo', 'set-scripts', 'setRepoScripts', "Replace the repository's scripts with --setup / --run / --archive (one left out is cleared)", { args: [REPO, flag('setup'), flag('run'), flag('archive')], writes: true }),
+  row('repo', 'scripts', 'getRepoScripts', "The repository's setup / archive scripts", { args: [REPO] }),
+  row('repo', 'set-scripts', 'setRepoScripts', "Replace the repository's scripts with --setup / --archive (one left out is cleared)", { args: [REPO, flag('setup'), flag('archive')], writes: true }),
   row('repo', 'setup-retry', 'retrySetup', "Re-run the repository's setup script in the workspace's worktree", { writes: true, target: true }),
   row('repo', 'setup-log', 'readSetupLog', "The captured output of the workspace's last setup-script run", { target: true }),
 ];
@@ -42,10 +42,6 @@ export const REPO_ENTRIES: readonly CliRegistryEntry[] = [
 export const REVIEW_ENTRIES: readonly CliRegistryEntry[] = [
   row('review', 'stats', 'getDiffStats', "Additions / deletions / files of the workspace's diff against its base", { target: true }),
   row('review', 'sizes', 'getWorktreeSizes', 'On-disk size of every workspace worktree'),
-  row('review', 'diff', 'getReviewDiff', 'The raw unified diff the review pane shows; --scope base = against the base branch, else uncommitted', { args: [flag('scope')], target: true }),
-  row('review', 'staged-diff', 'getStagedDiff', 'What is currently staged (git diff --cached)', { target: true }),
-  row('review', 'apply-patch', 'applyReviewPatch', 'Stage or unstage: --mode stage|unstage with --patch <unified diff text> and / or whole-file <paths…>', { args: [arg('mode', 'string', true, false), flag('patch'), { ...arg('paths', 'string[]', false, true), default: null }], writes: true, target: true }),
-  row('review', 'send', 'sendReviewToAgent', "Deliver a composed review to the workspace's agent as one revision turn", { args: [arg('prompt', 'string')], writes: true, target: true }),
   row('review', 'checks', 'findChecks', "The branch's latest CI run state", { target: true }),
   row('review', 'fix-checks', 'fixChecks', "Hand the branch's failing CI run to the workspace's agent to fix", { writes: true, target: true }),
   row('review', 'branches', 'listBranches', "Local branches of the workspace's repository", { target: true }),

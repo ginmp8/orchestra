@@ -8,7 +8,7 @@ inputs:
     description: run `pnpm run build:bundles` (rigs read dist/ and dist-electron/* and refuse a stale or absent bundle)
     default: 'false'
   desktop:
-    description: 'The desktop stack the Electron / session rigs drive: headless sway, bubblewrap, nvim, the claude CLI (against the rigs LOCAL FAKE API, no token and no account), the pinned agent-browser'
+    description: 'The desktop stack the Electron / session rigs drive: headless sway, bubblewrap, the claude CLI (against the rigs LOCAL FAKE API, no token and no account), the pinned agent-browser'
     default: ''
 runs:
   using: composite
@@ -48,7 +48,7 @@ runs:
       with:
         path: ${{ runner.temp }}/apt-archives
         key: ${{ steps.aptkey.outputs.key }}
-    - name: Desktop stack (sway, bwrap, nvim, xwayland, keyring, Electron libs)
+    - name: Desktop stack (sway, bwrap, xwayland, keyring, Electron libs)
       if: inputs.desktop != ''
       shell: bash
       run: |
@@ -66,7 +66,7 @@ runs:
             printf 'Types: deb\nURIs: http://azure.archive.ubuntu.com/ubuntu\nSuites: %s %s-updates %s-security\nComponents: main universe\n%s\n' "$cn" "$cn" "$cn" "$sig" | sudo tee /etc/apt/sources.list.d/orchestra-ci-ubuntu.sources >/dev/null
             sudo apt-get $APT update
           fi
-          sudo apt-get $APT install -y --no-install-recommends sway grim bubblewrap xvfb dbus-x11 neovim xwayland gnome-keyring libsecret-tools libgtk-3-0t64 libnss3 libasound2t64 libgbm1 libxss1 libxtst6 libatk-bridge2.0-0t64 libcups2t64 libxkbcommon0 && break
+          sudo apt-get $APT install -y --no-install-recommends sway grim bubblewrap xvfb dbus-x11 xwayland gnome-keyring libsecret-tools libgtk-3-0t64 libnss3 libasound2t64 libgbm1 libxss1 libxtst6 libatk-bridge2.0-0t64 libcups2t64 libxkbcommon0 && break
           [ "$i" = 3 ] && exit 1
           sleep 20
         done

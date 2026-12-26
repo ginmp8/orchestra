@@ -84,9 +84,7 @@ async function activate(cdp, name) {
   await cdp.click(row.cx, row.cy);
   await waitFor(() => cdp.eval(`[...document.querySelectorAll('.ws-item.active')].some(x => x.textContent.includes(${JSON.stringify(name)}))`), 8000, `${name} active`, 100);
 }
-async function openAgentTab(cdp) {
-  const tab = await waitFor(() => cdp.eval(`(() => { const b = [...document.querySelectorAll('.toolbar .tabs .tab')].find((x) => /^(Agent|Structured)/.test(x.textContent.trim())); if (!b) return null; const r = b.getBoundingClientRect(); return r.width > 0 ? { cx: r.x + r.width / 2, cy: r.y + r.height / 2, active: b.classList.contains('active') } : null; })()`), 30000, 'the Agent-view tab');
-  if (!tab.active) await cdp.click(tab.cx, tab.cy);
+async function agentViewReady(cdp) {
   await waitFor(() => cdp.eval(`[...document.querySelectorAll('.av-message-list, .av-composer, .cm-content')].some((e) => { const r = e.getBoundingClientRect(); return r.width > 50 && r.height > 5; })`), 30000, 'the Agent view mounted');
 }
 const composerBox = (cdp) => cdp.eval(`(() => { for (const e of document.querySelectorAll('.cm-content')) { const r = e.getBoundingClientRect(); if (r.width > 50 && r.height > 5) return { cx: r.x + r.width / 2, cy: r.y + r.height / 2, text: e.innerText }; } return null; })()`);
@@ -169,7 +167,7 @@ try {
   // ── arm 1: BACKFILL — reopen a workspace whose on-disk transcript is the REAL capture ───────────────
   const histPre = cmdOut(await rows(cdp).catch(() => null)).length;
   await activate(cdp, 'cmd-hist');
-  await openAgentTab(cdp);
+  await agentViewReady(cdp);
   const histRows = await waitFor(async () => { const r = await rows(cdp); return r && r.some((x) => x.k === 'msg:user' && x.text === '/recap') ? r : null; }, 60000, 'the backfilled /recap bubble');
   await sleep(1200);
   const hr = (await rows(cdp)) ?? histRows;
@@ -191,7 +189,7 @@ try {
 
   // ── arm 2: LIVE — the real composer → real session → real CLI → fake API ────────────────────────────
   await activate(cdp, 'cmd-live');
-  await openAgentTab(cdp);
+  await agentViewReady(cdp);
   await send(cdp, 'hello', 0);
   await waitFor(async () => ((await rows(cdp)) ?? []).some((r) => r.k === 'msg:assistant' && /Fake assistant reply/.test(r.text)), 90000, 'the assistant reply through the real session');
   clause(arm, 'live/real-session-works', true, 'hello → the CLI answered through keeper + fake API (positive control: a /recap with no row can only mean the row is missing)');

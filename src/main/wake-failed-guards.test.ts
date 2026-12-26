@@ -4,9 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// #227/#232 — fix-checks / send-review must not answer "requested" for a prompt that went nowhere: when `wakeAgentWithPrompt` returns
+// #227/#232 — fix-checks must not answer "requested" for a prompt that went nowhere: when `wakeAgentWithPrompt` returns
 // false they throw AGENT_WAKE_FAILED (no PTY to type into any more). api-handlers.ts imports Electron, so this pins the source shape; the
-// built-app rig clauses `wake/review-…` / `wake/fix-checks-…` (scripts/e2e-agent-view-removal.mjs) drive the behaviour.
+// built-app rig clauses `wake/fix-checks-…` (scripts/e2e-agent-view-removal.mjs) drive the behaviour.
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const src = fs.readFileSync(path.join(HERE, 'api-handlers.ts'), 'utf8');
 
@@ -18,7 +18,7 @@ function handlerBody(name: string): string {
   return src.slice(start, end);
 }
 
-for (const name of ['fixChecks', 'sendReviewToAgent']) {
+for (const name of ['fixChecks']) {
   test(`${name}: a failed wake throws AGENT_WAKE_FAILED unconditionally — nothing is ever typed into a PTY (#232)`, () => {
     const body = handlerBody(name);
     const wake = body.indexOf('wakeAgentWithPrompt(');

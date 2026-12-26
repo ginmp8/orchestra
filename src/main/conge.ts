@@ -10,8 +10,6 @@ import { sdkHasBackgroundTasks, sdkStopIfLive } from './sdk-delivery';
 import { probeKeeper } from './keeper-client';
 import { sweepBusWakeNow } from './bus-wake';
 import { pauseRefusal } from './pause-gate.ts';
-import { isRunning } from './pty';
-import { appTerminalLive } from './hostd-app-terminals';
 import { noAgentRunner } from './noagent.ts';
 import { veilleAdmissionHeld, veilleReliquatPort } from './hibernation.ts';
 import { judgeVeille } from './veille-reliquats.ts';
@@ -122,9 +120,8 @@ async function holdOf(id: string): Promise<string | null> {
     if (inTurn(w)) return `${w.id} is in a turn`;
     if (w.noAgent && noAgentRunner().running(w.id)) return `${w.id}'s command is running`;
     if (await keeperInTurn(w.id)) return `${w.id} is in a turn (keeper)`;
-    // the Veille never stops a member over a live background task or Run terminal: neither does a Congé
+    // the Veille never stops a member over a live background task: neither does a Congé
     if (sdkHasBackgroundTasks(w.id)) return `${w.id} has a background task running`;
-    if (isRunning(`${w.id}:run`) || appTerminalLive(`${w.id}:run`)) return `${w.id}'s Run terminal is live`;
   }
   return null;
 }
@@ -151,7 +148,6 @@ async function reliquatsSettled(root: string, id: string): Promise<boolean> {
       lastActivityAt: Math.min(idleClockOf(ws), now - 1),
       isActive: false,
       hasLiveSdk: true,
-      hasLiveRunPty: false,
       hasLiveBackgroundTask: false,
       thresholdMs: 1,
       monotonicIdleMs: Math.max(1, monotonicIdleOf(id)),

@@ -24,6 +24,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { startFakeApi } from './session-budget/fake-anthropic-api.mjs';
 import { startFakeSlack } from '../src/slack-bot/fake-slack.ts';
+import { SETTINGS_GEAR } from './lib/settings-menu.mjs';
 
 const argv = process.argv.slice(2);
 const flag = (n, d) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : d; };
@@ -136,7 +137,7 @@ let cdp, exitCode = 1;
 try {
   const target = await waitFor(async () => (await (await fetch(`http://127.0.0.1:${cdpPort}/json`)).json()).find((x) => x.type === 'page' && x.url.includes('dist/index.html')) || null, 60000, 'app page target');
   cdp = await Cdp.connect(target.webSocketDebuggerUrl); await cdp.send('Page.enable');
-  await waitFor(() => cdp.eval(`!!document.querySelector('[data-sb-open]') && !!window.orchestra?.slackBot`), 60000, 'the Bot Slack header button + IPC');
+  await waitFor(() => cdp.eval(`!!document.querySelector('${SETTINGS_GEAR}') && !!window.orchestra?.slackBot`), 60000, 'the settings button + IPC');
   const bundle = (await cdp.eval(`[...document.querySelectorAll('script[src]')].map((s) => s.src)`)).find((s) => /assets\/index-.*\.js/.test(s));
   const frameId = (await cdp.send('Page.getResourceTree')).frameTree.frame.id;
   const rc = await cdp.send('Page.getResourceContent', { frameId, url: bundle });

@@ -252,16 +252,11 @@ const api: OrchestraAPI = {
   browserDesignArm: (wsId) => ipcRenderer.invoke('browser:designArm', wsId),
   browserDesignDisarm: (wsId) => ipcRenderer.invoke('browser:designDisarm', wsId),
   browserDesignPoll: (wsId) => ipcRenderer.invoke('browser:designPoll', wsId),
-  nvimStart: (id, cols, rows) => ipcRenderer.invoke('nvim:start', id, cols, rows),
 
   getRepoScripts: (repoPath) => ipcRenderer.invoke('repos:getScripts', repoPath),
   setRepoScripts: (repoPath, scripts) => ipcRenderer.invoke('repos:setScripts', repoPath, scripts),
   retrySetup: (id) => ipcRenderer.invoke('scripts:retrySetup', id),
   readSetupLog: (id) => ipcRenderer.invoke('scripts:readSetupLog', id),
-  runScriptStart: (id, cols, rows) => ipcRenderer.invoke('scripts:runStart', id, cols, rows),
-  runScriptStop: (id) => ipcRenderer.invoke('scripts:runStop', id),
-  runScriptScrollback: (id) => ipcRenderer.invoke('scripts:runScrollback', id),
-  runScriptStatus: (id) => ipcRenderer.invoke('scripts:runStatus', id),
   noAgentPane: (id, phaseOnly) => ipcRenderer.invoke('noagent:pane', id, phaseOnly),
   onPtyData: (cb) => {
     const listener = (_e: unknown, id: string, data: string) => cb(id, data);
@@ -272,11 +267,6 @@ const api: OrchestraAPI = {
     const listener = (_e: unknown, id: string, code: number) => cb(id, code);
     ipcRenderer.on('pty:exit', listener);
     return () => ipcRenderer.off('pty:exit', listener);
-  },
-  onPtyRestart: (cb) => {
-    const listener = (_e: unknown, id: string) => cb(id);
-    ipcRenderer.on('pty:restart', listener);
-    return () => ipcRenderer.off('pty:restart', listener);
   },
 
   sandboxControlState: (id) => ipcRenderer.invoke('sandbox:controlState', id),
@@ -292,10 +282,6 @@ const api: OrchestraAPI = {
   sampleResources: () => ipcRenderer.invoke('resources:sample'),
   findChecks: (id) => ipcRenderer.invoke('git:findChecks', id),
   fixChecks: (id) => ipcRenderer.invoke('git:fixChecks', id),
-  getReviewDiff: (id, scope) => ipcRenderer.invoke('git:reviewDiff', id, scope),
-  getStagedDiff: (id) => ipcRenderer.invoke('git:stagedDiff', id),
-  applyReviewPatch: (id, input) => ipcRenderer.invoke('git:applyReviewPatch', id, input),
-  sendReviewToAgent: (id, prompt) => ipcRenderer.invoke('git:sendReview', id, prompt),
   listTickets: () => ipcRenderer.invoke('tickets:list'),
   modelDefaults: () => ipcRenderer.invoke('settings:modelDefaults'),
   setModelDefaults: (next) => ipcRenderer.invoke('settings:setModelDefaults', next),

@@ -576,7 +576,7 @@ export interface Workspace {
    * not-pushed work without leaving the workspace tab. Recomputed alongside
    * `divergedFromBase` on every Stop hook. */
   unpushedAhead?: number;
-  /** Auto-allocated dev-server port handed to setup/run scripts as
+  /** Auto-allocated dev-server port handed to the setup / archive scripts as
    * `$ORCHESTRA_PORT`. Lets multiple workspaces run dev servers in parallel
    * without colliding. Allocated at creation, freed on hard delete. */
   port?: number;
@@ -640,15 +640,6 @@ export function isScratchLike(ws: Pick<Workspace, 'kind' | 'repoPath'>): boolean
   return false;
 }
 
-export interface DiffFile {
-  path: string;
-  status: 'added' | 'modified' | 'deleted' | 'renamed';
-  additions: number;
-  deletions: number;
-  oldContent: string;
-  newContent: string;
-}
-
 export interface DiffStats {
   additions: number;
   deletions: number;
@@ -696,10 +687,6 @@ export interface RepoScripts {
    * `ln -sf $ORCHESTRA_ROOT_PATH/.env .env`. Failure does NOT block workspace
    * creation — the worktree stays put and the user can retry from the UI. */
   setup?: string;
-  /** Long-lived script bound to a workspace's "Run" button. Typically a dev
-   * server invoked with `--port $ORCHESTRA_PORT` so multiple workspaces can
-   * run concurrently. Spawned in a separate PTY (`<wsId>:run`). */
-  run?: string;
   /** Best-effort one-shot run before `git worktree remove` on hard delete.
    * Use to drop per-workspace external resources (DBs, caches). */
   archive?: string;

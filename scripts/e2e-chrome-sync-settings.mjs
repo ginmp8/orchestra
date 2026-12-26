@@ -5,6 +5,7 @@ import './lib/rig-supervise.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { contain, launch, sleep, waitFor, md5 } from './lib/bloc-rig.mjs';
+import { SETTINGS_GEAR, openSettingsMenu } from './lib/settings-menu.mjs';
 import { ChromeStore } from './chrome-sync-rig/world.ts';
 
 const argv = process.argv.slice(2);
@@ -37,8 +38,8 @@ const click = async (selector) => {
   for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await h.cdp.send('Input.dispatchMouseEvent', { type, x: p.x, y: p.y, button: 'left', clickCount: 1 });
 };
 const openSettings = async () => {
-  await waitFor(() => js(`!!document.querySelector('[data-bp-open]')`), 30000, 'the Settings > Browser button');
-  await click('[data-bp-open]');
+  await waitFor(() => js(`!!document.querySelector('${SETTINGS_GEAR}')`), 30000, 'the settings gear');
+  await click(await openSettingsMenu(h.cdp, 'browser'));
   await waitFor(() => js(`!!document.querySelector('[data-cs-enabled]')`), 15000, 'the Chrome sync section');
 };
 const checked = () => js(`document.querySelector('[data-cs-enabled]').checked`);

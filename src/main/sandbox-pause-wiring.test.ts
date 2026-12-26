@@ -74,16 +74,12 @@ test('restart: dispatchRestartRequest refuses a paused sandbox workspace BEFORE 
   before(b, 'sandboxPausedMessage(ws)', 'retryOpeningTask(id!, fresh');
 });
 
-test('fix-checks / send-review handlers THROW the pause before doing any work (never answer `requested` into nothing)', () => {
-  const fix = API_HANDLERS.slice(API_HANDLERS.indexOf('fixChecks: async (id) =>'), API_HANDLERS.indexOf('getReviewDiff: async'));
+test('the fix-checks handler THROWS the pause before doing any work (never answer `requested` into nothing)', () => {
+  const fix = API_HANDLERS.slice(API_HANDLERS.indexOf('fixChecks: async (id) =>'), API_HANDLERS.indexOf('listTickets: async'));
   assert.ok(fix.length > 100, 'fixChecks handler not found');
   assert.match(fix, /const paused = sandboxPausedMessage\(ws\);\s*\n\s*if \(paused\) throw new Error\(paused\);/);
   before(fix, 'sandboxPausedMessage(ws)', 'findBranchChecks(');
   before(fix, 'sandboxPausedMessage(ws)', 'wakeAgentWithPrompt(');
-  const rev = API_HANDLERS.slice(API_HANDLERS.indexOf('sendReviewToAgent: async (id, prompt) =>'), API_HANDLERS.indexOf('listTickets: async'));
-  assert.ok(rev.length > 100, 'sendReviewToAgent handler not found');
-  assert.match(rev, /const paused = sandboxPausedMessage\(ws\);\s*\n\s*if \(paused\) throw new Error\(paused\);/);
-  before(rev, 'sandboxPausedMessage(ws)', 'wakeAgentWithPrompt(');
 });
 
 test('bus-wake: the roster marks a paused sandbox workspace NOT wakeable (else the sweep re-fires at a start that always refuses)', () => {

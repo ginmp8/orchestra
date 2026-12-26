@@ -22,7 +22,6 @@ import { deps as congeAutoDeps, startCongeAuto } from '../../src/main/conge-auto
 import { noAgentRunner } from '../../src/main/noagent.ts';
 import { startPauseTrap } from '../../src/main/pause-trap';
 import { buildPauseTrapDeps } from '../../src/main/pause-trap-host';
-import { appTerminalsHostMethods } from '../../src/main/hostd-app-terminals';
 import { keeperSocketPath } from '../../src/main/keeper-client';
 import { mintSessionKey } from '../../src/main/session-identity';
 import { addRepoByPath, createWorkspace, startRunsForOwnerWorkspaces, startRunsForParentlessWorkspaces, ensureParentOwnsRun } from '../../src/main/workspaces';
@@ -69,7 +68,6 @@ const ops: Record<string, (a: any) => unknown> = { // eslint-disable-line @types
   register: (a: { id: string; key: string }) => registerSessionKey(a.id, a.key),
   patch: async (a: { id: string; patch: Partial<Workspace> }) => store.upsertWorkspace({ ...store.getWorkspace(a.id)!, ...a.patch }),
   background: (a: { id: string; on: boolean }) => void (a.on ? background.add(a.id) : background.delete(a.id)),
-  terminals: (a: { ids: string[] }) => appTerminalsHostMethods()[0]![1](null, a.ids),
   reliquats: (a: { id: string }) => void reliquats.add(a.id),
   slowStop: (a: { ms: number }) => void (stopDelayMs = a.ms),
   reliquatStops: () => reliquatStops,

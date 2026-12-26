@@ -42,14 +42,14 @@ export interface ProcStat {
 }
 
 /** What kind of PTY a session id denotes. Mirrors the id scheme in
- *  src/main/pty.ts: `<wsId>:run`, `<wsId>:nvim`, `account-login:<accountId>`
+ *  src/main/pty.ts: `account-login:<accountId>`
  *  (`<wsId>` = 'agent' is a legacy id no code starts any more, #233). */
-export type SessionKind = 'agent' | 'run' | 'nvim' | 'login' | 'sdk';
+export type SessionKind = 'agent' | 'login' | 'sdk';
 
 /** Live resource figures for one PTY session's whole process tree. */
 export interface SessionResourceStat {
   ptyId: string;
-  /** Workspace id (the pty id itself for the legacy `agent` kind); derived from the id for run/nvim PTYs;
+  /** Workspace id (the pty id itself for the legacy `agent` kind); derived from the id;
    *  null for account-login PTYs. */
   workspaceId: string | null;
   kind: SessionKind;
@@ -122,8 +122,6 @@ export function classifyPtyId(
   id: string,
 ): { kind: SessionKind; workspaceId: string | null } {
   if (id.startsWith('account-login:')) return { kind: 'login', workspaceId: null };
-  if (id.endsWith(':run')) return { kind: 'run', workspaceId: id.slice(0, -4) };
-  if (id.endsWith(':nvim')) return { kind: 'nvim', workspaceId: id.slice(0, -5) };
   // #293 (D-pick4 option A): a keeper-HOSTED structured agent has no PTY; the page samples its keeper tree under the synthetic id `<wsId>:sdk`
   if (id.endsWith(':sdk')) return { kind: 'sdk', workspaceId: id.slice(0, -4) };
   return { kind: 'agent', workspaceId: id };
@@ -315,7 +313,7 @@ export function aggregateSession(
 
 /**
  * Keeper-HOSTED structured agents (D-pick4 A, #293): their CLI lives in a detached keeper, not under a PTY, so the PTY listing never saw them. One synthetic `<wsId>:sdk` session per
- * LIVE keeper root, aggregated exactly like a PTY session over the page's own process table. The keeper is detached, so its tree is DISJOINT from every PTY tree (the Run / nvim / login terminals). Defensively, a keeper that actually sits INSIDE a PTY root's tree (`ptyRootPids`) is skipped: that PTY
+ * LIVE keeper root, aggregated exactly like a PTY session over the page's own process table. The keeper is detached, so its tree is DISJOINT from every PTY tree (the login terminal). Defensively, a keeper that actually sits INSIDE a PTY root's tree (`ptyRootPids`) is skipped: that PTY
  * row already counts it. A keeper whose tree is empty (its pid left the table between the listing and the scan) yields no row.
  */
 export function aggregateKeeperSessions(

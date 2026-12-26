@@ -257,10 +257,10 @@ function declare() {
     const check = await orchestra(W.app, W.w1, ['bus', 'check']);
     assert.equal(check.code, 0, check.err);
     assert.match(check.out, new RegExp(W.mail), 'the CLI of the new binary reads the bus (better-sqlite3)');
-    await api(W.app, `setRepoScripts(${j(W.rig.repo)}, { run: 'echo term-$((6*7)); sleep 30' })`);
-    await api(W.app, `runScriptStart(${j(W.w1)}, 80, 24)`);
-    await waitFor(async () => String(await api(W.app, `runScriptScrollback(${j(W.w1)})`)).includes('term-42'), 'the Run terminal to print term-42 (node-pty)', 30000);
-    await api(W.app, `runScriptStop(${j(W.w1)})`);
+    await W.app.cdp.eval(`(window.__pty = '', window.orchestra.onPtyData((id, data) => { if (id.startsWith('account-login:')) window.__pty += data; }), true)`);
+    await api(W.app, `accountLoginStart(${j(W.rig.acctB.id)}, 80, 24)`);
+    await waitFor(async () => (await W.app.cdp.eval('window.__pty')).length > 0, 'the login terminal to print something (node-pty)', 30000);
+    await api(W.app, `accountLoginStop(${j(W.rig.acctB.id)})`);
   });
 
   test('3 the store, bus and profil navigateur written by the previous version open unchanged: sign-in valid, earlier secrets decrypt', async () => {

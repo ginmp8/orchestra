@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { abLayout } from '../src/main/agent-browser-daemon.ts';
 import { privateRuntimeDir } from './lib/rig-runtime.mjs';
 import { closeApp } from './lib/rig-app.mjs';
+import { openSettingsMenu } from './lib/settings-menu.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const argv = process.argv.slice(2);
@@ -517,7 +518,7 @@ const ARM_FNS = {
     const { ui } = ctx; const A = 'keyring';
     const st = await ui.eval(`window.orchestra.getSecretsState()`);
     clause(A, 'ctl/isolated-home-never-probes-the-real-keyring', st.encrypted === false && st.selectionReason === 'isolated-instance', `getSecretsState ${JSON.stringify(st)}`);
-    await clickSel(ctx, '[aria-label="Claude accounts settings"]');
+    await clickSel(ctx, await openSettingsMenu(ui, 'accounts'));
     await waitFor(() => ui.eval(`!!document.querySelector('[aria-label="Claude accounts"] .account-card')`), 10000, 'the Accounts dialog rows');
     await sleep(800);
     const n = await ui.eval(`(() => { const x = document.querySelector('[aria-label="Claude accounts"] [data-secrets-notice]'); return x ? { kind: x.getAttribute('data-secrets-notice'), text: x.textContent.trim() } : null; })()`);
@@ -592,7 +593,7 @@ const ARM_FNS = {
     else {
       // ── Settings > Browser: the principal, the warning, no way to create or delete it ──
       await selectWs(ctx, W1); await openPane(ctx);
-      await clickSel(ctx, '[data-bp-open]');
+      await clickSel(ctx, await openSettingsMenu(ui, 'browser'));
       await waitFor(() => ui.eval(`!!document.querySelector('.bp-row[data-profile-main]')`), 10000, 'Settings > Browser');
       await sleep(300);
       const warn = await ui.eval(`document.querySelector('[data-profile-warning="at-rest"]')?.textContent ?? null`);

@@ -5,7 +5,6 @@ import { RowRight, SpaceName, TicketHeader } from './SpaceName';
 import { orderByTicket, spaceLabel, ticketGroups, ticketRow, type TicketGroup } from '../../shared/space-name';
 import { EmptyReposFold } from './EmptyReposFold';
 import { GearIcon, GitHubIcon } from './icons';
-import { SidebarAppearanceSettings } from './SidebarAppearanceSettings';
 import { densityVars, useSidebarDensity } from '../sidebar-density';
 import { buildParentOf, hiddenDotKind, isFolded as isRowFolded, repoColor, rollupStatus, rollupTitle, splitEmptyRepos, withWaitGlyph } from '../sidebar-tree';
 import { launcherOf } from '../../shared/conge';
@@ -29,27 +28,16 @@ import {
 import { groupByHost, hostLabel } from '../host-grouping';
 import { queuedTickets as selectQueuedTickets } from '../../shared/linear-tickets-queue';
 import { WaitingSection } from './WaitingSection';
-import { WaitJudgeSettings } from './WaitJudgeSettings';
 import { WorkspaceStatusGlyph, statusGlyphTitle } from './WorkspaceStatusGlyph';
 import { QueueStallBadge } from './QueueStallBadge';
 import { BootStallBadge } from './BootStall';
 import { RowActionsPopover, useRowActionsPopover } from './RowActionsPopover';
-import { SoundSettings } from './SoundSettings';
-import { BusSwitchSettings } from './BusSwitchSettings';
-import { VoiceDictionarySettings } from './VoiceDictionarySettings';
-import { LinearSettings } from './LinearSettings';
-import { ModelDefaultsSettings } from './ModelDefaultsSettings';
-import { BlocHtmlSettings } from './BlocHtmlSettings';
-import { VagueEndormieSettings } from './VagueEndormieSettings';
-import { MemoryGuardSettings } from './MemoryGuardSettings';
-import { BrowserSettings } from './BrowserSettings';
-import { AccesMobileSettings } from './AccesMobileSettings';
-import { SlackBotSettings } from './SlackBotSettings';
+import { SettingsDialog, SettingsMenu } from './SettingsMenu';
+import type { SettingId } from '../settings-menu';
 import { RepoScriptsModal } from './RepoScriptsModal';
 import { NewWorkspaceBranchPopover } from './NewWorkspaceBranchPopover';
 import { UsageBars } from './UsageBars';
 import { HelpIcon } from './Help';
-import { AccountsSettings } from './AccountsSettings';
 import {
   RepoAccountBadge,
   WorkspaceAccountBadge,
@@ -126,87 +114,10 @@ function statusNoteTitle(w: Workspace): string {
   return `${w.statusText}${age} (agent-reported)`;
 }
 
-function ChipIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-      <rect x="6" y="6" width="12" height="12" rx="2" />
-      <path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" />
-    </svg>
-  );
-}
-
-function PhoneIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-      <rect x="6.5" y="2" width="11" height="20" rx="2" />
-      <path d="M11 18.5h2" />
-    </svg>
-  );
-}
-
-// Hash in a speech bubble — Settings > Bot Slack (#813).
-function SlackIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-      <path d="M4 5.5h16v10H12l-4 3.5v-3.5H4z" />
-      <path d="M10 8v5M14 8v5M8.5 9.5h7M8.5 11.5h7" />
-    </svg>
-  );
-}
-
-// Globe — Settings > Browser (profils navigateur, #400).
-function GlobeIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-      <circle cx="12" cy="12" r="9.5" />
-      <path d="M2.5 12h19M12 2.5c2.6 2.7 3.9 5.9 3.9 9.5s-1.3 6.8-3.9 9.5c-2.6-2.7-3.9-5.9-3.9-9.5S9.4 5.2 12 2.5z" />
-    </svg>
-  );
-}
-
-// Code-in-a-frame — Settings > Bloc HTML (#418).
-function BlocHtmlIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-      <rect x="3" y="4" width="18" height="16" rx="2" />
-      <path d="M10 9.5 7.5 12l2.5 2.5M14 9.5l2.5 2.5-2.5 2.5" />
-    </svg>
-  );
-}
-
 function HourglassIcon() {
   return (
     <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
       <path d="M6 3h12M6 21h12M7 3v3l5 6-5 6v3M17 3v3l-5 6 5 6v3" />
-    </svg>
-  );
-}
-
-function MemoryIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-      <rect x="2" y="6" width="20" height="11" rx="1.5" />
-      <path d="M6 17v3M10 17v3M14 17v3M18 17v3M6 10.5h3M11 10.5h3" />
-    </svg>
-  );
-}
-
-function BellIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      width="15"
-      height="15"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.7"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
-      <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
     </svg>
   );
 }
@@ -416,29 +327,6 @@ function RestoreIcon() {
   );
 }
 
-function UsersIcon() {
-  // Lucide `users` — accounts. Same stroke family as the gear/setup icons.
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      width="14"
-      height="14"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.7}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-      <circle cx="9" cy="7" r="4" />
-      <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
-      <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-    </svg>
-  );
-}
-
 function SetupIcon() {
   // Lucide `info` — a calm "heads up, optional setup" marker, not an alarm.
   return (
@@ -593,9 +481,9 @@ function LogsIcon() {
 }
 
 /** Lucide `radio-tower` — the fleet bus: one channel every agent speaks on. */
-function BusIcon({ size = 15 }: { size?: number }) {
+function BusIcon() {
   return (
-    <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor"
+    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor"
       strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
       <path d="M4.9 16.1C1 12.2 1 5.8 4.9 1.9" />
       <path d="M7.8 4.7a6.14 6.14 0 0 0-.8 7.5" />
@@ -856,26 +744,14 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
   const [mergedByRun, setMergedByRun] = useState<Record<string, string[]>>({}); // run id → the tickets its Boucle merged
   const [openTickets, setOpenTickets] = useState<Set<string>>(() => new Set()); // merged tickets the human unfolded
   const onMergedTickets = useCallback((wsId: string, tickets: string[]) => setMergedByRun((prev) => ((prev[wsId] ?? []).join() === tickets.join() ? prev : { ...prev, [wsId]: tickets })), []);
-  const [soundSettingsOpen, setSoundSettingsOpen] = useState(false);
-  const [appearanceOpen, setAppearanceOpen] = useState(false);
+  const [setting, setSetting] = useState<SettingId | null>(null); // the settings dialog on screen
   const density = useSidebarDensity();
-  const [busSwitchSettingsOpen, setBusSwitchSettingsOpen] = useState(false);
-  const [modelDefaultsOpen, setModelDefaultsOpen] = useState(false);
-  const [memoryGuardOpen, setMemoryGuardOpen] = useState(false);
-  const [blocHtmlOpen, setBlocHtmlOpen] = useState(false);
-  const [waitJudgeOpen, setWaitJudgeOpen] = useState(false);
-  const [vagueSettingsOpen, setVagueSettingsOpen] = useState(false);
-  const [accesMobileOpen, setAccesMobileOpen] = useState(false);
-  const [slackBotOpen, setSlackBotOpen] = useState(false);
-  const [voiceDictOpen, setVoiceDictOpen] = useState(false);
   const setHelpOpen = useStore((s) => s.setHelpOpen);
   const browserSettingsOpen = useStore((s) => s.browserSettingsOpen);
   const setBrowserSettingsOpen = useStore((s) => s.setBrowserSettingsOpen);
   // #257 — read once: the row class below is a plain derivation (the row PARTS subscribe themselves).
   const pauseOverview = useStore((s) => s.pauseOverview);
   const vagueMarks = useStore((s) => s.vagueMarks);
-  const [linearSettingsOpen, setLinearSettingsOpen] = useState(false);
-  const [accountsSettingsOpen, setAccountsSettingsOpen] = useState(false);
   // #762: `orchestra accounts login <account>` — the host asks this window to open the account's login terminal.
   const [accountLoginRequest, setAccountLoginRequest] = useState<string | null>(null);
   useEffect(
@@ -883,10 +759,12 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
       window.orchestra.onAccountLoginRequest((accountId) => {
         followUp('accountLoginStart'); // the command was counted at its CLI dispatch, the terminal it opens is not a second act
         setAccountLoginRequest(accountId);
-        setAccountsSettingsOpen(true);
+        setSetting('accounts');
       }),
     [],
   );
+  // The browser panel hides its native view while this dialog is open: it reads the store's flag.
+  const pickSetting = (id: SettingId) => (id === 'browser' ? setBrowserSettingsOpen(true) : setSetting(id));
   // Header "+ New" menu — the single entry point for creating a session of
   // any kind (repo workspace / scratch / orchestrator). Closes on outside
   // click or Escape.
@@ -1774,131 +1652,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
           >
             <HelpIcon />
           </button>
-          <button
-            className="header-icon-btn header-text-icon"
-            onClick={() => setAppearanceOpen(true)}
-            title="Sidebar appearance — text size, row height, gap"
-            aria-label="Sidebar appearance"
-            data-density-open
-          >
-            Aa
-          </button>
-          <button
-            className="header-icon-btn"
-            onClick={() => setSoundSettingsOpen(true)}
-            title="Notification sound settings"
-            aria-label="Notification sound settings"
-          >
-            <BellIcon />
-          </button>
-          <button
-            className="header-icon-btn"
-            onClick={() => setModelDefaultsOpen(true)}
-            title="Default models & effort — for new workspaces and spawned agents"
-            aria-label="Default model and effort settings"
-          >
-            <ChipIcon />
-          </button>
-          {/* Memory guard (#285, mockup A): thresholds + live available memory + the Admission/fast-Veille toggle. LIVE, not frozen per run. */}
-          <button
-            className="header-icon-btn"
-            onClick={() => setMemoryGuardOpen(true)}
-            title="Memory guard — thresholds that hold fleet starts and pause fleets under low memory"
-            aria-label="Memory guard settings"
-          >
-            <MemoryIcon />
-          </button>
-          {/* Bloc HTML (#418, ADR 0011): one switch — tells every session the surface exists AND allows the rendering. */}
-          <button
-            className="header-icon-btn"
-            onClick={() => setBlocHtmlOpen(true)}
-            title="Bloc HTML — let agents render HTML inside their replies"
-            aria-label="Bloc HTML settings"
-            data-bloc-html-open
-          >
-            <BlocHtmlIcon />
-          </button>
-          {/* « T'attend » (#1135): the judging switch, off by default. */}
-          <button
-            className="header-icon-btn"
-            onClick={() => setWaitJudgeOpen(true)}
-            title="T’attend — list the agents that wait for you"
-            aria-label="T’attend settings"
-            data-wait-judge-open
-          >
-            <HourglassIcon />
-          </button>
-          {/* Vague endormie (#429): the two delays — asleep after, tell the human after the coordinator's Relance. Live, no restart. */}
-          <button
-            className="header-icon-btn header-text-icon"
-            onClick={() => setVagueSettingsOpen(true)}
-            title="Vague endormie — délais avant « endormie » et avant de vous prévenir"
-            aria-label="Réglages de la vague endormie"
-            data-vague-open
-          >
-            ☾
-          </button>
-          {/* Settings > Browser (#400, ADR 0010): the profils navigateur — named persistent sign-ins a workspace's panel can carry. */}
-          <button
-            className="header-icon-btn"
-            onClick={() => setBrowserSettingsOpen(true)}
-            title="Browser profiles — named, persistent sign-ins for a workspace's browser panel"
-            aria-label="Browser profile settings"
-            data-bp-open
-          >
-            <GlobeIcon />
-          </button>
-          {/* Accès mobile (#334, ADR 0006): the phone server process — off by default, tailnet identity + token. */}
-          <button
-            className="header-icon-btn"
-            onClick={() => setAccesMobileOpen(true)}
-            title="Accès mobile — talk to your workspaces from your phone"
-            aria-label="Accès mobile settings"
-            data-am-open
-          >
-            <PhoneIcon />
-          </button>
-          {/* Bot slack (#813, ADR 0015): a mention in a Slack thread starts a workspace here — off by default, owner-only. */}
-          <button
-            className="header-icon-btn"
-            onClick={() => setSlackBotOpen(true)}
-            title="Bot Slack — mention your bot in a thread to start a workspace here"
-            aria-label="Bot Slack settings"
-            data-sb-open
-          >
-            <SlackIcon />
-          </button>
-          {/* Fleet-bus mechanism switches (#118). The SETTINGS write lives here,
-              never in the bus pane — the pane is read-only in v1. */}
-          <button
-            className="header-icon-btn"
-            onClick={() => setBusSwitchSettingsOpen(true)}
-            title="Fleet bus mechanisms — one switch per mechanism, frozen per run"
-            aria-label="Fleet bus mechanism switches"
-          >
-            <BusIcon size={16} />
-          </button>
-          <button
-            className="header-icon-btn"
-            onClick={() => setVoiceDictOpen(true)}
-            title="Voice dictionary — words dictation should spell your way"
-            aria-label="Voice dictionary settings"
-          >
-            {/* microphone glyph: the speaker dictionary used by dictation */}
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-              <rect x="9" y="3" width="6" height="11" rx="3" />
-              <path d="M5 11a7 7 0 0 0 14 0" />
-              <line x1="12" y1="18" x2="12" y2="21" />
-            </svg>
-          </button>
-          <button
-            className="header-icon-btn"
-            onClick={() => setAccountsSettingsOpen(true)}
-            title="Claude accounts — usage badges per workspace"
-            aria-label="Claude accounts settings"
-          >
-            <UsersIcon />
-          </button>
+          <SettingsMenu onPick={pickSetting} />
           <div className="new-menu">
             <button
               className="new-menu-btn"
@@ -2580,40 +2334,18 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
           );
         })}
 
-        {soundSettingsOpen && <SoundSettings onClose={() => setSoundSettingsOpen(false)} />}
-        {appearanceOpen && <SidebarAppearanceSettings onClose={() => setAppearanceOpen(false)} />}
-        {busSwitchSettingsOpen && (
-          <BusSwitchSettings onClose={() => setBusSwitchSettingsOpen(false)} />
-        )}
-        {modelDefaultsOpen && (
-          <ModelDefaultsSettings
-            workspaceId={activeId ?? undefined}
-            onClose={() => setModelDefaultsOpen(false)}
-          />
-        )}
-        {memoryGuardOpen && <MemoryGuardSettings onClose={() => setMemoryGuardOpen(false)} />}
-        {blocHtmlOpen && <BlocHtmlSettings onClose={() => setBlocHtmlOpen(false)} />}
-        {waitJudgeOpen && <WaitJudgeSettings onClose={() => setWaitJudgeOpen(false)} />}
-        {vagueSettingsOpen && <VagueEndormieSettings onClose={() => setVagueSettingsOpen(false)} />}
-        {browserSettingsOpen && <BrowserSettings onClose={() => setBrowserSettingsOpen(false)} />}
-        {accesMobileOpen && <AccesMobileSettings onClose={() => setAccesMobileOpen(false)} />}
-        {slackBotOpen && <SlackBotSettings onClose={() => setSlackBotOpen(false)} />}
-        {voiceDictOpen && <VoiceDictionarySettings onClose={() => setVoiceDictOpen(false)} />}
-        {accountsSettingsOpen && (
-          <AccountsSettings
+        {setting && (
+          <SettingsDialog
+            id={setting}
             autoLoginId={accountLoginRequest}
             onClose={() => {
-              setAccountsSettingsOpen(false);
+              setSetting(null);
               setAccountLoginRequest(null);
             }}
+            onLinearChanged={refreshEnvStatus}
           />
         )}
-        {linearSettingsOpen && (
-          <LinearSettings
-            onClose={() => setLinearSettingsOpen(false)}
-            onChanged={refreshEnvStatus}
-          />
-        )}
+        {browserSettingsOpen && <SettingsDialog id="browser" autoLoginId={null} onClose={() => setBrowserSettingsOpen(false)} onLinearChanged={refreshEnvStatus} />}
         {scriptsRepoPath && (
           <RepoScriptsModal
             repoPath={scriptsRepoPath}
@@ -2794,7 +2526,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                       {' '}
                       <button
                         className="env-notice-link"
-                        onClick={() => setLinearSettingsOpen(true)}
+                        onClick={() => setSetting('linear')}
                       >
                         Set API key…
                       </button>
@@ -2830,7 +2562,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
       {/* « Mise à jour disponible »: a newer Claude Code is published than the one installed; the button lives in its popover. */}
       <ClaudeCodeUpdateStrip />
       {/* Bot slack status (prototype verdict B, 2026-12-18): shown only while the feature is on; a click opens its Settings. */}
-      <SlackBotStrip onOpen={() => setSlackBotOpen(true)} />
+      <SlackBotStrip onOpen={() => setSetting('slack')} />
       {/* Icon-only footer: four tertiary destinations behind tooltips + the
           version. Labels moved to title/aria-label so the row costs one slim
           line regardless of sidebar width. */}
@@ -2873,14 +2605,6 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
           aria-label="Open diagnostic logs"
         >
           <LogsIcon />
-        </button>
-        <button
-          className="sidebar-footer-link"
-          onClick={() => setLinearSettingsOpen(true)}
-          title="Linear API key — used by pinned tickets"
-          aria-label="Linear settings"
-        >
-          <LinearIcon />
         </button>
         {version && (
           <span className="sidebar-footer-version" title="Orchestra version">

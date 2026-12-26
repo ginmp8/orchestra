@@ -121,7 +121,7 @@ if (!ORCHESTRA_CLI_MODE && process.platform === 'linux') {
 // scripts, the SDK subprocess) inherits `process.env` wholesale, and an
 // inherited `APPIMAGE` makes a child Electron believe it is the packaged app:
 // a workspace whose run script starts a DEV Electron build re-execs the
-// INSTALLED AppImage and exits, so the Run tab silently launches the shipped
+// INSTALLED AppImage and exits, so the script silently launches the shipped
 // binary instead of the user's worktree. One choke point here covers every
 // current and future spawn site. `APPIMAGE_PATH` kept the value for the two
 // places that legitimately need it (the relaunch above, the CLI shim).
@@ -188,12 +188,11 @@ import { registerPauseUiIpc } from './pause-ui-host';
 import { setLiveSwitches, getLiveSwitches } from './bus-settings';
 import { registerVagueMarksIpc } from './vague-endormie-host';
 import { listStaleRunWorkspaces } from './workspaces';
-import { stopAll, startPty, isRunning as ptyIsRunning, stopPty, repaintPty, resizePty, readScrollback, onPtyChange, listPtySessions } from './pty';
-import { bindTerminalReports } from './hostd-app-terminals';
+import { stopAll, startPty, isRunning as ptyIsRunning, stopPty, repaintPty } from './pty';
 import { createClientTerminals } from './hostd-terminals';
 import { clientHandshake } from './hostd-handshake-wiring';
 import { reverseClientSeam } from './hostd-reverse-wiring';
-import { buildScriptEnv, loginShellArgv } from './scripts';
+import { loginShellArgv } from './scripts';
 import { accountConfigDir, armLoginWatch, cancelLoginWatch } from './account-usage';
 import { installLoginBrowserShim } from './cli-shim';
 import { hostSocketPath } from './hooks-server';
@@ -377,11 +376,11 @@ async function createClientWindow(link: HostdClient): Promise<void> {
   const send = (channel: string, ...args: unknown[]) => {
     if (!win.isDestroyed()) win.webContents.send(channel, ...args);
   };
-  // Run script / nvim / account login stay in the app: the PTY runs here against the records the daemon owns (read through the forwarded methods).
+  // The account login stays in the app: the PTY runs here against the records the daemon owns (read through the forwarded methods).
   const terminals = createClientTerminals({
     call: (m, a) => link.call(m, a),
-    startPty, isRunning: ptyIsRunning, stopPty, repaintPty, resizePty, readScrollback,
-    buildScriptEnv, loginShellArgv, accountConfigDir, armLoginWatch, cancelLoginWatch, installLoginBrowserShim,
+    startPty, isRunning: ptyIsRunning, stopPty, repaintPty,
+    loginShellArgv, accountConfigDir, armLoginWatch, cancelLoginWatch, installLoginBrowserShim,
     hookSocketPath: () => hostSocketPath(),
     closeAccountLogin: (id) => platform.closeAccountLogin(id),
     loginDone: (id) => send('accounts:loginDone', id),
@@ -436,12 +435,9 @@ async function createClientWindow(link: HostdClient): Promise<void> {
     for (const id of gone) if (typeof id === 'string') destroyPanel(id);
     send(channel, ...args);
   });
-  // #960: the daemon's Veille cannot see this app's terminals — tell it which ones run here (on every change, and again on every (re)attach)
-  const terminalReports = bindTerminalReports((m, a) => link.call(m, a), onPtyChange, () => listPtySessions().map((s) => s.id));
   let wasDown = false;
   link.onLink((state) => {
     send(HOST_LINK_CHANNEL, state);
-    if (state.state === 'attached') terminalReports.report();
     if (state.state === 'reconnecting') wasDown = true;
     // the daemon is back: everything the window holds is rebuildable from the host, so reload it (agents were running throughout)
     if (state.state === 'attached') void profiles.refresh().catch(() => {});

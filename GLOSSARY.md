@@ -361,14 +361,14 @@ _French_: Défaut à relire
 
 **Agent view**:
 The pane that shows a workspace's agent session (messages, tool cards, diffs, permission
-prompts) rendered from the Claude Agent SDK. The only way to see or drive an agent; its
-tab is labelled "Agent".
+prompts) rendered from the Claude Agent SDK. The only way to see or drive an agent, and
+the only view of a workspace.
 _Avoid_: structured view, Raw, Terminal (classic), TUI, PTY agent
 _Code_: `src/renderer/components/StructuredView.tsx#StructuredView`
 
 **Terminal**:
-An embedded shell pane that is not an agent: the Run script, the nvim file pane, or an
-account login. It never shows an agent session.
+An embedded shell that is not an agent: only the account login. It never shows an agent
+session.
 _Avoid_: Raw, PTY (an implementation detail)
 
 **Scratch session**:

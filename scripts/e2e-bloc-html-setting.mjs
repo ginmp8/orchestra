@@ -15,6 +15,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { handedEnvProblems, privateRuntimeDir } from './lib/rig-runtime.mjs';
 import { closeApp } from './lib/rig-app.mjs';
+import { SETTINGS_GEAR, openSettingsMenu } from './lib/settings-menu.mjs';
 
 const argv = process.argv.slice(2);
 const flag = (n, d) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : d; };
@@ -115,7 +116,7 @@ function listProcsByHome(home) {
 
 const dom = (cdp) => cdp.eval(`(() => {
   const q = (s) => document.querySelector(s), R = (el) => { if (!el) return null; const b = el.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right, width: b.width, height: b.height }; };
-  const sw = q('[data-bloc-html-switch]'), btn = q('[data-bloc-html-open]'), modal = q('.bloc-html-settings');
+  const sw = q('[data-bloc-html-switch]'), btn = q('[data-setting="bloc-html"]'), modal = q('.bloc-html-settings');
   return { vw: innerWidth, vh: innerHeight, btn: R(btn), modal: R(modal), title: modal && modal.querySelector('h2').textContent,
     sw: sw && { state: sw.getAttribute('data-live-state'), checked: sw.getAttribute('aria-checked'), role: sw.getAttribute('role'), label: sw.querySelector('.sound-name').textContent, r: R(sw) } };
 })()`);
@@ -150,7 +151,7 @@ async function launch(label) {
     const target = await waitFor(async () => { const r = await fetch(`http://127.0.0.1:${port}/json`); return (await r.json()).find((x) => x.type === 'page' && x.url.includes('dist/index.html')) || null; }, 60000, 'the app page target');
     clause(`${label}/ctl-app-identity-path`, target.url.includes(APP_DIR) && !target.url.includes('app.asar'), `target url ${target.url} ⊇ ${APP_DIR}`);
     cdp = await Cdp.connect(target.webSocketDebuggerUrl); await cdp.send('Page.enable');
-    await waitFor(() => cdp.eval(`!!document.querySelector('[data-bloc-html-open]')`), 60000, 'the Bloc HTML header button');
+    await waitFor(() => cdp.eval(`!!document.querySelector('${SETTINGS_GEAR}')`), 60000, 'the settings button');
     const srcs = await cdp.eval(`[...document.querySelectorAll('script[src]')].map((s) => s.src)`); const bundle = srcs.find((s) => /assets\/index-.*\.js/.test(s));
     const onDisk = bundle && path.join(APP_DIR, 'dist', bundle.split('/dist/')[1]);
     const frameId = (await cdp.send('Page.getResourceTree')).frameTree.frame.id; const rc = await cdp.send('Page.getResourceContent', { frameId, url: bundle });
@@ -168,6 +169,7 @@ async function launch(label) {
 
 const settled = (cdp, pred, what, ms = 10000) => waitFor(async () => { const d = await dom(cdp); return pred(d) ? d : null; }, ms, what);
 async function openDialog(cdp) {
+  await openSettingsMenu(cdp, 'bloc-html');
   const d0 = await dom(cdp);
   await cdp.click(...centre(d0.btn));
   return settled(cdp, (d) => d.sw, 'the Bloc HTML dialog');
@@ -277,7 +279,7 @@ async function launch3(label, { mutant }) {
   const view = () => cdp.eval(`(() => { const m = [...document.querySelectorAll('.av-message')].find((e) => e.textContent.includes('CONV-MARK') || e.querySelector('iframe.av-bloc-frame'));
     return { frames: document.querySelectorAll('iframe.av-bloc-frame').length, langs: m ? [...m.querySelectorAll('.av-code-lang')].map((x) => x.textContent) : null, hasSource: !!m && m.textContent.includes('BLOC-RENDERED-MARK'), marker: window.__bhsMarker || null, title: (document.querySelector('iframe.av-bloc-frame') || {}).title || null }; })()`);
   const setSwitch = async (want) => { // the real dialog, trusted clicks
-    const d0 = await dom(cdp); await cdp.click(...centre(d0.btn));
+    await openSettingsMenu(cdp, 'bloc-html'); const d0 = await dom(cdp); await cdp.click(...centre(d0.btn));
     const d1 = await settled(cdp, (d) => d.sw, 'the dialog');
     if (d1.sw.state !== want) { await cdp.click(...centre(d1.sw.r)); await settled(cdp, (d) => d.sw?.state === want, `the switch to read ${want}`); }
     await cdp.click(...centre((await cdp.eval(`(() => { const b = [...document.querySelectorAll('.bloc-html-settings .modal-actions button')][0].getBoundingClientRect(); return { left: b.left, top: b.top, width: b.width, height: b.height }; })()`)))); // Done
@@ -287,7 +289,7 @@ async function launch3(label, { mutant }) {
     const target = await waitFor(async () => { const r = await fetch(`http://127.0.0.1:${port}/json`); return (await r.json()).find((x) => x.type === 'page' && x.url.includes('dist/index.html')) || null; }, 60000, 'the app page target');
     clause(`${label}/ctl-app-identity-path`, target.url.includes(appDir) && !target.url.includes('app.asar'), `target url ${target.url} ⊇ ${appDir}`);
     cdp = await Cdp.connect(target.webSocketDebuggerUrl); await cdp.send('Page.enable');
-    await waitFor(() => cdp.eval(`!!window.__orchestraSetState && !!window.__injectAgentEvent && !!document.querySelector('[data-bloc-html-open]')`), 60000, 'the toolbar + the test seams');
+    await waitFor(() => cdp.eval(`!!window.__orchestraSetState && !!window.__injectAgentEvent && !!document.querySelector('${SETTINGS_GEAR}')`), 60000, 'the toolbar + the test seams');
     await cdp.eval(`window.__bhsMarker = 'same-page'; window.__orchestraSetState(${JSON.stringify({ activeId: WS, view: 'structured' })}); 1`);
     await sleep(500);
     await inject(evText('CONV-MARK\n```html-render title="Carte"\n' + BLOC + '\n```\nAFTER-MARK'));

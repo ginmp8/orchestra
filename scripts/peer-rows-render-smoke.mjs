@@ -130,8 +130,7 @@ check(
 
 // ── 2. EXPANDED ──────────────────────────────────────────────────────────────
 //
-// This repo deliberately keeps jsdom OUT of its dependencies — see the note in
-// diff-pane-render-smoke.mjs: a harness should not claim more than it can prove,
+// This repo deliberately keeps jsdom OUT of its dependencies: a harness should not claim more than it can prove,
 // and click-driven interaction belongs to the real-browser CDP drive against the
 // BUILT app (gate 5), which is where the trusted click is actually exercised.
 //

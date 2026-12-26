@@ -4,8 +4,8 @@
 // Boots a BUILT Orchestra (path = argv[2]) in an isolated ORCHESTRA_HOME on btrfs (default /var/tmp/avr-<uid>: SHORT on purpose, see keeperSocketBudget),
 // with a seeded store, inside the compositor scripts/e2e-contained-rig.sh started, and
 // reports two observables of the RUNNING app:
-//   (1) the workspace TAB LABELS actually rendered (DOM of `.toolbar .tabs .tab`),
-//   (2) the LIVE PTY SESSIONS by kind agent|run|nvim|login — `window.orchestra.sampleResources()`,
+//   (1) the workspace TAB LABELS actually rendered (DOM of `.toolbar .tabs .tab`; none since the Agent view is the only view),
+//   (2) the LIVE PTY SESSIONS by kind agent|login — `window.orchestra.sampleResources()`,
 //       the exact IPC the Resources page polls (`resources:sample` -> `listPtySessions()`
 //       -> `classifyPtyId`). Already script-readable through the preload bridge, so NO new
 //       exposure was added. Keeper-hosted SDK sessions are NOT PTYs and never appear there.
@@ -16,7 +16,7 @@
 //   Any unrecognised flag (incl. `--mode=after`) is an ERROR, rc 2.
 //
 // MODES — every arm carries BOTH expectations, picked by --mode (DEFAULT `after` since #230 landed the removal):
-//   after     the removal spec (#219): tabs exactly Agent·Run·Diff, no agent PTY from any tab, a stored `terminal`
+//   after     the removal spec (#219): no tab bar, no agent PTY from any workspace, a stored `terminal`
 //             preference ignored. GREEN on a build with the removal (#230); RED on a pre-change master build.
 //   baseline  the PRE-#230 behaviour (Raw tab present, opening Raw creates an agent-kind PTY, `terminal` preference
 //             honored). GREEN on a pre-#230 master build, RED on a build that removed Raw — pass it explicitly, against a
@@ -27,7 +27,7 @@
 // A clause whose two modes differ reads its expectation from EXPECT (`pick`); the value that is never a removal
 // (e.g. an Agent-view effort) is asserted identically in both modes.
 //
-// GUARDS: an arm that asserts a PTY is ABSENT is REFUSED unless the Run-tab positive control
+// GUARDS: an arm that asserts a PTY is ABSENT is REFUSED unless the login-terminal positive control
 // fired in the SAME boot (a listing that cannot see PTYs proves nothing). Every boot prints
 // IDENTITY (running version + loaded bundle md5) and proves isolation (own compositor,
 // own ORCHESTRA_HOME, never wayland-1) before any arm asserts.
@@ -55,15 +55,13 @@ import crypto from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { privateRuntimeDir } from './lib/rig-runtime.mjs';
+import { openSettingsMenu } from './lib/settings-menu.mjs';
 
 // ── expectations: the ONE place baseline↔after flips live ────────────────────
 const EXPECT = {
-  // Ordered labels as rendered (own text; the Run tab's "· setup" hint is a child span).
-  tabs: { baseline: ['Raw', 'Run', 'Structured', 'Diff'], after: ['Agent', 'Run', 'Diff'] },
-  // The Agent view's tab label, and that a fresh workspace opens on it.
-  agentTab: { baseline: 'Structured', after: 'Agent' },
+  // The workspace tab bar: gone since Diff, Run and the file pane were removed (the Agent view is the only view).
+  tabBar: { baseline: true, after: false },
   // Does opening the (Raw) terminal tab create an agent-kind PTY?
-  rawCreatesAgentPty: { baseline: true, after: false },
   // #229: with NO linked PR the toolbar rendered an "Open PR" create button (amber "· ↑N" when commits are unpushed).
   openPrButton: { baseline: true, after: false },
   // #229: the merge IPC's preload wrapper (`window.orchestra.mergeWorktree`) exists on the built app?
@@ -85,8 +83,8 @@ const EXPECT = {
   messageDelivery: { baseline: 'started', after: 'inbox' },// `orchestra bus message` to the stopped, unstartable child
   messageInInbox: { baseline: false, after: true },
   queueFlushOk: { baseline: true, after: false },          // prompt-queue flush verdict
+  fixChecksRequested: { baseline: true, after: false },    // fixChecks answers "requested"
   queueKeepsPrompt: { baseline: false, after: true },      // …and whether the prompt is still queued (re-queued, not dropped)
-  reviewRequested: { baseline: true, after: false },       // sendReviewToAgent answers "requested"
   // #227 D6 — a CLI that dies BEFORE its first message (dead --model): does `spawn` still answer ok? / does a silent CLI earn the note?
   cliDeathSpawnOk: { baseline: true, after: false },
   slowInitNote: { baseline: false, after: true },
@@ -95,14 +93,10 @@ const EXPECT = {
   silentBriefMarkedDelivered: { baseline: true, after: false },   // a silent CLI past the bound: init-based delivery (D6) vs first-output delivery (D7)
   // #230: a `terminal` value in localStorage `orchestra:defaultAgentView` (what the removed "Default agent view" modal wrote):
   // baseline honors it (the workspace opens on the terminal tab — labelled "Terminal", not "Raw", because the preference IS the terminal default; MEASURED on master), after ignores it (opens on the Agent tab).
-  storedTerminalPref: { baseline: 'Terminal', after: 'Agent' },
+  storedTerminalPref: { baseline: 'Terminal', after: null },
   // #230: the sidebar header entry (button titled/aria-labelled "Default agent view …") that opened that modal.
   defaultAgentViewEntry: { baseline: true, after: false },
-  // #230: switching from the Run/Diff tab to a scratch/orchestrator workspace (which has neither tab): baseline falls back to the
-  // TERMINAL tab (and, being active, that starts an agent PTY next to the SDK session); after lands on the Agent view.
-  fallbackTab: { baseline: 'Raw', after: 'Agent' },
-  fallbackCreatesAgentPty: { baseline: true, after: false },
-  // #230: an agent terminal (an xterm outside the Run / nvim / login containers) mounted in the renderer DOM.
+  // #230: an agent terminal (an xterm outside the login modal) mounted in the renderer DOM.
   agentTerminalMounted: { baseline: true, after: false },
   // #230 (#228 review O1 + F1): the FIRST session start of a LEGACY terminal-only workspace adopts the terminal transcript, whichever Agent-view
   // action causes it — composer send, `!cmd`, the MCP popover (baseline: the session starts BLANK while the history pane shows the old transcript).
@@ -160,7 +154,7 @@ if (ARGS.error) { console.error(`e2e-agent-view-removal: ${ARGS.error}`); proces
 const MODE = ARGS.mode;
 const ARM_SEL = ARGS.arm;
 const LIST = ARGS.list;
-// SELF-TEST knob: seed a repo with NO Run script, so the Run-tab control cannot make a PTY appear
+// SELF-TEST knob: ask for an account that does not exist, so the login control cannot make its PTY appear
 // and every "no agent PTY" assertion must be REFUSED (proves the gate is load-bearing).
 const BROKEN_CONTROL = ARGS.brokenControl;
 // Escape hatch for a deliberately stale dist/ (default: a dist/ older than src/ is REFUSED — F2).
@@ -521,9 +515,9 @@ function seedWorld(home, opt = {}) {
     if (!g2.ok) throw new Error(`REFUSED before seeding [${g2.clause}]: ${g2.detail}`);
     account2 = { id: 'rig-avr-2', label: 'rig 2 (scratch config dir)', configDir: configDir2 };
   }
-  const repo = { path: repoDir, name: 'avr-repo', defaultBranch: 'main', scripts: BROKEN_CONTROL ? {} : { run: 'sleep 3600' }, accountId: account.id };
+  const repo = { path: repoDir, name: 'avr-repo', defaultBranch: 'main', scripts: {}, accountId: account.id };
   // #230 seeds (opt.kinds): a SCRATCH and an ORCHESTRATOR session as `createScratchLikeWorkspace` leaves them (repo-less, a plain dir, no branch
-  // tracking) — the two kinds that have no Run/Diff tab, so the tab-fallback and "no agent PTY from any tab" clauses can reach them. Listed AFTER the worktree
+  // tracking) — the two repo-less kinds, so the "no agent PTY" clauses reach them too. Listed AFTER the worktree
   // workspace so it stays the store's first (active at boot). Every dir lives inside the boot home (checkScratchConfig / checkHandOff already refuse otherwise).
   const kinds = opt.kinds ? Object.fromEntries([['scratch', 'avr-scratch'], ['orch', 'avr-orch']].map(([k, name]) => {
     const dir = path.join(home, 'scratch', name); fs.mkdirSync(dir, { recursive: true });
@@ -552,7 +546,7 @@ function seedWorld(home, opt = {}) {
   fs.writeFileSync(path.join(dir, 'store.json'), JSON.stringify({ repos: [repo], workspaces: [...(sbx ? [sbx.gone, sbx.live, sbx.legacy, sbx.owed, sbx.adoptx, ws] : kinds ? [ws, kinds.scratch, kinds.orch] : [ws]), ...extras], accounts: account2 ? [account, account2] : [account] }, null, 2));
   // Stub claude: the legacy agent PTY execs `claude` from PATH; a stub keeps the baseline
   // free of API calls. Stays a shell (not exec) so its cmdline names the stub for identity.
-  // `slowProfileS` (#230 verifier race): every `bash -ilc <program>` PTY (Run / nvim / login) spends N s in the login profile BEFORE it execs the program —
+  // `slowProfileS` (#230 verifier race): every `bash -ilc <program>` PTY (the login) spends N s in the login profile BEFORE it execs the program —
   // the exact window in which a clause that reads the PTY tree / the stub's start log right after `…/pty-appears` sees neither (MEASURED: 2/5 runs red at load 11-27).
   if (opt.slowProfileS) for (const f of ['.bash_profile', '.bashrc']) fs.writeFileSync(path.join(fakeHome, f), `sleep ${Number(opt.slowProfileS)}\n`);
   const stubDir = path.join(home, 'stub-bin'); fs.mkdirSync(stubDir, { recursive: true });
@@ -633,13 +627,11 @@ async function bootApp(arm, opt = {}) {
 
 /** classifyPtyId (src/shared/resources.ts), restated: the kind the Resources page gives a PTY id. */
 const classifyPty = (id) => (id.startsWith('account-login:') ? { kind: 'login', workspaceId: null }
-  : id.endsWith(':run') ? { kind: 'run', workspaceId: id.slice(0, -4) }
-  : id.endsWith(':nvim') ? { kind: 'nvim', workspaceId: id.slice(0, -5) }
   : id.endsWith(':sdk') ? { kind: 'sdk', workspaceId: id.slice(0, -4) }
   : { kind: 'agent', workspaceId: id });
 /** #960: the PTYs the app process itself spawned and still owns. Read from the app's own `pty spawned id=… pid=…` / `pty exited id=…` log lines
  *  (src/main/pty.ts), and ACCEPTED only when the pid is alive AND a descendant of THIS boot's app pid — a stale line (an earlier boot of the same
- *  home, an exited PTY) or a daemon-owned process never counts. The Run-tab positive control still gates every "no agent PTY" claim on this listing. */
+ *  home, an exited PTY) or a daemon-owned process never counts. The login positive control still gates every "no agent PTY" claim on this listing. */
 function appOwnedPtys(app) {
   let text = '';
   try { text = fs.readFileSync(path.join(app.home, 'logs', 'orchestra.log'), 'utf8'); } catch { return []; }
@@ -669,7 +661,7 @@ function appApi(app) {
       }))()`);
     },
     /** The live PTY listing = the HOST's (`sampleResources`, forwarded to the daemon: its keepers, and every PTY of a pre-#954 in-app host)
-     *  + the PTYs the APP itself owns since #954 (Run / nvim / login terminals run in the client, so the daemon's sampler never sees them, #960). */
+     *  + the PTYs the APP itself owns since #954 (the login terminal runs in the client, so the daemon's sampler never sees them, #960). */
     async ptys() {
       const host = await cdp.eval(`window.orchestra.sampleResources().then(s => s.sessions.map(x => ({
         ptyId: x.ptyId, kind: x.kind, workspaceId: x.workspaceId, remote: x.remote,
@@ -695,6 +687,7 @@ function appApi(app) {
     },
     /** Trusted click on a rendered tab by label; hit-tests first so a covered button fails loudly. */
     async clickTab(label) {
+      if (!pick(EXPECT.tabBar)) return; // the Agent view is the only view
       const t = (await api.tabs()).find((x) => x.label === label);
       if (!t || !t.visible) throw new Error(`tab '${label}' not rendered`);
       const hit = await cdp.eval(`(() => { const e = document.elementFromPoint(${t.cx}, ${t.cy}); const b = e && e.closest('.tab'); return b ? b.textContent.trim() : null; })()`);
@@ -809,9 +802,9 @@ function distFreshness(appDir = APP_DIR) {
   const rel = (f) => path.relative(appDir, f);
   return { ok, detail: `newest source ${rel(newest.f)} @${new Date(newest.t).toISOString()} ${ok ? '<=' : '> NEWER THAN'} oldest build artifact ${rel(oldest.f)} @${new Date(oldest.t).toISOString()}${ok ? '' : ' — dist/ is STALE: rebuild (npx vite build) or pass --allow-stale'}` };
 }
-/** The seeded workspace is auto-activated at boot; wait until its toolbar tabs are rendered. */
+/** The seeded workspace is auto-activated at boot; wait until its toolbar is rendered. */
 async function ready(app) {
-  await waitFor('toolbar tabs rendered', async () => (await app.tabs()).length > 0, 30000, 300).catch(async (e) => {
+  await waitFor('toolbar rendered', () => app.cdp.eval(`(document.querySelector('.toolbar')?.getBoundingClientRect().width ?? 0) > 0`), 30000, 300).catch(async (e) => {
     throw new Error(`${e.message} — DOM: ${await app.cdp.eval('document.body.innerText.slice(0,300)')}`);
   });
 }
@@ -820,26 +813,27 @@ async function ready(app) {
 const kindsOf = (ps) => ps.reduce((m, p) => ((m[p.kind] = (m[p.kind] ?? 0) + 1), m), {});
 const fmtP = (ps) => (ps.length ? ps.map((p) => `${p.ptyId}[${p.kind}]`).join(',') : '∅');
 
-/** Positive control: the Run tab → ▶ Run must make a run-kind PTY appear. Idempotent per boot. */
-async function runControl(ctx) {
-  const { app } = ctx; const wsId = app.world.ws.id;
-  if (ctx.controls.run) return true;
+/** Positive control: an account login must make a login-kind PTY appear in the listing. Stopped again; idempotent per boot. */
+async function terminalControl(ctx) {
+  const { app } = ctx; const acc = JSON.stringify(BROKEN_CONTROL ? 'no-such-account' : app.world.account.id); const id = `account-login:${app.world.account.id}`;
+  if (ctx.controls.terminal) return true;
   const pre = await app.ptys();
   let post = null, why = '';
+  const listed = async () => { const ps = await app.ptys(); return ps.some((p) => p.ptyId === id && p.kind === 'login') ? ps : null; };
   try {
-    await app.clickTab('Run');
-    const btn = await waitFor('▶ Run button', () => app.cdp.eval(`(() => { const b = document.querySelector('.run-action.start'); if (!b) return null; const r = b.getBoundingClientRect(); return { cx: r.x + r.width / 2, cy: r.y + r.height / 2 }; })()`), 10000);
-    await app.click(btn.cx, btn.cy);
-    post = await waitFor(`run-kind PTY ${wsId}:run`, async () => { const ps = await app.ptys(); return ps.some((p) => p.ptyId === `${wsId}:run` && p.kind === 'run') ? ps : null; }, 15000, 250);
+    await app.cdp.eval(`window.orchestra.accountLoginStart(${acc}, 80, 24).then(() => true)`);
+    post = await waitFor(`login-kind PTY ${id}`, listed, 15000, 250);
+    await app.cdp.eval(`window.orchestra.accountLoginStop(${acc}).then(() => true)`);
+    await waitFor(`${id} gone`, async () => !(await listed()), 10000, 250);
   } catch (e) { why = e.message; }
-  const fired = !!post && !pre.some((p) => p.ptyId === `${wsId}:run`);
-  ctx.clause('control/run-pty-appears', fired, `pre=${fmtP(pre)} -> post=${post ? fmtP(post) : `NO run PTY appeared (${why})`}`);
-  ctx.controls.run = fired;
+  const fired = !!post && !pre.some((p) => p.ptyId === id) && !why;
+  ctx.clause('control/login-pty-appears', fired, `pre=${fmtP(pre)} -> post=${post ? fmtP(post) : 'NO login PTY appeared'}${why ? ` (${why})` : ''}`);
+  ctx.controls.terminal = fired;
   return fired;
 }
 /** A "no agent PTY" claim: REFUSED unless the positive control fired in this boot. */
 function noAgentPty(ctx, name, ps, already = new Set()) {
-  if (!ctx.controls.run) return ctx.clause(name, false, 'REFUSED: Run-tab positive control did not fire in this boot — the listing is unproven');
+  if (!ctx.controls.terminal) return ctx.clause(name, false, 'REFUSED: the login-terminal positive control did not fire in this boot — the listing is unproven');
   // `already` = agent PTYs that existed BEFORE the step under test (V1: a per-tab claim is about what THAT tab created).
   const created = ps.filter((p) => p.kind === 'agent' && !already.has(p.ptyId));
   return ctx.clause(name, created.length === 0, `agent-kind PTYs created by this step=${created.length}${already.size ? ` (pre-existing ${[...already].join(',')} excluded)` : ''} (${fmtP(ps)})`);
@@ -912,8 +906,8 @@ const readText = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { ret
 const appLog = (app) => readText(path.join(app.home, 'logs', 'orchestra.log'));
 /** Every `claude` start the stub recorded, from ANY launcher: [{pid, argv[]}]. */
 const stubStarts = (app) => readText(app.world.stubLog).split('\n').filter(Boolean).map((l) => { const [pid, ...argv] = l.split(' '); return { pid: Number(pid), argv, line: l }; });
-/** The starts that are a SESSION (agent PTY / SDK keeper CLI): the app also runs `claude --version` at boot as a probe (MEASURED: 1 start, argv exactly `--version`). */
-const sessionStarts = (app) => stubStarts(app).filter((x) => !(x.argv.length === 1 && x.argv[0] === '--version'));
+/** The starts that are a SESSION (agent PTY / SDK keeper CLI): the app also runs `claude --version` at boot as a probe (MEASURED: 1 start, argv exactly `--version`), and the login control runs `claude /login`. */
+const sessionStarts = (app) => stubStarts(app).filter((x) => !(x.argv.length === 1 && ['--version', '/login'].includes(x.argv[0])));
 /** The resume target a `claude` argv names, in BOTH spellings — the SDK passes `--resume=<id>` (MEASURED), the terminal path `--continue`. */
 function resumeOf(argv) {
   const i = argv.findIndex((a) => a === '--resume' || a.startsWith('--resume='));
@@ -955,13 +949,10 @@ async function activateWorkspace(app, name) {
     throw new Error(`${e.message} — clicked (${Math.round(row.cx)},${Math.round(row.cy)}) which hit-tests to ${hit}; rows=${JSON.stringify(rows)}`);
   });
 }
-/** Open the Agent-view tab of the active workspace. Whichever label the build renders (Structured today, Agent after #230):
- *  this arm is about the START refusal, not the tab rename, so a build that has not renamed yet must still reach its clauses. */
+/** The Agent view of the active workspace: the only view since the tab bar went; a build that still has tabs gets its tab clicked. */
 async function openAgentTab(app) {
-  const labels = (await app.tabs()).map((t) => t.label);
-  const label = ['Agent', 'Structured'].find((l) => labels.includes(l));
-  if (!label) throw new Error(`no Agent-view tab (Agent|Structured) in ${JSON.stringify(labels)}`);
-  await app.clickTab(label);
+  const label = await agentTabOf(app);
+  if (label) await app.clickTab(label);
 }
 /** Type into the VISIBLE composer through trusted input and press Enter (the real send path). Returns pre/post composer text. */
 async function composerSend(app, text) {
@@ -1101,7 +1092,6 @@ const visibleText = (app, needle) => app.cdp.eval(`(() => { const w = document.c
 const SPAWN_TASK = 'AVR-TASK-6b1d90 opening brief';
 const MSG_TEXT = 'AVR-MSG-3e77a4 peer message';
 const QUEUED_TEXT = 'AVR-QUEUED-c25f18 queued prompt';
-const REVIEW_TEXT = 'AVR-REVIEW-58aa21 review';
 const START_ERR = "Couldn't start the agent";
 
 /** Spawn a child through the REAL socket route and return what the CLI said + the workspace it created (if any). */
@@ -1120,12 +1110,11 @@ const J = JSON.stringify;
 const AGENT_TAB_LABELS = ['Agent', 'Structured'];
 /** The build's Agent-view tab label among the rendered ones (Agent after #230, Structured before). */
 const agentTabOf = async (app) => { const labels = (await app.tabs()).map((t) => t.label); return AGENT_TAB_LABELS.find((l) => labels.includes(l)) ?? null; };
-/** Agent-terminal DOM oracle: xterm instances mounted OUTSIDE the Run / nvim / login containers (an xterm is what the removed Raw view rendered),
- *  plus the removed component's own root class and — as the instrument control — the Run pane's xterms. */
+/** Agent-terminal DOM oracle: xterm instances mounted OUTSIDE the login modal (an xterm is what the removed Raw view rendered),
+ *  plus the removed component's own root class. */
 const agentXterms = (app) => app.cdp.eval(`(() => ({
-  xterms: [...document.querySelectorAll('.xterm')].filter((e) => !e.closest('.run-pane, .nvim-pane, .modal, .modal-backdrop')).length,
-  terminalPanes: document.querySelectorAll('.terminal-pane').length,
-  runXterms: document.querySelectorAll('.run-pane .xterm').length }))()`);
+  xterms: [...document.querySelectorAll('.xterm')].filter((e) => !e.closest('.modal, .modal-backdrop')).length,
+  terminalPanes: document.querySelectorAll('.terminal-pane').length }))()`);
 /** Is the Agent view the pane the user sees? Its message list only has layout while its pane is the active one (inactive panes are display:none). */
 const agentViewVisible = (app) => app.cdp.eval(`[...document.querySelectorAll('.av-message-list')].some((l) => { const r = l.getBoundingClientRect(); return r.width > 50 && r.height > 50; })`);
 /** Reload the renderer — a fresh app start for everything the renderer keeps in localStorage — and wait for the NEW document's toolbar. */
@@ -1165,28 +1154,16 @@ async function legacyFirstAction(ctx, arm, drive) {
   ctx.clause(`${arm}/adoption-logged`, appLog(app).includes(ADOPT) === want, `'${ADOPT}' present=${appLog(app).includes(ADOPT)} expected(${MODE})=${want}`);
   const got = (await waitFor('sdkSessionId adopted', async () => { const x = (await listWs(app)).find((y) => y.id === wsId); return x?.sdkSessionId === LEGACY_SESSION_ID ? x : null; }, want ? 10000 : 500, 250).catch(() => null)) ?? (await listWs(app)).find((x) => x.id === wsId);
   ctx.clause(`${arm}/store-sdkSessionId`, want ? got?.sdkSessionId === LEGACY_SESSION_ID : got?.sdkSessionId === undefined, `ws.sdkSessionId after=${J(got?.sdkSessionId)} expected(${MODE})=${want ? LEGACY_SESSION_ID : 'absent'}`);
-  await runControl(ctx);
+  await terminalControl(ctx);
   noAgentPty(ctx, `${arm}/no-agent-pty`, await app.ptys());
 }
 
 const otherTerminalsRun = async (ctx) => {
       const { app } = ctx; const w = app.world; const wsId = w.ws.id;
-      await runControl(ctx); // Run: control/run-pty-appears
-      const pre = await app.ptys();
-      const tog = await app.cdp.eval(`(() => { const b = document.querySelector('button.pane-toggle[aria-label="Show file pane"]'); if (!b) return null; const r = b.getBoundingClientRect(); return { cx: r.x + r.width / 2, cy: r.y + r.height / 2 }; })()`);
-      ctx.clause('nvim/toggle-rendered', !!tog, 'the "Show file pane" toggle is in the toolbar');
-      if (tog) {
-        await app.click(tog.cx, tog.cy);
-        const post = await waitFor('nvim-kind PTY', async () => { const ps = await app.ptys(); return ps.some((p) => p.ptyId === `${wsId}:nvim` && p.kind === 'nvim') ? ps : null; }, 20000, 300).catch(() => null);
-        ctx.clause('nvim/pty-appears', !!post && !pre.some((p) => p.ptyId === `${wsId}:nvim`), `pre=${fmtP(pre)} -> post=${post ? fmtP(post) : 'NO nvim PTY appeared'}`);
-        const nv = post?.find((p) => p.ptyId === `${wsId}:nvim`);
-        const cmds = (nv?.pids ?? []).map(procCmdline);
-        ctx.clause('nvim/pty-runs-nvim', cmds.some((c) => /\bnvim\b/.test(c)), `PTY tree cmdlines=${JSON.stringify(cmds.slice(0, 3))}`);
-        const dom = await waitFor('nvim pane xterm', () => app.cdp.eval(`document.querySelectorAll('.nvim-pane .xterm').length`).then((n) => (n > 0 ? n : null)), 10000, 250).catch(() => 0);
-        ctx.clause('nvim/pane-terminal-mounted', dom > 0, `.nvim-pane .xterm elements=${dom}`);
-      }
-      const acc = await app.cdp.eval(`(() => { const b = document.querySelector('[aria-label="Claude accounts settings"]'); if (!b) return null; const r = b.getBoundingClientRect(); return { cx: r.x + r.width / 2, cy: r.y + r.height / 2 }; })()`);
-      ctx.clause('login/accounts-entry-rendered', !!acc, 'the "Claude accounts settings" header button is present');
+      await terminalControl(ctx); // control/login-pty-appears
+      const accountsItem = await openSettingsMenu(app.cdp, 'accounts');
+      const acc = await app.cdp.eval(`(() => { const b = document.querySelector('${accountsItem}'); if (!b) return null; const r = b.getBoundingClientRect(); return { cx: r.x + r.width / 2, cy: r.y + r.height / 2 }; })()`);
+      ctx.clause('login/accounts-entry-rendered', !!acc, 'the settings menu has its « Claude accounts » line');
       if (acc) {
         await app.click(acc.cx, acc.cy);
         const btn = await waitFor('Login button in the accounts modal', () => app.cdp.eval(`(() => { const b = document.querySelector('.accounts-login'); if (!b) return null; const r = b.getBoundingClientRect(); return r.width > 0 ? { cx: r.x + r.width / 2, cy: r.y + r.height / 2 } : null; })()`), 15000, 250).catch(() => null);
@@ -1485,14 +1462,14 @@ const ARMS = [
   },
   {
     name: 'gate_selftest', boots: false, ticket: '#225',
-    doc: 'the no-agent-PTY gate: REFUSED without the Run control, a per-tab claim counts only PTYs that step CREATED (V1: no carry-over), a created one reddens it',
+    doc: 'the no-agent-PTY gate: REFUSED without the login control, a per-tab claim counts only PTYs that step CREATED (V1: no carry-over), a created one reddens it',
     async run(ctx) {
-      const probe = (fired, ps, already) => { const got = []; noAgentPty({ controls: { run: fired }, clause: (n, ok, d) => { got.push({ ok, d }); return ok; } }, 'x', ps, already); return got[0]; };
-      const run = { ptyId: 'w:run', kind: 'run' }, agent = { ptyId: 'w', kind: 'agent' };
+      const probe = (fired, ps, already) => { const got = []; noAgentPty({ controls: { terminal: fired }, clause: (n, ok, d) => { got.push({ ok, d }); return ok; } }, 'x', ps, already); return got[0]; };
+      const run = { ptyId: 'account-login:a', kind: 'login' }, agent = { ptyId: 'w', kind: 'agent' };
       const r1 = probe(false, [run], new Set());
       ctx.clause('refused-without-control', !r1.ok && r1.d.startsWith('REFUSED'), `control not fired -> ${r1.d.slice(0, 40)}…`);
       const r2 = probe(true, [run], new Set());
-      ctx.clause('passes-when-nothing-created', r2.ok, 'control fired, only a run PTY listed -> PASS');
+      ctx.clause('passes-when-nothing-created', r2.ok, 'control fired, only a login PTY listed -> PASS');
       const r3 = probe(true, [run, agent], new Set());
       ctx.clause('fails-when-step-created-agent-pty', !r3.ok, 'control fired, agent PTY created by this step -> FAIL');
       const r4 = probe(true, [run, agent], new Set(['w']));
@@ -1618,7 +1595,7 @@ const ARMS = [
       const { app } = ctx; const w = app.world; const wsId = w.ws.id; const want = pick(EXPECT.legacyRestart);
       const labels = (await app.tabs()).map((t) => t.label);
       const agentTab = ['Structured', 'Agent'].find((l) => labels.includes(l)); // the build's Agent-view tab (label flips at B5)
-      await runControl(ctx);                                                   // positive control: the PTY listing can see PTYs in THIS boot
+      await terminalControl(ctx);                                                   // positive control: the PTY listing can see PTYs in THIS boot
       await app.clickTab(agentTab);
       // ── pre-state (each must DIFFER from the post-state below, so the arm cannot pass on a state already true) ──
       const rec0 = (await listWs(app)).find((x) => x.id === wsId);
@@ -1670,10 +1647,10 @@ const ARMS = [
       // workspace with no sdkSessionId, so the conversation is on screen on BOTH builds — what differs is which session the LIVE process resumes (above).
       const hist = await app.cdp.eval(`window.orchestra.agentSdkHistory(${JSON.stringify(wsId)}).then(h => JSON.stringify(h))`).catch((e) => `ERR ${e.message}`);
       ctx.clause('view/history-is-the-terminal-transcript', hist.includes(LEGACY_SENTINEL_USER) && hist.includes(LEGACY_SENTINEL_ASSISTANT), `agent:sdkHistory carries the user+assistant sentinels of the terminal transcript: ${hist.includes(LEGACY_SENTINEL_USER)}/${hist.includes(LEGACY_SENTINEL_ASSISTANT)} (${hist.length} bytes; holds on both builds — not a discriminator)`);
-      await app.clickTab('Run'); await app.clickTab(agentTab); // remount the Agent view: a fresh backfill, not a stale pane
+      await reloadRenderer(app); // remount the Agent view: a fresh backfill, not a stale pane
       const vis = (t) => `(() => { const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) { if (n.textContent.includes(${JSON.stringify(t)})) { const e = n.parentElement, r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight && e.checkVisibility(); } } return false; })()`;
       const seen = await waitFor('terminal transcript rendered in the Agent view', async () => (await app.cdp.eval(vis(LEGACY_SENTINEL_USER))) && (await app.cdp.eval(vis(LEGACY_SENTINEL_ASSISTANT))), 15000, 250).catch(() => false);
-      ctx.clause('view/transcript-rendered', !!seen, `terminal transcript rows visible in the '${agentTab}' view=${!!seen} (DOM oracle — pixels below; holds on both builds — not a discriminator)`);
+      ctx.clause('view/transcript-rendered', !!seen, `terminal transcript rows visible in the Agent view=${!!seen} (DOM oracle — pixels below; holds on both builds — not a discriminator)`);
       {
         const settle = () => app.cdp.eval('document.fonts.ready.then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))').then(() => sleep(300));
         await settle();
@@ -1703,7 +1680,7 @@ const ARMS = [
     doc: '`orchestra agent restart --fresh` of the same legacy workspace NEVER adopts the terminal transcript (the conversation is being dropped): baseline = a vierge agent PTY (no --continue, no --resume); after = sdkClear (ws.sdkSessionId \'\'), no adoption logged, no session started, no agent PTY',
     async run(ctx) {
       const { app } = ctx; const w = app.world; const wsId = w.ws.id; const want = pick(EXPECT.legacyRestart);
-      await runControl(ctx);
+      await terminalControl(ctx);
       const pre = await app.ptys();
       const already = new Set(pre.filter((p) => p.kind === 'agent').map((p) => p.ptyId));
       noAgentPty(ctx, 'pre-state-no-agent-pty', pre);
@@ -1744,67 +1721,39 @@ const ARMS = [
     },
   },
   {
-    name: 'control_run_pty', boots: true, ticket: '#225',
-    doc: 'positive control: opening Run (+ ▶ Run) makes a run-kind PTY appear — proves the listing can see PTYs',
-    async run(ctx) { await runControl(ctx); },
+    name: 'control_login_pty', boots: true, ticket: '#225',
+    doc: 'positive control: an account login makes a login-kind PTY appear — proves the listing can see PTYs',
+    async run(ctx) { await terminalControl(ctx); },
   },
   {
-    name: 'tabs', boots: true, ticket: '#225',
-    doc: 'rendered tab labels, in order (baseline Raw·Run·Structured·Diff; after Agent·Run·Diff) + default-active tab',
+    name: 'no_tab_bar', boots: true, ticket: '#225',
+    doc: 'the Agent view is the only view of a workspace: no tab bar, no Run / Diff / file-pane control in the toolbar, the message list on screen, no agent terminal mounted',
     async run(ctx) {
-      const tabs = await ctx.app.tabs(); const labels = tabs.map((t) => t.label);
-      const want = pick(EXPECT.tabs);
-      ctx.clause('tab-labels', JSON.stringify(labels) === JSON.stringify(want), `rendered=${JSON.stringify(labels)} expected(${MODE})=${JSON.stringify(want)}`);
-      ctx.clause('all-tabs-visible', tabs.length > 0 && tabs.every((t) => t.visible), `visible=${tabs.map((t) => t.visible)}`);
-      const active = tabs.find((t) => t.active)?.label;
-      ctx.clause('opens-on-agent-view', active === pick(EXPECT.agentTab), `active=${active} expected=${pick(EXPECT.agentTab)}`);
-      ctx.clause('raw-tab', labels.includes('Raw') === (MODE === 'baseline'), `Raw present=${labels.includes('Raw')} expected(${MODE})=${MODE === 'baseline'}`);
-      // #230: no agent terminal is mounted for ANY workspace (baseline: one xterm per mounted workspace, whichever tab is active).
+      const labels = (await ctx.app.tabs()).map((t) => t.label);
+      ctx.clause('tab-bar', (labels.length > 0) === pick(EXPECT.tabBar), `tabs rendered=${JSON.stringify(labels)} expected(${MODE})=${pick(EXPECT.tabBar) ? 'some' : 'none'}`);
+      const buttons = await ctx.app.cdp.eval(`[...document.querySelectorAll('.toolbar button')].map((b) => (b.getAttribute('aria-label') || b.getAttribute('title') || b.textContent).trim())`);
+      ctx.clause('control/toolbar-buttons-rendered', buttons.length >= 2, `toolbar buttons=${JSON.stringify(buttons)}`);
+      ctx.clause('removed-controls', buttons.some((b) => /^(Run|Diff)\b|file pane|run script/i.test(b)) === pick(EXPECT.tabBar), `Run / Diff / file-pane controls in ${JSON.stringify(buttons)}`);
+      ctx.clause('opens-on-agent-view', await agentViewVisible(ctx.app), 'the Agent view message list has layout at boot');
       const x = await agentXterms(ctx.app);
-      ctx.clause('no-agent-terminal-mounted', (x.xterms > 0) === pick(EXPECT.agentTerminalMounted), `xterms outside Run/nvim/login containers=${x.xterms} (.terminal-pane=${x.terminalPanes}) expected(${MODE})=${pick(EXPECT.agentTerminalMounted) ? 'mounted' : 'none'}`);
+      ctx.clause('no-agent-terminal-mounted', (x.xterms > 0) === pick(EXPECT.agentTerminalMounted), `xterms outside the login modal=${x.xterms} (.terminal-pane=${x.terminalPanes})`);
     },
   },
   {
-    name: 'open_tabs_agent_pty', boots: true, ticket: '#225', boot: { kinds: true },
-    doc: 'opening each tab of a worktree, a scratch and an orchestrator workspace: baseline Raw creates an agent-kind PTY (per workspace), every other tab creates none; after — NO tab of ANY kind creates one (gated on the Run-tab control) and no agent terminal is mounted (#230)',
+    name: 'every_kind_no_agent_pty', boots: true, ticket: '#225', boot: { kinds: true },
+    doc: 'opening a worktree, a scratch and an orchestrator workspace creates no agent-kind PTY (gated on the login control), mounts no agent terminal and shows the Agent view (#230)',
     async run(ctx) {
       const { app } = ctx; const w = app.world;
-      await runControl(ctx);
-      const pre = await app.ptys();
-      noAgentPty(ctx, 'pre-state-no-agent-pty', pre);
-      const targets = [{ name: 'avr-1', id: w.ws.id }, { name: w.kinds.scratch.name, id: w.kinds.scratch.id }, { name: w.kinds.orch.name, id: w.kinds.orch.id }];
-      let rawOpened = 0;
-      for (const t of targets) {
-        await activateWorkspace(app, t.name);
-        const labels = (await app.tabs()).map((x) => x.label);
-        ctx.note(`${t.name} renders tabs ${JSON.stringify(labels)}`);
-        for (const label of labels.filter((l) => l !== 'Raw')) {
-          const already = new Set((await app.ptys()).filter((p) => p.kind === 'agent').map((p) => p.ptyId));
-          await app.clickTab(label);
-          await sleep(ABSENCE_MS);
-          noAgentPty(ctx, `${t.name}/tab:${label}:no-agent-pty`, await app.ptys(), already);
-          if (label !== 'Run') { const x = await agentXterms(app); ctx.clause(`${t.name}/tab:${label}:no-agent-terminal-mounted`, (x.xterms > 0) === pick(EXPECT.agentTerminalMounted), `xterms outside Run/nvim/login containers=${x.xterms} (.terminal-pane=${x.terminalPanes}) expected(${MODE})=${pick(EXPECT.agentTerminalMounted) ? 'the Raw view is mounted (kept alive on every tab)' : 'none'}`); }
-        }
-        if (labels.includes('Raw')) {
-          await app.clickTab('Raw');
-          const post = await waitFor(`agent-kind PTY ${t.id}`, async () => { const ps = await app.ptys(); return ps.some((p) => p.ptyId === t.id && p.kind === 'agent') ? ps : null; }, 20000, 300).catch(() => null);
-          ctx.clause(`${t.name}/tab:Raw:creates-agent-pty`, !!post === pick(EXPECT.rawCreatesAgentPty), `post=${post ? fmtP(post) : 'NO agent PTY appeared'} expected(${MODE})=${pick(EXPECT.rawCreatesAgentPty)}`);
-          if (post) {
-            rawOpened++;
-            const agent = post.find((p) => p.ptyId === t.id && p.kind === 'agent');
-            const cmds = agent.pids.map(procCmdline);
-            ctx.clause(`${t.name}/tab:Raw:agent-pty-is-the-stub`, cmds.some((c) => c.includes(app.world.stub)), `no real claude was started; PTY tree cmdlines=${JSON.stringify(cmds.slice(0, 3))}`);
-          } else ctx.skip(`${t.name}/tab:Raw:agent-pty-is-the-stub`, 'no agent PTY appeared — nothing to inspect');
-        } else {
-          ctx.skip(`${t.name}/tab:Raw:creates-agent-pty`, `no Raw tab rendered — nothing to open; agent-PTY absence is measured by end-state-agent-pty (expected(${MODE})=${pick(EXPECT.rawCreatesAgentPty)})`);
-          ctx.skip(`${t.name}/tab:Raw:agent-pty-is-the-stub`, 'no agent PTY was created — nothing to inspect');
-        }
-        // Leave on the Agent tab so the NEXT activation is not itself a terminal activation (baseline: a Raw-active view would start that workspace's PTY).
-        await app.clickTab(await agentTabOf(app));
+      await terminalControl(ctx);
+      for (const name of ['avr-1', w.kinds.scratch.name, w.kinds.orch.name]) {
+        const already = new Set((await app.ptys()).filter((p) => p.kind === 'agent').map((p) => p.ptyId));
+        await activateWorkspace(app, name);
+        await sleep(ABSENCE_MS);
+        noAgentPty(ctx, `${name}/no-agent-pty`, await app.ptys(), already);
+        const x = await agentXterms(app);
+        ctx.clause(`${name}/no-agent-terminal-mounted`, (x.xterms > 0) === pick(EXPECT.agentTerminalMounted), `xterms outside the login modal=${x.xterms} (.terminal-pane=${x.terminalPanes})`);
+        ctx.clause(`${name}/agent-view-visible`, await agentViewVisible(app), 'the Agent view message list has layout');
       }
-      const end = await app.ptys();
-      if (MODE === 'baseline') ctx.clause('end-state-agent-pty', end.filter((p) => p.kind === 'agent').length === rawOpened && rawOpened === targets.length, `baseline: Raw left exactly one agent-kind PTY per workspace (${rawOpened}/${targets.length}) (${fmtP(end)})`);
-      else noAgentPty(ctx, 'end-state-agent-pty', end);
     },
   },
   {
@@ -1812,10 +1761,7 @@ const ARMS = [
     doc: 'the Agent view renders REAL content (injected through the real fold path: user + assistant rows visible) + a screenshot read back off disk and asserted on its decoded pixels',
     async run(ctx) {
       const { app } = ctx; const wsId = app.world.ws.id;
-      const want = pick(EXPECT.agentTab);
-      const labels = (await app.tabs()).map((t) => t.label);
-      ctx.clause('agent-tab-rendered', labels.includes(want), `'${want}' in ${JSON.stringify(labels)}`);
-      await app.clickTab(labels.includes(want) ? want : ['Structured', 'Agent'].find((l) => labels.includes(l))); // keep going on a broken build: report, don't abort
+      await openAgentTab(app);
       // The message-list region: the pane the content must paint into (crop = not diluted by sidebar/composer).
       const rect = await waitFor('agent message list', () => app.cdp.eval(`(() => { const e = document.querySelector('.av-message-list'); if (!e) return null; const r = e.getBoundingClientRect(); return r.width > 200 && r.height > 200 ? { x: r.x, y: r.y, width: r.width, height: r.height } : null; })()`), 10000);
       const settle = () => app.cdp.eval('document.fonts.ready.then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))').then(() => sleep(300));
@@ -2034,7 +1980,7 @@ const ARMS = [
 
       // ── 3. PTY-listing positive control (the local workspace), then CLI message wake of the sandbox workspace whose local dir EXISTS ──
       await activateWorkspace(app, 'avr-1');
-      await runControl(ctx);
+      await terminalControl(ctx);
       const before = await app.ptys();
       const paused = (ps) => ps.filter((p) => p.kind === 'agent' && p.workspaceId === sbx.live.id);
       const wk = await runCli(app, ['bus', 'message', '--emergency', sbx.live.id, 'AVR-WAKE-PROBE']);
@@ -2052,10 +1998,7 @@ const ARMS = [
       const refusedLine = logText.split('\n').find((l) => l.includes(`wake refused for ${sbx.live.id}`)) ?? '';
       ctx.clause('cli-message-wake/refusal-logged-with-pause-message', !!refusedLine === want && (!want || namesPause(refusedLine)), `wake-refused log line present=${!!refusedLine} expected(${MODE})=${want} :: ${oneLine(refusedLine)}`);
 
-      // ── 3b. fix-checks / send-review over IPC: a paused agent THROWS the pause, never answers 'requested' into nothing (F3) ──
-      const sr = await ipcSettle(app, `window.orchestra.sendReviewToAgent(${JSON.stringify(sbx.gone.id)}, 'AVR-REVIEW-PROBE')`);
-      console.log(`OBSERVED  sendReviewToAgent(${sbx.gone.id}): ${JSON.stringify(sr)}`);
-      ctx.clause('send-review/throws-the-pause', want ? (!sr.ok && namesPause(sr.message)) : (sr.ok && sr.value?.status === 'requested'), `settled=${JSON.stringify(sr).slice(0, 200)} expected(${MODE}) ${want ? 'reject naming pause+#220' : "resolve 'requested' (master: a false claim, the failure surfaces later as a cryptic error row)"}`);
+      // ── 3b. fix-checks over IPC: a paused agent THROWS the pause, never answers 'requested' into nothing (F3) ──
       const fx = await ipcSettle(app, `window.orchestra.fixChecks(${JSON.stringify(sbx.gone.id)})`);
       console.log(`OBSERVED  fixChecks(${sbx.gone.id}): ${JSON.stringify(fx)}`);
       ctx.clause('fix-checks/throws-the-pause', want ? (!fx.ok && namesPause(fx.message)) : !namesPause(fx.message ?? ''), `settled=${JSON.stringify(fx).slice(0, 200)} expected(${MODE}) ${want ? 'reject naming pause+#220 (before any gh call)' : 'anything but the pause'}`);
@@ -2079,19 +2022,17 @@ const ARMS = [
       console.log(`OBSERVED  local send(${local.id}): user rows=${JSON.stringify((lr?.users ?? []).map((u) => oneLine(u, 60)))} error rows=${JSON.stringify(oneLine(lErr, 200))}`);
       ctx.clause('local-control/not-refused-with-pause', !!lr && !namesPause(lErr) && !/paused/i.test(lErr), `pause text in local error rows=${namesPause(lErr)} (rows: ${JSON.stringify(oneLine(lErr, 120))})`);
       ctx.clause('local-control/user-turn-rendered', !!lr && lr.users.some((u) => u.includes(LMARK)), `user rows=${JSON.stringify((lr?.users ?? []).map((u) => oneLine(u, 60)))} — the send got past ensureSession`);
-      const lsr = await ipcSettle(app, `window.orchestra.sendReviewToAgent(${JSON.stringify(local.id)}, 'AVR-REVIEW-LOCAL')`);
-      ctx.clause('local-control/send-review-still-requested', lsr.ok && lsr.value?.status === 'requested', `settled=${JSON.stringify(lsr).slice(0, 160)} (a local ws with a live session takes the review as its next turn)`);
     },
   },
   {
     name: 'spawn_failure_reported', boots: true, sdkLess: true, ticket: '#227', retiredBaseline: '#227 landed on master (5d2873db)',
-    doc: 'SDK start FORCED to fail (Agent SDK absent from the boot\'s node_modules): `orchestra workspace spawn` returns not-ok naming the reason, the child is KEPT stopped with its task, the error shows in its Agent view, and a wake (message / prompt queue / review) never starts a PTY — baseline: the PTY fallback masks all of it',
+    doc: 'SDK start FORCED to fail (Agent SDK absent from the boot\'s node_modules): `orchestra workspace spawn` returns not-ok naming the reason, the child is KEPT stopped with its task, the error shows in its Agent view, and a wake (message / prompt queue / fix-checks) never starts a PTY — baseline: the PTY fallback masks all of it',
     async run(ctx) {
       const { app } = ctx; const okWanted = pick(EXPECT.spawnOkWhenSdkFails); const wantPty = pick(EXPECT.spawnMakesAgentPty);
       // Instrument controls: the cause is really present in THIS boot, and the resolver CAN say yes (real build).
       ctx.clause('force/sdk-absent-from-this-boot', !sdkResolvesFrom(path.join(app.appDir, 'dist-electron')), `require.resolve('@anthropic-ai/claude-agent-sdk') from ${app.appDir}/dist-electron must throw`);
       ctx.clause('force/resolver-can-say-yes', sdkResolvesFrom(path.join(APP_DIR, 'dist-electron')), `the same probe against the real build ${APP_DIR} must resolve`);
-      await runControl(ctx);
+      await terminalControl(ctx);
       // ── spawn ──
       const { r, fresh, child } = await spawnChild(ctx);
       ctx.clause('spawn/cli-verdict', (r.rc === 0) === okWanted, `rc=${r.rc} expected(${MODE})=${okWanted ? 0 : 'non-zero'} stdout=${JSON.stringify(r.stdout.slice(0, 160))} stderr=${JSON.stringify(r.stderr.slice(0, 260))}`);
@@ -2153,12 +2094,9 @@ const ARMS = [
       if (wantPty) await waitFor('queue wake fallback PTY', async () => (await app.ptys()).some((p) => p.ptyId === child.id && p.kind === 'agent'), 20000, 300).catch(() => null);
       else noAgentPty(ctx, 'wake/queue-no-agent-pty', await app.ptys());
       await stopAndWait();
-      const rv = await app.cdp.eval(`window.orchestra.sendReviewToAgent(${JSON.stringify(child.id)}, ${JSON.stringify(REVIEW_TEXT)}).then((v) => ({ v }), (e) => ({ threw: String(e.message || e) }))`);
-      ctx.clause('wake/review-not-reported-requested-when-agent-cannot-start', (rv.v?.status === 'requested') === pick(EXPECT.reviewRequested) && (pick(EXPECT.reviewRequested) || /could not be started/.test(rv.threw ?? '')), `sendReviewToAgent -> ${JSON.stringify(rv)} expected(${MODE}) requested=${pick(EXPECT.reviewRequested)}`);
-      await stopAndWait();
       // `git:fixChecks` reaches the same wake seam (its `gh` lookup fails fast here — no auth, no GitHub remote — and the handler builds its prompt anyway).
       const fx = await app.cdp.eval(`window.orchestra.fixChecks(${JSON.stringify(child.id)}).then((v) => ({ v }), (e) => ({ threw: String(e.message || e) }))`);
-      ctx.clause('wake/fix-checks-not-reported-requested-when-agent-cannot-start', (fx.v?.status === 'requested') === pick(EXPECT.reviewRequested) && (pick(EXPECT.reviewRequested) || /could not be started/.test(fx.threw ?? '')), `fixChecks -> ${JSON.stringify(fx)} expected(${MODE}) requested=${pick(EXPECT.reviewRequested)}`);
+      ctx.clause('wake/fix-checks-not-reported-requested-when-agent-cannot-start', (fx.v?.status === 'requested') === pick(EXPECT.fixChecksRequested) && (pick(EXPECT.fixChecksRequested) || /could not be started/.test(fx.threw ?? '')), `fixChecks -> ${JSON.stringify(fx)} expected(${MODE}) requested=${pick(EXPECT.fixChecksRequested)}`);
       const end = await app.ptys();
       if (wantPty) await stopAndWait().catch(() => {});
       else noAgentPty(ctx, 'end-state-no-agent-pty', end);
@@ -2169,7 +2107,7 @@ const ARMS = [
     doc: 'after a failed spawn: Restart while the cause remains is REPORTED (task still owed, no PTY); after the cause is removed Restart starts the child and the CLI receives its task EXACTLY ONCE — also across Agent-view history loads (no duplicated brief)',
     async run(ctx) {
       const { app } = ctx; const okWanted = pick(EXPECT.spawnOkWhenSdkFails);
-      await runControl(ctx);
+      await terminalControl(ctx);
       const { r, child } = await spawnChild(ctx);
       ctx.clause('precondition/failed-start-exists-to-retry', (r.rc === 0) === okWanted && !!child, `spawn rc=${r.rc} expected(${MODE})=${okWanted ? 0 : 'non-zero'}; child=${child?.id ?? 'none'}`);
       if (okWanted || !child) { ctx.skip('restart/*', 'spawn answered ok (the PTY fallback masked the failed start) — there is no failed start to restart'); return; }
@@ -2193,7 +2131,7 @@ const ARMS = [
       await ready(again);
       const kept = (await listWs(again)).find((w) => w.id === child.id);
       ctx.clause('restart/child-survives-app-restart-with-task-owed', !!kept && kept.lastTask === SPAWN_TASK && kept.hasInput !== true && !kept.archived, `after the 2nd boot: present=${!!kept} lastTask kept=${kept?.lastTask === SPAWN_TASK} hasInput=${kept?.hasInput}`);
-      await runControl(ctx);
+      await terminalControl(ctx);
       await activateWorkspace(again, child.branch);
       await again.clickTab('Agent').catch(async () => again.clickTab('Structured'));
       const shown = await waitFor('start error row after an app restart', () => visibleText(again, START_ERR), 15000, 300).catch(() => false);
@@ -2220,7 +2158,7 @@ const ARMS = [
     doc: 'D6/D7: `orchestra workspace spawn` waits (bounded, 20 s) for the child\'s first TURN outcome — a CLI that dies before producing output (dead --model) is not-ok naming the model, a normal spawn returns at once, a silent CLI is ok WITH the not-confirmed note after the bound and its brief is not marked delivered',
     async run(ctx) {
       const { app } = ctx; const okOnDeath = pick(EXPECT.cliDeathSpawnOk); const wantNote = pick(EXPECT.slowInitNote);
-      await runControl(ctx);
+      await terminalControl(ctx);
       // (1) a healthy CLI: init lands at once → spawn returns without waiting the bound, no caveat
       const norm = await spawnChild(ctx, `${SPAWN_TASK} normal`);
       ctx.clause('init/normal-spawn-ok-without-the-full-wait', norm.r.rc === 0 && norm.r.ms < 15000 && !/first turn not confirmed/.test(norm.r.stdout), `rc=${norm.r.rc} in ${norm.r.ms}ms (bound 20000) stdout=${JSON.stringify(norm.r.stdout.slice(0, 200))}`);
@@ -2252,7 +2190,7 @@ const ARMS = [
     async run(ctx) {
       const { app } = ctx; const okWanted = pick(EXPECT.firstTurnErrorSpawnOk);
       const TASK = `${SPAWN_TASK} realshape`; const ERR = 'Please run /login';
-      await runControl(ctx);
+      await terminalControl(ctx);
       const shape = installRealShape(app);
       ctx.clause('force/replays-the-measured-real-shape', shape.lines === 3 && shape.init && shape.assistantError && shape.resultError && shape.text.includes(ERR), `fixture lines=${shape.lines} init=${shape.init} assistant is_api_error+<synthetic>=${shape.assistantError} result is_error=${shape.resultError} text=${JSON.stringify(shape.text)}`);
       // (1) spawn: the CLI inits, then the first turn errors
@@ -2309,7 +2247,7 @@ const ARMS = [
     async run(ctx) {
       const { app } = ctx; const okWanted = pick(EXPECT.firstTurnErrorSpawnOk);
       const TASK = `${SPAWN_TASK} realshape-live`; const ERR = 'Please run /login';
-      await runControl(ctx);
+      await terminalControl(ctx);
       const shape = installRealShape(app); fs.writeFileSync(path.join(app.home, 'real-shape-live'), '1');
       ctx.clause('force/replays-the-measured-real-shape-alive', shape.assistantError && shape.resultError && fs.existsSync(path.join(app.home, 'real-shape-live')), `assistant is_api_error=${shape.assistantError} result is_error=${shape.resultError}; live flag set (the stub does NOT exit after the errored result)`);
       const { r, child } = await spawnChild(ctx, TASK);
@@ -2340,7 +2278,7 @@ const ARMS = [
     async run(ctx) {
       const { app } = ctx; const okWanted = pick(EXPECT.spawnOkWhenSdkFails);
       const TA = `${SPAWN_TASK} child-A`, TB = `${SPAWN_TASK} child-B`, MSG = 'AVR-WAKE-MSG-71c2', TYPED = 'AVR-COMPOSER-TEXT-19be';
-      await runControl(ctx);
+      await terminalControl(ctx);
       const a = await spawnChild(ctx, TA), b = await spawnChild(ctx, TB);
       ctx.clause('precondition/two-failed-starts-exist', (a.r.rc === 0) === okWanted && (b.r.rc === 0) === okWanted && !!a.child && !!b.child, `spawn rc A=${a.r.rc} B=${b.r.rc} expected(${MODE})=${okWanted ? 0 : 'non-zero'}`);
       if (okWanted || !a.child || !b.child) { ctx.skip('brief/*', 'spawn answered ok (the PTY fallback masked the failed start) — no kept child owes a brief'); return; }
@@ -2351,7 +2289,7 @@ const ARMS = [
       ctx.app = again;
       await identityAndIsolation(ctx, again);
       await ready(again);
-      await runControl(ctx);
+      await terminalControl(ctx);
       const idx = (t) => stubLogText(again).indexOf(t);
       // child A: the FIRST start is a peer-message wake (not Restart)
       const msg = await runCli(again, ['bus', 'message', '--emergency', a.child.id, MSG]);
@@ -2372,7 +2310,7 @@ const ARMS = [
   },
   {
     name: 'stored_terminal_pref', boots: true, ticket: '#230',
-    doc: 'the removed "Default agent view" setting: a stored `terminal` preference (localStorage `orchestra:defaultAgentView`, exactly what the old modal wrote) is IGNORED — baseline opens the workspace on the terminal tab ("Terminal") after a renderer reload, after on the Agent tab; and the sidebar header has no "Default agent view" entry (its neighbours render — control)',
+    doc: 'the removed "Default agent view" setting: a stored `terminal` preference (localStorage `orchestra:defaultAgentView`, exactly what the old modal wrote) is IGNORED — baseline opens the workspace on the terminal tab ("Terminal") after a renderer reload, after on the Agent view; and the sidebar header has no "Default agent view" entry (its neighbours render — control)',
     async run(ctx) {
       const { app } = ctx; const KEY = 'orchestra:defaultAgentView'; const J = JSON.stringify;
       const preActive = await activeTabOf(app);
@@ -2385,7 +2323,7 @@ const ARMS = [
       const want = pick(EXPECT.storedTerminalPref); const postActive = await activeTabOf(app);
       ctx.clause('stored-terminal-pref/opens-on', postActive === want, `active tab: before the preference=${preActive} -> after reload with the stored 'terminal' preference=${postActive}; expected(${MODE})=${want}`);
       const visible = await agentViewVisible(app);
-      ctx.clause('stored-terminal-pref/agent-view-visible', visible === (want === 'Agent'), `Agent view's message list has layout=${visible} expected(${MODE})=${want === 'Agent'}`);
+      ctx.clause('stored-terminal-pref/agent-view-visible', visible === (MODE === 'after'), `Agent view's message list has layout=${visible} expected(${MODE})=${MODE === 'after'}`);
       // The sidebar entry: control = its header neighbours rendered, so an absence is measured against a painted header.
       const hdr = await app.cdp.eval(`(() => {
         const btns = [...document.querySelectorAll('.header-icon-btn')].filter((b) => { const r = b.getBoundingClientRect(); return r.width > 0 && r.height > 0; });
@@ -2398,7 +2336,7 @@ const ARMS = [
         return { labels: btns.map((b) => b.getAttribute('aria-label')), entry: hits.length, text: /default agent view/i.test(document.body.innerText), rect };
       })()`);
       console.log(`OBSERVED  sidebar header buttons=${J(hdr.labels)}`);
-      const need = ['Claude accounts settings', 'Voice dictionary settings', 'Default model and effort settings'];
+      const need = ['Help — feature guide', 'Settings'];
       ctx.clause('control/header-neighbours-rendered', need.every((l) => hdr.labels.includes(l)), `rendered header buttons include ${J(need)}: ${need.map((l) => hdr.labels.includes(l))}`);
       const entryWant = pick(EXPECT.defaultAgentViewEntry);
       ctx.clause('sidebar/default-agent-view-entry', (hdr.entry > 0 || hdr.text) === entryWant, `elements titled/aria-labelled "Default agent view"=${hdr.entry}, text in body=${hdr.text} expected(${MODE})=${entryWant ? 'present' : 'absent'}`);
@@ -2408,53 +2346,12 @@ const ARMS = [
     },
   },
   {
-    name: 'kinds_fallback', boots: true, ticket: '#230', boot: { kinds: true },
-    doc: 'switching from the Run or Diff tab of a worktree to a SCRATCH or ORCHESTRATOR workspace (neither has those tabs): baseline falls back to the terminal (Raw active, an agent PTY starts), after lands on the Agent view with no agent PTY and no agent terminal mounted; the Run tab\'s PTY is the positive control',
-    async run(ctx) {
-      const { app } = ctx; const { scratch, orch } = app.world.kinds; const wantTab = pick(EXPECT.fallbackTab); const createsWant = pick(EXPECT.fallbackCreatesAgentPty);
-      await runControl(ctx);
-      noAgentPty(ctx, 'pre-state-no-agent-pty', await app.ptys());
-      const started = new Set();
-      for (const [from, target] of [['Run', scratch], ['Diff', scratch], ['Run', orch], ['Diff', orch]]) {
-        const leg = `${from}->${target.name}`;
-        await activateWorkspace(app, 'avr-1');
-        await app.clickTab(from);
-        const tabs0 = await app.tabs();
-        ctx.clause(`${leg}/pre-state-on-${from}`, tabs0.find((t) => t.active)?.label === from, `worktree tabs=${J(tabs0.map((t) => t.label + (t.active ? '*' : '')))} (the fallback needs a Run/Diff tab to fall from)`);
-        const already = new Set((await app.ptys()).filter((p) => p.kind === 'agent').map((p) => p.ptyId));
-        await activateWorkspace(app, target.name);
-        await waitFor(`${target.name} tab bar (no Run/Diff)`, async () => { const l = (await app.tabs()).map((t) => t.label); return l.length > 0 && !l.includes('Run') && !l.includes('Diff'); }, 10000, 150);
-        const landed = await waitFor(`active tab '${wantTab}'`, async () => ((await activeTabOf(app)) === wantTab ? wantTab : null), 4000, 150).catch(() => null);
-        const tabs1 = await app.tabs();
-        ctx.clause(`${leg}/lands-on`, tabs1.find((t) => t.active)?.label === wantTab && !!landed, `${target.name} tabs=${J(tabs1.map((t) => t.label + (t.active ? '*' : '')))} expected(${MODE}) active=${wantTab}`);
-        const vis = await agentViewVisible(app);
-        ctx.clause(`${leg}/agent-view-visible`, vis === (wantTab === 'Agent'), `Agent view message list has layout=${vis} expected(${MODE})=${wantTab === 'Agent'}`);
-        await sleep(ABSENCE_MS);
-        const ps = await app.ptys();
-        if (createsWant) {
-          if (started.has(target.id)) ctx.skip(`${leg}/agent-pty`, `${target.name}'s agent PTY was already created by an earlier leg (it stays alive) — nothing new to observe`);
-          else { const made = ps.filter((p) => p.kind === 'agent' && p.ptyId === target.id && !already.has(p.ptyId)); ctx.clause(`${leg}/agent-pty`, made.length === 1, `baseline: the terminal fallback started an agent PTY for ${target.name}: ${made.length} (${fmtP(ps)})`); if (made.length) started.add(target.id); }
-        } else noAgentPty(ctx, `${leg}/no-agent-pty`, ps, already);
-        const x = await agentXterms(app);
-        ctx.clause(`${leg}/agent-terminal-mounted`, (x.xterms > 0) === pick(EXPECT.agentTerminalMounted), `xterms outside Run/nvim/login containers=${x.xterms} (.terminal-pane=${x.terminalPanes}) expected(${MODE})=${pick(EXPECT.agentTerminalMounted) ? 'mounted' : 'none'}`);
-      }
-      // Instrument control for the xterm oracle: the Run tab's terminal IS counted by the Run-pane selector while the agent oracle reads 0 there.
-      await activateWorkspace(app, 'avr-1'); await app.clickTab('Run');
-      const rx = await waitFor('Run pane xterm', async () => { const x = await agentXterms(app); return x.runXterms > 0 ? x : null; }, 10000, 250).catch(() => null);
-      ctx.clause('control/run-terminal-still-mounted', !!rx, `.run-pane .xterm=${rx ? rx.runXterms : 0} (the Run terminal is the one terminal that must still mount; agent-terminal oracle there reads ${rx ? rx.xterms : '?'})`);
-      const rect = await app.cdp.eval(`(() => { const e = document.querySelector('.pane'); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })()`);
-      if (rect) { const f = await app.shot('kinds-fallback-run-pane', rect); const st = pngStats(fs.readFileSync(f)); console.log(`SHOT      run-pane ${f} md5=${md5f(f)} ${st.w}x${st.h} bytes=${st.bytes} distinct=${st.distinct} nonBg=${st.nonBgPct}%`); }
-    },
-  },
-  {
     name: 'effort_live_session', boots: true, ticket: '#230',
     doc: 'a workspace created with a NON-default effort reports it on its LIVE Agent-view session — ws.sdkEffort (the default setting frozen at creation, and an explicit effort), the Agent view\'s rendered Effort control, and the `--effort` argv of the claude process the composer send started; a workspace created under the "model default" marker carries none (in-arm inert control). Identical in both modes except the tab label (the SDK path always carried it — this pins that removing the PTY launcher does not lose it)',
     async run(ctx) {
       const { app } = ctx; const w = app.world; const J = JSON.stringify;
       const LABEL = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' };
       keeperControl(ctx);
-      const tabLabel = await agentTabOf(app);
-      ctx.clause('agent-tab-label', tabLabel === pick(EXPECT.agentTab), `the Agent view's tab reads '${tabLabel}' expected(${MODE})='${pick(EXPECT.agentTab)}'`);
       const cases = [
         { tag: 'default-low', defaults: { workspace: 'low', spawned: 'default' }, input: {}, want: 'low' },
         { tag: 'explicit-xhigh', defaults: { workspace: 'low', spawned: 'default' }, input: { effort: 'xhigh' }, want: 'xhigh' },
@@ -2513,7 +2410,7 @@ const ARMS = [
       ctx.clause('composer-send/adoption-logged', log1.includes(ADOPT) === want, `'${ADOPT}' present=${log1.includes(ADOPT)} expected(${MODE})=${want}`);
       const got = (await waitFor('sdkSessionId adopted', async () => { const x = (await listWs(app)).find((y) => y.id === wsId); return x?.sdkSessionId === LEGACY_SESSION_ID ? x : null; }, want ? 10000 : 500, 250).catch(() => null)) ?? (await listWs(app)).find((x) => x.id === wsId);
       ctx.clause('composer-send/store-sdkSessionId', want ? got?.sdkSessionId === LEGACY_SESSION_ID : got?.sdkSessionId === undefined, `ws.sdkSessionId after=${J(got?.sdkSessionId)} expected(${MODE})=${want ? LEGACY_SESSION_ID : 'absent'}`);
-      noAgentPty(ctx, 'composer-send/no-agent-pty', await (async () => { await runControl(ctx); return app.ptys(); })());
+      noAgentPty(ctx, 'composer-send/no-agent-pty', await (async () => { await terminalControl(ctx); return app.ptys(); })());
       // CONTROL: a non-legacy workspace's composer send never adopts (the guard is on hasInput+no id, not on "any send")
       const made = await app.cdp.eval(`window.orchestra.createWorkspace({ repoPath: ${J(w.repoDir)} }).then((x) => ({ id: x.id, branch: x.branch, worktreePath: x.worktreePath }))`);
       await activateWorkspace(app, made.branch); await openAgentTab(app);
@@ -2643,18 +2540,18 @@ const ARMS = [
   },
   {
     name: 'other_terminals_work', boots: true, ticket: '#230',
-    doc: 'the terminals that SURVIVE the removal still work, identically in both modes: the Run tab (run-kind PTY), the nvim file pane (nvim-kind PTY running nvim) and the account login modal (login-kind PTY running `claude /login` in the account\'s scratch dir)',
+    doc: 'the terminal that SURVIVES the removals still works: the account login modal (login-kind PTY running `claude /login` in the account\'s scratch dir)',
     run: otherTerminalsRun,
   },
   {
     name: 'agent_terminal_static', boots: false, ticket: '#231',
-    doc: 'the Unicode11 addon (only the agent terminal used it) is gone from the manifest, the lockfile and the BUILT renderer bundle (the bundle is scanned, not only the manifest); the xterm packages Run/nvim/login need stay. The bundle clause is green on master by design (Terminal.tsx was already unreachable since #230) — a re-import guard, proven by its mutant',
+    doc: 'the Unicode11 addon (only the agent terminal used it) is gone from the manifest, the lockfile and the BUILT renderer bundle (the bundle is scanned, not only the manifest); the xterm packages the login terminal needs stay. The bundle clause is green on master by design (Terminal.tsx was already unreachable since #230) — a re-import guard, proven by its mutant',
     async run(ctx) {
       const read = (f) => (fs.existsSync(path.join(APP_DIR, f)) ? fs.readFileSync(path.join(APP_DIR, f), 'utf8') : null);
       const pkg = JSON.parse(read('package.json'));
       const deps = { ...pkg.dependencies, ...pkg.devDependencies };
-      const KEEP = ['@xterm/xterm', '@xterm/addon-fit', '@xterm/addon-web-links', '@xterm/addon-webgl'];
-      ctx.clause('control/shared-xterm-deps-kept', KEEP.every((k) => k in deps), `Run/nvim/login deps in package.json: ${KEEP.map((k) => `${k}=${k in deps}`).join(' ')}`);
+      const KEEP = ['@xterm/xterm', '@xterm/addon-fit', '@xterm/addon-web-links'];
+      ctx.clause('control/shared-xterm-deps-kept', KEEP.every((k) => k in deps), `login-terminal deps in package.json: ${KEEP.map((k) => `${k}=${k in deps}`).join(' ')}`);
       ctx.clause('manifest/unicode11-addon', ('@xterm/addon-unicode11' in deps) === pick(EXPECT.unicode11InManifest), `'@xterm/addon-unicode11' in package.json=${'@xterm/addon-unicode11' in deps} expected(${MODE})=${pick(EXPECT.unicode11InManifest)}`);
       const lock = read('pnpm-lock.yaml');
       if (lock === null) ctx.skip('lockfile/unicode11-addon', 'no pnpm-lock.yaml under <app-dir>');
@@ -2675,13 +2572,13 @@ const ARMS = [
   },
   {
     name: 'agent_terminal_removed', boots: true, ticket: '#231',
-    doc: 'the RUNNING app: the preload bridge no longer exposes the agent-terminal-only wrappers (ptyRepaint, onPtyStopped, saveClipboardImage) while the shared PTY wrappers + the Run/nvim/login ones stay, (ptyStart / stopAgent are asserted gone by launcher_removed, #233); the loaded stylesheets no longer carry the component\'s rules (.terminal-pane / .term-scroll-thumb / .term-boot-* / .res-stop-btn) while the Run/Resources rules stay',
+    doc: 'the RUNNING app: the preload bridge no longer exposes the agent-terminal-only wrappers (ptyRepaint, onPtyStopped, saveClipboardImage) while the shared PTY wrappers + the login ones stay, (ptyStart / stopAgent are asserted gone by launcher_removed, #233); the loaded stylesheets no longer carry the component\'s rules (.terminal-pane / .term-scroll-thumb / .term-boot-* / .res-stop-btn) while the Resources rules stay',
     async run(ctx) {
       const { app } = ctx; const J = JSON.stringify;
       const REMOVED = ['ptyRepaint', 'onPtyStopped', 'saveClipboardImage'];
-      const KEPT = ['ptyWrite', 'ptyResize', 'onPtyData', 'onPtyExit', 'onPtyRestart', 'restartAgent', 'nvimStart', 'runScriptStart', 'accountLoginStop'];
+      const KEPT = ['ptyWrite', 'ptyResize', 'onPtyData', 'onPtyExit', 'restartAgent', 'accountLoginStart', 'accountLoginStop'];
       const types = await app.cdp.eval(`(() => { const o = window.orchestra, r = {}; for (const k of ${J([...REMOVED, ...KEPT])}) r[k] = typeof o[k]; return r; })()`);
-      ctx.clause('control/shared-wrappers-kept', KEPT.every((k) => types[k] === 'function'), `typeof window.orchestra.<k> for the shared + Run/nvim/login wrappers: ${KEPT.map((k) => `${k}=${types[k]}`).join(' ')}`);
+      ctx.clause('control/shared-wrappers-kept', KEPT.every((k) => types[k] === 'function'), `typeof window.orchestra.<k> for the shared + login wrappers: ${KEPT.map((k) => `${k}=${types[k]}`).join(' ')}`);
       for (const k of REMOVED) ctx.clause(`preload/${k}-wrapper`, (types[k] === 'function') === pick(EXPECT.agentTerminalWrappers), `typeof window.orchestra.${k}=${types[k]} expected(${MODE})=${pick(EXPECT.agentTerminalWrappers) ? 'function' : 'undefined'}`);
       // Rules read off the LOADED stylesheets (CSSOM). CONTROL: the sheets were readable and still carry the rules Run/Resources use (`.res-agent-row`, xterm's own `.xterm`).
       const css = await app.cdp.eval(`(() => { const dead = [], live = { res: 0, xterm: 0 }; for (const ss of document.styleSheets) { let rs; try { rs = ss.cssRules; } catch { continue; }
@@ -2719,24 +2616,22 @@ const ARMS = [
   },
   {
     name: 'launcher_removed', boots: true, ticket: '#233', stubScript: 'reply', boot: { removedField: true },
-    doc: '#233: the agent-PTY launcher is gone from the RUNNING app — the preload bridge no longer exposes ptyStart / stopAgent (baseline: both), a store record still carrying the removed heavy-resume flag LOADS (the app boots, lists and renders the workspace), opening every tab creates no agent-kind PTY, and a real turn still runs in the Agent view (composer send -> the stub CLI answers -> the reply is rendered)',
+    doc: '#233: the agent-PTY launcher is gone from the RUNNING app — the preload bridge no longer exposes ptyStart / stopAgent (baseline: both), a store record still carrying the removed heavy-resume flag LOADS (the app boots, lists and renders the workspace), the workspace on screen creates no agent-kind PTY, and a real turn still runs in the Agent view (composer send -> the stub CLI answers -> the reply is rendered)',
     async run(ctx) {
       const { app } = ctx; const w = app.world; const wsId = w.ws.id;
       keeperControl(ctx);
-      const KEPT = ['ptyWrite', 'ptyResize', 'restartAgent', 'nvimStart', 'runScriptStart', 'accountLoginStop', 'agentSdkSend'];
+      const KEPT = ['ptyWrite', 'ptyResize', 'restartAgent', 'accountLoginStart', 'accountLoginStop', 'agentSdkSend'];
       const types = await app.cdp.eval(`(() => { const o = window.orchestra, r = {}; for (const k of ${J(['ptyStart', 'stopAgent', ...KEPT])}) r[k] = typeof o[k]; return r; })()`);
-      ctx.clause('control/shared-wrappers-kept', KEPT.every((k) => types[k] === 'function'), `typeof window.orchestra.<k> for the shared + Run/nvim/login + Agent-view wrappers: ${KEPT.map((k) => `${k}=${types[k]}`).join(' ')}`);
+      ctx.clause('control/shared-wrappers-kept', KEPT.every((k) => types[k] === 'function'), `typeof window.orchestra.<k> for the shared + login + Agent-view wrappers: ${KEPT.map((k) => `${k}=${types[k]}`).join(' ')}`);
       for (const k of ['ptyStart', 'stopAgent']) ctx.clause(`preload/${k}-wrapper`, (types[k] === 'function') === pick(EXPECT.launcherWrappers), `typeof window.orchestra.${k}=${types[k]} expected(${MODE})=${pick(EXPECT.launcherWrappers) ? 'function' : 'undefined'}`);
       // a store carrying a field the app no longer knows must LOAD (no migration): the record is listed with the field untouched and the UI rendered it
       const rec = (await listWs(app)).find((x) => x.id === wsId);
       ctx.clause('store/record-with-the-removed-flag-loads', !!rec && rec.heavyResumePending === true && /loaded \d+ workspace/.test(appLog(app)), `listWorkspaces has ${wsId}=${!!rec}, heavyResumePending=${J(rec?.heavyResumePending)} (seeded true; the app neither reads nor drops it), boot log 'loaded N workspace(s)'=${/loaded \d+ workspace/.test(appLog(app))}`);
-      const labels = (await app.tabs()).map((t) => t.label);
-      ctx.clause('store/the-seeded-workspace-renders', labels.length >= 3 && labels.includes('Agent'), `tabs rendered for the seeded workspace=${J(labels)} (want the Agent tab among >= 3; identical in both modes — master already renders Agent·Run·Diff)`);
-      // no agent-kind PTY from any tab (the positive control — the Run tab creates its run PTY — fires first)
-      await runControl(ctx);
-      for (const l of (await app.tabs()).map((t) => t.label)) await app.clickTab(l).catch(() => {});
+      ctx.clause('store/the-seeded-workspace-renders', await agentViewVisible(app), 'the Agent view of the seeded workspace has layout');
+      // no agent-kind PTY (the positive control — the login terminal — fires first)
+      await terminalControl(ctx);
       await sleep(ABSENCE_MS);
-      noAgentPty(ctx, 'tabs/no-agent-pty-from-any-tab', await app.ptys());
+      noAgentPty(ctx, 'no-agent-pty', await app.ptys());
       // a real turn in the Agent view: the stub CLI answers the stream-json turn, the reply is folded + rendered, hasInput flips (the wake adoption reads it)
       await openAgentTab(app);
       const sent = await composerSend(app, 'AVR-REAL-TURN-233 hello');
@@ -2812,18 +2707,18 @@ const ARMS = [
       if (same) process.kill(pid, 'SIGKILL');
       const healed = await waitFor('status left running after the session died', async () => { const x = await statusOf(); return x && x.status !== 'running' ? x : null; }, 30000, 250).catch(() => null);
       ctx.clause('exit/a-dead-sessions-running-dot-is-reconciled', before === 'running' && same && !!healed, `status before the kill=${J(before)} (control: must be running), killed CLI pid ${pid} by identity (start ticks + this boot's ORCHESTRA_HOME)=${same}; status after=${J(healed?.status)} (want not running)`);
-      await runControl(ctx);
+      await terminalControl(ctx);
       noAgentPty(ctx, 'no-agent-pty-at-any-point', await app.ptys());
     },
   },
   {
     name: 'other_terminals_work_slow_profile', boots: true, ticket: '#230', boot: { slowProfileS: 4 },
-    doc: 'other_terminals_work with every `bash -ilc` PTY (Run / nvim / login) spending 4 s in the login profile BEFORE it execs its program (the verifier race: a clause that read the PTY tree / the stub start log right after "pty-appears" saw neither): the bounded waits must ride it out. Deterministic instrument for the race; identical in both modes',
+    doc: 'other_terminals_work with the login `bash -ilc` PTY spending 4 s in the login profile BEFORE it execs its program (the verifier race: a clause that read the PTY tree / the stub start log right after "pty-appears" saw neither): the bounded waits must ride it out. Deterministic instrument for the race; identical in both modes',
     run: otherTerminalsRun,
   },
   {
     name: 'sdk_seams', boots: true, ticket: '#233-fu', stubScript: 'logging', boot: { extraBranch: 'avr-other', account2: true },
-    doc: '#233 follow-up (review #233 F1): the HEALTHY SDK seams of #232, driven in the built app with NO stray PTY (identical in both modes — the clauses are controls, their mutants are the proof): `orchestra bus message` to a stopped workspace is `Delivered (started)` and to a live one `Delivered (live)`, both landing in the CLI\'s stdin; send-review, fix-checks and the prompt-queue flush deliver to the SDK session; /peers carries no `running` key; the toolbar Restart of a healthy workspace launches a NEW session CLI; a branch switch really checks the branch out and stops the session; migrate-account of a live workspace stops its session, re-pins, prints no `(resumed)` and starts no main-side session',
+    doc: '#233 follow-up (review #233 F1): the HEALTHY SDK seams of #232, driven in the built app with NO stray PTY (identical in both modes — the clauses are controls, their mutants are the proof): `orchestra bus message` to a stopped workspace is `Delivered (started)` and to a live one `Delivered (live)`, both landing in the CLI\'s stdin; fix-checks and the prompt-queue flush deliver to the SDK session; /peers carries no `running` key; the toolbar Restart of a healthy workspace launches a NEW session CLI; a branch switch really checks the branch out and stops the session; migrate-account of a live workspace stops its session, re-pins, prints no `(resumed)` and starts no main-side session',
     async run(ctx) {
       const { app } = ctx; const w = app.world; const wsId = w.ws.id;
       keeperControl(ctx);
@@ -2840,9 +2735,7 @@ const ARMS = [
       const peers = await socketPost(app, '/peers', {});
       const me = (peers.peers ?? []).find((x) => x.id === wsId);
       ctx.clause('peers/entry-present-without-a-running-flag', !!me && typeof me.status === 'string' && !('running' in me), `peer ${wsId} keys=${J(Object.keys(me ?? {}))} (${(peers.peers ?? []).length} peer(s); control: the listing works)`);
-      // ── review / fix-checks / prompt queue ──
-      const rv = await ipcSettle(app, `window.orchestra.sendReviewToAgent(${J(wsId)}, ${J(REVIEW_TEXT)})`);
-      ctx.clause('review/delivered-to-the-session', rv.ok && rv.value?.status === 'requested' && (await landed(REVIEW_TEXT)) === 1, `sendReviewToAgent -> ${J(rv)}; text in stdin ${countIn(stubLogText(app), REVIEW_TEXT)}x`);
+      // ── fix-checks / prompt queue ──
       const fx = await ipcSettle(app, `window.orchestra.fixChecks(${J(wsId)})`);
       ctx.clause('fix-checks/delivered-to-the-session', fx.ok && fx.value?.status === 'requested' && (await landed(FIX_MARK)) >= 1, `fixChecks -> ${J(fx)}; prompt marker in stdin ${countIn(stubLogText(app), FIX_MARK)}x`);
       await app.cdp.eval(`window.orchestra.queuePrompt(${J(wsId)}, ${J(QUEUED_TEXT)})`);
@@ -2886,7 +2779,7 @@ const ARMS = [
       const mgStopped = await waitFor('the live session stopped by the migration', () => (liveMg.length > 0 && liveMg.every((p) => !pidAlive(p)) ? true : null), 15000, 250).catch(() => false);
       ctx.clause('migrate/the-live-session-is-stopped-before-the-move', !!mgStopped, `session CLI pid(s) before the migration ${J(liveMg)} alive after=${J(liveMg.map(pidAlive))} (it captured the OLD account's config dir and its transcript is about to move)`);
       ctx.clause('migrate/no-resume-word-and-no-main-side-relaunch', !mg.stdout.includes('(resumed)') && sdkLaunches(app) === launches0, `stdout=${J(mg.stdout)} '(resumed)' present=${mg.stdout.includes('(resumed)')}; SDK launches ${launches0} -> ${sdkLaunches(app)} (the next Agent-view send starts the session)`);
-      await runControl(ctx);
+      await terminalControl(ctx);
       noAgentPty(ctx, 'no-agent-pty-at-any-point', await app.ptys());
     },
   },
@@ -2900,8 +2793,8 @@ const ARMS = [
       keeperControl(ctx);
       const log0 = appLog(app);
       ctx.clause('hibernation/sweeper-armed-with-the-injected-threshold', /session hibernation on — idle threshold [^(]*\(3000ms\), sweep every [^(]*\(1000ms\)/.test(log0), `app log has 'session hibernation on … (3000ms) … (1000ms)': ${/\(3000ms\)/.test(log0)} (the env reached the sweeper — the sweep below is the instrument)`);
-      // avr-1 is the ACTIVE workspace at boot: give it a live RUN terminal and an SDK session whose turn finishes while it is looked at (a seen turn leaves no auto-unread guard)
-      await runControl(ctx);
+      // avr-1 is the ACTIVE workspace at boot: give it an SDK session whose turn finishes while it is looked at (a seen turn leaves no auto-unread guard)
+      await terminalControl(ctx);
       await ipcSettle(app, `window.orchestra.agentSdkSend(${J(wsId)}, 'AVR-HIB-AVR1 hello')`);
       await sleep(2500);
       await activateWorkspace(app, 'hibsdk');
@@ -2916,10 +2809,8 @@ const ARMS = [
       const livePids = { [wsId]: pidsIn(w.wtDir), [sdkId]: pidsIn(w.extras.find((e) => e.id === sdkId).worktreePath) };
       ctx.clause('hibernation/sdk-sessions-live-before', livePids[wsId].length > 0 && livePids[sdkId].length > 0, `avr-1 session CLI pid(s)=${J(livePids[wsId])} hibsdk=${J(livePids[sdkId])} alive before the sweep`);
       const chip = await waitFor('hibsdk hibernated', async () => ((await recs())[sdkId]?.hibernatedAt ? true : null), 40000, 500).catch(() => false);
-      await sleep(3000); // the same passes judge avr-1: give a wrong verdict time to land
       const r1 = await recs();
       ctx.clause('hibernation/idle-sdk-workspace-hibernates', !!chip && !!r1[sdkId]?.hibernatedAt && livePids[sdkId].length > 0 && !livePids[sdkId].some(pidAlive), `hibsdk hibernatedAt=${J(r1[sdkId]?.hibernatedAt)}; its session CLI pid(s) ${J(livePids[sdkId])} alive now=${J(livePids[sdkId].map(pidAlive))} (hibernated and the process ended)`);
-      ctx.clause('hibernation/live-run-terminal-still-spares', r1[wsId]?.hibernatedAt === undefined && (await app.ptys()).some((p) => p.ptyId === `${wsId}:run` && p.kind === 'run') && livePids[wsId].length > 0 && livePids[wsId].every(pidAlive), `avr-1 (idle, session live, Run terminal live): hibernatedAt=${J(r1[wsId]?.hibernatedAt)}, run PTY listed=${(await app.ptys()).some((p) => p.ptyId === `${wsId}:run`)}, session CLI pid(s) ${J(livePids[wsId])} alive=${J(livePids[wsId].map(pidAlive))} (spared)`);
       noAgentPty(ctx, 'no-agent-pty-at-any-point', await app.ptys());
     },
   },

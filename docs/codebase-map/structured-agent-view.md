@@ -2300,8 +2300,7 @@ terminal path.
 
 ## Default view (Phase 6 preference — REMOVED in #230, ADR 0007)
 
-- The Agent view is the only agent mode: `store.view` starts as `'structured'`, its tab is
-  labelled **Agent** (identifiers keep `structured`), and there is no Raw tab. The
+- The Agent view is the only view of a workspace: no tab bar, no `store.view` (identifiers keep `structured`). The
   `default-agent-view.ts` preference module, its test, the `AgentViewSettings.tsx` modal and
   the sidebar header entry that opened it are deleted; a `terminal` value left in
   `localStorage` (`orchestra:defaultAgentView`) is never read (no cleanup code). Rig arm
@@ -2463,7 +2462,7 @@ before landing. Dev-gated: `voiceAvailable()` requires `ORCHESTRA_VOICE_DIR`
   the Haiku stage (`ROUTER_PROMPT` / `EDIT_PROMPT` `{vocab}`) — parakeet never
   sees it, so it fixes SPELLING, not recognition.
 - `VoiceDictionarySettings.tsx` — textarea modal editing that global list
-  (`.voice-dict-input`), opened from the Sidebar header mic button; mirrors
+  (`.voice-dict-input`), opened from ⚙ Settings, group General; mirrors
   `SoundSettings` (localStorage pref, persist-on-keystroke,
   no Cancel). `parseVoiceDictionary` splits on comma/newline/semicolon, trims,
   drops case-insensitive dupes, preserves casing.

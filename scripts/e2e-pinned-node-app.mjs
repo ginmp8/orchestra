@@ -224,10 +224,6 @@ async function activate(app, name) {
   await click(app, row.cx, row.cy);
   await waitFor(`${name} active`, () => app.cdp.eval(`[...document.querySelectorAll('.ws-item.active')].some(x => x.textContent.includes(${JSON.stringify(name)}))`), 8000, 100);
 }
-async function openAgentTab(app) {
-  const t = await waitFor('Agent tab', () => app.cdp.eval(`(() => { const b = [...document.querySelectorAll('.toolbar .tabs .tab')].find(x => /^(Agent|Structured)/.test(x.textContent.trim())); if (!b) return null; const r = b.getBoundingClientRect(); return r.width > 0 ? { cx: r.x + r.width / 2, cy: r.y + r.height / 2, active: b.classList.contains('active') } : null; })()`), 20000);
-  if (!t.active) await click(app, t.cx, t.cy);
-}
 /** Type into the visible composer through TRUSTED input and press Enter (the user's send path). */
 async function composerSend(app, text) {
   const box = await waitFor('visible composer', () => app.cdp.eval(`(() => { for (const e of document.querySelectorAll('.cm-content')) { const r = e.getBoundingClientRect(); if (r.width > 50 && r.height > 5) return { cx: r.x + r.width / 2, cy: r.y + r.height / 2 }; } return null; })()`), 20000);
@@ -247,7 +243,7 @@ async function keeperOf(home, ws) {
 /** Send a message from the composer in the workspace row and wait for a settled turn on its keeper (everStarted, no turn in flight) AND the rendered reply. */
 async function turnOn(app, name, ws, text) {
   await activate(app, name);
-  await openAgentTab(app);
+
   const before = modelRequests();
   await composerSend(app, text);
   const k = await keeperOf(app.home, ws);

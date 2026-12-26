@@ -5,7 +5,7 @@ import { axisTicks, between, median, panWindow, phaseShares, timingEnd, took, zo
 import { waitTree, type StoryItem } from '../../shared/boucle-story';
 import { ago, lineTone, splitStamp, stateText, ticketLabel, type BoardRow, type BoardView, type LogView, type NoAgentPaneData, type RunReportView } from '../../shared/noagent-pane';
 
-const REFRESH_MS = 3000; // the cadence App.tsx already polls `runScriptStatus` at for a no-agent workspace
+const REFRESH_MS = 3000;
 
 function LogLines({ log, tail }: { log: LogView; tail: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
