@@ -338,6 +338,7 @@ Workspace list with orchestrator nesting, drag-reorder, archive, delete.
   CSS `.row-right` in `space-name.css`), the LAST item of the name row on both render paths. A row with no ticket keeps no room for
   one: its scripts sit at the edge. A row with neither gives the whole width to its name. No `+/−`, no unpushed `↑N`, no `CI ✗` (all removed the same day; prototype and the
   variants tried: branch `prototype/row-right`).
+  Before them, while an agent browses (#1165): `AgentBrowsingMark`, then the Slack écoute mark — `browser-panel.md` § « An agent is browsing ».
 - **Row layout is a single 24px line.** Name, badges, context and account all
   share one line, with metadata right-aligned. `.ws-pills` was previously
   `flex-basis: 100%`, which inside a `flex-wrap: wrap` row ALWAYS starts a new

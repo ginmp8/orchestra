@@ -51,6 +51,7 @@ test('isActingCdpMethod: the attach-time chatter (measured per `tab new` / switc
   for (const m of [
     'Page.enable', 'Runtime.enable', 'Network.enable', 'WebMCP.enable', 'DOM.enable', 'Accessibility.enable', 'Network.disable',
     'Target.setAutoAttach', 'Runtime.runIfWaitingForDebugger', 'Page.getFrameTree',
+    'Fetch.continueRequest', 'Fetch.continueResponse', 'Fetch.continueWithAuth', 'Fetch.fulfillRequest', 'Fetch.failRequest',
   ]) {
     assert.equal(isActingCdpMethod(m), false, m);
   }

@@ -198,6 +198,7 @@ export const FRONTEND_ONLY_REASONS: Readonly<Record<string, string>> = {
   browserReload: 'agents drive the panel with `orchestra browser reload`',
   browserSetBounds: 'places the native view inside the window; an agent has no geometry to set',
   browserState: 'agents drive the panel with `orchestra browser get url`',
+  browserAgentBrowsing: 'the sidebar\'s own reading of the mark; an agent knows it browses',
   browserTabNew: 'agents drive the panel with `orchestra browser tab new`',
   browserTabActivate: 'agents drive the panel with `orchestra browser tab`',
   browserTabClose: 'agents drive the panel with `orchestra browser tab close`',
@@ -267,6 +268,7 @@ export const FRONTEND_PUSH_REASONS: Readonly<Record<string, string>> = {
   onPtyRestart: 'an interactive terminal drawn in the window; an agent has its own shell',
   onVoiceEvent: 'the window\'s microphone; an agent has no voice',
   onBrowserEvent: 'agents drive the panel with `orchestra browser snapshot`',
+  onBrowserAgentBrowsing: 'the sidebar\'s own reading of the mark; an agent knows it browses',
   onBrowserSignIn: 'tells the human which sign-in he is about to approve; the agent reads the answer of `orchestra browser sign-in`',
 };
 export const FRONTEND_PUSH_SUBSCRIPTIONS: readonly string[] = Object.keys(FRONTEND_PUSH_REASONS);

@@ -6,7 +6,7 @@
 //           urlbar   PROBE of a KNOWN pre-existing defect (NOT fixed): 12x new blank tab -> type a URL -> does the bar SHOW it once loaded? It did not reproduce here (0/36); the verifier saw it 8/26
 //           cap      fill to 8, the 9th is refused: notice shown, 8 tabs, 8 page targets (no leaked view)
 //           paint    pane hidden / Help overlay up -> no fixture colour left over the app
-//           reopen   neither a BACKGROUND tab's title event nor an agent-style navigation opens a pane the user closed (#393 F2, #1164)
+//           reopen   neither a BACKGROUND tab's title event nor a navigation re-opens a pane the user closed (#393 F2, #1165)
 //           ws       a 2nd workspace: switching hides the 1st's views, tab sets are per workspace, switching back restores
 //           restore  [A,B,C] with B active reaches disk; GRACEFUL quit (Browser.close)
 //   boot 2  restore  first panel open after the restart: 3 tabs back, same URLs, same active tab, pixels = B; click C, SIGKILL
@@ -452,7 +452,7 @@ try {
     }
 
     // ── reopen (#393 F2) — BEFORE `ws`: a second workspace holds another tab at the same fixture url, and the target lookup is by url ──
-    //    a closed pane stays closed when a BACKGROUND tab publishes and when an agent navigates (#1164) ──
+    //    a closed pane stays closed when a BACKGROUND tab publishes, and on any navigation (#1165) ──
     if (ARMS.has('reopen')) {
       const WSID = world.ws.id;
       await clickSel(b, 'button.pane-toggle[aria-label="Hide browser pane"]');
@@ -472,14 +472,16 @@ try {
       const stillClosed = await b.cdp.eval(`!document.querySelector('.browser-tabs') && !!document.querySelector('button.pane-toggle[aria-label="Show browser pane"]')`);
       clause('reopen', 'background-tab-event-does-not-reopen-a-closed-pane', stillClosed, `after the background title event: tab strip ${stillClosed ? 'absent' : 'PRESENT'}, toggle ${stillClosed ? 'reads "Show browser pane"' : 'reopened'}`);
       grim('reopen-pane-still-closed.png');
-      // #1164: what the agent's navigate does (same main primitive) leaves the closed pane closed too — the pane is the human's to open
-      await b.cdp.eval(`window.orchestra.browserNavigate(${JSON.stringify(WSID)}, ${JSON.stringify(URLS.b + '?agent=1')})`);
-      await sleep(3000);
-      const agentStillClosed = await b.cdp.eval(`!document.querySelector('.browser-tabs')`);
-      clause('reopen', 'agent-style-navigation-leaves-the-pane-closed', agentStillClosed, `tab strip ${agentStillClosed ? 'absent' : 'PRESENT'} 3 s after browserNavigate(ws, ${URLS.b}?agent=1)`);
-      await clickSel(b, 'button.pane-toggle[aria-label="Show browser pane"]');
-      await waitFor(() => b.cdp.eval(`!!document.querySelector('.browser-tabs')`), 10000, 'the pane to open on the human\'s click');
-      // put things back: B at its fixture url, A at its title (the restore arm asserts [A,B,C] with B active)
+      // #1165: no navigation opens a closed pane — neither to a new url nor to the url the active tab is already on (what an agent's navigate does in main)
+      for (const [name, what] of [['a-navigation-to-a-new-url-does-not-reopen-the-pane', 'new url'], ['a-navigation-to-the-same-url-does-not-reopen-the-pane', 'same url']]) {
+        await b.cdp.eval(`window.orchestra.browserNavigate(${JSON.stringify(WSID)}, ${JSON.stringify(URLS.b + '?agent=1')})`);
+        const moved = await softWait(() => b.cdp.eval(`window.orchestra.browserState(${JSON.stringify(WSID)}).then((s) => s.url.endsWith('?agent=1') && !s.loading)`), 10000, `the navigation (${what}) to land in main`);
+        await sleep(1500);
+        const closed = await b.cdp.eval(`!document.querySelector('.browser-tabs') && !!document.querySelector('button.pane-toggle[aria-label="Show browser pane"]')`);
+        clause('reopen', name, moved && closed, `browserNavigate (${what}): landed ${moved}, pane still closed ${closed}`);
+      }
+      // put things back: the pane open (the `ws` arm reads it), B at its fixture url, A at its title (the restore arm asserts [A,B,C] with B active)
+      await openBrowserPane(b);
       await b.cdp.eval(`window.orchestra.browserNavigate(${JSON.stringify(WSID)}, ${JSON.stringify(URLS.b)})`);
       await softWait(async () => (await urlBar(b)) === URLS.b && (await tabs(b))[1]?.label === labelOf('b'), 15000, 'B back at its url');
       if (bgTarget) { const pc = await Cdp.connect(bgTarget.webSocketDebuggerUrl).catch(() => null); if (pc) { await pc.eval(`document.title = ${JSON.stringify(labelOf('a'))}`).catch(() => {}); pc.close(); } }

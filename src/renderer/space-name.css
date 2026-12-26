@@ -14,6 +14,12 @@
 .row-right:empty { display: none; }
 .row-right .sn-ticket { min-width: var(--ticket-w); margin-left: 0; padding-left: 0; text-align: right; }
 .row-right .bg-scripts-count { font-size: inherit; }
+/* #1165 — « the agent is browsing »: a button, so it takes the row's height, never its width. */
+.sidebar .ab-mark { flex: none; align-self: center; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; margin: 0; padding: 0; border: 0; border-radius: 5px; background: none; box-shadow: none; color: var(--accent); cursor: pointer; }
+.sidebar .ab-mark:hover { background: rgb(255 255 255 / .08); }
+.sidebar .ab-mark:focus-visible { outline: 2px solid var(--focus-border); }
+/* At the narrowest sidebar the NAME gives way to the mark: with its usual floor the ticket left the row. */
+.sidebar .ws-item:has(.ab-mark) .ws-name { min-width: 3em; }
 .sidebar .ticket-head,
 .sidebar .ticket-head:hover {
   position: relative; /* above the selection frame, like the rows */

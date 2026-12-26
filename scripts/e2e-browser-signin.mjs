@@ -220,6 +220,9 @@ const arms = {
     fakeOp('gate'); vault([loginItem()]);
     await open(W1, `${ctx.FIX}/one`);
     clause(a, 'no notice before any request', (await bannerText()) === null, String(await bannerText()));
+    // #1165: the sign-in alone marks the row — wait out the 30 s the `open` above left first
+    const marked = () => ui.eval(`!!document.querySelector('[data-ab-mark=${JSON.stringify(W1.id)}]')`);
+    clause(a, 'the row is unmarked once the agent has been idle', await waitFor(async () => !(await marked()), 45000, 'mark gone').then(() => true, () => false), 'mark of the open before');
     const run = cli(W1, ['sign-in'], { timeoutMs: 120000 });
     await waitFor(() => readLines('prompts.jsonl').length === 1, 20000, 'the approval prompt');
     const text = await waitFor(bannerText, 5000, 'the sign-in notice').catch(() => null);
@@ -227,6 +230,7 @@ const arms = {
     // the name as the human reads it on the workspace's own sidebar row
     const row = await ui.eval(`[...document.querySelectorAll('.ws-item .ws-name')].map((e) => e.textContent.trim()).find((t) => t.includes(${JSON.stringify(W1.name)})) ?? null`);
     clause(a, 'while the approval is pending the window names the workspace and the site', !!text && !!row && text.includes(`« ${row} »`) && text.includes(site), `row ${JSON.stringify(row)} · notice ${JSON.stringify(text)}`);
+    clause(a, 'while the approval is pending the row says the agent is browsing', await marked(), `ws ${W1.id}`);
     fs.mkdirSync(OUT, { recursive: true });
     const shot = await ui.send('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync(path.join(OUT, 'c3-notice.png'), Buffer.from(shot.data, 'base64'));

@@ -155,12 +155,10 @@ export function App() {
   }, [activeId]);
   const [nvimOpen, setNvimOpen] = useState(false);
   const [nvimWidth, setNvimWidth] = useState<number>(() => loadNvimWidth());
-  // PER-WORKSPACE browser-pane open state. A single boolean here was the
-  // "opening the browser opens it for every workspace" bug: with one flag,
-  // switching workspaces kept the pane open and mounted a BrowserPanel for the
-  // new workspace, which created a native WebContentsView (a full renderer
-  // process) per workspace visited — none of which the user asked for.
-  const [browserOpenIds, setBrowserOpenIds] = useState<ReadonlySet<string>>(() => new Set());
+  // PER-WORKSPACE browser-pane open state, written only by the human (the toolbar toggle, the sidebar row's mark): no agent command
+  // opens the pane or changes the layout (#1165).
+  const browserOpenIds = useStore((s) => s.browserOpenIds);
+  const toggleBrowserPane = useStore((s) => s.toggleBrowserPane);
   const [browserWidth, setBrowserWidth] = useState<number>(() => loadBrowserWidth());
 
   // Jump Palette (Ctrl/Cmd+J) — the app's first GLOBAL shortcut. Capture-phase
@@ -368,13 +366,7 @@ export function App() {
   // browserOpenIds above.
   const browserOpen = !!active && browserOpenIds.has(active.id);
   const toggleBrowser = () => {
-    if (!active) return;
-    if (!browserOpen) reportGesture('browser-panel');
-    setBrowserOpenIds((prev) => {
-      const next = new Set(prev);
-      if (!next.delete(active.id)) next.add(active.id);
-      return next;
-    });
+    if (active) toggleBrowserPane(active.id);
   };
 
   // The native browser WebContentsView composites ABOVE all renderer DOM, so a

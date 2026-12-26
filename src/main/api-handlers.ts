@@ -149,6 +149,7 @@ import {
 } from './agent-sdk';
 import { log, revealLogs, getLogFile, getLogLevel, scoped } from './logger';
 import * as browserPanel from './browser-panel';
+import { listAgentBrowsing } from './browser-agent-activity';
 import { HUMAN_OPENER } from '../shared/browser-tab-policy.ts';
 import type { OrchestraAPI } from '../shared/ipc';
 // NOTE the .ts extension: this is a VALUE import (the others from
@@ -395,6 +396,7 @@ export const METHOD_IPC_CHANNELS: Record<keyof ApiHandlerTable, string> = {
   browserReload: 'browser:reload',
   browserSetBounds: 'browser:setBounds',
   browserState: 'browser:state',
+  browserAgentBrowsing: 'browser:agentBrowsingList',
   browserTabNew: 'browser:tabNew',
   browserTabActivate: 'browser:tabActivate',
   browserTabClose: 'browser:tabClose',
@@ -1101,6 +1103,7 @@ export const apiHandlers: ApiHandlerTable = {
   browserSetBounds: async (wsId: string, bounds: BrowserBounds): Promise<void> =>
     browserPanel.setBounds(wsId, bounds),
   browserState: async (wsId: string): Promise<BrowserPanelState> => browserPanel.getState(wsId),
+  browserAgentBrowsing: async () => listAgentBrowsing(),
   browserTabNew: async (wsId: string, url?: string): Promise<BrowserTabResult> =>
     browserPanel.tryOpenTab(wsId, { url, openedBy: HUMAN_OPENER, activate: true }),
   browserTabActivate: async (wsId: string, tabId: string): Promise<BrowserTabResult> =>

@@ -32,6 +32,12 @@ const PASSIVE_METHODS: ReadonlySet<string> = new Set([
   'Runtime.runIfWaitingForDebugger',
   'Target.setAutoAttach',
   'Page.getFrameTree',
+  // #1165: replies to the PAGE's intercepted requests (`network route`), sent with no command running.
+  'Fetch.continueRequest',
+  'Fetch.continueResponse',
+  'Fetch.continueWithAuth',
+  'Fetch.fulfillRequest',
+  'Fetch.failRequest',
 ]);
 
 /**

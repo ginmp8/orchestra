@@ -14,7 +14,7 @@ export const BROWSER_SKILL_EXAMPLE_HEADING = '## Several commands in one call';
 
 export const BROWSER_SKILL = String.raw`---
 name: orchestra-browser
-description: Drive THIS workspace's embedded Browser pane from Bash with §orchestra browser <command>§ — open pages, read them as a compact snapshot with element refs, click / fill / type / press / wait, screenshots, tabs, console and network. The pane is already signed in: use it FIRST for any task that needs a real browser (a site behind a sign-in, testing a web app you are building, reproducing a UI bug, filling a form, checking a deployed page); the human sees the same pane.
+description: Drive THIS workspace's embedded Browser pane from Bash with §orchestra browser <command>§ — open pages, read them as a compact snapshot with element refs, click / fill / type / press / wait, screenshots, tabs, console and network. The pane is already signed in: use it FIRST for any task that needs a real browser (a site behind a sign-in, testing a web app you are building, reproducing a UI bug, filling a form, checking a deployed page); the human can open the same pane.
 ---
 
 # Drive your Browser pane — §orchestra browser§
@@ -105,7 +105,7 @@ You can open, screenshot, click, type, scroll and read a page nobody is looking 
 
 ## Focus
 
-Your commands were not observed to move the human's keyboard focus (they are built not to; no instrument here could force a steal, so this is an observation, not a guarantee): they keep typing in the composer while you work. Your commands never open the pane: the human sees your page, tab and state when he opens it, and closing it does not stop you. If he must look at something, ask him to open the Browser pane.
+Your commands were not observed to move the human's keyboard focus (they are built not to; no instrument here could force a steal, so this is an observation, not a guarantee): they keep typing in the composer while you work. Your commands never open the pane or change their layout, the first one of a workspace included: a mark on your sidebar row says you are browsing, and goes away 30 s after your last command. A click on it opens the pane: the human sees your page, tab and state, and closing it does not stop you. If he must look at something, ask him to click the mark.
 
 ## The signed-in pane
 
