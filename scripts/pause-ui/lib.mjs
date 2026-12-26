@@ -148,7 +148,7 @@ export function buildWorld(armDir, guard) {
     }
     return { id: IDS[k], name, repoPath: orch ? '' : repo, worktreePath: wt, branch: name, baseBranch: orch ? '' : 'master', createdAt: Date.now() - (FLEET.length - i) * 600000, status: 'idle', agent: 'claude', sdkSessionId: '', ...(orch ? { kind: 'orchestrator', ownsRun: true } : {}), ...(parent ? { parentId: IDS[parent] } : {}), ...(note ? { statusText: note } : {}) };
   });
-  fs.writeFileSync(path.join(ohome, 'userData', 'orchestra', 'store.json'), JSON.stringify({ repos: [], workspaces, accounts: [], selfTuneRuns: [] }, null, 2));
+  fs.writeFileSync(path.join(ohome, 'userData', 'orchestra', 'store.json'), JSON.stringify({ repos: [], workspaces, accounts: [] }, null, 2));
   const seeder = (cmd, ...a) => { const out = sh(process.execPath, ['--no-warnings', '--experimental-strip-types', path.join(REPO, 'scripts/pause-ui/seed-bus.mjs'), ohome, cmd, ...a], { env: { PATH: '/usr/bin:/bin', HOME: home } }); return JSON.parse(out.split('\n').filter((l) => l.startsWith('{') || l.startsWith('[')).pop()); };
   seeder('seed');
   return { home, ohome, cfg, repo, bin, workspaces, readBus: () => seeder('read'), sql: (q, ...a) => seeder('sql', q, ...a), hold: (runId) => seeder('hold', runId) };
@@ -168,7 +168,7 @@ export async function launchApp({ appDir, packaged, world, guard, rigWayland, si
   sh('swaymsg', ['output', 'HEADLESS-1', 'resolution', `${size[0]}x${size[1]}`]);
   sh('swaymsg', ['default_border', 'none']);
   const env = { PATH: `${world.bin}:/usr/local/bin:/usr/bin:/bin`, HOME: world.home, XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR, XDG_CONFIG_HOME: path.join(world.home, '.config'), XDG_CACHE_HOME: path.join(world.home, '.cache'),
-    WAYLAND_DISPLAY: rigWayland, SWAYSOCK: process.env.SWAYSOCK, ELECTRON_OZONE_PLATFORM_HINT: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
+    WAYLAND_DISPLAY: rigWayland, SWAYSOCK: process.env.SWAYSOCK, XDG_SESSION_TYPE: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
     ORCHESTRA_HOME: world.ohome, ORCHESTRA_DEBUG_PORT: String(port), ORCHESTRA_SELF_TUNE_CMD: '/bin/true', CLAUDE_CONFIG_DIR: world.cfg, LANG: 'C.UTF-8', ...extraEnv };
   for (const k of ['HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'ORCHESTRA_HOME', 'CLAUDE_CONFIG_DIR']) guard.mustBeScratch(`env.${k}`, env[k]);
   if ('DISPLAY' in env || env.WAYLAND_DISPLAY !== rigWayland) refuse('child env would reach the human display');

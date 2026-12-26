@@ -16,7 +16,7 @@
 // resize), so a dead view produced a BURST of these (98 in one session,
 // 2026-07-24 10:21:29 → 10:23:37, all from one v0.5.161 run).
 //
-// Verified against real Electron 33 before writing this harness:
+// Verified against real Electron 33, and again on 45.8.2 (scripts/electron-behaviour, `dead-view`):
 //   BEFORE close(): typeof view.webContents = object,  isDestroyed() = false
 //   AFTER  close(): typeof view.webContents = undefined
 //                   -> TypeError: Cannot read properties of undefined (reading 'isDestroyed')
@@ -49,7 +49,7 @@ class WebContents {
   capturePage() { return Promise.resolve({ isEmpty: () => false, getSize: () => ({ width: 800, height: 600 }), crop() { return this; }, toPNG: () => Buffer.from('png'), toJPEG: () => Buffer.from('x') }); }
   getURL() { return ''; } getTitle() { return ''; }
   // THE CRITICAL BEHAVIOUR: destroying the contents makes the VIEW drop its
-  // reference, so view.webContents becomes undefined (real Electron 33 does this).
+  // reference, so view.webContents becomes undefined (real Electron 33 and 45 do this).
   close() { this.destroyed = true; this._view.webContents = undefined; }
 }
 export class WebContentsView {

@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { defaultRunner, type FanoutDeps } from './fanout-state.ts';
 import { runAcceptance } from './fanout-acceptance.ts';
-import { applyTicketPatch, newState, readState, stateFile, updateState, writeStateAtomic } from '../shared/fanout-state.ts';
+import { applyTicketPatch, newState, parseState, readState, stateFile, updateState, writeStateAtomic } from '../shared/fanout-state.ts';
 
 const NOW = '2026-11-22T10:00:00.000Z';
 const GIT_ENV = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' };
@@ -166,6 +166,7 @@ test('the state schema: freezeCheck round-trips, and a hand-edited one (escaped 
   const bad = (fn: (fc: Record<string, unknown>) => void): unknown => { const s = structuredClone(good); fn(s.tickets.T1.acceptance.freezeCheck); return s; };
   for (const [why, mut] of [['escaped without an escape', (fc: Record<string, unknown>) => { fc.result = 'escaped'; }], ['unknown key', (fc: Record<string, unknown>) => { fc.verdict = 'ok'; }], ['bad sha', (fc: Record<string, unknown>) => { fc.targetSha = 'nope'; }]] as const) {
     fs.writeFileSync(file, JSON.stringify(bad(mut)));
-    assert.throws(() => readState(file), /freezeCheck/, why);
+    // #1179: an unknown key in the FILE is a newer version's field (passed over); the document validation stays strict
+    if (why === 'unknown key') { assert.ok(readState(file)); assert.throws(() => parseState(bad(mut)), /freezeCheck/, why); } else assert.throws(() => readState(file), /freezeCheck/, why);
   }
 });

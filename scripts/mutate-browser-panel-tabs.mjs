@@ -39,8 +39,11 @@ const MUTANTS = [
     'if (tabId === undefined) return getActiveTab(wsId);', 'return getActiveTab(wsId);'],
   // DROPPED by the #406 lift: 'requireComposited lets a background tab through' — requireComposited is gone (the composited-only refusal became decideTabAction, pinned in src/shared/browser-hidden-drive.test.ts).
   ['setBounds sizes only the active tab',
-    'for (const tab of panel.tabs) tab.view.setBounds(rect);',
+    'for (const tab of panel.tabs) tab.view.setBounds(panel.attachedId === tab.id ? rect : parkedBounds(rect));',
     'activeTabOf(panel)!.view.setBounds(rect);'],
+  ['setBounds brings every tab on screen',
+    'for (const tab of panel.tabs) tab.view.setBounds(panel.attachedId === tab.id ? rect : parkedBounds(rect));',
+    'for (const tab of panel.tabs) tab.view.setBounds(rect);'],
   ['showPanel no longer hides the other workspaces\' panels',
     'if (id !== wsId && other.attachedId !== null) hidePanel(id);', ''],
   ['the panel state mirrors the FIRST tab, not the active one',

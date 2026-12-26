@@ -36,7 +36,6 @@ import { newerWatchers, type WatchersStatus } from '../shared/watcher-status';
 import { newerVagueMarks, type VagueMarks } from '../shared/vague-human';
 import type { AgentBrowsing } from '../shared/browser-agent-activity';
 import { channelNames, newerEcoutes, type SlackEcouteSnapshot } from '../shared/slack-ecoute-view';
-import type { SelfTuneRun } from '../shared/self-tune';
 import type { DesignPick } from '../shared/design-mode';
 import { clearPendingAnswerable, emptySession, foldEvents } from '../shared/agent-events';
 import { pickFallbackActive, pushHistory } from './active-fallback';
@@ -187,15 +186,8 @@ interface State {
    *  workspaces and repos with no pinned account. Hydrated on load and updated
    *  via `usage:update` events. */
   globalUsage: UsageSnapshot | null;
-  /** Self-tune run history, newest first (in-flight run included). Hydrated on
-   *  load and patched live by `selfTune:update` events. */
-  selfTuneRuns: SelfTuneRun[];
-  /** Whether the Insights & Improvements pane is shown over the main pane.
-   *  Selecting a workspace closes it. */
-  insightsOpen: boolean;
   /** Whether the Help / feature-guide pane is shown over the main pane.
-   *  Same overlay contract as Insights: selecting a workspace closes it, and
-   *  the two panes are mutually exclusive. */
+   *  Selecting a workspace closes it. */
   helpOpen: boolean;
   /** Settings > Browser (#400, profils navigateur). Lives in the store, not in Sidebar state, so the panel's URL-bar
    *  profile menu ("Manage profiles…") can open it too. */
@@ -250,7 +242,6 @@ interface State {
    *  while it was unmounted. Marks `historyBackfilled` so the pane never
    *  re-reads the file on a later remount. See renderer/history-backfill.ts. */
   applyAgentHistory: (workspaceId: string, events: AgentEvent[]) => void;
-  setInsightsOpen: (open: boolean) => void;
   setPage: (p: 'workspaces' | 'resources' | 'bus') => void;
   setHelpOpen: (open: boolean) => void;
   setBrowserSettingsOpen: (open: boolean) => void;
@@ -338,8 +329,6 @@ export const useStore = create<State>((set, get) => ({
   workspaceAccounts: {},
   accounts: [],
   globalUsage: null,
-  selfTuneRuns: [],
-  insightsOpen: false,
   helpOpen: false,
   browserSettingsOpen: false,
   activeId: null,
@@ -351,20 +340,19 @@ export const useStore = create<State>((set, get) => ({
   loaded: false,
 
   setActive: (id) => {
-    // Picking a workspace dismisses the full-pane surfaces (Insights, Help,
+    // Picking a workspace dismisses the full-pane surfaces (Help,
     // Resources) — they cover the main pane, so leaving one up would eclipse
     // the terminal the user just chose.
     set((s) => ({
       activeId: id,
       openHistory: id ? pushHistory(s.openHistory, id) : s.openHistory,
-      insightsOpen: false,
       helpOpen: false,
       page: 'workspaces',
     }));
     // Tell main which pane is open: the hibernation sweeper must never stop the
     // process the user is looking at, and activating a hibernated workspace is
     // a restore intent that clears its chip. Reported for null too (Resources /
-    // Insights cover the pane, so no workspace is protected).
+    // Bus cover the pane, so no workspace is protected).
     void window.orchestra.setActiveWorkspace(id ?? null).catch(() => {});
     if (id) {
       const ws = get().workspaces.find((w) => w.id === id);
@@ -419,21 +407,17 @@ export const useStore = create<State>((set, get) => ({
       },
     });
   },
-  // The Insights/Help panes and the Resources page are all full-pane surfaces —
+  // The Help pane and the Resources / Bus pages are all full-pane surfaces —
   // opening any one dismisses the others so they can never stack.
-  setInsightsOpen: (open) => {
-    if (open && !get().insightsOpen) reportGesture('insights-page');
-    set(open ? { insightsOpen: true, helpOpen: false, page: 'workspaces' } : { insightsOpen: false });
-  },
   setHelpOpen: (open) =>
-    set(open ? { helpOpen: true, insightsOpen: false, page: 'workspaces' } : { helpOpen: false }),
+    set(open ? { helpOpen: true, page: 'workspaces' } : { helpOpen: false }),
   setBrowserSettingsOpen: (open) => set({ browserSettingsOpen: open }),
   // Any full-page surface (Resources, the read-only Bus pane) must close the
-  // Insights/Help overlays, which render ABOVE the pane row — leaving one up
+  // Help overlay, which renders ABOVE the pane row — leaving it up
   // would cover the page the user just navigated to.
   setPage: (p) => {
     if (p !== 'workspaces' && get().page !== p) reportGesture(p === 'resources' ? 'resources-page' : 'bus-page');
-    set(p !== 'workspaces' ? { page: p, insightsOpen: false, helpOpen: false } : { page: p });
+    set(p !== 'workspaces' ? { page: p, helpOpen: false } : { page: p });
   },
 
   pausePause: async (wsId, mode) => {
@@ -463,7 +447,7 @@ export const useStore = create<State>((set, get) => ({
         slog.warn(`startup load: ${what} failed — rendering as empty`, e);
         return fallback;
       });
-    const [repos, workspaces, syncStates, accountUsage, workspaceAccounts, accounts, globalUsage, selfTuneRuns, tickets, humanGatesRes, pauseOverview, memoryBanner, watchers, blocHtmlEnabled, vagueMarks, slackEcoutes, humanWaits, agentBrowsing] =
+    const [repos, workspaces, syncStates, accountUsage, workspaceAccounts, accounts, globalUsage, tickets, humanGatesRes, pauseOverview, memoryBanner, watchers, blocHtmlEnabled, vagueMarks, slackEcoutes, humanWaits, agentBrowsing] =
       await Promise.all([
         window.orchestra.listRepos(),
         window.orchestra.listWorkspaces(),
@@ -472,7 +456,6 @@ export const useStore = create<State>((set, get) => ({
         orEmpty('getWorkspaceAccounts', window.orchestra.getWorkspaceAccounts(), {}),
         orEmpty('listAccounts', window.orchestra.listAccounts(), []),
         orEmpty('getUsage', window.orchestra.getUsage(), null),
-        orEmpty('listSelfTuneRuns', window.orchestra.listSelfTuneRuns(), []),
         // Reads the STORED list (no network) so the section paints instantly at
         // boot; the 120s poll refreshes state from Linear afterwards.
         orEmpty('listTickets', window.orchestra.listTickets(), []),
@@ -518,7 +501,6 @@ export const useStore = create<State>((set, get) => ({
       workspaceAccounts,
       accounts,
       globalUsage: globalUsage ?? null,
-      selfTuneRuns,
       humanGates: humanGatesRes?.gates ?? [],
       humanWaits,
       agentBrowsing: get().agentBrowsing ?? agentBrowsing, // a push that landed meanwhile is newer than this read
@@ -1057,15 +1039,6 @@ window.orchestra.onBrowserSignIn((notice) => {
 
 window.orchestra.onVagueMarks((marks) => {
   useStore.setState((st) => ({ vagueMarks: newerVagueMarks(st.vagueMarks, marks) }));
-});
-// A self-tune run advanced (step started/finished, run completed). Upsert by
-// id, keeping newest-first order — a brand-new run is always the newest.
-window.orchestra.onSelfTuneUpdate((run) => {
-  useStore.setState((s) => ({
-    selfTuneRuns: s.selfTuneRuns.some((r) => r.id === run.id)
-      ? s.selfTuneRuns.map((r) => (r.id === run.id ? run : r))
-      : [run, ...s.selfTuneRuns],
-  }));
 });
 // Per-account usage refreshed (>=180s-cached poll in main). Replace wholesale.
 window.orchestra.onAccountUsageUpdate((byId) => {

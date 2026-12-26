@@ -42,7 +42,7 @@ import {
 // whichever answer I already believed.
 //
 // WHICH RUNTIME THIS RUNS UNDER, AND WHY IT MATTERS. `pnpm run test` is system
-// node (ABI 127); the binding the AppImage SHIPS is Electron's (ABI 130). They
+// node (ABI 127); the binding the AppImage SHIPS is Electron's (ABI 150). They
 // are mutually unusable. bus-binding.ts loads the ABI-127 build from
 // build/bus-abi/ so these tests construct a genuine database — see
 // scripts/build-bus-abi.mjs, which gates both ABIs by CONSTRUCTION and asserts

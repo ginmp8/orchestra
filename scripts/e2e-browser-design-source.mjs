@@ -123,7 +123,7 @@ function baseEnv(armDir, extra = {}) {
   const fakeHome = path.join(armDir, 'home'), ohome = path.join(armDir, 'oh'), cfg = path.join(armDir, 'claude-config');
   for (const d of [fakeHome, ohome, cfg]) fs.mkdirSync(d, { recursive: true });
   const env = { PATH: `/usr/local/bin:/usr/bin:/bin`, HOME: fakeHome, XDG_RUNTIME_DIR: XDG, XDG_CONFIG_HOME: path.join(fakeHome, '.config'), XDG_CACHE_HOME: path.join(fakeHome, '.cache'),
-    WAYLAND_DISPLAY: RIG_WAYLAND, SWAYSOCK: process.env.SWAYSOCK, ELECTRON_OZONE_PLATFORM_HINT: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
+    WAYLAND_DISPLAY: RIG_WAYLAND, SWAYSOCK: process.env.SWAYSOCK, XDG_SESSION_TYPE: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
     ORCHESTRA_HOME: ohome, ORCHESTRA_SELF_TUNE_CMD: '/bin/true', CLAUDE_CONFIG_DIR: cfg, LANG: 'C.UTF-8',
     // the rig's private nonexistent session bus (asserted at startup): the human's bus + keyring are unreachable from every rig Electron.
     DBUS_SESSION_BUS_ADDRESS: NO_BUS, ...extra };
@@ -148,7 +148,7 @@ async function main(APP_DIR) {
   const WS = 'ws-design-1';
   const ws = { id: WS, name: 'design-1', repoPath: repoDir, worktreePath: wtDir, branch: 'e2e/design-1', baseBranch: 'main', createdAt: Date.now(), status: 'idle', agent: 'claude', accountId: account.id };
   const sdir = path.join(ohome, 'userData', 'orchestra'); fs.mkdirSync(sdir, { recursive: true });
-  fs.writeFileSync(path.join(sdir, 'store.json'), JSON.stringify({ repos: [{ path: repoDir, name: 'design-repo', defaultBranch: 'main', accountId: account.id }], workspaces: [ws], accounts: [account], selfTuneRuns: [] }, null, 2));
+  fs.writeFileSync(path.join(sdir, 'store.json'), JSON.stringify({ repos: [{ path: repoDir, name: 'design-repo', defaultBranch: 'main', accountId: account.id }], workspaces: [ws], accounts: [account] }, null, 2));
   const stub = path.join(armDir, 'stub-bin'); fs.mkdirSync(stub, { recursive: true });
   fs.writeFileSync(path.join(stub, 'claude'), '#!/bin/sh\necho DESIGN-STUB-CLAUDE "$@"\nsleep 3600\n', { mode: 0o755 });
   env.PATH = `${stub}:${env.PATH}`;

@@ -27,7 +27,6 @@ export const MUTANTS = [
   [POL, 'classifyUrl does not trim', '  const u = url.trim();\n  if (/^https?', '  const u = url;\n  if (/^https?'],
   [POL, 'every scheme is an OS hand-off again (blocklist, not allowlist)', "  return 'unsafe';\n}", "  return /^[a-z][a-z0-9+.-]*:/i.test(u) ? 'external' : 'unsafe';\n}"],
   [POL, 'an OS hand-off needs no click', '    return req.userGesture\n      ? { route: \'external\' }', '    return true\n      ? { route: \'external\' }'],
-  [POL, 'a `webContents` feature is no longer refused', '  if (featuresSmuggleWebContents(req.features)) {', '  if (false) {'],
   [POL, 'the cap ignores child windows', 'ctx.openTabs + ctx.openWindows >= cap', 'ctx.openTabs >= cap'],
   [POL, 'the cap is off by one', 'ctx.openTabs + ctx.openWindows >= cap', 'ctx.openTabs + ctx.openWindows > cap'],
   [POL, 'a name held by another opener is ignored', '  if (needsOpener && ctx.nameHeldByOtherOpener) {', '  if (false) {'],

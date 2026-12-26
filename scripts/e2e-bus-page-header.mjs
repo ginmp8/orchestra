@@ -1,8 +1,8 @@
-// #253 — the fleet Bus page (and the Insights / Help overlays, same cause) must render fully BELOW the top toolbar.
+// #253 — the fleet Bus page (and the Help overlay, same cause) must render fully BELOW the top toolbar.
 //
 // Boots a BUILT Orchestra (argv[2] = app dir) inside the contained rig's own headless sway, with
 // a SCRATCH ORCHESTRA_HOME / HOME / CLAUDE_CONFIG_DIR, a seeded bus DB and one active workspace
-// (the `.toolbar` only exists when a workspace is active), opens each page (bus | insights | help) with a
+// (the `.toolbar` only exists when a workspace is active), opens each page (bus | help) with a
 // TRUSTED click on its sidebar control, and asserts — at the enforced minimum window size and a typical one:
 //   DOM     pane / first row rects vs the toolbar's bottom edge
 //   HIT     elementFromPoint at the first row's centre lands in the row, not the toolbar
@@ -12,7 +12,7 @@
 // are separate clauses so a RED layout clause can only be blamed on layout.
 //
 // Usage (via scripts/e2e-bus-page-header.sh): <app-dir> --live-home <real $HOME> [--out dir]
-//   [--label name] [--sizes min,typical,noworkspace] [--pages bus,insights,help] [--expect-red]
+//   [--label name] [--sizes min,typical,noworkspace] [--pages bus,help] [--expect-red]
 // Arms per page: min / typical (active workspace => a toolbar) and `noworkspace` (NO toolbar: the fix must not leave a dead strip).
 // --out defaults to <rig dir>/shots (scratch); pass it explicitly to keep captures.
 // --expect-red = the must-FAIL arm: exit 0 only if every layout clause is RED and every control GREEN.
@@ -35,7 +35,7 @@ const LIVE_HOME = flag('--live-home', null);
 const LABEL = flag('--label', APP_DIR ? path.basename(APP_DIR) : 'app');
 const SIZES = flag('--sizes', 'min,typical,noworkspace').split(',');
 const EXPECT_RED = argv.includes('--expect-red');
-const PAGE_LIST = flag('--pages', 'bus,insights,help').split(',');
+const PAGE_LIST = flag('--pages', 'bus,help').split(',');
 
 const refuse = (m) => { console.log(`REFUSED: ${m}`); process.exit(3); };
 if (!APP_DIR) refuse('no <app-dir>');
@@ -158,7 +158,7 @@ function seedWorld(armDir, opt = {}) {
   mustBeScratch('account.configDir', account.configDir);
   const ws = { id: 'ws-b253-1', name: 'b253-1', repoPath: repoDir, worktreePath: wtDir, branch: 'e2e/b253-1', baseBranch: 'main', createdAt: Date.now(), status: 'idle', agent: 'claude', accountId: account.id };
   const dir = path.join(ohome, 'userData', 'orchestra'); fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'store.json'), JSON.stringify({ repos: [{ path: repoDir, name: 'b253-repo', defaultBranch: 'main', accountId: account.id }], workspaces: opt.noWs ? [] : [ws], accounts: [account], selfTuneRuns: [] }, null, 2));
+  fs.writeFileSync(path.join(dir, 'store.json'), JSON.stringify({ repos: [{ path: repoDir, name: 'b253-repo', defaultBranch: 'main', accountId: account.id }], workspaces: opt.noWs ? [] : [ws], accounts: [account] }, null, 2));
   const stubDir = path.join(armDir, 'stub-bin'); fs.mkdirSync(stubDir, { recursive: true });
   fs.writeFileSync(path.join(stubDir, 'claude'), '#!/bin/sh\necho B253-STUB-CLAUDE "$@"\nsleep 3600\n', { mode: 0o755 });
   return { fakeHome, ohome, cfg, account, ws, stubDir };
@@ -203,7 +203,6 @@ const SIZE = { min: { w: MIN.w, h: MIN.h }, typical: { w: 1400, h: 900 }, nowork
 
 const PAGES = {
   bus: { root: '.bus-pane', open: '[aria-label="Open the fleet bus page"]', ready: '.bus-pane[data-bus-state="available"] .bus-run-row', close: null, seed: true },
-  insights: { root: '.insights-view', open: '.insights-row', ready: '.insights-view', close: '[aria-label="Close Insights"]', seed: false },
   help: { root: '.help-view', open: '[aria-label="Help — feature guide"]', ready: '.help-view', close: '[aria-label="Close help"]', seed: false },
 };
 for (const pg of PAGE_LIST) if (!PAGES[pg]) { console.log(`REFUSED: unknown page ${pg}`); process.exit(3); }
@@ -245,7 +244,7 @@ async function runArm(page, sizeName) {
   sh('swaymsg', ['default_border', 'none']);
   const port = await freePort();
   const env = { PATH: `${world.stubDir}:/usr/local/bin:/usr/bin:/bin`, HOME: world.fakeHome, XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR, XDG_CONFIG_HOME: path.join(world.fakeHome, '.config'), XDG_CACHE_HOME: path.join(world.fakeHome, '.cache'),
-    WAYLAND_DISPLAY: RIG_WAYLAND, SWAYSOCK: process.env.SWAYSOCK, ELECTRON_OZONE_PLATFORM_HINT: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
+    WAYLAND_DISPLAY: RIG_WAYLAND, SWAYSOCK: process.env.SWAYSOCK, XDG_SESSION_TYPE: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
     ORCHESTRA_HOME: world.ohome, ORCHESTRA_DEBUG_PORT: String(port), ORCHESTRA_SELF_TUNE_CMD: '/bin/true', CLAUDE_CONFIG_DIR: world.cfg, LANG: 'C.UTF-8' };
   for (const k of ['HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'ORCHESTRA_HOME', 'CLAUDE_CONFIG_DIR']) mustBeScratch(`env.${k}`, env[k]);
   if ('DISPLAY' in env || env.WAYLAND_DISPLAY !== RIG_WAYLAND) refuse('child env would reach the human display');

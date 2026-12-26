@@ -56,7 +56,7 @@ test('C3 opening the Resources page is one emploi, its refreshes add none', asyn
 
 test('C4 every window gesture that has a part is recorded, once', async () => {
   const { invoke, figures } = app();
-  const names = ['resources-page', 'bus-page', 'insights-page', 'diff-open', 'browser-panel', 'file-pane', 'design-mode', 'jump-palette'];
+  const names = ['resources-page', 'bus-page', 'diff-open', 'browser-panel', 'file-pane', 'design-mode', 'jump-palette'];
   await invoke(USAGE_REPORT_CHANNEL, names.map((name) => ({ kind: 'gesture', name, at: Date.now() })));
   assert.equal((await figures()).total, names.length);
 });

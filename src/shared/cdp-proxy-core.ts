@@ -11,7 +11,6 @@
 import { randomBytes, createHash } from 'node:crypto';
 import { SessionPending } from './cdp-session-pending.ts';
 import { captureWithFallback } from './cdp-capture.ts';
-import { INPUT_ACK_MS } from './browser-hidden-drive.ts';
 import { TAB_DESTROYING_METHODS, internalNavigationRefusal, isActingCdpMethod, isBrowserInternalUrl } from './browser-agent-tabs.ts';
 
 export interface CdpTab {
@@ -36,8 +35,7 @@ export interface CdpPanelPort {
   subscribeTabs(l: (e: CdpTabEvent) => void): () => void;
   /** Attach the debugger (idempotent per call; the core pairs every acquire with one release). */
   acquire(tabId: string): Promise<CdpTabChannel>;
-  /** `agentTouched`: a WebSocket client (an agent's session) attached to this tab while it was held — only then has anything been left on the page that a reset must undo. */
-  release(tabId: string, agentTouched?: boolean): void;
+  release(tabId: string): void;
   createTab?(url?: string): Promise<CdpTab>;
   closeTab?(tabId: string): Promise<void>;
   /** Bring the tab to the front of the panel (no OS focus). */
@@ -54,9 +52,7 @@ export interface CdpPanelPort {
    * bring a background tab to the front and refuse frame-bound commands on a hidden pane.
    */
   beginAction?(tabId: string, kind: 'capture' | 'input' | 'other'): Promise<{ end(): void; touch?(): void }>;
-  /** #406: asked when an `Input.*` command has gone unacknowledged for INPUT_ACK_MS — a refusal text when the whole window paints nothing (DPMS off, a session lock: the dispatch will never be acked), else null (keep waiting). */
-  windowDark?(): Promise<string | null>;
-  /** #406: a screenshot of a tab that is not on screen (from its frame subscription), as base64; `null` = take the normal chain. */
+  /** #406/#1164: a screenshot of the tab's current state taken by the panel (on screen or not), as base64; `null` = take the normal chain. */
   captureView?(tabId: string, params: Record<string, unknown>, info?: { deviceMetricsOverride: boolean }): Promise<string | null>;
   /**
    * Policy seam for page-level commands (#400: refuse partition-wide cookie clears while the workspace holds a shared profile).
@@ -129,8 +125,6 @@ const sessionGone = (): CdpError => new CdpError('Session with given id not foun
 interface TabState {
   channel: CdpTabChannel;
   refs: number;
-  /** A client session (not an in-process lease) attached since the debugger was acquired: sticky until it is released. */
-  agent: boolean;
   /** An `Emulation.setDeviceMetricsOverride` is in force on this tab (set by a client through the proxy, until cleared or the debugger is released). */
   metricsOverride?: boolean;
   unsub: Array<() => void>;
@@ -174,6 +168,12 @@ export async function sendOnLease(
     if (timer) clearTimeout(timer);
     lease.release();
   }
+}
+
+/** A key / button RELEASE parks the view like a capture but never waits for a frame: after a navigating Enter the new document has none yet, and refusing the release would report a key already sent as failed. */
+function actionKind(method: string, params: Record<string, unknown> | undefined): 'capture' | 'input' | 'other' {
+  if (method === 'Page.captureScreenshot' || params?.type === 'keyUp' || params?.type === 'mouseReleased') return 'capture';
+  return method.startsWith('Input.') ? 'input' : 'other';
 }
 
 export class CdpProxyCore {
@@ -509,7 +509,7 @@ export class CdpProxyCore {
 
   // ── tab sessions ────────────────────────────────────────────────────────────
   /** Single-flight per tab: ONE `port.acquire` however many sessions attach at once (pre-review M1 — a second concurrent acquire used to be
-   *  released while the tab was still held, arming the host's reset + detach under a live session). Every caller then takes its own ref. */
+   *  released while the tab was still held, arming the host's detach under a live session). Every caller then takes its own ref. */
   private async acquireTab(tabId: string): Promise<TabState> {
     const have = this.tabs.get(tabId);
     if (have) {
@@ -520,7 +520,7 @@ export class CdpProxyCore {
     if (!flight) {
       flight = (async () => {
         const channel = await this.port.acquire(tabId);
-        const st: TabState = { channel, refs: 0, agent: false, unsub: [], children: new Set(), pending: new SessionPending() };
+        const st: TabState = { channel, refs: 0, unsub: [], children: new Set(), pending: new SessionPending() };
         st.unsub.push(channel.subscribe((m, p, sid) => this.onTabEventFromDebugger(tabId, st, m, p, sid)));
         st.unsub.push(channel.onDetach((reason) => this.onDebuggerDetached(tabId, reason)));
         this.tabs.set(tabId, st);
@@ -538,13 +538,12 @@ export class CdpProxyCore {
     if (--st.refs > 0) return;
     for (const u of st.unsub) u();
     this.tabs.delete(tabId);
-    this.port.release(tabId, st.agent);
+    this.port.release(tabId);
   }
 
   private async attachTab(c: ClientState, t: CdpTab): Promise<string> {
     const gen = this.generation.get(t.id) ?? 0;
     const st = await this.acquireTab(t.id);
-    st.agent = true;
     if ((this.generation.get(t.id) ?? 0) !== gen || this.tabs.get(t.id) !== st) {
       // the page was REPLACED while the debugger was being acquired: the hold is on the old one (cleaned up with it, or given back here)
       if (this.tabs.get(t.id) === st) this.releaseTab(t.id);
@@ -639,11 +638,11 @@ export class CdpProxyCore {
     if (isActingCdpMethod(method)) {
       if (this.port.beginAction) {
         try {
-          lease = await this.port.beginAction(tabId, method === 'Page.captureScreenshot' ? 'capture' : method.startsWith('Input.') ? 'input' : 'other');
+          lease = await this.port.beginAction(tabId, actionKind(method, params));
         } catch (e) {
           throw new CdpError(e instanceof Error ? e.message : String(e), ERR_SERVER);
         }
-        if (c?.closed) { // the client gave up while the lease was being taken (a surface pulse can take seconds): do not dispatch for nobody
+        if (c?.closed) { // the client gave up while the lease was being taken (waiting for a frame can take seconds): do not dispatch for nobody
           lease.end();
           throw new CdpError('Target closed.', ERR_SERVER);
         }
@@ -663,8 +662,7 @@ export class CdpProxyCore {
       (beat as { unref?: () => void }).unref?.();
     }
     try {
-      const run = this.tabCommandActing(tabId, st, method, params, childSessionId, sessionGone);
-      const out = method.startsWith('Input.') && this.port.windowDark ? await this.refuseIfDark(run) : await run;
+      const out = await this.tabCommandActing(tabId, st, method, params, childSessionId, sessionGone);
       if (method === 'Emulation.setDeviceMetricsOverride') st.metricsOverride = true; // a hidden screenshot cannot honour it (capturePage ignores emulation): see captureView
       else if (method === 'Emulation.clearDeviceMetricsOverride') st.metricsOverride = false;
       return out;
@@ -672,19 +670,6 @@ export class CdpProxyCore {
       if (beat) clearInterval(beat);
       lease?.end();
     }
-  }
-
-  /** An `Input.*` command that is not acknowledged within INPUT_ACK_MS is a hang or a dark window: the port says which. A dark window refuses (the pending dispatch is abandoned, never awaited again). */
-  private async refuseIfDark<T>(run: Promise<T>): Promise<T> {
-    run.catch(() => undefined); // abandoned on a refusal: its late failure must not surface as unhandled
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const slow = await Promise.race([run.then(() => false, () => false), new Promise<boolean>((r) => { timer = setTimeout(() => r(true), INPUT_ACK_MS); })]);
-    clearTimeout(timer);
-    if (slow) {
-      const why = await this.port.windowDark!().catch(() => null);
-      if (why) throw new CdpError(why, ERR_SERVER);
-    }
-    return run;
   }
 
   private async tabCommandActing(tabId: string, st: TabState, method: string, params: Record<string, unknown> | undefined, childSessionId: string | undefined, sessionGone: () => Error): Promise<unknown> {
@@ -726,14 +711,13 @@ export class CdpProxyCore {
     const format: 'png' | 'jpeg' = params.format === 'jpeg' ? 'jpeg' : 'png';
     const quality = typeof params.quality === 'number' ? params.quality : undefined;
     const canFallback = params.clip === undefined && params.captureBeyondViewport !== true;
-    const run = captureWithFallback({
+    const r = await captureWithFallback({
       primary: async () => ((await st.channel.send('Page.captureScreenshot', params)) as { data: string }).data,
       probe: () =>
         st.channel.send('Page.captureScreenshot', { format: 'jpeg', quality: 1, clip: { x: 0, y: 0, width: 1, height: 1, scale: 1 } }),
       invalidate: () => this.port.invalidate(tabId),
       fallback: canFallback ? () => this.port.captureFallback(tabId, format, quality) : null,
     });
-    const r = this.port.windowDark ? await this.refuseIfDark(run) : await run; // the human's own tab too: a window that paints nothing never answers (seat 2: 6 s, then "produced no frame")
     return { data: r.data };
   }
 

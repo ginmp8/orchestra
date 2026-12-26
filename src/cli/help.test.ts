@@ -174,5 +174,5 @@ test('#935: a noun added to the registry shows up in the line with no edit to he
 test('#935: the built `orchestra --help` carries the same complete line', needsBuild, () => {
   const out = execFileSync(process.execPath, [CLI, '--help'], { encoding: 'utf8', env: { ...process.env, ORCHESTRA_HOME: mkdtempSync(path.join(os.tmpdir(), 'help-935-')) } });
   const nouns = nounsLineOf(out);
-  for (const n of ['settings', 'review', 'resources', 'insights', 'sandbox', 'app', 'log', 'watch']) assert.ok(nouns.includes(n), `${n} missing from the built help's nouns: line`);
+  for (const n of ['settings', 'review', 'resources', 'sandbox', 'app', 'log', 'watch']) assert.ok(nouns.includes(n), `${n} missing from the built help's nouns: line`);
 });

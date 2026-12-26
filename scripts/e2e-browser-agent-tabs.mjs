@@ -183,7 +183,7 @@ function seedWorld(armDir) {
     return { id: `ws-${name}`, name, repoPath: repoDir, worktreePath: wt, branch: `e2e/${name}`, baseBranch: 'main', createdAt: Date.now() + i, status: 'idle', agent: 'claude', accountId: account.id, key: crypto.randomBytes(24).toString('hex') };
   });
   const dir = path.join(ohome, 'userData', 'orchestra'); fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'store.json'), JSON.stringify({ repos: [{ path: repoDir, name: 'b397-repo', defaultBranch: 'main', accountId: account.id }], workspaces: workspaces.map(({ key, ...w }) => w), accounts: [account], selfTuneRuns: [] }, null, 2));
+  fs.writeFileSync(path.join(dir, 'store.json'), JSON.stringify({ repos: [{ path: repoDir, name: 'b397-repo', defaultBranch: 'main', accountId: account.id }], workspaces: workspaces.map(({ key, ...w }) => w), accounts: [account] }, null, 2));
   // the host vouches for a CLI only through this registry (ADR 0008): hashes, 0600 — exactly what a fresh keeper spawn writes
   fs.writeFileSync(path.join(ohome, 'session-keys.json'), JSON.stringify({ version: 1, sessions: Object.fromEntries(workspaces.map((w) => [w.id, { hash: sha256(w.key), issuedAt: Date.now() }])) }), { mode: 0o600 });
   const stubDir = path.join(armDir, 'stub-bin'); fs.mkdirSync(stubDir, { recursive: true });
@@ -274,7 +274,7 @@ async function startSite() {
 async function bootApp(world, armDir, tag) {
   const port = await freePort();
   const env = { PATH: `${world.stubDir}:/usr/local/bin:/usr/bin:/bin`, HOME: world.fakeHome, XDG_RUNTIME_DIR: XDG, XDG_CONFIG_HOME: path.join(world.fakeHome, '.config'), XDG_CACHE_HOME: path.join(world.fakeHome, '.cache'),
-    WAYLAND_DISPLAY: RIG_WAYLAND, SWAYSOCK: process.env.SWAYSOCK, ELECTRON_OZONE_PLATFORM_HINT: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
+    WAYLAND_DISPLAY: RIG_WAYLAND, SWAYSOCK: process.env.SWAYSOCK, XDG_SESSION_TYPE: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
     ORCHESTRA_HOME: world.ohome, ORCHESTRA_DEBUG_PORT: String(port), ORCHESTRA_SELF_TUNE_CMD: '/bin/true', CLAUDE_CONFIG_DIR: world.cfg, LANG: 'C.UTF-8',
     ...(ARM_LIST.includes('attach') ? { ORCHESTRA_CDP_TRACE: '1' } : {}), // the attach arm MEASURES what agent-browser sends (proxy trace in <ORCHESTRA_HOME>/logs/orchestra.log)
     // OPS freeze (ledger #405 incident Q2): the app must never reach the human's session bus / keyring. `disabled:` stops GLib/GDBus falling back to $XDG_RUNTIME_DIR/bus (libdbus already fails to parse it).
@@ -973,7 +973,8 @@ const ARM_FNS = {
     await waitFor(() => ctx.ui.eval(`document.body.innerText.includes(${sel(W1.branch)})`), 60000, 'the seeded workspaces in the sidebar (boot 2)');
     await sleep(1500);
     await selectWs(ctx, W1); await openPane(ctx); // first panel open after boot = lazy restore
-    await softWait(async () => (await reg(ctx, W1)).tabs.length === 3, 20000, 'the 3 tabs to be restored');
+    // restored tabs load after they are listed: wait for their titles, or a tab still on about:blank is read (#1159)
+    await softWait(async () => { const r = await reg(ctx, W1); return r.tabs.length === 3 && ['A', 'B', 'C'].every((x) => !!titled(r, new RegExp(`Tabs fixture ${x}`))); }, 20000, 'the 3 tabs to be restored and loaded');
     const r1 = await reg(ctx, W1);
     clause(A, 'restored-tabs-keep-who-opened-them', r1.tabs.length === 3 && r1.tabs.filter((t) => t.openedBy === 'agent').length === 2 && r1.tabs.filter((t) => t.openedBy === 'human').length === 1, `after the restart: registry ${brief(r1)}`);
     const after = await abTabs(ctx, W1); // a NEW daemon: agent-browser numbers the tabs again, in the order it now sees them

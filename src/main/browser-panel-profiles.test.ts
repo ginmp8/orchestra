@@ -32,6 +32,7 @@ class WebContents {
   setBackgroundThrottling() {} beginFrameSubscription() {} endFrameSubscription() {}
   loadURL(u) { this.loaded.push(u); this.url = u; if (globalThis.__bpSyncStartLoading) for (const f of (this.handlers['did-start-loading'] || [])) f(); return Promise.resolve(); }
   reload() {}
+  focus() {}
   getURL() { return this.url; } getTitle() { return this.title; }
   close() {
     this.destroyed = true; this.closed++; this._view.webContents = undefined;
@@ -293,6 +294,7 @@ test('a view that cannot be built leaves the panel EXACTLY as it was: old tabs a
   assert.deepEqual(after.map(partitionOf), [EPH(ws), EPH(ws), EPH(ws)], 'old partition');
   assert.equal('profileId' in bp.getState(ws), false, 'old identity');
   assert.equal(attached.size, 1);
+  for (const t of before) assert.equal(children.has(t.view), true, 'every old view is back in the window, the others hidden');
   assert.equal(attached.has(bp.getActiveTab(ws)!.view), true, 'the OLD active view is the composited one');
   assert.equal(bp.getActiveTab(ws)!.id, 't3');
   // the one new view that WAS built before the failure was closed again (no leak)

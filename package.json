@@ -1,6 +1,6 @@
 {
   "name": "orchestra",
-  "version": "0.5.495",
+  "version": "0.5.499",
   "description": "Run parallel Claude Code agents in isolated git worktrees",
   "license": "Apache-2.0",
   "author": "Lucas Mas",
@@ -22,7 +22,10 @@
       "better-sqlite3",
       "electron",
       "node-pty"
-    ]
+    ],
+    "patchedDependencies": {
+      "better-sqlite3@12.11.1": "patches/better-sqlite3@12.11.1.patch"
+    }
   },
   "scripts": {
     "dev": "ORCHESTRA_AUDIO=1 ORCHESTRA_HOME=\"${ORCHESTRA_HOME:-$HOME/.orchestra-dev}\" vite",
@@ -33,7 +36,9 @@
     "disk-guard": "node scripts/disk-guard.cjs",
     "hooks:install": "sh scripts/install-git-hooks.sh",
     "prepare": "sh scripts/install-git-hooks.sh",
+    "postinstall": "node node_modules/electron/install.js",
     "test:hostd-unit": "pnpm run build:cli && vite build && node --test --experimental-strip-types --no-warnings scripts/hostd-unit/hostd-unit.rig.test.ts",
+    "test:chrome-sync": "node --test --experimental-strip-types --no-warnings scripts/chrome-sync-rig/chrome-sync.rig.test.ts",
     "test:resource-service": "pnpm --dir packages/resource-service run test",
     "test:resource-service-mutants": "pnpm --dir packages/resource-service run test:mutants",
     "test:disk-guard": "node scripts/verify-disk-guard.mjs",
@@ -228,6 +233,7 @@
     "test:vague": "node scripts/session-budget/vague-endormie.mjs --proof",
     "test:vague-human": "pnpm run build:bundles && pnpm run build:bus-abi && bash scripts/e2e-vague-human.sh \"$PWD\"",
     "test:inbox-redrive": "bash scripts/e2e-inbox-redrive.sh",
+    "test:electron-upgrade": "node --experimental-strip-types scripts/electron-upgrade/upgrade.rig.test.mjs",
     "test:hostd": "node --no-warnings --experimental-strip-types scripts/hostd-rig/run.mjs",
     "test:sidecars-hostd": "node --no-warnings --experimental-strip-types scripts/sidecars-hostd-rig/run.mjs",
     "test:keeper-stop-semantics": "bash scripts/e2e-keeper-stop-semantics.sh",
@@ -296,7 +302,7 @@
     "release": "bash scripts/release.sh"
   },
   "devDependencies": {
-    "@electron/rebuild": "^4.0.6",
+    "@electron/rebuild": "^4.2.1",
     "@types/node": "^22.10.0",
     "@types/pngjs": "^6.0.5",
     "@types/qrcode": "^1.5.6",
@@ -304,7 +310,7 @@
     "@types/react-dom": "^19.0.0",
     "@types/ws": "^8.18.1",
     "@vitejs/plugin-react": "^4.3.4",
-    "electron": "^33.2.1",
+    "electron": "45.8.2",
     "electron-builder": "^26.15.2",
     "jsqr": "^1.4.0",
     "pngjs": "^7.0.0",
@@ -324,7 +330,7 @@
     "@xterm/addon-web-links": "^0.12.0",
     "@xterm/addon-webgl": "^0.18.0",
     "@xterm/xterm": "^5.5.0",
-    "better-sqlite3": "11.10.0",
+    "better-sqlite3": "12.11.1",
     "node-pty": "^1.0.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
@@ -347,6 +353,7 @@
       "dist-electron/**/*",
       "!**/node_modules/@anthropic-ai/claude-agent-sdk-*/**",
       "!**/node_modules/better-sqlite3/deps/**",
+      "!**/node_modules/better-sqlite3/bin/**",
       "!**/node_modules/better-sqlite3/src/**",
       "!**/node_modules/better-sqlite3/build/Release/obj/**",
       "!**/node_modules/better-sqlite3/build/Release/test_extension.node"

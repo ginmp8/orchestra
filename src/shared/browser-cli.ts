@@ -169,6 +169,8 @@ export function prepareBrowserCommand(argv: readonly string[], cwd: string): Bro
   return planBrowserCommand(absolutizeBrowserArgs(argv, cwd));
 }
 
+const isSelector = (t: string): boolean => /^[@#]|^\.(?![./])/.test(t) && !/\.(png|jpe?g)$/i.test(t);
+
 /**
  * The agent-browser daemon is owned by the HOST, so a relative path would resolve against the Electron process's cwd
  * (verified: `screenshot rel.png` landed there). The CLI knows the agent's cwd: make every file argument absolute.
@@ -191,8 +193,9 @@ export function absolutizeBrowserArgs(args: readonly string[], cwd: string): str
     } else if (!t.startsWith('-')) positionals.push(i);
   }
   if (command === 'screenshot' || command === 'pdf') {
-    const i = positionals[0];
-    if (i !== undefined) out[i] = abs(out[i]!);
+    // `screenshot [selector] [path]`: with two the path is the second; alone, a ref or CSS selector is not a file
+    const i = positionals.length > 1 ? positionals[1] : positionals[0];
+    if (i !== undefined && !(command === 'screenshot' && positionals.length === 1 && isSelector(out[i]!))) out[i] = abs(out[i]!);
   } else if (command === 'upload') {
     for (const i of positionals.slice(1)) out[i] = abs(out[i]!);
   } else if (command === 'network' && out[positionals[0] ?? -1] === 'har') {

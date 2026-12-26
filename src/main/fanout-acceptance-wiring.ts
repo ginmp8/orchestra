@@ -23,7 +23,7 @@ import { planArchiveFile } from '../shared/fanout-plan-host.ts';
 import { parsePlanNames } from '../shared/noagent-pane.ts';
 import { stateFile } from '../shared/fanout-state.ts';
 import { followUpNames, followUpRoot, shortenTitle } from '../shared/space-name.ts';
-import { archiveWorkspace, dispatchAgentSpawnRequest, installOrchestraHooks, resolveWaveRunId } from './workspaces';
+import { archiveWorkspace, dispatchAgentSpawnRequest, installOrchestraHooks, resolveWaveRunId, unarchiveWorkspace } from './workspaces';
 import { sdkGateProbe, sdkTurnClock, transcriptDirOfWorkspace } from './agent-sdk';
 import { sdkHasBackgroundTasks, sdkStartAndDeliver } from './sdk-delivery';
 import { wakeHeldForMemory } from './admission-wake';
@@ -162,6 +162,7 @@ const productionDeps: AcceptanceHostDeps = {
   transcriptDirOf: (id) => { const w = store.getWorkspace(id); return w ? transcriptDirOfWorkspace(w) : null; }, // #614: the Boucle's cost-per-ticket reads these
   closeRun: (run) => { const db = getBus(); if (db) closeRunsCoordinatedBy(db, [run]); }, // #788 rule 1: the run's loop is over — mail of a closed run wakes nobody (the wake sweep, #437)
   reopenRun: (run) => { const db = getBus(); if (db) reopenRunsCoordinatedBy(db, [run]); }, // #788: the loop runs again
+  unarchive: (id) => unarchiveWorkspace(id, { alone: true }), // #1179: the members a crashed run released come back
   archive: (id) => archiveWorkspace(id), // #629 plan-release (the plan agent once its plan is accepted) / #628 release (an implementer the Boucle replaces)
   post: ({ to, sender, body }) => {
     const ws = store.getWorkspace(to);

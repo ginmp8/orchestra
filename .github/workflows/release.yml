@@ -39,7 +39,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22' # electron's install.js and @electron/rebuild need >= 22.12 (#1159)
           cache: 'pnpm'
 
       - name: Install dependencies

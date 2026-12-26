@@ -1,7 +1,7 @@
 import { app, BrowserWindow, ipcMain, dialog, Menu, Notification } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { applyLoginEnv } from './login-env';
 import { startFanoutLoopReaper } from './fanout-acceptance-wiring.ts';
 import { APPIMAGE_PATH } from './app-image';
@@ -11,6 +11,7 @@ import { processKindFromEnv, type ProcessKind } from '../shared/host-role';
 import { setHostSidecarsRole } from './host-sidecars';
 import { ensureDaemonForApp } from './hostd-autostart';
 import { applyCliChromiumQuiet } from '../shared/cli-chromium';
+import { ozoneRestartTarget, userArgStart, withOzone } from '../shared/ozone-platform';
 
 // ---------------------------------------------------------------- CLI mode ---
 // The same binary doubles as the `orchestra` CLI: `Orchestra.AppImage cli …`
@@ -23,8 +24,7 @@ import { applyCliChromiumQuiet } from '../shared/cli-chromium';
 // packaged = [exec, ...userArgs]; dev (`electron .`) = [electron, '.', ...args].
 const ORCHESTRA_CLI_MODE = (() => {
   const argv = process.argv.slice(1);
-  const start = argv[0] === '.' ? 1 : 0;
-  return argv[start] === 'cli';
+  return argv[userArgStart(argv)] === 'cli';
 })();
 
 // #455: the role of this process — `hostd` (ORCHESTRA_ROLE=hostd: windowless, runs only the host) or `app` (the window; today also the host).
@@ -39,9 +39,15 @@ let hostdLink: HostdClient | null = null;
 let hostdBoot: typeof import('./hostd') | null = null; // the daemon role's module, loaded only for ORCHESTRA_ROLE=hostd (#462)
 
 if (ORCHESTRA_CLI_MODE) {
+  // #461: with no display Chromium cannot start a CLI either. The shim passes the flag; a direct `<app> cli` re-runs itself with it here,
+  // before the platform starts (measured: this script runs first).
+  if (process.platform === 'linux') {
+    const headless = ozoneRestartTarget({ role: 'cli', effective: app.commandLine.getSwitchValue('ozone-platform'), env: process.env, args: process.argv.slice(1) });
+    if (headless) process.exit(spawnSync(process.execPath, withOzone(process.argv.slice(1), headless), { stdio: 'inherit' }).status ?? 1);
+  }
   applyCliChromiumQuiet(app, process.env); // #932: no GPU init, no Chromium noise on the CLI's stderr — before `ready`
   const argv = process.argv.slice(1);
-  const start = argv[0] === '.' ? 1 : 0;
+  const start = userArgStart(argv);
   // Dynamic import so the GUI path never loads the CLI module. runCli() prints
   // and exits the process itself (0 on success, 1 via fail()).
   void import('../cli')
@@ -70,46 +76,20 @@ if (ORCHESTRA_CLI_MODE) {
 // Set when this process has handed over to its ozone relaunch: it must take no lock (below).
 let ozoneRelaunching = false;
 
-// Ozone platform selection. Chromium picks its windowing backend BEFORE this
-// script runs, so app.commandLine.appendSwitch('ozone-platform'/'ozone-
-// platform-hint', …) is too late to move the browser process off XWayland.
-// Worse, appendSwitch('ozone-platform', 'wayland') still propagates the flag
-// to the GPU/renderer children, which then target a Wayland surface the
-// browser never presents — that mismatch was the actual "white screen on
-// Wayland" bug (2d6cbdf), not a driver problem; native Wayland renders fine
-// here once selected early (verified on Asahi Fedora + sway, Electron 33).
-// And staying on XWayland is what makes HiDPI blurry: the compositor upscales
-// X11 buffers on scaled outputs.
-// The only channel that reaches Chromium early enough from inside the app is
-// ELECTRON_OZONE_PLATFORM_HINT in the parent environment — so decide which
-// platform we want, and if the hint inherited at launch disagrees, relaunch
-// once with the hint exported. The hint value must be the explicit 'wayland',
-// not 'auto': 'auto' resolves to x11 when XDG_SESSION_TYPE is unset (e.g. a
-// compositor started from a tty). ORCHESTRA_OZONE=x11|wayland overrides.
-// This must run BEFORE the shellEnvSync merge below: the user's rc may export
-// ELECTRON_OZONE_PLATFORM_HINT (making us think the hint was present at
-// launch when Chromium never saw it), and the decision must reflect the real
-// launch-time environment, which for GUI launches has no rc additions.
-// #455: the windowless role has no window to place: it wants the `headless` platform (#404 F-B1: without it Chromium exits "Failed to initialize Wayland platform"
-// with no display). `appendSwitch('ozone-platform')` is too late for the browser process (see above — measured: the daemon still tried Wayland), so the daemon takes the
-// SAME early channel as the app: the hint in the launch environment, relaunching itself once when it is missing (a systemd unit or the foreground mode, #460, sets it and never relaunches).
+// Ozone platform selection (rule and measurements: shared/ozone-platform.ts). Only the launch argument moves the browser process, so when
+// Chromium's own choice is not the one we want we relaunch once with `--ozone-platform=`. Staying on XWayland under Wayland is what makes
+// HiDPI blurry (the compositor upscales X11 buffers); ORCHESTRA_OZONE=x11|wayland overrides. #455: the windowless role wants `headless`
+// (#404 F-B1); the systemd unit and the foreground mode already pass the flag and never relaunch.
 if (!ORCHESTRA_CLI_MODE && process.platform === 'linux') {
-  const override = process.env.ORCHESTRA_OZONE;
-  const want =
-    ROLE === 'hostd'
-      ? 'headless'
-      : override === 'x11' || override === 'wayland'
-        ? override
-        : process.env.WAYLAND_DISPLAY
-          ? 'wayland'
-          : 'x11';
-  const hint = process.env.ELECTRON_OZONE_PLATFORM_HINT;
-  // x11 is also the no-hint default, so only relaunch to force it when a
-  // conflicting hint (e.g. exported from the user's shell rc) would win.
-  const needsRelaunch = want === 'x11' ? hint === 'wayland' : hint !== want; // x11 is the no-hint default; wayland / headless must be the hint itself
-  if (needsRelaunch && !process.env.ORCHESTRA_OZONE_RELAUNCHED) {
+  const want = ozoneRestartTarget({
+    role: ROLE === 'hostd' ? 'hostd' : 'app',
+    effective: app.commandLine.getSwitchValue('ozone-platform'),
+    env: process.env,
+    args: process.argv.slice(1),
+  });
+  if (want && !process.env.ORCHESTRA_OZONE_RELAUNCHED) {
     process.env.ORCHESTRA_OZONE_RELAUNCHED = '1';
-    process.env.ELECTRON_OZONE_PLATFORM_HINT = want;
+    const args = withOzone(process.argv.slice(1), want);
     try {
       if (APPIMAGE_PATH) {
         // app.relaunch() can't be used here: its relauncher is forked from
@@ -119,13 +99,13 @@ if (!ORCHESTRA_CLI_MODE && process.platform === 'linux') {
         // ourselves while the mount is still alive, then exit. The brief
         // two-instance overlap is safe — we exit before `ready`, so this
         // instance never opened a window or touched the store.
-        spawn(APPIMAGE_PATH, [], {
+        spawn(APPIMAGE_PATH, args, {
           detached: true,
           stdio: 'ignore',
           env: process.env as NodeJS.ProcessEnv,
         }).unref();
       } else {
-        app.relaunch();
+        app.relaunch({ args });
       }
       ozoneRelaunching = true;
       app.exit(0);
@@ -191,6 +171,8 @@ import { createElectronPlatform } from './platform/electron';
 import { destroyPanel, flushBrowserTabs, flushProfileStorage, initBrowserPanels } from './browser-panel';
 import { bindProfilesMirror, initBrowserProfiles } from './browser-profiles-host';
 import { createProfilesMirror } from './hostd-profiles';
+import { startChromeSync, stopChromeSync } from './chrome-sync-host';
+import { effectiveProfileId } from '../shared/browser-profile';
 import { createBrowserTabsStore } from './browser-tabs-store';
 import { selectLinuxPasswordStore } from './linux-keyring';
 import { setKeyringSelectionReason } from './secrets';
@@ -438,6 +420,8 @@ async function createClientWindow(link: HostdClient): Promise<void> {
   const profiles = createProfilesMirror((m, a) => link.call(m, a));
   bindProfilesMirror(profiles);
   await profiles.refresh().catch((e) => log.warn('browser profiles: could not read the daemon\'s records', e));
+  // #1161: the synchro Chrome writes into the profil principal's partition, which lives here. Not awaited: it never holds the window back.
+  startChromeSync({ principal: () => effectiveProfileId(undefined, profiles.getProfiles()) }); // no recorded choice = the profil principal (#1160)
   link.onPush((channel, args) => {
     profiles.onPush(channel, args);
     // #458: the daemon has no display — it asks THIS app to open a URL / path / login window on its own
@@ -612,6 +596,7 @@ function registerFrontend(): void {
   handle('dialog:pickDir', async () => {
     const res = await dialog.showOpenDialog(getMainWindow(), {
       properties: ['openDirectory'],
+      defaultPath: app.getPath('home'), // Electron 43+ otherwise opens in Downloads (#1159)
     });
     if (res.canceled || res.filePaths.length === 0) return null;
     return res.filePaths[0];
@@ -632,6 +617,7 @@ if (ROLE === 'app') registerFrontend();
 function shutdownFrontend(): void {
   flushBrowserTabs(); // #393: the debounced tab snapshot must reach disk before the process goes
   flushProfileStorage(); // #400: a profile's cookies are flushed with it, or a sign-in made seconds ago is lost
+  stopChromeSync(); // #1161: the panel's change times reach disk
   stopAll();
   void disposeAllEndpoints(); // #395: close each workspace's CDP proxy + its agent-browser daemon
   disposeVoice();

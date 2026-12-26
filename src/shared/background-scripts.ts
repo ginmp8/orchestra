@@ -22,9 +22,22 @@ export function stripScripts(tasks: Record<string, BackgroundTask> | undefined, 
   return runningShells(tasks).filter((t) => !t.foreground || now - t.startedAt >= FOREGROUND_STRIP_MS);
 }
 
-export function scriptTitle(t: Pick<BackgroundTask, 'description' | 'command'>): string {
-  return t.description || t.command?.trim().split('\n')[0] || 'Script';
+/** Longer than this, a `description` is no name: the CLI puts the whole command there when the agent described nothing. */
+const NAME_MAX = 120;
+const SHORT_COMMAND_MAX = 60;
+const oneLine = (s: string | undefined): string => (s ?? '').trim().replace(/\s+/g, ' ');
+
+/** What a human reads for a script: the agent's description, else a short command as it is, else a plain sentence plus the command on one line (without its leading `cd`). */
+export function scriptLabel(t: Pick<BackgroundTask, 'description' | 'command' | 'foreground'>): { title: string; command?: string } {
+  const name = oneLine(t.description);
+  const command = oneLine(t.command);
+  if (name && name !== command && name.length <= NAME_MAX && !t.description.trim().includes('\n')) return { title: name };
+  const short = (command || name).replace(/^cd [^\s;&]+ ?(?:;|&&) ?/, '');
+  if (short && short.length <= SHORT_COMMAND_MAX) return { title: short };
+  return { title: t.foreground ? 'L’agent attend la fin d’une commande' : 'Script sans nom', ...(short ? { command: short } : {}) };
 }
+
+export const scriptTitle = (t: Parameters<typeof scriptLabel>[0]): string => scriptLabel(t).title;
 
 /** The last non-blank line of an output tail. */
 export function lastOutputLine(tail: string | undefined): string {

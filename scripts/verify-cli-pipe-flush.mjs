@@ -151,7 +151,6 @@ if (RIG_WAYLAND === 'wayland-1') {
 
 const CONTAINED_DISPLAY_ENV = {
   WAYLAND_DISPLAY: RIG_WAYLAND,
-  ELECTRON_OZONE_PLATFORM_HINT: 'wayland',
   ORCHESTRA_OZONE_RELAUNCHED: '1',
 };
 
@@ -213,7 +212,7 @@ function run(args, tag) {
      });`,
   );
   return new Promise((resolve) => {
-    const c = spawn(ELECTRON, [f, '--no-sandbox', `--user-data-dir=${path.join(tmp, 'electron-user-data')}`], {
+    const c = spawn(ELECTRON, [f, '--no-sandbox', '--ozone-platform=headless', `--user-data-dir=${path.join(tmp, 'electron-user-data')}`], {
       env: {
         ...process.env,
         ORCHESTRA_SOCK: SOCK,
@@ -228,14 +227,14 @@ function run(args, tag) {
         // the human's screen. But blanking them ALONE makes Electron abort with
         // "Missing X server or $DISPLAY" before it runs a line of our code, and
         // a 0-byte exit reads to this gate as truncation — a FABRICATED failure
-        // (issue #62 NEW-3). The ozone hint is what lets a display-less Electron
+        // (issue #62 NEW-3). The `--ozone-platform=headless` argument is what lets a display-less Electron
         // still boot for a headless/CLI run, so it is load-bearing for the gate
         // being runnable at all, not cosmetic.
         //
         // For a rig that must actually PAINT, use the wave's reference
         // implementation instead (scripts/e2e-contained-rig.sh on impl-64):
         // it stands up its own sway and proves ownership with a unique marker.
-        // This gate never opens a window, so display-less + the hint is enough.
+        // This gate never opens a window, so display-less + the flag is enough.
         ...CONTAINED_DISPLAY_ENV,
       },
       stdio: ['ignore', 'pipe', 'pipe'], // <-- STDOUT IS A PIPE: the axis under test
@@ -428,7 +427,7 @@ reply = { ok: true, id: 'x', branch: 'child', target: 'main', unmerged: N, commi
     );
     const r = await new Promise((resolve) => {
       const t0 = Date.now();
-      const c = spawn(ELECTRON, [f, '--no-sandbox', `--user-data-dir=${path.join(tmp, 'electron-user-data')}`], {
+      const c = spawn(ELECTRON, [f, '--no-sandbox', '--ozone-platform=headless', `--user-data-dir=${path.join(tmp, 'electron-user-data')}`], {
         env: {
           ...process.env,
           ORCHESTRA_SOCK: SOCK,
@@ -516,7 +515,7 @@ reply = { ok: true, id: 'x', branch: 'child', target: 'main', unmerged: N, commi
     );
     const r = await new Promise((resolve) => {
       const t0 = Date.now();
-      const c = spawn(ELECTRON, [f, '--no-sandbox', `--user-data-dir=${path.join(tmp, 'electron-user-data')}`], {
+      const c = spawn(ELECTRON, [f, '--no-sandbox', '--ozone-platform=headless', `--user-data-dir=${path.join(tmp, 'electron-user-data')}`], {
         env: {
         ...process.env,
         ORCHESTRA_SOCK: SOCK,
@@ -531,14 +530,14 @@ reply = { ok: true, id: 'x', branch: 'child', target: 'main', unmerged: N, commi
         // the human's screen. But blanking them ALONE makes Electron abort with
         // "Missing X server or $DISPLAY" before it runs a line of our code, and
         // a 0-byte exit reads to this gate as truncation — a FABRICATED failure
-        // (issue #62 NEW-3). The ozone hint is what lets a display-less Electron
+        // (issue #62 NEW-3). The `--ozone-platform=headless` argument is what lets a display-less Electron
         // still boot for a headless/CLI run, so it is load-bearing for the gate
         // being runnable at all, not cosmetic.
         //
         // For a rig that must actually PAINT, use the wave's reference
         // implementation instead (scripts/e2e-contained-rig.sh on impl-64):
         // it stands up its own sway and proves ownership with a unique marker.
-        // This gate never opens a window, so display-less + the hint is enough.
+        // This gate never opens a window, so display-less + the flag is enough.
         ...CONTAINED_DISPLAY_ENV,
       },
         stdio: ['ignore', 'pipe', 'pipe'],

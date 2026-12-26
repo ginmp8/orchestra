@@ -15,7 +15,6 @@ export interface WindowUsageDeps {
 export const WINDOW_GESTURES = {
   'resources-page': { surface: 'host', name: 'sampleResources', call: true },
   'bus-page': { surface: 'host', name: 'busSnapshot', call: true },
-  'insights-page': { surface: 'host', name: 'listSelfTuneRuns', call: true },
   'diff-open': { surface: 'host', name: 'getReviewDiff', call: true },
   'browser-panel': { surface: 'frontend', name: 'browserShow', call: true },
   'file-pane': { surface: 'frontend', name: 'nvimStart', call: true },
@@ -80,7 +79,6 @@ const FALSE_IS_REFUSED: ReadonlySet<string> = new Set([
   'agentSdkOpenTaskTranscript',
   'agentSdkStopTask',
   'agentSdkBackgroundTasks',
-  'openSelfTuneReport',
 ]);
 
 /** A thrown call: the daemon's verdict where it sent one (a forwarded error keeps its message only), else #1045's `thrownIsRefusal`. */

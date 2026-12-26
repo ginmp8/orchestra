@@ -1,12 +1,11 @@
 // #396 fix round (ledger #405 F1/F2) — the PURE popup window builder: whatever a hostile `window.open` features string produces, the options that reach
-// `new BrowserWindow` are an allowlist. `electronMerge` replicates Electron 33.4.11's `openGuestWindow` (read from the shipped binary) so the arms feed the
+// `new BrowserWindow` are an allowlist. `electronMerge` replicates Electron 45.8.2's `openGuestWindow` so the arms feed the
 // builder what Electron really hands a createWindow factory. scripts/mutate-browser-popups.mjs reddens each clause.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildChildWindowOptions,
-  featuresSmuggleWebContents,
   popupOrigin,
   popupWindowTitle,
   POPUP_WEB_PREFERENCES,
@@ -122,11 +121,8 @@ test('case variants and exotic separators are inert in Electron and in the build
   }
 });
 
-test('featuresSmuggleWebContents: Electron\'s parser shape — exact key, first `=` split, trimmed, case-sensitive', () => {
-  for (const f of ['webContents=x', 'a=1,webContents=2', ' webContents = y', 'webContents', 'width=1,,webContents=z']) assert.equal(featuresSmuggleWebContents(f), true, f);
-  for (const f of ['', 'webContentsX=1', 'WEBCONTENTS=1', 'xwebContents=1', 'width=webContents', 'webPreferences=x']) assert.equal(featuresSmuggleWebContents(f), false, f);
-  // control: the replica parser really puts a smuggled key into the options (so refusing it up front is not hypothetical)
-  assert.equal(electronMerge('webContents=pwned').webContents, 'pwned', 'Electron spreads the page string OVER the real guest');
+test('a `webContents` feature never replaces the real guest handle (Electron 45 drops the key)', () => {
+  for (const f of ['webContents=x', 'a=1,webContents=2', ' webContents = y', 'webContents', 'width=1,,webContents=z']) assert.equal(build(f).webContents, GUEST, f);
 });
 
 test('title: the ORIGIN comes first, then the sanitised page title; the page cannot push the origin out or fake it with control / bidi characters', () => {

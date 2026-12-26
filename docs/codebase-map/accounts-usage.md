@@ -33,7 +33,6 @@ reads them transiently to query usage.
   untouched. Applied by SDK sessions in `buildSdkEnv` (`agent-sdk.ts`) — the only agent launch
   path since #233 (the terminal-PTY env resolvers and `startPty`'s strip-env option went with the
   agent-PTY launcher).
-  NOT applied to self-tune runs (`self-tune.ts` passes only `configDirEnv`).
   UI: the "Extra env" textarea in `AccountsSettings` (`KEY=value` lines,
   `parseEnvLines`/`formatEnvLines`).
 
@@ -73,7 +72,7 @@ reads them transiently to query usage.
   via `ensureSessionInner`, plus the probe / `/status` / `!cmd` callers) calls `applyArtifactEnv(env, account)` (`accounts.ts`) AFTER the account
   env: sets `=1` unless the account has `artifact: false` (Accounts dialog checkbox "Artifact tool"; only a literal `false` is stored) or the env
   already carries a non-blank value (ambient or the account's own `env` — an explicit `0` wins). No-account (default login) is always ON unless
-  ambient. Not set in `self-tune.ts` (headless `claude -p` pipeline, no agent). Tests `shared/artifact-env.test.ts` +
+  ambient. Tests `shared/artifact-env.test.ts` +
   `main/artifact-env-wiring.test.ts`, mutants `node scripts/artifact-env-mutants.mjs`.
 - **Scratch default:** scratch/orchestrator sessions have no repo to take an
   account from, so creation pins the one account flagged `scratchDefault: true`
@@ -134,7 +133,7 @@ reads them transiently to query usage.
   HOME, a poisoned stamp whose scratch HOME was deleted, a dangling link) is no
   evidence ⇒ re-home like master; ELOOP/EACCES stay refused. This protects a live
   config dir from a fake-HOME app whose readable-but-skeletal `~/.claude`
-  (self-tune `ensureFoldTargets`, `claude -p`) a "source has entries?" test cannot
+  (e.g. left by a `claude -p`) a "source has entries?" test cannot
   tell apart; a first sync on a fresh account still writes + stamps. (3)
   `syncMcpServers` (`:489`) keeps injected servers + manifest list when
   `~/.claude.json` is missing/unparseable. (4) FULL PRUNE (#235 residual/C10,
@@ -246,9 +245,10 @@ reads them transiently to query usage.
   crafted URL can't smuggle Chromium switches into argv).
   *Why a real browser:* Electron cannot run a Manifest V3 extension's service
   worker (measured on Electron 33 vs 1Password 8.12 — `chrome.action` /
-  `offscreen` / `privacy` / `windows` are all missing, the worker throws at
-  startup and never registers), so password managers are inert inside a
-  `BrowserWindow`. Isolation was only ever a cookie-jar requirement, and a
+  `offscreen` / `privacy` / `windows` all missing, the worker threw at
+  startup; on 45.8.2 `action` and `offscreen` exist, `privacy` and `windows`
+  are still missing, 1Password itself not re-tried), so password managers stay
+  treated as inert inside a `BrowserWindow`. Isolation was only ever a cookie-jar requirement, and a
   dedicated user-data-dir satisfies it while keeping the user's real extensions.
   The `BrowserWindow` on a persistent session partition
   (`persist:claude-login-<id>`, UA stripped of Electron/Orchestra tokens so

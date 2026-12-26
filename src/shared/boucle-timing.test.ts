@@ -108,3 +108,11 @@ test('#1151: a red sent WITH its re-run is still the wait on CI; the re-run conf
   assert.deepEqual(shape(fold(...start)).slice(1), [['wait', at(10), null]]);
   assert.deepEqual(shape(fold(...start, [20, { kind: 'skip', reason: 'ci-red-already-told', head: H1, ...A }])).slice(1), [['wait', at(10), at(20)], ['fix', at(20), null]]);
 });
+
+test('a ticket whose first start was held for memory (no `start` event) gets its clock from the loop\'s reading, and its wait is seen', () => {
+  const pass = (turn: string) => ({ kind: 'pass', tickets: [`A started@none waits ${turn}`] });
+  assert.equal(fold([0, { kind: 'hold', reason: 'admission', ...A }], [1, pass('start')]).tickets.A, undefined);
+  const t = fold([0, { kind: 'hold', reason: 'admission', ...A }], [1, pass('implementing aaaaaaaa')], [9, pass('connect-wait B')]);
+  assert.deepEqual(shape(t), [['impl', at(1), at(9)], ['wait', at(9), null]]);
+  assert.deepEqual([t.tickets.A.stage, t.tickets.A.waitsFor], ['waiting', ['B']]);
+});

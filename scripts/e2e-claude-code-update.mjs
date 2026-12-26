@@ -115,7 +115,7 @@ function seedWorld(armDir, installed) {
   for (const d of [fakeHome, ohome, cfg, binDir, vdir, ctl]) { fs.mkdirSync(d, { recursive: true }); mustBeScratch('world dir', d); }
   const account = { id: 'rig-ccu', label: 'rig (scratch config dir)', configDir: cfg };
   const dir = path.join(ohome, 'userData', 'orchestra'); fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'store.json'), JSON.stringify({ repos: [], workspaces: [], accounts: [account], selfTuneRuns: [] }, null, 2));
+  fs.writeFileSync(path.join(dir, 'store.json'), JSON.stringify({ repos: [], workspaces: [], accounts: [account] }, null, 2));
   let version = installed;
   if (REAL_CLAUDE) {
     version = /(\d+\.\d+\.\d+)/.exec(sh(REAL_CLAUDE, ['--version']))[1];
@@ -182,7 +182,7 @@ async function launch(label, { installed, published }) {
   const releases = `http://127.0.0.1:${server.address().port}/claude-code-releases`;
   const port = await freePort();
   const env = { PATH: `${world.binDir}:/usr/local/bin:/usr/bin:/bin`, HOME: world.fakeHome, XDG_RUNTIME_DIR: XDG, DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS, XDG_CONFIG_HOME: path.join(world.fakeHome, '.config'), XDG_CACHE_HOME: path.join(world.fakeHome, '.cache'),
-    WAYLAND_DISPLAY: RIG_WAYLAND, SWAYSOCK: process.env.SWAYSOCK, ELECTRON_OZONE_PLATFORM_HINT: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
+    WAYLAND_DISPLAY: RIG_WAYLAND, SWAYSOCK: process.env.SWAYSOCK, XDG_SESSION_TYPE: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
     ORCHESTRA_HOME: world.ohome, ORCHESTRA_DEBUG_PORT: String(port), ORCHESTRA_SELF_TUNE_CMD: '/bin/true', CLAUDE_CONFIG_DIR: world.cfg, LANG: 'C.UTF-8',
     ...(REAL_CLAUDE ? {} : { ORCHESTRA_CLAUDE_RELEASES_URL: releases }) };
   for (const k of ['HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'ORCHESTRA_HOME', 'CLAUDE_CONFIG_DIR']) mustBeScratch(`env.${k}`, env[k]);

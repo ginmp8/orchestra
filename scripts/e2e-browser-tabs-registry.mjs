@@ -30,7 +30,7 @@ const MUTANTS = {
   'destroy-active-only': { find: '  for (const tab of panel.tabs) {\n    removeView(tab);\n    destroyTab(tab);\n  }\n  notifyPanelListeners(wsId, [], true);', replace: '  { const a = activeTabOf(panel)!; removeView(a); destroyTab(a); }\n  notifyPanelListeners(wsId, [], true);', red: 'destroyPanel closes EVERY tab' },
   // Two tabs composited at once: the pixels stay right (the newer view is added on top), so only the VISIBLE-children clauses can see it.
   'no-detach-prev': { find: 'if (prev) hideView(prev);', replace: '', red: 'activateTab swaps the composited view' },
-  'skip-hide': { find: "    tab.view.setVisible(false);\n  } catch {\n    /* view gone */\n  }\n  tab.surface = 'hidden';", replace: "  } catch {\n    /* view gone */\n  }\n  tab.surface = 'hidden';", red: 'activateTab swaps the composited view' },
+  'skip-hide': { find: "    tab.view.setBounds(parkedBounds(tab.view.getBounds())); // FIRST: off screen before anything else\n    if (!acting) tab.view.setVisible(false);\n", replace: "", red: 'activateTab swaps the composited view' },
 };
 // Static drift guard (no rig, no app): every mutant's find-string must occur EXACTLY once in src/main/browser-panel.ts, or `--mutant <name>` dies at
 // the bundler (this is what #395 did to `destroy-active-only` unnoticed). Run: node scripts/e2e-browser-tabs-registry.mjs --check-anchors
@@ -84,7 +84,7 @@ function baseEnv(armDir, extra = {}) {
   const fakeHome = path.join(armDir, 'home'), ohome = path.join(armDir, 'oh'), cfg = path.join(armDir, 'claude-config');
   for (const d of [fakeHome, ohome, cfg]) fs.mkdirSync(d, { recursive: true });
   const env = { PATH: `/usr/local/bin:/usr/bin:/bin`, HOME: fakeHome, XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR, XDG_CONFIG_HOME: path.join(fakeHome, '.config'), XDG_CACHE_HOME: path.join(fakeHome, '.cache'),
-    WAYLAND_DISPLAY: RIG_WAYLAND, SWAYSOCK: process.env.SWAYSOCK, ELECTRON_OZONE_PLATFORM_HINT: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
+    WAYLAND_DISPLAY: RIG_WAYLAND, SWAYSOCK: process.env.SWAYSOCK, XDG_SESSION_TYPE: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
     ORCHESTRA_HOME: ohome, ORCHESTRA_SELF_TUNE_CMD: '/bin/true', CLAUDE_CONFIG_DIR: cfg, LANG: 'C.UTF-8', ...extra };
   for (const k of ['HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'ORCHESTRA_HOME', 'CLAUDE_CONFIG_DIR']) mustBeScratch(`env.${k}`, env[k]);
   if ('DISPLAY' in env || env.WAYLAND_DISPLAY !== RIG_WAYLAND) refuse('child env would reach the human display');
@@ -105,7 +105,7 @@ async function appArm() {
   const WS = 'ws-tabs-1';
   const ws = { id: WS, name: 'tabs-1', repoPath: repoDir, worktreePath: wtDir, branch: 'e2e/tabs-1', baseBranch: 'main', createdAt: Date.now(), status: 'idle', agent: 'claude', accountId: account.id };
   const sdir = path.join(ohome, 'userData', 'orchestra'); fs.mkdirSync(sdir, { recursive: true });
-  fs.writeFileSync(path.join(sdir, 'store.json'), JSON.stringify({ repos: [{ path: repoDir, name: 'tabs-repo', defaultBranch: 'main', accountId: account.id }], workspaces: [ws], accounts: [account], selfTuneRuns: [] }, null, 2));
+  fs.writeFileSync(path.join(sdir, 'store.json'), JSON.stringify({ repos: [{ path: repoDir, name: 'tabs-repo', defaultBranch: 'main', accountId: account.id }], workspaces: [ws], accounts: [account] }, null, 2));
   const stub = path.join(armDir, 'stub-bin'); fs.mkdirSync(stub, { recursive: true });
   fs.writeFileSync(path.join(stub, 'claude'), '#!/bin/sh\necho TABS-STUB-CLAUDE "$@"\nsleep 3600\n', { mode: 0o755 });
   env.PATH = `${stub}:${env.PATH}`;

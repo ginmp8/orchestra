@@ -235,19 +235,6 @@ test('external schemes: a clicked mailto:/tel: goes to the OS; the same without 
   }
 });
 
-test('a `webContents` feature is refused (Electron would hand the factory a string for the real guest): any position, spacing, with or without a gesture; other keys are not', () => {
-  for (const features of ['webContents=x', 'width=500,webContents=1,height=600', ' webContents = y ', 'webContents']) {
-    for (const userGesture of [true, false]) {
-      const d = decidePopup(click({ frameName: 'oauth', disposition: 'new-window', features, userGesture }), room);
-      assert.equal(d.route, 'refuse', features);
-      if (d.route === 'refuse') assert.equal(d.reason, 'unsafe-features', features);
-    }
-  }
-  for (const features of ['webContentsX=1', 'WEBCONTENTS=1', 'width=500,height=600', 'noopener']) {
-    assert.notEqual(decidePopup(click({ frameName: 'oauth', disposition: 'new-window', features }), room).route, 'refuse', features);
-  }
-});
-
 test('rate: page-initiated popups OPENED per minute are capped even when each one is closed again (the budget alone is concurrent); user-gesture popups are not rate-limited', () => {
   const churned = { openTabs: 1, openWindows: 0, pageInitiatedOpen: 0, recentPageInitiated: 6 };
   const d = decidePopup(script(), churned);

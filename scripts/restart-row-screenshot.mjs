@@ -193,7 +193,7 @@ try {
       'PATH=/usr/bin:/bin',
       `XDG_RUNTIME_DIR=${process.env.XDG_RUNTIME_DIR || '/run/user/1000'}`,
       `WAYLAND_DISPLAY=${rigWayland}`,
-      'ELECTRON_OZONE_PLATFORM_HINT=wayland',
+      'XDG_SESSION_TYPE=wayland',
       'ELECTRON_DISABLE_SANDBOX=1',
       `SHOT_DIR=${outDir}`,
       `PAGE_DIR=${tmp}`,
