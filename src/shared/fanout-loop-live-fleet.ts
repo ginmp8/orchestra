@@ -197,9 +197,10 @@ export async function createLiveFleet(deps: LiveFleetDeps): Promise<LiveFleet> {
       if (!r.ok) throw new FanoutStateError(`the host could not end the run: ${String(r.error ?? 'no answer')}`);
       return (Array.isArray(r.members) ? r.members : []) as EndedMember[];
     },
-    async beginRun() { // #788: the host reopens a run an earlier exit ended
-      const r = await deps.host({ op: 'begin', run: deps.run, from: deps.caller, key: deps.key });
+    async beginRun(back = []) { // #788: the host reopens a run an earlier exit ended; #1179: and unarchives the members asked back
+      const r = await deps.host({ op: 'begin', run: deps.run, from: deps.caller, key: deps.key, ...(back.length ? { ids: back } : {}) });
       if (!r.ok) throw new FanoutStateError(`the host could not reopen the run: ${String(r.error ?? 'no answer')}`);
+      await refresh(); // the members taken back are live: the start step must not replace them
     },
     async replaceReviewer(ticket) { // idle-rule: the host archives the ticket's recorded reviewer; the next `fanout review` finds it gone and spawns a replacement
       const id = deps.readState()?.tickets[ticket]?.review?.reviewer?.id;

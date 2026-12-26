@@ -284,7 +284,7 @@ const world = (() => {
 
 const SERVE_PORT = 8445;
 const storeDir = path.join(world.ohome, 'userData', 'orchestra'); fs.mkdirSync(storeDir, { recursive: true });
-fs.writeFileSync(path.join(storeDir, 'store.json'), JSON.stringify({ repos: world.repos, workspaces: world.workspaces, accounts: world.accounts, selfTuneRuns: [], accesMobile: { enabled: true, port: 47823 /* a pre-review store: must be ignored */, servePort: SERVE_PORT, allowedLogin: LOGIN } }, null, 2));
+fs.writeFileSync(path.join(storeDir, 'store.json'), JSON.stringify({ repos: world.repos, workspaces: world.workspaces, accounts: world.accounts, accesMobile: { enabled: true, port: 47823 /* a pre-review store: must be ignored */, servePort: SERVE_PORT, allowedLogin: LOGIN } }, null, 2));
 // #337: the REAL claude CLI (structured sessions resolve `claude` on PATH) against the LOCAL FAKE Anthropic API — zero tokens;
 // every other egress goes to the fake's refusing proxy.
 const stubDir = path.join(world.d, 'bin'); fs.mkdirSync(stubDir, { recursive: true });
@@ -311,7 +311,7 @@ const TOKEN_FILE = path.join(world.ohome, 'acces-mobile', 'token');
 // ── boot ──
 const cdpPort = await freePort();
 const env = { PATH: `${stubDir}:/usr/local/bin:/usr/bin:/bin`, HOME: world.fakeHome, XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR, XDG_CONFIG_HOME: path.join(world.fakeHome, '.config'), XDG_CACHE_HOME: path.join(world.fakeHome, '.cache'),
-  WAYLAND_DISPLAY: RIG_WAYLAND, SWAYSOCK: process.env.SWAYSOCK, ELECTRON_OZONE_PLATFORM_HINT: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
+  WAYLAND_DISPLAY: RIG_WAYLAND, SWAYSOCK: process.env.SWAYSOCK, XDG_SESSION_TYPE: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
   ORCHESTRA_HOME: world.ohome, ORCHESTRA_DEBUG_PORT: String(cdpPort), ORCHESTRA_SELF_TUNE_CMD: '/bin/true', CLAUDE_CONFIG_DIR: world.accounts[0].configDir, LANG: 'C.UTF-8',
   SECRET_CANARY_FROM_MAIN: 'must-not-reach-the-server',
   ANTHROPIC_BASE_URL: fakeApi.url, ANTHROPIC_API_KEY: 'sk-ant-fake-rig-key', HTTPS_PROXY: fakeApi.proxyUrl, HTTP_PROXY: fakeApi.proxyUrl, NO_PROXY: '127.0.0.1,localhost',
@@ -659,7 +659,7 @@ try {
   // into the visible CodeMirror composer of am-idle (selected through the store hook; the selection is not under test).
   // the prior selection is restored after the arm: an ACTIVE am-idle is « seen » the moment it waits, voiding the later En attente arms
   const deskPrev = await cdp.eval(`(() => { let p = null; window.__orchestraSetState((s) => { p = s.activeId; return {}; }); return p; })()`);
-  await cdp.eval(`window.__orchestraSetState({ activeId: 'ws-am-idle', page: 'workspaces', insightsOpen: false, helpOpen: false }); true`);
+  await cdp.eval(`window.__orchestraSetState({ activeId: 'ws-am-idle', page: 'workspaces', helpOpen: false }); true`);
   const cmBox = await waitFor(() => cdp.eval(`(() => { for (const e of document.querySelectorAll('.cm-content')) { const r = e.getBoundingClientRect(); if (r.width > 50 && r.height > 5) return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; } return null; })()`), 20000, 'the desktop composer');
   await cdp.click(cmBox.x, cmBox.y);
   const deskAc = () => cdp.eval(`(() => { const a = document.querySelector('.av-ac'); if (!a) return null; const r = a.getBoundingClientRect(); return { rows: [...a.querySelectorAll('.av-ac-item')].map((i) => i.querySelector('.av-ac-name').textContent + '|' + i.querySelector('.av-ac-source').textContent), inView: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && r.height > 0 }; })()`);

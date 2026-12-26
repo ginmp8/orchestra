@@ -7,10 +7,9 @@
  * `DebuggerHost`, so `node --test` drives it with a fake.
  *
  * Release policy (#395): when the last holder leaves, the debugger stays for a grace period (agent-browser
- * reconnects lazily; a legacy tool call is followed by another), then the seat undoes what an agent can leave
- * on the shared tab (`detach()` alone does not clear Emulation.*, measured on Electron 33) and detaches.
+ * reconnects lazily; a legacy tool call is followed by another), then the seat detaches — which drops every override an agent
+ * left on the shared tab (measured on Electron 45.8.2, scripts/electron-behaviour `detach-overrides`; 33 needed a reset first).
  */
-import { resetCommands } from '../shared/cdp-reset.ts';
 import type { CdpTabChannel } from '../shared/cdp-proxy-core.ts';
 
 /** The slice of Electron's `Debugger` the seat uses. */
@@ -26,17 +25,14 @@ interface DebuggerLike {
 export interface DebuggerHost {
   readonly debugger: DebuggerLike;
   isDestroyed(): boolean;
-  getUserAgent(): string;
 }
 
 interface Seat {
   count: number;
   /** Prefix of every trace line (`seat[<ws8>] <tab>`); the rig greps it. */
   label: string;
-  /** The grace timer: set while no holder is left and the reset + detach has not run yet. */
+  /** The grace timer: set while no holder is left and the detach has not run yet. */
   timer: ReturnType<typeof setTimeout> | null;
-  /** An agent session held this seat: its leftovers (Emulation.*, Fetch, init scripts) get undone before the detach. Sticky until the seat is dropped. */
-  reset: boolean;
   onDetach: () => void;
 }
 const seats = new WeakMap<DebuggerHost, Seat>();
@@ -71,7 +67,6 @@ export function seatAcquire(wc: DebuggerHost, label = 'seat'): 'attached' | 'sha
       count: 0,
       label,
       timer: null,
-      reset: false,
       // The debugger went away under us (contents closed, tab destroyed): the seat is empty again.
       onDetach: () => {
         if (made.timer) clearTimeout(made.timer);
@@ -84,7 +79,7 @@ export function seatAcquire(wc: DebuggerHost, label = 'seat'): 'attached' | 'sha
     seat = made;
   }
   if (seat.timer) {
-    clearTimeout(seat.timer); // a holder came back inside the grace period: the reset is off
+    clearTimeout(seat.timer); // a holder came back inside the grace period: the detach is off
     seat.timer = null;
   }
   ensureAttached(wc);
@@ -106,40 +101,20 @@ function drop(wc: DebuggerHost, seat: Seat): void {
   }
 }
 
-async function resetAndDetach(wc: DebuggerHost, seat: Seat): Promise<void> {
+function detachAfterGrace(wc: DebuggerHost, seat: Seat): void {
   seat.timer = null;
-  if (seats.get(wc) !== seat) return; // a holder coming back cancelled the timer; a force-detach dropped the seat
-  note(wc, seat, seat.reset ? "grace-over reset: clearing the agent's overrides, then detaching" : 'grace-over plain: no agent session was here, detaching');
-  try {
-    if (wc.isDestroyed()) return;
-    if (seat.reset) {
-      ensureAttached(wc);
-      for (const [method, params] of resetCommands(wc.getUserAgent())) {
-        if (seat.count > 0 || seats.get(wc) !== seat) break; // an agent came back mid-reset: stop undoing what it is about to set
-        note(wc, seat, `reset-command ${method}`);
-        await wc.debugger.sendCommand(method, params).catch(() => undefined);
-      }
-    }
-  } catch {
-    /* best effort: each command is independent */
-  } finally {
-    // a holder may have come back while the resets were in flight: then the debugger stays
-    if (seats.get(wc) === seat && seat.count === 0) {
-      drop(wc, seat);
-      note(wc, seat, 'detached');
-    }
-  }
+  if (seats.get(wc) !== seat) return; // a force-detach dropped the seat (a holder coming back cancels the timer)
+  drop(wc, seat);
+  note(wc, seat, 'detached');
 }
 
 /**
- * Give one hold back. The last one starts the grace period (`graceMs` > 0): after it the seat detaches — first resetting the agent's
- * overrides if an agent session held it (`agentTouched`; design mode and the pre-CLI primitives alone leave nothing to undo, so they write
- * nothing to the human's tab) — unless a holder came back; `graceMs` 0 detaches at once without the reset (tests, force paths).
+ * Give one hold back. The last one starts the grace period (`graceMs` > 0): after it the seat detaches unless a holder came back;
+ * `graceMs` 0 detaches at once (tests, force paths).
  */
-export function seatRelease(wc: DebuggerHost, graceMs: number, agentTouched = true): 'pending' | 'detached' | 'kept' | 'none' {
+export function seatRelease(wc: DebuggerHost, graceMs: number): 'pending' | 'detached' | 'kept' | 'none' {
   const seat = seats.get(wc);
   if (!seat || seat.count === 0) return 'none';
-  if (agentTouched) seat.reset = true;
   if (--seat.count > 0) {
     note(wc, seat, 'release kept');
     return 'kept';
@@ -150,7 +125,7 @@ export function seatRelease(wc: DebuggerHost, graceMs: number, agentTouched = tr
     return 'detached';
   }
   if (seat.timer) clearTimeout(seat.timer);
-  seat.timer = setTimeout(() => void resetAndDetach(wc, seat), graceMs);
+  seat.timer = setTimeout(() => detachAfterGrace(wc, seat), graceMs);
   seat.timer.unref?.();
   note(wc, seat, 'release pending');
   return 'pending';
@@ -169,7 +144,7 @@ export function seatCount(wc: DebuggerHost): number {
   return seats.get(wc)?.count ?? 0;
 }
 
-/** Is a grace timer pending on `wc` (no holder, reset + detach still to come)? (test observability) */
+/** Is a grace timer pending on `wc` (no holder, detach still to come)? (test observability) */
 export function seatPending(wc: DebuggerHost): boolean {
   return !!seats.get(wc)?.timer;
 }

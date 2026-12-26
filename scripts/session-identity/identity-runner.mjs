@@ -323,7 +323,7 @@ initPlatform({
 const resuming = phase === 'attach2';
 if (!resuming) {
   fs.mkdirSync(path.join(userData, 'orchestra'), { recursive: true });
-  fs.writeFileSync(path.join(userData, 'orchestra', 'store.json'), JSON.stringify({ repos: [], workspaces: [], accounts: [], selfTuneRuns: [] }));
+  fs.writeFileSync(path.join(userData, 'orchestra', 'store.json'), JSON.stringify({ repos: [], workspaces: [], accounts: [] }));
 }
 const { store } = await import(`${REPO}/src/main/store.ts`);
 await store.load?.();

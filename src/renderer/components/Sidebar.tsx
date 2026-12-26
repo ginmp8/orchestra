@@ -48,7 +48,6 @@ import { SlackBotSettings } from './SlackBotSettings';
 import { RepoScriptsModal } from './RepoScriptsModal';
 import { NewWorkspaceBranchPopover } from './NewWorkspaceBranchPopover';
 import { UsageBars } from './UsageBars';
-import { InsightsSection } from './Insights';
 import { HelpIcon } from './Help';
 import { AccountsSettings } from './AccountsSettings';
 import {
@@ -1967,6 +1966,8 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
           </div>
         </div>
       </div>
+      {/* « T'attend » (#1135): above the scroller, so it stays in view whatever the list shows. */}
+      <WaitingSection onOpen={setActive} />
       {/* Scrolling moves every row, so a popover anchored to a measured rect
           would float over unrelated content. Drop it immediately rather than
           re-measuring mid-scroll. */}
@@ -1980,8 +1981,6 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
             No agents running. Click <strong>+ New</strong> above to start a workspace, a scratch session, or an orchestrator.
           </div>
         )}
-        {/* « T'attend » (#1135): at the top — the first thing seen. */}
-        <WaitingSection onOpen={setActive} />
         {orchestratorTrees.length > 0 && (
           <div className="repo-section orchestrator-section">
             <div className="repo-header">
@@ -2827,7 +2826,6 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
           ))}
         </div>
       )}
-      <InsightsSection />
       <UsageBars />
       {/* « Mise à jour disponible »: a newer Claude Code is published than the one installed; the button lives in its popover. */}
       <ClaudeCodeUpdateStrip />

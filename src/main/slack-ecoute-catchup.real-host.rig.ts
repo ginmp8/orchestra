@@ -200,7 +200,7 @@ async function restartHost(during: () => unknown = () => {}): Promise<void> {
 }
 
 before(async () => {
-  await store.setSlackBotSettings({ enabled: true, slackUserId: OWNER, defaultRepo: '' });
+  await store.setSlackBotSettings({ enabled: true, slackUserId: OWNER, defaultRepo: '', waitDelayMin: 0, quietStart: '00:00', quietEnd: '00:00' });
   await setSlackToken('bot', TOKENS.bot);
   await setSlackToken('app', TOKENS.app);
   fake.setUsers([

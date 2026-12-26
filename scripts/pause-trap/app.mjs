@@ -75,7 +75,7 @@ fs.copyFileSync(path.join(SRC, 'dist-electron', 'keeper.js'), path.join(orchHome
 // A fresh install has no store.json (load() then leaves loadedFromDisk=false); the fleet this rig seeds is an EXISTING install, so start from an
 // (empty) store file on disk — F10: the trap refuses to act on a store that was not loaded from disk.
 const STORE_FILE = path.join(orchHome, 'userData', 'orchestra', 'store.json'); // $ORCHESTRA_HOME/userData/orchestra/store.json — the real app's path (and where the store-less CLI looks, #255 M3)
-if (!fs.existsSync(STORE_FILE)) { fs.mkdirSync(path.dirname(STORE_FILE), { recursive: true }); fs.writeFileSync(STORE_FILE, JSON.stringify({ repos: [], workspaces: [], accounts: [], selfTuneRuns: [] })); }
+if (!fs.existsSync(STORE_FILE)) { fs.mkdirSync(path.dirname(STORE_FILE), { recursive: true }); fs.writeFileSync(STORE_FILE, JSON.stringify({ repos: [], workspaces: [], accounts: [] })); }
 await store.load?.();
 const version = busMod.initBus(); // the real boot gate: opens <ORCHESTRA_HOME>/bus.sqlite + migrates
 out({ ev: 'booted', phase, busSchema: version });

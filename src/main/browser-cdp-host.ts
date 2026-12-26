@@ -84,16 +84,16 @@ export function makePanelPort(wsId: string): CdpPanelPort {
         await Promise.race([wc.loadURL('about:blank').catch(() => undefined), new Promise((r) => setTimeout(r, 5000))]);
       }
       // The proxy is the ONLY attacher (#398): design mode and the pre-CLI primitives lease this same attach (`attachLease`). The seat
-      // shares it by refcount; the last holder leaving starts the grace period, then the agent's overrides are reset and it detaches.
+      // shares it by refcount; the last holder leaving starts the grace period, then it detaches, which drops the agent's overrides.
       const live = bp.tabContents(wsId, tabId);
       if (!live) throw new Error(`browser tab ${tabId} has no live view`);
       const channel = seatChannel(live);
       seatAcquire(live, `seat[${wsId.slice(0, 8)}] ${tabId}`);
       return channel;
     },
-    release: (tabId, agentTouched) => {
+    release: (tabId) => {
       const live = bp.tabContents(wsId, tabId);
-      if (live) seatRelease(live, RELEASE_GRACE_MS, agentTouched ?? true);
+      if (live) seatRelease(live, RELEASE_GRACE_MS);
     },
     // Agent tab operations go through the panel's POLICY-CHECKED entry points (#397): the cap and close ownership are the
     // human strip's own pure rules (browser-tab-policy.ts), a refusal rides the CDP error to agent-browser, and the focus

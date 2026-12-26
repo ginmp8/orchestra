@@ -89,7 +89,7 @@ const child = spawn(RIG_APP, [`--remote-debugging-port=${CDP}`, '--ozone-platfor
     HOME: RIG_HOME,
     XDG_RUNTIME_DIR: '/run/user/1000',
     WAYLAND_DISPLAY: RIG_WAYLAND,
-    ELECTRON_OZONE_PLATFORM_HINT: 'wayland',
+    XDG_SESSION_TYPE: 'wayland',
     ORCHESTRA_HOME: ORCH_HOME,
     PATH: '/usr/bin:/bin',
   },

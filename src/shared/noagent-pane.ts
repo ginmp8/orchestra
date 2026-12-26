@@ -2,6 +2,7 @@
 // Pure — no fs, no Electron: `src/main/noagent-pane.ts` reads the files and feeds this; the renderer only draws the result. Prototype: variant B « Tableau de bord ».
 import { followUpNames, followUpRoot, shortenTitle } from './space-name.ts';
 import { waitingText } from './boucle-wait.ts';
+import { emptyStory, foldStory, type Story, type StoryItem } from './boucle-story.ts';
 import { emptyTiming, foldTiming, type BoucleTiming, type PastBoucle, type Stage } from './boucle-timing.ts';
 
 export const NOISE_RE = /ERROR:|^ERR:|Display\.cpp|EGL|viz_main|GPU|gl_display|gl_ozone/;
@@ -108,15 +109,16 @@ export function filterLog(text: string, cut: boolean, max = LOG_LINES_MAX): LogV
   return { lines: lines.length > max ? lines.slice(lines.length - max) : lines, hidden, cut, report };
 }
 
-/** `2026-12-15T00:14:49.045Z rest` → the HH:MM:SS and the rest; a line with no stamp is all `rest`. */
+/** `2026-12-15T00:14:49.045Z rest` → the reader's local HH:MM:SS (the clock of the rest of the pane) and the rest; a line with no stamp is all `rest`. */
 export function splitStamp(line: string): { t: string; rest: string } {
-  const m = /^\d{4}-\d\d-\d\dT(\d\d:\d\d:\d\d)(?:\.\d+)?Z\s+/.exec(line);
-  return m ? { t: m[1], rest: line.slice(m[0].length) } : { t: '', rest: line };
+  const m = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z)\s+/.exec(line);
+  return m ? { t: new Date(m[1]).toLocaleTimeString('en-GB'), rest: line.slice(m[0].length) } : { t: '', rest: line };
 }
 
 export type LineTone = 'ok' | 'err' | 'warn' | 'dim' | '';
 /** The colour of a log line, from its text only. */
 export function lineTone(rest: string): LineTone {
+  if (/^pass \d+ state /.test(rest)) return 'dim'; // repeated every pass; its « 2 merged or parked » is a count, not news
   if (/merged |run over \(exit 0\)|exit 0\b/.test(rest)) return 'ok';
   if (/error|refused|failed|FAIL|parked/i.test(rest.replace(/\b(?:0 parked|parked:? 0)\b/gi, ''))) return 'err'; // « 0 parked » is the good news
   if (/^pass \d+ (took|start)|^sleeping|^woken|^\[pass \d+\] (sleeping|woken)/.test(rest)) return 'dim';
@@ -180,9 +182,11 @@ export interface Board {
   deferred: { notBefore: string | null; afterClosed: number[]; dateHeld: boolean; open: number[]; released: boolean } | null;
   /** When each ticket entered each phase (`boucle-timing.ts`). */
   timing: BoucleTiming;
+  /** What happened, in sentences (`boucle-story.ts`). */
+  story: Story;
 }
 
-export const emptyBoard = (): Board => ({ rows: {}, order: [], passes: 0, retried: 0, errors: 0, end: null, deferred: null, timing: emptyTiming() });
+export const emptyBoard = (): Board => ({ rows: {}, order: [], passes: 0, retried: 0, errors: 0, end: null, deferred: null, timing: emptyTiming(), story: emptyStory() });
 
 /** The journal line, as much of it as the board reads (fanout-loop-events.ts `LoopEvent`). */
 export interface JournalEvent { kind?: unknown; ts?: unknown; ticket?: unknown; reason?: unknown; [k: string]: unknown }
@@ -246,6 +250,7 @@ function reconcileSettled(b: Board, ts: string): void {
 /** Fold ONE journal event into the board (mutates it). Unknown kinds and unknown fields are ignored — the journal is read, never trusted to be whole. */
 export function foldEvent(b: Board, e: JournalEvent): void {
   foldTiming(b.timing, e);
+  foldStory(b.story, e);
   foldRow(b, e);
   syncStages(b, str(e.ts), num(e.pass));
 }
@@ -316,6 +321,11 @@ function foldRow(b: Board, e: JournalEvent): void {
     case 'pass': {
       const p = num(e.pass);
       if (p !== null && p > b.passes) b.passes = p;
+      // a ticket whose first start was held for memory journals no `start`: the pass line that gives its agent the turn opens its row
+      if (Array.isArray(e.tickets)) for (const l of e.tickets) {
+        const m = typeof l === 'string' ? /^(\S+) \S+ waits ([a-z-]+)/.exec(l) : null;
+        if (m && m[2] !== 'start' && b.rows[m[1]]?.state === 'planned') enter(b.rows[m[1]], 'coding', ts);
+      }
       if (!(b.end && p !== null && b.end.pass === p)) b.end = null; // the pass that ended the run closes with its own `pass` event, written AFTER `end settled`: the counts stay
       return;
     }
@@ -386,6 +396,9 @@ export interface BoardView {
   timing?: BoucleTiming;
   /** The finished Boucles that started before this one, oldest first (host side only). */
   past?: PastBoucle[];
+  /** What happened, oldest first, and the tickets' short names (host side only, not in the sidebar's poll). Absent = answered by a daemon older than the story. */
+  story?: StoryItem[];
+  names?: Record<string, string>;
 }
 
 const ORDER: Record<TicketState, number> = { coding: 0, fixing: 1, review: 2, ci: 3, approved: 4, waiting: 5, planned: 6, parked: 7, merged: 8, dropped: 9 };

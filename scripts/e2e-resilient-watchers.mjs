@@ -135,7 +135,7 @@ initPlatform({
 const loggerMod = await import(`${REPO}/src/main/logger.ts`);
 loggerMod.initLogger();
 fs.mkdirSync(path.join(SCRATCH, 'orchestra'), { recursive: true });
-fs.writeFileSync(path.join(SCRATCH, 'orchestra', 'store.json'), JSON.stringify({ repos: [], workspaces: [], accounts: [], selfTuneRuns: [] }));
+fs.writeFileSync(path.join(SCRATCH, 'orchestra', 'store.json'), JSON.stringify({ repos: [], workspaces: [], accounts: [] }));
 const { store } = await import(`${REPO}/src/main/store.ts`);
 await store.load?.();
 const busMod = await import(`${REPO}/src/main/bus.ts`);

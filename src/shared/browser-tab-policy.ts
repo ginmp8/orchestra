@@ -6,7 +6,6 @@
 //   - popup routing (#396): `_blank`/unnamed -> tab, opener-dependent -> native child window, page-initiated -> budget, all under the same cap.
 
 import type { BrowserTabOpener } from './types.ts';
-import { featuresSmuggleWebContents } from './browser-popup-window.ts';
 
 /** Tabs a workspace may hold, human and agent combined (spec #388, user story 15: 20 workspaces x tabs must not push the machine to critical memory). */
 export const BROWSER_TAB_CAP = 8;
@@ -142,7 +141,7 @@ export interface PopupContext {
   rateMax?: number;
 }
 
-export type PopupRefusal = 'cap' | 'budget' | 'rate' | 'unsafe-url' | 'unsafe-features' | 'no-gesture-external' | 'name-in-use';
+export type PopupRefusal = 'cap' | 'budget' | 'rate' | 'unsafe-url' | 'no-gesture-external' | 'name-in-use';
 
 /** Where a popup goes. */
 export type PopupRouteDecision =
@@ -210,9 +209,6 @@ export function decidePopup(req: PopupRequest, ctx: PopupContext): PopupRouteDec
   const kind = classifyUrl(req.url);
   if (kind === 'unsafe') {
     return { route: 'refuse', reason: 'unsafe-url', message: 'A page tried to open a window on a script, file, internal or unlisted-scheme URL: refused.' };
-  }
-  if (featuresSmuggleWebContents(req.features)) {
-    return { route: 'refuse', reason: 'unsafe-features', message: 'A page tried to open a window with a `webContents` feature: refused.' };
   }
   if (kind === 'external') {
     // An OS hand-off cannot be counted against a budget, so only a user's own click may start one.

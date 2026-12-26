@@ -156,7 +156,7 @@ let rc = 0;
 try {
   execFileSync(
     'env',
-    ['-i', `HOME=${tmp}`, 'PATH=/usr/bin:/bin', `XDG_RUNTIME_DIR=${privateRuntimeDir()}`, `WAYLAND_DISPLAY=${rigWayland}`, 'ELECTRON_OZONE_PLATFORM_HINT=wayland', 'ELECTRON_DISABLE_SANDBOX=1', 'TZ=UTC', `SHOT_DIR=${outDir}`, `PAGE_DIR=${tmp}`, `PROBE_OUT=${probeOut}`, electronBin, '--no-sandbox', shotProbe],
+    ['-i', `HOME=${tmp}`, 'PATH=/usr/bin:/bin', `XDG_RUNTIME_DIR=${privateRuntimeDir()}`, `WAYLAND_DISPLAY=${rigWayland}`, 'XDG_SESSION_TYPE=wayland', 'ELECTRON_DISABLE_SANDBOX=1', 'TZ=UTC', `SHOT_DIR=${outDir}`, `PAGE_DIR=${tmp}`, `PROBE_OUT=${probeOut}`, electronBin, '--no-sandbox', shotProbe],
     { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 180000 },
   );
 } catch (e) {

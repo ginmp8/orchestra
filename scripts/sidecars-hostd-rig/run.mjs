@@ -112,7 +112,7 @@ async function inner() {
     }
     const baseEnv = {
       PATH: `${rig.H}/bin:/usr/local/bin:/usr/bin:/bin`, HOME: path.join(rig.H, 'home'), XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR, LANG: 'C.UTF-8',
-      WAYLAND_DISPLAY: process.env.WAYLAND_DISPLAY, SWAYSOCK: process.env.SWAYSOCK ?? '', ELECTRON_OZONE_PLATFORM_HINT: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
+      WAYLAND_DISPLAY: process.env.WAYLAND_DISPLAY, SWAYSOCK: process.env.SWAYSOCK ?? '', XDG_SESSION_TYPE: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
       ORCHESTRA_HOME: rig.H, CLAUDE_CONFIG_DIR: rig.cfg,
     };
     const cli = (who, args, o = {}) => runCli(rig, { ...baseEnv }, who, args, o);

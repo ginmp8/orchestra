@@ -29,7 +29,7 @@ messages framed as data, output parsing).
 ## Surfaces
 
 - App: `src/renderer/components/WaitingSection.tsx` (oldest first, five then « Voir les N autres », « pas sûr », ✓ = « rien à faire »,
-  absent when empty), `WaitJudgeSettings.tsx` (sidebar header hourglass), the row popover's eye (`JudgingToggle` in `Sidebar.tsx`).
+  absent when empty; rendered above `.ws-list`, so it never scrolls away, its own rows scroll past 40vh), `WaitJudgeSettings.tsx` (sidebar header hourglass), the row popover's eye (`JudgingToggle` in `Sidebar.tsx`).
 - CLI: `orchestra wait list|settle`, `orchestra settings wait-judge|set-wait-judge` (key `wait-judge.enabled`, **off** by default),
   `orchestra workspace exclude-judging <target> [--excluded=false]`.
 

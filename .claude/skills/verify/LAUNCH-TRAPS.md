@@ -10,8 +10,8 @@ Your agent process is a child of the running Orchestra AppImage. As of the
 `stripProcessLocalEnv` fix (`shared/child-env.ts`) the app no longer passes
 `APPIMAGE`/`APPDIR`/`ARGV0`/`OWD` to the PTYs it spawns — but you inherit them
 from ANY older installed build, which is most of the time, so keep stripping
-them explicitly. The ozone-relaunch block (`src/main/index.ts:67-91`) re-execs
-`$APPIMAGE` when the platform hint disagrees — so `npx electron .` silently
+them explicitly. The ozone-relaunch block (`src/main/index.ts`, `ozoneRestartTarget`) re-execs
+`$APPIMAGE` when the platform Chromium chose disagrees — so `npx electron .` silently
 hands off to the *packaged* app, which happily reports a healthy CDP target
 while running code from months ago.
 
@@ -19,7 +19,7 @@ Launch with the env sanitized and the relaunch suppressed:
 
 ```bash
 env -u APPIMAGE -u APPDIR -u OWD -u ARGV0 \
-  WAYLAND_DISPLAY=wayland-N ELECTRON_OZONE_PLATFORM_HINT=wayland \
+  WAYLAND_DISPLAY=wayland-N \
   ORCHESTRA_OZONE=wayland ORCHESTRA_OZONE_RELAUNCHED=1 \
   ORCHESTRA_HOME=<tmp> ORCHESTRA_DEBUG_PORT=<port> \
   ./node_modules/electron/dist/electron . --ozone-platform=wayland
@@ -44,16 +44,6 @@ shim install no-ops on Linux; if a run did set it, restore
   prefix like `orch-verify*` gets your `ORCHESTRA_HOME` deleted mid-drive
   (observed: the app died and the seeded store vanished between two runs).
 
-## A fresh `ORCHESTRA_HOME` boots a real `claude -p /insights`
-
-An empty `selfTuneRuns` makes the monthly self-tune due, so ~1-2 min after boot
-the app spawns a detached (`ppid 1`) `claude -p /insights --dangerously-skip-permissions`
-with `cwd=$HOME` — real tokens, and it inherits the CDP port fd, so killing the
-app leaves `:<port>` held by a `claude` pid (`ss -ltnp`). Launch with
-`ORCHESTRA_SELF_TUNE_CMD=/bin/true` (the `claudeCmd()` seam, `src/main/self-tune.ts`;
-source-read, not re-driven), and kill any leftover by its resolved pid at teardown.
-Same for `orchestra workspace spawn` children: `delete` leaves their `keeper.js` + `claude` alive.
-
 ## Kill by resolved pid
 
 `pkill -f <your tmp path>` kills your own shell — the pattern appears in the
@@ -71,7 +61,7 @@ as "sway: config not found" and an empty sidebar.
 ## Seed state instead of clicking it in
 
 Write `<home>/userData/orchestra/store.json`
-(`{repos, workspaces, accounts, selfTuneRuns}`) before launch. Point
+(`{repos, workspaces, accounts}`) before launch. Point
 `worktreePath` at REAL git-registered worktrees (`git worktree list`) —
 `pruneOrphanedWorkspaces` deletes records it can't verify, silently emptying a
 fabricated store.
@@ -174,14 +164,15 @@ The compositor AND the app run under a PRIVATE `XDG_RUNTIME_DIR` (`scripts/e2e-c
 recipe's `/run/user/1000` socket listing is obsolete for anything that launches Electron/Chromium) — never hand either the real
 runtime dir or the real D-Bus address (incident Q2, ledger #405). sway names its socket `wayland-1` in a fresh private dir; the rig
 hands the child the alias `wayland-rig`.
-What that recipe needs from this app: `WAYLAND_DISPLAY=wayland-N`
-`ELECTRON_OZONE_PLATFORM_HINT=wayland` plus the sanitized-env launch above, and
+What that recipe needs from this app: `WAYLAND_DISPLAY=wayland-N`, the
+`--ozone-platform=wayland` ARGUMENT (Electron 45 ignores `ELECTRON_OZONE_PLATFORM_HINT`;
+without the flag it picks x11 unless `XDG_SESSION_TYPE=wayland`), the sanitized-env launch above, and
 a minimal config of `output HEADLESS-1 resolution 1600x1000` (a "Could not find
 config for output" warning is harmless). Kill the compositor and the app when
 the drive ends.
 
-A hidden window produces no frames, which blocks CDP INPUT and hit-testing too,
-not just pixels (clicks silently no-op) — on the user's desktop the test window
-usually sits on a hidden Sway workspace and `Page.captureScreenshot` hangs.
-The headless compositor is what makes both halves possible, and it leaves the
-user's focus alone.
+A `show:false` window gives no frames: screenshots hang and the wheel is lost
+(clicks and typing still land). On Electron 45.8.2 a window on a hidden Sway
+workspace still answers (33 hung), though a bare `capturePage()` there can
+return the previous frame. Use the headless compositor anyway: it keeps test
+windows off the user's screen and leaves their focus alone.

@@ -6,6 +6,7 @@ import { MAX_CONGE_DELAY_HOURS } from './conge-auto.ts';
 import { EFFORT_LEVELS, MODEL_DEFAULT_EFFORT } from './effort-defaults.ts';
 import { isValidModelArg } from './model-defaults.ts';
 import { VAGUE_DELAY_MAX, VAGUE_DELAY_MIN } from './vague-human.ts';
+import { WAIT_DELAY_MAX_MIN } from './wait-send-rule.ts';
 import { CLEANUP_DELAY_MAX_DAYS } from './workspace-cleanup-delay.ts';
 
 export type SettingType = 'string' | 'bool' | 'int' | 'number' | 'enum';
@@ -39,8 +40,8 @@ const mem = (key: string, field: string, type: 'number' | 'bool', help: string):
   row({ key: `memory-guard.${key}`, type, getMethod: 'memoryGuard', setMethod: 'setMemoryGuard', secret: false, read: ['settings', field], form: 'patch', field, help });
 const mobile = (key: string, field: string, type: SettingType, help: string, extra: Partial<SettingsKey> = {}): SettingsKey =>
   row({ key: `acces-mobile.${key}`, type, getMethod: 'accesMobile', setMethod: 'setAccesMobile', secret: false, read: ['settings', field], form: 'patch', field, help, ...extra });
-const slack = (key: string, field: string, type: SettingType, help: string): SettingsKey =>
-  row({ key: `slack.${key}`, type, getMethod: 'slackBot', setMethod: 'setSlackBot', secret: false, read: ['settings', field], form: 'patch', field, help });
+const slack = (key: string, field: string, type: SettingType, help: string, extra: Partial<SettingsKey> = {}): SettingsKey =>
+  row({ key: `slack.${key}`, type, getMethod: 'slackBot', setMethod: 'setSlackBot', secret: false, read: ['settings', field], form: 'patch', field, help, ...extra });
 
 export const SETTINGS_KEYS: readonly SettingsKey[] = [
   row({ key: 'model.workspace', type: 'string', getMethod: 'modelDefaults', setMethod: 'setModelDefaults', secret: false, read: ['workspace'], form: 'patch', field: 'workspace', help: 'default model of a workspace a human creates' }),
@@ -67,6 +68,10 @@ export const SETTINGS_KEYS: readonly SettingsKey[] = [
   slack('enabled', 'enabled', 'bool', 'run the Slack bot'),
   slack('user-id', 'slackUserId', 'string', 'the owner\'s Slack user id (U…)'),
   slack('default-repo', 'defaultRepo', 'string', 'path of the repo a fresh demande starts in'),
+  slack('wait-messages', 'waitMessages', 'bool', 'post a wait of « T\'attend » in your direct messages (per repo: `repo slack-wait-messages`)'),
+  slack('wait-delay-min', 'waitDelayMin', 'int', 'minutes before a wait is sent to you in Slack (0 = at once)', { min: 0, max: WAIT_DELAY_MAX_MIN }),
+  slack('quiet-start', 'quietStart', 'string', 'HH:MM from which no wait is sent (same as quiet-end = no quiet hours)'),
+  slack('quiet-end', 'quietEnd', 'string', 'HH:MM at which the waits still open are sent'),
   row({ key: 'slack.bot-token', type: 'string', getMethod: 'slackBot', setMethod: 'setSlackBotToken', secret: true, read: ['tokens', 'bot'], form: 'kind', fixed: 'bot', help: 'Slack bot token xoxb-… (stdin only)' }),
   row({ key: 'slack.app-token', type: 'string', getMethod: 'slackBot', setMethod: 'setSlackBotToken', secret: true, read: ['tokens', 'app'], form: 'kind', fixed: 'app', help: 'Slack app-level token xapp-… (stdin only)' }),
   row({ key: 'slack.user-token', type: 'string', getMethod: 'slackBot', setMethod: 'setSlackBotToken', secret: true, read: ['tokens', 'user'], form: 'kind', fixed: 'user', help: 'your Slack user token xoxp-…, reads your direct messages only (stdin only)' }),

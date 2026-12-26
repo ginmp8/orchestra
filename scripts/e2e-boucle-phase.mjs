@@ -57,12 +57,12 @@ const world = (() => {
   return { d, fakeHome, ohome, cfg, repo };
 })();
 const storeDir = path.join(world.ohome, 'userData', 'orchestra'); fs.mkdirSync(storeDir, { recursive: true });
-fs.writeFileSync(path.join(storeDir, 'store.json'), JSON.stringify({ repos: [{ path: world.repo, name: 'rig-repo', defaultBranch: 'main', accountId: 'acc-rig' }], workspaces: [], accounts: [{ id: 'acc-rig', label: 'rig', configDir: world.cfg }], selfTuneRuns: [] }));
+fs.writeFileSync(path.join(storeDir, 'store.json'), JSON.stringify({ repos: [{ path: world.repo, name: 'rig-repo', defaultBranch: 'main', accountId: 'acc-rig' }], workspaces: [], accounts: [{ id: 'acc-rig', label: 'rig', configDir: world.cfg }] }));
 const stubDir = path.join(world.d, 'bin'); fs.mkdirSync(stubDir, { recursive: true });
 try { fs.symlinkSync(fs.realpathSync(path.join(LIVE_HOME, '.local/bin/claude')), path.join(stubDir, 'claude')); } catch { /* no agent runs here: the stub only has to exist */ }
 const CLI = path.join(APP_DIR, 'dist-electron', 'cli.js');
 const baseEnv = (port) => ({ PATH: `${stubDir}:/usr/local/bin:/usr/bin:/bin`, HOME: world.fakeHome, XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR, XDG_CONFIG_HOME: path.join(world.fakeHome, '.config'), XDG_CACHE_HOME: path.join(world.fakeHome, '.cache'), DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS,
-  WAYLAND_DISPLAY: RIG_WAYLAND, SWAYSOCK: process.env.SWAYSOCK, ELECTRON_OZONE_PLATFORM_HINT: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
+  WAYLAND_DISPLAY: RIG_WAYLAND, SWAYSOCK: process.env.SWAYSOCK, XDG_SESSION_TYPE: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
   ORCHESTRA_HOME: world.ohome, ORCHESTRA_DEBUG_PORT: String(port), ORCHESTRA_SELF_TUNE_CMD: '/bin/true', CLAUDE_CONFIG_DIR: world.cfg, LANG: 'C.UTF-8' });
 for (const k of ['HOME', 'ORCHESTRA_HOME', 'CLAUDE_CONFIG_DIR']) mustBeScratch(`env.${k}`, baseEnv(0)[k]);
 sh('swaymsg', ['output', 'HEADLESS-1', 'resolution', '1400x900']);
@@ -138,6 +138,23 @@ try {
   await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1380, y: 880 });
   await sleep(400);
   saveShot('01-deferred-running-plain.png', await cdp.shot());
+
+  // ── the pane of B: who waits for whom, and what changed as sentences; a pass adds none ──
+  const paneB = () => cdp.eval(`(() => { const v = document.querySelector('.av-view.active [data-testid="noagent-pane"]'); if (!v) return null; const feed = v.querySelector('[data-testid="noagent-feed"]'); const b = feed && feed.getBoundingClientRect(); return { tree: [...v.querySelectorAll('[data-depth]')].map((x) => x.dataset.depth + ':' + x.dataset.ticket), feed: [...v.querySelectorAll('.av-noagent-item')].map((x) => x.lastElementChild.textContent), states: [...v.querySelectorAll('.av-noagent-tlrow[data-ticket]')].map((x) => x.dataset.ticket + ':' + x.dataset.state), fits: !!b && b.left >= 0 && b.right <= innerWidth && v.scrollWidth <= v.clientWidth }; })()`);
+  put('fini', { kind: 'start', ticket: 'T2', reason: 'first-start', pass: 1 });
+  put('fini', { kind: 'hold', ticket: 'T3', reason: 'admission', why: 'x', pass: 1 }); // held for memory: no `start` event ever comes
+  const at = await cdp.eval(`(() => { const b = [...document.querySelectorAll('.ws-name')].find((x) => x.textContent.includes('boucle-fini')).getBoundingClientRect(); return { x: b.left + 10, y: b.top + b.height / 2 }; })()`);
+  for (const type of ['mousePressed', 'mouseReleased']) await cdp.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
+  const p1 = await waitFor(async () => { const p = await paneB(); return p?.feed.length ? p : null; }, 20000, 'the pane of boucle-fini');
+  put('fini', { kind: 'pass', pass: 1, reason: 'poll', tickets: ['T2 started@none waits implementing aaaaaaaa', 'T3 started@bbbbbbbb waits connect-wait T2'] });
+  const p2 = await waitFor(async () => { const p = await paneB(); return p?.tree.join() === '0:T2,1:T3' ? p : null; }, 20000, 'the tree of waits');
+  clause('pane/tree-of-waits', p1.tree.join() !== p2.tree.join() && p2.states.includes('T3:waiting') && p2.fits, `«${p1.tree}» -> «${p2.tree}», states ${p2.states}, inside the window ${p2.fits}`);
+  put('fini', { kind: 'nominate', ticket: 'T2', reason: 'implementer-nominated', head: 'cccccccccccc' });
+  const p3 = await waitFor(async () => { const p = await paneB(); return p?.feed.length > p2.feed.length ? p : null; }, 20000, 'a new sentence');
+  clause('pane/a-change-is-a-sentence-a-pass-is-none', p2.feed.join() === p1.feed.join() && /T2.*first version handed in$/.test(p3.feed[0]) && p3.feed.some((x) => /merged \(PR #11\)$/.test(x)), `after a pass ${p2.feed.length} (was ${p1.feed.length}), after a hand-in: ${JSON.stringify(p3.feed)}`);
+  await cdp.eval(`document.querySelector('[data-testid="noagent-feed"]').scrollIntoView({ block: 'end' })`);
+  await sleep(300);
+  saveShot('04-pane-waits-and-feed.png', await cdp.shot());
 
   // ── state 2: A released and merging 2/3, B ended ──
   put('attente', { kind: 'deferred', phase: 'release', reason: 'conditions-held', waitedMs: 7200000, since: NOW() });

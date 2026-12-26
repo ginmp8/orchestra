@@ -137,7 +137,7 @@ if (dk(['version', '--format', '{{.Server.Version}}']).code !== 0) { console.err
 // a fresh install has no store.json (load() then leaves loadedFromDisk=false); the fleet the escalation arm seeds is an EXISTING install
 const STORE_FILE = path.join(tmpHome, 'orchestra', 'store.json');
 fs.mkdirSync(path.dirname(STORE_FILE), { recursive: true });
-fs.writeFileSync(STORE_FILE, JSON.stringify({ repos: [], workspaces: [], accounts: [], selfTuneRuns: [] }));
+fs.writeFileSync(STORE_FILE, JSON.stringify({ repos: [], workspaces: [], accounts: [] }));
 
 // ── the code under test (absent on master → the arms read RED) ──
 let acc = null, dockerApi = null, shared = null, monitor = null;

@@ -11,7 +11,7 @@ import { runAcceptance } from './fanout-acceptance.ts';
 import { deliver, realDeps, type DeliverDeps, type DeliverOpts, type GhResult } from './fanout-deliver.ts';
 import { gatePr, realGateDeps, type GateOpts } from './fanout-gate.ts';
 import { acceptableBytes } from '../shared/fanout-acceptance.ts';
-import { applyTicketPatch, newState, readState, sha256Hex, stateFile, writeStateAtomic } from '../shared/fanout-state.ts';
+import { applyTicketPatch, newState, parseState, readState, sha256Hex, stateFile, writeStateAtomic } from '../shared/fanout-state.ts';
 
 const NOW = '2026-11-22T10:00:00.000Z';
 const GIT_ENV = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' };
@@ -322,7 +322,8 @@ test('state: the harness-only amendment shape round-trips through the parser; a 
     const bad = JSON.parse(JSON.stringify(good));
     mut(bad.tickets.T540.acceptance.amendments[0]);
     fs.writeFileSync(file, JSON.stringify(bad));
-    assert.throws(() => readState(file));
+    // #1179: an unknown key in the FILE is a newer version's field (passed over); the document validation stays strict
+    if (bad.tickets.T540.acceptance.amendments[0].surprise) { assert.ok(readState(file)); assert.throws(() => parseState(bad)); } else assert.throws(() => readState(file));
   }
 });
 

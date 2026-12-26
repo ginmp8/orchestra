@@ -1831,7 +1831,7 @@ let booted: BusDb | null = null;
  * alone is not a gate. better-sqlite3 defers the native binding load until the
  * first `new Database()`, so under the WRONG ABI a bare require SUCCEEDS and
  * returns a plausible false pass. Measured on this machine while implementing
- * #114: under system node (ABI 127) with the Electron (ABI 130) build present,
+ * #114: under system node (ABI 127) with the Electron (ABI 150) build present,
  * `require('better-sqlite3')` printed OK and `new Database(':memory:')` threw
  * `NODE_MODULE_VERSION 130 … requires 127`. That asymmetry is why the log line
  * below is emitted only after a real open + migrate.

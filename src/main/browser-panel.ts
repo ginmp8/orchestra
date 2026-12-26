@@ -24,7 +24,6 @@ import {
 } from '../shared/design-mode.ts';
 import { AGENT_OPENER, BROWSER_TAB_CAP, decideExternalProtocol, decidePopup, decideTabClose, decideTabOpen, isOsHandoffUrl } from '../shared/browser-tab-policy.ts';
 import { decideAgentFront } from '../shared/browser-agent-tabs.ts';
-import { swayWindowVisible } from './sway-ipc.ts';
 import { buildChildWindowOptions, popupWindowTitle, POPUP_WEB_PREFERENCES } from '../shared/browser-popup-window.ts';
 import { restorableUrl, snapshotTabs } from '../shared/browser-tab-state.ts';
 import {
@@ -231,8 +230,6 @@ function removeView(tab: Tab): void {
     }
   }
   driveLeases.forget(id);
-  pinnedLeases.delete(id);
-  pendingUnpins.delete(id);
   leaseTabs.delete(id);
 }
 
@@ -920,12 +917,18 @@ function buildTab(panel: Panel, opts: { openedBy: BrowserTabOpener; id?: Browser
     committed(url);
     emitState(panel, tab, {});
   });
-  // #406: a document that loads into a view nobody is looking at gets no first frame and takes no input (measured, Electron 33): take a HIDDEN tab out
+  // #406: a document that loads into a view nobody is looking at gets no first frame and takes no input (measured on Electron 33, 45.8.2 rig e2e-browser-hidden-drive): take a HIDDEN tab out
   // of the window when it starts a main-frame navigation, so the new document loads detached; the next agent action surfaces it under the cover.
   wc.on('did-start-navigation', (event: unknown, _url?: string, isInPlace?: boolean, isMainFrame?: boolean) => {
     const d = (event ?? {}) as { isMainFrame?: boolean; isSameDocument?: boolean };
     if ((d.isMainFrame ?? isMainFrame) && !(d.isSameDocument ?? isInPlace) && tab.surface === 'hidden') removeView(tab);
   });
+  // #1159: the document that commits gets a new renderer widget that stays unthrottled (cross-site on 33, same-site too on 45.8.2) — re-apply once it is there.
+  const rethrottle = (): void => {
+    if (!driveLeases.isHeld(leaseId(tab))) liveContents(tab)?.setBackgroundThrottling(true);
+  };
+  wc.on('did-navigate', rethrottle);
+  wc.on('did-stop-loading', rethrottle);
   wc.on('page-title-updated', () => emitState(panel, tab, {}));
   wc.on('did-fail-load', (_e, errorCode, errorDescription, validatedURL, isMainFrame) => {
     // -3 is ERR_ABORTED (a superseded navigation) — not a real failure.
@@ -1521,7 +1524,7 @@ async function cdp(
 }
 
 /** Reject after `ms` if `p` hasn't settled. Screenshots and input dispatch on a
- *  view that stops compositing mid-call HANG FOREVER (measured on Electron 33:
+ *  view that stops compositing mid-call HANG FOREVER (measured on Electron 33, again on 45.8.2:
  *  `capturePage` and `Page.captureScreenshot` on a detached view never settle),
  *  and a hung promise here means an agent tool call that never returns. */
 function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
@@ -1541,10 +1544,8 @@ function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
 // frame (never attached, or navigated while hidden) is SURFACED under the visible tab (a pulse the human cannot see), or refused when nothing covers it.
 // ---------------------------------------------------------------------------
 
-/** Measured inside the built app (#406): a hidden composited tab can be DEAD (Chromium keeps the compositor frame of only the ~3 most recently hidden views: no frame from its
- *  subscription, no input lands) — one `capturePage()` wakes it. And a `capturePage()` taken while `backgroundThrottling` is OFF leaves the page PINNED unthrottled
- *  (Electron's flag disables WasHidden(): the capture's temporary show is never undone): the lease end flips throttling back ON and takes one more, discarded, capture — now
- *  its release hides the page for real (a capture without the flip, or after flipping back, leaves it throttled). Bounded: a wake that hangs must not hang the action. */
+/** Measured inside the built app (#406): a hidden composited tab can be DEAD (Chromium keeps the compositor frame of only the ~3 most recently hidden views: no frame from its subscription, no input lands) — one
+ *  `capturePage()` wakes it. Bounded: a wake that hangs must not hang the action. */
 const WAKE_MS = 900;
 /** A capture of a hidden view can be served from its still-alive OLD compositor frame, which predates a DOM change made since (measured #406: ~1.4 % stale first shots after a
  *  11-13 ms wake; ~5 % stale for a timer-driven change inside a lease). EVERY hidden capture therefore primes (shows the page) and then waits for the renderer's next frame, bounded. */
@@ -1553,28 +1554,6 @@ const FRESH_FRAME_MS = 200;
 const REKICK_AFTER_MS = 300;
 /** …and after this long, still nothing: a one-pixel resize makes the renderer submit a frame (measured on a navigated, previously used tab). */
 const NUDGE_AFTER_MS = 700;
-/** Leases whose page took a capture while unthrottled: they need the unpin capture when they end. */
-const pinnedLeases = new Set<string>();
-/** Leases that ENDED while the window paints nothing: their unpin capture (the thing that releases a pin) is still owed. Dropping it would leave the page unthrottled for good, even after the window is displayed again. */
-const pendingUnpins = new Map<string, Tab>();
-let unpinRetry: ReturnType<typeof setTimeout> | null = null;
-function retryPendingUnpins(): void {
-  if (unpinRetry || !pendingUnpins.size) return;
-  unpinRetry = setTimeout(() => {
-    unpinRetry = null;
-    void windowPaints().then(async (paints) => {
-      if (paints) {
-        for (const [id, tab] of [...pendingUnpins]) {
-          pendingUnpins.delete(id);
-          const wc = liveContents(tab);
-          if (wc && tab.surface === 'hidden' && !driveLeases.isHeld(id)) await wakeView(wc); // the owed unpin: its release now hides the page for real
-        }
-      }
-      retryPendingUnpins();
-    });
-  }, 1000);
-  unpinRetry.unref?.();
-}
 /** Resolves at the SECOND frame the view delivers from now (the first is the subscription's refresh of the old surface), or after `ms`. Always ends its subscription. */
 function afterNextPaint(wc: Electron.WebContents, ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -1607,11 +1586,9 @@ async function wakeView(wc: Electron.WebContents): Promise<boolean> {
   return done;
 }
 
-/** Does the Orchestra window paint? A capture only completes when the window is DRAWN: on an undisplayed sway workspace, with DPMS off or under a session lock nothing is, so a `capturePage()` never answers and, while it hangs,
- *  keeps its page SHOWN (unthrottled) until the window paints again. Click / type / wheel / screenshot therefore ask first and are refused fast. Three NOs, none of which a "displayed" can override (review D1: sway says
- *  `visible:true` under DPMS off and a lock): (1) sway says the window is not on a displayed workspace (exact, a few ms, never cached); (2) a MEASURED no-frame — a wake that hung, a capture that got none — younger than
- *  NO_FRAME_TTL_MS and not yet cleared by the probe answering; (3) the app's own 1x1 `capturePage()` does not answer within PAINT_PROBE_MS (a verdict is cached for a burst). At most ONE probe is ever in flight (a stalled one
- *  stays pending until the window paints again — and clears (2) the moment it answers), so a long absence costs one pending request, not one per action. A probe that answers proves nothing by itself (measured: it can answer on an undisplayed desktop). */
+/** Does the Orchestra window paint? Judged by evidence only, never by the compositor's tree (#1159: on 45.8.2 an undisplayed sway workspace, DPMS off and a lock still deliver frames and input — Electron 33 delivered none,
+ *  and the sway verdict and the post-capture « unpin » it needed are gone). Two NOs: a MEASURED no-frame — a wake that hung, a capture that got none — younger than NO_FRAME_TTL_MS and not yet cleared by the probe answering;
+ *  the app's own 1x1 `capturePage()` not answering within PAINT_PROBE_MS (a verdict is cached for a burst). At most ONE probe is ever in flight. */
 let paintVerdict = { at: 0, ok: true };
 let paintProbe: Promise<boolean> | null = null;
 let noFrameAt = 0;
@@ -1635,14 +1612,11 @@ function markNoFrame(): void {
     void probe.then(() => {
       noFrameAt = 0;
       paintVerdict = { at: Date.now(), ok: true };
-      retryPendingUnpins(); // the display is back: the unpins owed meanwhile can be taken
     });
   }
 }
 async function windowPaints(): Promise<boolean> {
-  const sway = await swayWindowVisible(process.pid, { title: (getWindow?.() as Electron.BrowserWindow | null)?.getTitle?.() });
-  if (sway === false) return false; // exact and never cached: a cached "displayed" let the first action after the human switched desktop hang
-  if (Date.now() - noFrameAt < NO_FRAME_TTL_MS) return false; // a measured no-frame beats "displayed"
+  if (Date.now() - noFrameAt < NO_FRAME_TTL_MS) return false; // a measured no-frame beats a cached verdict
   if (Date.now() - paintVerdict.at < PAINT_VERDICT_TTL_MS) return paintVerdict.ok;
   const probe = startPaintProbe();
   const ok = probe ? await Promise.race([probe, new Promise<boolean>((r) => setTimeout(() => r(false), PAINT_PROBE_MS))]) : true;
@@ -1695,19 +1669,7 @@ function sweepLeases(): void {
       } catch {
         /* contents gone */
       }
-      // the unpin capture (see WAKE_MS); a lease taken while it runs makes it a capture UNDER the flip again — that lease owes the unpin
-      if (pinnedLeases.delete(id) && tab?.surface === 'hidden') {
-        void windowPaints().then(async (paints) => {
-          if (!paints) {
-            pendingUnpins.set(id, tab as Tab); // nothing paints: no capture now (it would hang) — owed until the window paints again
-            retryPendingUnpins();
-            return;
-          }
-          await wakeView(wc);
-          if (driveLeases.isHeld(id)) pinnedLeases.add(id);
-        });
-      }
-    } else pinnedLeases.delete(id);
+    }
   }
   scheduleSweep();
 }
@@ -1864,7 +1826,7 @@ export async function beginAgentAction(wsId: string, tabId: BrowserTabId | undef
     if (kind !== 'other' && Date.now() - noFrameAt < NO_FRAME_TTL_MS) throw new Error(OFFSCREEN_MESSAGE); // the human's own tab too: a measured no-frame is remembered, the 2nd action does not wait the ack bound again
     return NOOP_LEASE;
   }
-  if (kind !== 'other' && !(await windowPaints())) throw new Error(OFFSCREEN_MESSAGE); // BEFORE any capture / pulse: nothing paints, so they would hang and pin the page unthrottled
+  if (kind !== 'other' && !(await windowPaints())) throw new Error(OFFSCREEN_MESSAGE); // BEFORE any capture / pulse: nothing paints, so they would hang
   if (d.act === 'surface-then-lease') await surfaceTab(tab, cover as Tab);
   const id = `${wsId}/${tab.id}`;
   tabKeys.set(tab, id);
@@ -1872,15 +1834,13 @@ export async function beginAgentAction(wsId: string, tabId: BrowserTabId | undef
   const flipped = driveLeases.acquire(id, Date.now()).flip;
   if (flipped) wc.setBackgroundThrottling(false);
   scheduleSweep();
-  if (pendingUnpins.delete(id)) pinnedLeases.add(id); // an owed unpin becomes this lease's: its end takes the capture
   if (kind === 'input') surfacedAt.delete(tab); // the page may change from here on: a later capture needs its own prime
   if (flipped && kind === 'input' && tab.surface === 'hidden') {
-    pinnedLeases.add(id);
     const w0 = Date.now();
     const awake = await wakeView(wc); // a click / type needs a live view (evaluate does not; a capture primes its own, see captureTabFrame)
     log.info(`browser-panel: drive ${wsId.slice(0, 8)}/${tab.id} wake capture ${Date.now() - w0} ms${awake ? '' : ' — NO FRAME: the window paints nothing'}`);
     if (!awake) {
-      driveLeases.release(id, Date.now()); // the unpin the hung capture owes is taken when the window paints again (sweepLeases defers it)
+      driveLeases.release(id, Date.now()); // refused: the lease goes back
       scheduleSweep();
       throw new Error(OFFSCREEN_MESSAGE);
     }
@@ -1922,7 +1882,6 @@ async function captureTabFrameNow(wsId: string, tabId: BrowserTabId | undefined,
     const wc = liveContents(tab);
     if (!tab || !wc) throw new Error(`no browser panel open for workspace ${wsId}`);
     let img: Electron.NativeImage | null = null;
-    pinnedLeases.add(`${wsId}/${tab.id}`); // a capture under the flip pins the page: the lease end unpins it
     const justSurfaced = Date.now() - (surfacedAt.get(tab) ?? 0) <= 1500;
     surfacedAt.delete(tab); // single use: only the capture of the action that surfaced the tab skips the prime
     if (tab.surface === 'hidden' && !justSurfaced) {

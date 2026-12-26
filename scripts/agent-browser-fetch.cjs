@@ -1,6 +1,6 @@
 // Fetch the PINNED agent-browser release asset for a build target (#395, ADR 0009) into build/agent-browser/agent-browser,
 // SHA-256 checked against scripts/agent-browser-pins.json. PLAIN CommonJS on purpose: it runs IN-PROCESS inside electron-builder's
-// beforePack hook, i.e. under whatever Node the packager runs on (release.yml pins Node 20: no TypeScript, no --experimental-strip-types).
+// beforePack hook, i.e. under whatever Node the packager runs on (no TypeScript, no --experimental-strip-types).
 // CLI: node scripts/agent-browser-fetch.cjs [--check] [--arch x64|arm64] [--platform linux]   (--check: verify only, download nothing)
 // A hash mismatch is fatal and never retried; a cache under $XDG_CACHE_HOME/orchestra-build keeps rebuilds offline.
 

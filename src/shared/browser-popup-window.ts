@@ -1,8 +1,8 @@
 // The native child window of an opener-dependent popup (#396 fix round, ledger #405 F1/F2) — PURE: no Electron, no fs.
 //
-// Electron builds a popup's window options as `{ show:true, width:800, height:600, ...parseFeatures(<the PAGE's features string>), ...ours }`, so every
-// option we do not name comes from the page: `alwaysOnTop,frame=no,transparent,fullscreen,kiosk,modal,closable=no,focusable=no,width=4000` would give a
-// hostile page a screen-covering, frameless, un-closable window. `routePopup` therefore answers the window-open handler with `createWindow`, and the factory
+// Electron builds a popup's window options as `{ show:true, width:800, height:600, ...parseFeatures(<the PAGE's features string>), ...ours }`. Electron 45 drops
+// some page keys (`fullscreen`, `kiosk`, `resizable`, `webContents`) but still passes `alwaysOnTop,frame=no,transparent,modal,closable=no,focusable=no,width=4000`:
+// a frameless, un-closable window over everything. `routePopup` therefore answers the window-open handler with `createWindow`, and the factory
 // builds the window from THIS allowlist: nothing the page said survives except a clamped size (and the real guest `webContents` Electron hands over).
 
 /** Size of a popup that asked for none (or for junk). */
@@ -37,7 +37,7 @@ function clampSize(v: unknown, dflt: number, min: number, parentMax: number | un
 
 /**
  * The options for `new BrowserWindow(...)` of a popup child window, from Electron's merged options (`given`: the real guest `webContents` plus whatever the
- * page's features string produced) — an ALLOWLIST: `webContents` (only when it is an object: a page can smuggle `webContents=x` as a string), a clamped
+ * page's features string produced) — an ALLOWLIST: `webContents` (only when it is an object), a clamped
  * `width`/`height`, and our own fixed `parent`, `show:false` (shown by the caller only when its workspace is on screen), `resizable:false` (a resizable child is
  * TILED by sway, halving the app), `autoHideMenuBar` and `webPreferences`. No position (the window manager places it), no frame / transparency / z-order / fullscreen /
  * modal / closable / focusable key: they take their safe defaults by being absent.
@@ -55,12 +55,6 @@ export function buildChildWindowOptions(given: object, ctx: { parent: unknown; p
     resizable: false,
     webPreferences: { ...POPUP_WEB_PREFERENCES },
   };
-}
-
-/** Does a `window.open` features string carry a `webContents` key? Electron spreads it over the real guest handle (`{ webContents: guest, ...pageOptions }`), so the
- *  factory would receive a string and the window could not be built: such a popup is refused outright. Electron's parser: split on `,`, key = text before the first `=`, trimmed, case-sensitive. */
-export function featuresSmuggleWebContents(features: string): boolean {
-  return features.split(',').some((item) => item.split('=')[0].trim() === 'webContents');
 }
 
 const TITLE_MAX = 80;

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanOutputTail, lastOutputLine, parseScriptLaunch, reconcileTasks, runningScripts, scriptTitle, shortDuration, stripScripts } from './background-scripts.ts';
+import { cleanOutputTail, lastOutputLine, parseScriptLaunch, reconcileTasks, runningScripts, scriptLabel, scriptTitle, shortDuration, stripScripts } from './background-scripts.ts';
 import { emptySession, foldEvent, normalizeSdkMessage } from './agent-events.ts';
 import type { BackgroundTask } from './types.ts';
 
@@ -87,7 +87,16 @@ test('output and labels', () => {
   assert.equal(cleanOutputTail('a\nb\nc\n', 2), 'b\nc');
   assert.equal(lastOutputLine('a\n b \n'), 'b');
   assert.equal(lastOutputLine(undefined), '');
-  assert.equal(scriptTitle({ description: '', command: ' sleep 5\necho x' }), 'sleep 5');
-  assert.equal(scriptTitle({ description: '' }), 'Script');
+  assert.equal(scriptTitle({ description: '', command: ' sleep 5\necho x' }), 'sleep 5 echo x');
+  assert.equal(scriptTitle({ description: '' }), 'Script sans nom');
   assert.deepEqual([45e3, 52 * 60e3, 125 * 60e3, -5].map(shortDuration), ['45 s', '52 min', '2 h 05', '0 s']);
+});
+
+test('a command the agent did not describe is never the name: a sentence, and the command on one line', () => {
+  const command = `cd /home/me/repo; python3 - <<'EOF'\nprint(1)\nEOF\n${'node test.mjs; '.repeat(20)}`;
+  const flat = command.trim().replace(/\s+/g, ' ').replace('cd /home/me/repo; ', '');
+  assert.deepEqual(scriptLabel({ description: command, command, foreground: true }), { title: 'L’agent attend la fin d’une commande', command: flat });
+  assert.deepEqual(scriptLabel({ description: command }), { title: 'Script sans nom', command: flat });
+  assert.deepEqual(scriptLabel({ description: 'Run the tests', command }), { title: 'Run the tests' });
+  assert.deepEqual(scriptLabel({ description: 'cd /x && pnpm test', command: 'cd /x && pnpm test' }), { title: 'pnpm test' });
 });

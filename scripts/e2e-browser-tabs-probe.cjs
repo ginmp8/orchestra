@@ -16,7 +16,7 @@ const COLORS = { red: [220, 30, 30], green: [20, 200, 80], blue: [40, 90, 240], 
 
 const { decodePng, share } = require('./e2e-browser-tabs-png.cjs');
 
-// #406: an inactive tab stays attached + hidden, so "children" no longer means "composited". Electron 33 has no View.getVisible(): record every setVisible (same notion as `attached` in verify-browser-panel-dead-view.mjs).
+// #406: an inactive tab stays attached + hidden, so "children" no longer means "composited". View.getVisible() does not exist on Electron 33 (45 has it): record every setVisible (same notion as `attached` in verify-browser-panel-dead-view.mjs).
 const origSetVisible = View.prototype.setVisible;
 View.prototype.setVisible = function (v) { this.__visible = !!v; return origSetVisible.call(this, v); };
 
@@ -33,6 +33,7 @@ app.whenReady().then(async () => {
   const base = `http://127.0.0.1:${srv.address().port}`;
 
   const win = new BaseWindow({ width: 1000, height: 700, frame: false, show: true, backgroundColor: '#1a1f26' });
+  win.contentView.setBackgroundColor('#1a1f26'); // Electron 45 paints no window `backgroundColor` until a page is loaded (#1159; 33 did)
   const bp = require(BUNDLE);
   bp.initBrowserPanels(() => win);
   // #398: the registry holds no debugger of its own — its CDP commands ride the proxy host's seat (browser-cdp-host.ts, Electron + the proxy).

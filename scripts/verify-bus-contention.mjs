@@ -82,7 +82,7 @@ const READER_SRC = `
 const path = require('path');
 const ROOT = ${JSON.stringify(ROOT)};
 const file = process.argv[2];
-const Database = require(path.join(ROOT, 'node_modules/.pnpm/better-sqlite3@11.10.0/node_modules/better-sqlite3/lib/database.js'));
+const Database = require(path.join(ROOT, 'node_modules/better-sqlite3/lib/database.js'));
 const binding = path.join(ROOT, 'build', 'bus-abi', 'better_sqlite3-abi' + process.versions.modules + '.node');
 const db = new Database(file, { readonly: true, nativeBinding: binding });
 db.pragma('busy_timeout = 5000');
@@ -158,7 +158,7 @@ async function runArm({ label, busyTimeoutMs, dir }) {
     'verify.cjs',
     `
     const path=require('path');
-    const Database=require(path.join(${JSON.stringify(ROOT)},'node_modules/.pnpm/better-sqlite3@11.10.0/node_modules/better-sqlite3/lib/database.js'));
+    const Database=require(path.join(${JSON.stringify(ROOT)},'node_modules/better-sqlite3/lib/database.js'));
     const binding=path.join(${JSON.stringify(ROOT)},'build','bus-abi','better_sqlite3-abi'+process.versions.modules+'.node');
     const db=new Database(process.argv[2],{readonly:true,nativeBinding:binding});
     db.pragma('busy_timeout = 5000');

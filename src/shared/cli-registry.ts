@@ -58,7 +58,6 @@ export const NOUN_HELP: Readonly<Record<string, string>> = {
   slack: 'The Slack bot',
   fanout: 'The fanout loop',
   resources: 'CPU, memory, disk, watchers',
-  insights: 'Self-tune runs, reports and lessons',
   hostd: 'The daemon host',
   app: 'The app: update state, relaunch, Claude Code update, environment, usage',
   log: 'The host log and the call journal',
@@ -84,7 +83,7 @@ const e = (
 });
 
 export const CLI_REGISTRY: readonly CliRegistryEntry[] = [
-  ...FLEET_REGISTRY_ENTRIES, // #901 — run, gate, bus, resources, insights, sandbox, app, log
+  ...FLEET_REGISTRY_ENTRIES, // #901 — run, gate, bus, resources, sandbox, app, log
   ...SETTINGS_ACCOUNT_REGISTRY_ENTRIES, // #899: nouns `settings` + `account`
   e('workspace', 'list', 'listWorkspaces', 'List every workspace (id, name, branch, status)', { writes: false }),
   e('workspace', 'create-scratch', 'createScratchWorkspace', 'Create a scratch workspace (no repo, no branch)', { writes: true }),

@@ -106,7 +106,7 @@ function seedWorld(armDir) {
   const list = git(repoDir, ['worktree', 'list', '--porcelain'], fakeHome);
   for (const wt of Object.values(wts)) if (!list.includes(`worktree ${fs.realpathSync(wt)}`)) throw new Error(`seed worktree not registered: ${wt}`);
   const dir = path.join(ohome, 'userData', 'orchestra'); fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'store.json'), JSON.stringify({ repos: [{ path: repoDir, name: 'rd-repo', defaultBranch: 'main', accountId: account.id }], workspaces: wss, accounts: [account], selfTuneRuns: [] }, null, 2));
+  fs.writeFileSync(path.join(dir, 'store.json'), JSON.stringify({ repos: [{ path: repoDir, name: 'rd-repo', defaultBranch: 'main', accountId: account.id }], workspaces: wss, accounts: [account] }, null, 2));
   const stubDir = path.join(armDir, 'stub-bin'); fs.mkdirSync(stubDir, { recursive: true });
   fs.symlinkSync(fs.realpathSync(path.join(LIVE_HOME, '.local/bin/claude')), path.join(stubDir, 'claude')); // the REAL claude CLI (read-only link); its API is the local fake
   return { fakeHome, ohome, cfg, account, wts, repoDir, stubDir, storeFile: path.join(dir, 'store.json') };
@@ -128,7 +128,7 @@ async function main() {
   const fakeApi = await startFakeApi({ markers: {}, reply: () => ({ text: 'ok' }) });
   const port = await freePort();
   const env = { PATH: `${W.stubDir}:/usr/local/bin:/usr/bin:/bin`, HOME: W.fakeHome, XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR, XDG_CONFIG_HOME: path.join(W.fakeHome, '.config'), XDG_CACHE_HOME: path.join(W.fakeHome, '.cache'),
-    WAYLAND_DISPLAY: RIG_WAYLAND, SWAYSOCK: process.env.SWAYSOCK, ELECTRON_OZONE_PLATFORM_HINT: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
+    WAYLAND_DISPLAY: RIG_WAYLAND, SWAYSOCK: process.env.SWAYSOCK, XDG_SESSION_TYPE: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
     ORCHESTRA_HOME: W.ohome, ORCHESTRA_DEBUG_PORT: String(port), ORCHESTRA_SELF_TUNE_CMD: '/bin/true', CLAUDE_CONFIG_DIR: W.cfg, LANG: 'C.UTF-8',
     ANTHROPIC_BASE_URL: fakeApi.url, ANTHROPIC_API_KEY: 'sk-ant-fake-rig-key', HTTPS_PROXY: fakeApi.proxyUrl, HTTP_PROXY: fakeApi.proxyUrl, NO_PROXY: '127.0.0.1,localhost' };
   for (const k of ['HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'ORCHESTRA_HOME', 'CLAUDE_CONFIG_DIR']) mustBeScratch(`env.${k}`, env[k]);

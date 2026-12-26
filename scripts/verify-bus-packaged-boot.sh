@@ -173,7 +173,7 @@ boot_once() {
     PATH=/usr/bin:/bin \
     XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" \
     WAYLAND_DISPLAY="$MY_DISPLAY" \
-    ELECTRON_OZONE_PLATFORM_HINT=wayland \
+    XDG_SESSION_TYPE=wayland \
     ORCHESTRA_HOME="$home/.orchestra" \
     "${APPBIN:-$APPIMAGE}" --ozone-platform=wayland --no-sandbox \
     >"$WORK/$logtag.stdout" 2>&1 &

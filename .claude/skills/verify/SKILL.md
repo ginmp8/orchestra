@@ -166,10 +166,10 @@ Terminal CONTENT is invisible to DOM assertions (the WebGL renderer paints to
 canvas; `innerText` is empty) — that is exactly the case where the screenshot is
 the only oracle, so read terminal output from screenshot pixels or the PTY log.
 
-## What to check for overlay panes (Help, Insights)
+## What to check for overlay panes (Help, Bus)
 
 They are absolute overlays over the main pane (the terminals stay mounted):
-assert presence/absence of `.help-view` / `.insights-view`, their mutual
+assert presence/absence of `.help-view` / `.bus-pane`, their mutual
 exclusion (opening one closes the other), close via `×`, and reopen from the
 sidebar header buttons.
 

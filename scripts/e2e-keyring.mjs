@@ -201,7 +201,7 @@ function seedWorld(name, spec) {
   fs.symlinkSync(path.join(RIG_XDG, RIG_WAYLAND), path.join(w.run, RIG_WAYLAND));
   const account = { id: 'rig-kr389', label: 'rig (scratch config dir)', configDir: w['claude-config'] };
   const dir = path.join(w.oh, 'userData', 'orchestra'); fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'store.json'), JSON.stringify({ repos: [], workspaces: [], accounts: [account], selfTuneRuns: [] }, null, 2));
+  fs.writeFileSync(path.join(dir, 'store.json'), JSON.stringify({ repos: [], workspaces: [], accounts: [account] }, null, 2));
   w.secretsFile = path.join(dir, 'secrets.json');
   // The state of "the human used Orchestra on a box with no keyring": every kind of entry stored in plaintext.
   fs.writeFileSync(w.secretsFile, JSON.stringify({ linearApiKey: SEED.linear, enc: false, accountApiKeys: { [account.id]: { value: SEED.key, enc: false } }, accountBaseUrls: { [account.id]: { value: SEED.url, enc: false } } }), { mode: 0o600 });
@@ -231,7 +231,7 @@ const busEnv = (w) => ({ PATH: '/usr/bin:/bin', HOME: w.home, XDG_RUNTIME_DIR: w
 const toolEnv = (w) => ({ ...busEnv(w), DBUS_SESSION_BUS_ADDRESS: w.address });
 function appEnv(w, spec, port) {
   const env = { PATH: `${w['stub-bin']}:/usr/local/bin:/usr/bin:/bin`, HOME: w.home, XDG_RUNTIME_DIR: w.run, XDG_CONFIG_HOME: w.config, XDG_CACHE_HOME: w.cache, XDG_DATA_HOME: w.data,
-    XDG_SESSION_TYPE: 'wayland', WAYLAND_DISPLAY: RIG_WAYLAND, SWAYSOCK: process.env.SWAYSOCK, ELECTRON_OZONE_PLATFORM_HINT: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
+    XDG_SESSION_TYPE: 'wayland', WAYLAND_DISPLAY: RIG_WAYLAND, SWAYSOCK: process.env.SWAYSOCK, XDG_SESSION_TYPE: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
     ORCHESTRA_HOME: w.oh, ORCHESTRA_DEBUG_PORT: String(port), ORCHESTRA_SELF_TUNE_CMD: '/bin/true', CLAUDE_CONFIG_DIR: w['claude-config'], LANG: 'C.UTF-8' };
   if (spec.desktop) env.XDG_CURRENT_DESKTOP = spec.desktop;
   if (spec.optIn !== false) env.ORCHESTRA_KEYRING = 'probe'; // the rig's private bus is the point; isolated arms leave it unset
