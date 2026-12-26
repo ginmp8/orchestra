@@ -205,3 +205,17 @@ test('a site exclu is left out, partitioned cookies included, and comes back onc
   sync.stop();
 });
 
+test('the time of the last successful pass outlives the instance, the synchro off or a pass failing', async () => {
+  const w = setup();
+  w.chrome.write({ host: 'a.test', name: 'sid', value: 'one' });
+  const first = w.make();
+  const good = (await first.run()).lastSuccessAt;
+  assert.notEqual(good, null);
+  first.stop();
+  w.settings.enabled = false;
+  assert.deepEqual(await w.make().run(), { lastSuccessAt: good, lastFailure: null });
+  w.settings.enabled = true;
+  w.chrome.setVersion(1);
+  assert.deepEqual(await w.make().run(), { lastSuccessAt: good, lastFailure: FAILURE.format });
+});
+

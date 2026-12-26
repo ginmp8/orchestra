@@ -89,6 +89,8 @@ interface Ledger {
   panel: Record<string, number>;
   /** Chrome cookie key → Chrome's change time of the persistent cookie already copied. */
   copied: Record<string, number>;
+  /** End of the last successful pass: Settings shows it after a restart too, the synchro off or failing (#1162). */
+  lastSuccessAt?: number;
 }
 
 interface Attached {
@@ -132,7 +134,7 @@ export function createChromeSync(deps: ChromeSyncDeps): ChromeSync {
   const load = (dir: string): Ledger => {
     try {
       const l = JSON.parse(fs.readFileSync(path.join(dir, LEDGER_FILE), 'utf8')) as Partial<Ledger>;
-      if (l && l.version === 1 && l.panel && l.copied) return { version: 1, seeded: l.seeded === true, panel: l.panel, copied: l.copied };
+      if (l && l.version === 1 && l.panel && l.copied) return { version: 1, seeded: l.seeded === true, panel: l.panel, copied: l.copied, lastSuccessAt: typeof l.lastSuccessAt === 'number' ? l.lastSuccessAt : undefined };
     } catch {
       /* first run, or unreadable: start again */
     }
@@ -190,6 +192,7 @@ export function createChromeSync(deps: ChromeSyncDeps): ChromeSync {
     detach();
     const a: Attached = { jar, ledger: load(jar.dir), unwatch: () => {}, timer: null, pending: new Map(), sessionCopied: new Map(), syncedSession: new Map() };
     sweepCopies(jar.dir);
+    lastSuccessAt ??= a.ledger.lastSuccessAt ?? null;
     seed(a);
     a.unwatch = jar.watch(onChanged(a));
     attached = a;
@@ -347,8 +350,13 @@ export function createChromeSync(deps: ChromeSyncDeps): ChromeSync {
         failure = FAILURE.internal;
       }
       if (failure === OFF) return status();
-      if (failure === null) lastSuccessAt = deps.now();
-      else if (failure !== lastFailure) deps.log.warn(`chrome-sync: ${failure}`);
+      if (failure === null) {
+        lastSuccessAt = deps.now();
+        if (attached) {
+          attached.ledger.lastSuccessAt = lastSuccessAt;
+          saveSoon(attached);
+        }
+      } else if (failure !== lastFailure) deps.log.warn(`chrome-sync: ${failure}`);
       lastFailure = failure;
       return status();
     })().finally(() => {

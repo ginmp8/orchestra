@@ -47,11 +47,14 @@ test('1. off stops the synchro and survives a restart; turning it on runs a pass
   await sleep(8000); // a change reaches a running panel in under 10 s, usually ~1 s
   await app.call('pass');
   assert.equal(await app.value('sid'), 'first');
+  const good = (await view(app)).lastSuccessAt;
+  assert.notEqual(good, null);
   await app.quit();
 
   app = await w.startApp(site);
   assert.equal((await view(app)).enabled, false, 'off survived the restart');
   await sleep(3000); // the start pass has had its turn
+  assert.equal((await view(app)).lastSuccessAt, good, 'the last successful pass is still shown, off and restarted');
   assert.equal(await app.value('sid'), 'first');
   const t0 = Date.now();
   await settings(app, 'chromeSyncSetEnabled', true); // nothing changes in the store: only a pass asked for can bring it
