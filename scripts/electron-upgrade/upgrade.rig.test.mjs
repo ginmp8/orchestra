@@ -379,7 +379,7 @@ function declare() {
     const rigs = JSON.parse(fs.readFileSync(path.join(REPO, '.github', 'ci-rigs.json'), 'utf8')).rigs;
     const ran = new Map(rigs.map((r) => [r.id, r.class]));
     // spelled in pieces: a script named whole here would count as run by THIS rig (ci-rigs reads names in rig sources)
-    const must = [...['agent-tabs', 'cli', 'cli-parity', 'daemon', 'design-proxy', 'design-source', 'popups', 'profiles', 'tab-memory', 'tabs-registry', 'tabs', 'whole-flow'].map((n) => `scripts/e2e-browser-${n}.sh`), 'test:hostd', 'test:pinned-node', 'test:electron-upgrade'];
+    const must = [...['agent-tabs', 'cli', 'cli-parity', 'daemon', 'design-proxy', 'design-source', 'popups', 'profiles', 'tab-memory', 'tabs-registry', 'tabs', 'whole-flow'].map((n) => `scripts/e2e-browser-${n}.sh`), 'test:hostd', 'test:pinned-node']; // not this rig: it needs a keyring-backed packaged app, which the runner cannot open (LOCAL_ONLY)
     assert.deepEqual(must.filter((id) => ran.get(id) !== 'RUNS_IN_CI'), [], 'none demoted: the PR\'s green CI is the proof they pass');
   });
 }

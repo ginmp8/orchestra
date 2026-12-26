@@ -135,6 +135,10 @@ The package ships a pinned Node (linux arm64 + x64) as `resources/pinned-node/{n
   electron-builder `--linux dir` chain under `flock $PKG_LOCK`: good pack passes; corrupted runtime and missing runtime FAIL the pack; with the `packCheck` call
   removed the corrupted runtime ships) · `pnpm run test:pinned-node-app` (built AppImage, see `session-keeper.md`). The AppImage grows by ~40 MB (measured 339 MB vs 298–304 MB for sibling builds of the same tree family; node is 28 MB xz / 44 MB gzip).
 
+## Electron update rig (#1159)
+
+`pnpm run test:electron-upgrade` (`scripts/electron-upgrade/upgrade.rig.test.mjs`): the previous release writes data and a keeper, the packaged app of the tree opens them, one test per criterion of the update. LOCAL_ONLY — the runner cannot open a keyring-backed packaged app. Run it before shipping an Electron change; point `PREV` at the release it updates from.
+
 ## Cookie-encryption fuse (#407) — measured, NOT flipped (ADR 0010, `browser-panel.md` § At rest)
 
 - **State of the shipped binary:** `EnableCookieEncryption` is **disabled** (Electron 45.8.2; `package.json` `build` has no `electronFuses`). `afterPack` reads it on every
