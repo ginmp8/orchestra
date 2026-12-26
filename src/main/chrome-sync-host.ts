@@ -5,11 +5,12 @@ import os from 'node:os';
 import path from 'node:path';
 import type { BrowserProfileId } from '../shared/types';
 import { profilePartition } from '../shared/browser-profile.ts';
-import { FAILURE, type HeldCookie } from '../shared/chrome-sync.ts';
+import { FAILURE, type HeldCookie, type PanelSessionCookie } from '../shared/chrome-sync.ts';
 import { isIsolatedInstance } from '../shared/password-store.ts';
 import { createChromeSync, installChromeSync, runChromeSyncPass, type ChromeSync, type PanelCookieJar } from './chrome-sync.ts';
 import { chromeProfileDir, findCookieStore } from './chrome-store.ts';
 import { readChromiumSecret } from './chrome-keyring.ts';
+import { chromeSyncSettingsStore } from './chrome-sync-settings-host';
 import { seatSendAll } from './browser-cdp-seat.ts';
 import { setSyncCookieProbe } from './browser-panel';
 import { createWatcher } from './watchers';
@@ -48,6 +49,11 @@ function principalJar(id: BrowserProfileId): PanelCookieJar {
       if (!answer) throw new Error('chrome-sync: the panel cookies could not be read');
       return (answer as { cookies: Array<HeldCookie & { session: boolean }> }).cookies.filter((c) => !c.session);
     },
+    sessions: async () => {
+      const [answer] = await cdp('Network.getAllCookies', [{}]);
+      if (!answer) throw new Error('chrome-sync: the panel cookies could not be read');
+      return (answer as { cookies: Array<PanelSessionCookie & { session: boolean }> }).cookies.filter((c) => c.session);
+    },
     flush: () => ses.cookies.flushStore(),
     watch: (listener) => {
       const f = (_e: unknown, cookie: Electron.Cookie, cause: string, removed: boolean): void => listener(cookie, cause, removed);
@@ -77,6 +83,7 @@ export function startChromeSync(opts: { principal: () => BrowserProfileId | unde
     },
     secret: () => readChromiumSecret(),
     disabled,
+    settings: () => chromeSyncSettingsStore.read(), // #1162: on / off + the sites exclus
     now: () => Date.now(),
     log,
   });

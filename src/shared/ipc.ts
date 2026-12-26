@@ -47,6 +47,8 @@ import type {
   BrowserProfile,
   BrowserProfileId,
   BrowserProfileResult,
+  ChromeSyncResult,
+  ChromeSyncView,
   BrowserTabId,
   BrowserTabResult,
   CreateWorkspaceInput,
@@ -634,6 +636,15 @@ export interface OrchestraAPI {
   browserProfileDelete: (id: BrowserProfileId) => Promise<BrowserProfileResult>;
   /** Attach (or switch to) a profile for ALL of the workspace's tabs; `null` returns it to navigation éphémère. */
   browserProfileAttach: (wsId: string, profileId: BrowserProfileId | null) => Promise<BrowserProfileResult>;
+
+  // --- Synchro Chrome settings (#1162) — HUMAN-FACING only ---
+  // Registered by main/chrome-sync-settings-ipc.ts: every change is refused unless it comes from the app's own window.
+  chromeSyncState: () => Promise<ChromeSyncView>;
+  chromeSyncSetEnabled: (enabled: boolean) => Promise<ChromeSyncResult>;
+  /** Add a site exclu (it covers its subdomains). */
+  chromeSyncExclude: (site: string) => Promise<ChromeSyncResult>;
+  /** Take a site off the list: the synchro resumes for it. */
+  chromeSyncInclude: (site: string) => Promise<ChromeSyncResult>;
 
   // --- Design mode (the browser pane's element picker) ---
   // The user arms design mode from the browser toolbar, hovers to highlight,

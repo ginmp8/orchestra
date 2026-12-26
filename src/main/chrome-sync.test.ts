@@ -9,6 +9,7 @@ import { FAILURE } from '../shared/chrome-sync.ts';
 import { ChromeStore } from '../../scripts/chrome-sync-rig/world.ts';
 import { parseSecretSearch, readChromiumSecret } from './chrome-keyring.ts';
 import { createChromeSync, LEDGER_FILE, type ChangedCookie, type ChromeSyncDeps, type PanelCookieJar } from './chrome-sync.ts';
+import type { ChromeSyncSettings } from '../shared/chrome-sync-settings.ts';
 
 function setup(secret: ChromeSyncDeps['secret'] = async () => ({ ok: true, secret: 'kr' })) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'chrome-sync-'));
@@ -25,16 +26,19 @@ function setup(secret: ChromeSyncDeps['secret'] = async () => ({ ok: true, secre
     },
     setByCdp: async () => [],
     persistent: async () => [],
+    sessions: async () => [],
     flush: async () => {},
     watch: (l) => ((listener = l), () => (listener = null)),
   };
-  const make = () => createChromeSync({ chromeDir: () => chromeDir, target: () => jar, secret, now: () => Date.now(), log: { info: () => {}, warn: () => {} } });
+  const settings: ChromeSyncSettings = { enabled: true, excludedSites: [] };
+  const make = () => createChromeSync({ chromeDir: () => chromeDir, target: () => jar, secret, settings: () => ({ ...settings }), now: () => Date.now(), log: { info: () => {}, warn: () => {} } });
   return {
     dir,
     partition,
     jar,
     writes,
     make,
+    settings,
     chrome: new ChromeStore(chromeDir, 'kr'),
     panelStore: new ChromeStore(partition, 'kr'),
     panelSets: (name: string, value: string) => listener!({ name, value, domain: 'a.test', path: '/' }, 'explicit', false),
@@ -161,3 +165,79 @@ test('parseSecretSearch: a secret, a locked item, no item, no service', () => {
   assert.deepEqual(parseSecretSearch(0, '', ''), { ok: false, reason: 'no-key' });
   assert.deepEqual(parseSecretSearch(1, '', 'secret-tool: Cannot autolaunch D-Bus\n'), { ok: false, reason: 'unavailable' });
 });
+
+test('off: Chrome is not copied and the status keeps the last real pass; turned off mid-pass, no further write', async () => {
+  const w = setup();
+  w.chrome.write({ host: 'a.test', name: 'sid', value: 'one' }, { host: 'a.test', name: 'tok', value: 'two' });
+  const set = w.jar.set;
+  w.jar.set = async (d) => {
+    await set(d);
+    w.settings.enabled = false;
+  };
+  const sync = w.make();
+  assert.deepEqual(await sync.run(), { lastSuccessAt: null, lastFailure: null }, 'an interrupted pass is not a successful one');
+  assert.equal(w.writes.length, 1);
+  w.chrome.write({ host: 'a.test', name: 'late', value: 'three' });
+  await sync.run();
+  assert.equal(w.writes.length, 1);
+  w.settings.enabled = true;
+  w.jar.set = set;
+  assert.notEqual((await sync.run()).lastSuccessAt, null);
+  assert.deepEqual(w.writes.map((x) => x.name).sort(), ['late', 'sid', 'tok']);
+  sync.stop();
+});
+
+test('a site exclu is left out, partitioned cookies included, and comes back once removed', async () => {
+  const w = setup();
+  const batches: string[] = [];
+  w.jar.setByCdp = async (cookies) => (batches.push(...cookies.map((c) => String(c.domain))), []);
+  w.settings.excludedSites = ['a.test'];
+  w.chrome.write(
+    { host: 'a.test', name: 'sid', value: 'one' },
+    { host: '.sub.a.test', name: 'chips', value: 'two', secure: true, partition: 'https://b.test' },
+    { host: 'c.test', name: 'sid', value: 'three' },
+  );
+  const sync = w.make();
+  assert.equal((await sync.run()).lastFailure, null);
+  assert.deepEqual([w.writes.map((x) => x.value), batches], [['three'], []]);
+  w.settings.excludedSites = [];
+  await sync.run();
+  assert.deepEqual([w.writes.map((x) => x.value), batches], [['three', 'one'], ['.sub.a.test']]);
+  sync.stop();
+});
+
+test('the time of the last successful pass outlives the instance, the synchro off or a pass failing', async () => {
+  const w = setup();
+  w.chrome.write({ host: 'a.test', name: 'sid', value: 'one' });
+  const first = w.make();
+  const good = (await first.run()).lastSuccessAt;
+  assert.notEqual(good, null);
+  first.stop();
+  w.settings.enabled = false;
+  assert.deepEqual(await w.make().run(), { lastSuccessAt: good, lastFailure: null });
+  w.settings.enabled = true;
+  w.chrome.setVersion(1);
+  assert.deepEqual(await w.make().run(), { lastSuccessAt: good, lastFailure: FAILURE.format });
+});
+
+test('a copied session cookie the synchro stops covering gets the keep-alive once, and is not a panel change', async () => {
+  const w = setup();
+  const written: Array<{ name: string; value: string; expires?: number }> = [];
+  w.jar.sessions = async () => w.writes.map((x) => ({ domain: x.name === 'out' ? 'a.test' : 'c.test', path: '/', name: x.name, value: x.value, secure: false, httpOnly: true }));
+  w.jar.setByCdp = async (cookies) => (written.push(...(cookies as typeof written)), []);
+  w.chrome.write({ host: 'a.test', name: 'out', value: '1', expiresMs: null }, { host: 'c.test', name: 'in', value: '2', expiresMs: null });
+  const sync = w.make();
+  await sync.run();
+  assert.deepEqual(written, []);
+  w.settings.excludedSites = ['a.test'];
+  await sync.run();
+  await sync.run();
+  assert.deepEqual(written.map((c) => c.name), ['out']);
+  assert.ok((written[0].expires ?? 0) * 1000 > Date.now() + 29 * 86_400_000);
+  w.settings.enabled = false;
+  await sync.run();
+  assert.deepEqual(written.map((c) => c.name), ['out', 'in']);
+  sync.stop();
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(w.partition, LEDGER_FILE), 'utf8')).panel, {});
+});
+

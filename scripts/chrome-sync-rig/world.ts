@@ -47,6 +47,20 @@ export async function buildHarness(): Promise<void> {
       rollupOptions: { output: { format: 'cjs', entryFileNames: 'harness.cjs', inlineDynamicImports: true } },
     },
   });
+  // the app's own preload, for the harness window (#1162)
+  await build({
+    configFile: false,
+    root: ROOT,
+    logLevel: 'error',
+    build: {
+      ssr: path.join(ROOT, 'src/preload/index.ts'),
+      outDir: OUT_DIR,
+      emptyOutDir: false,
+      minify: false,
+      target: 'node20',
+      rollupOptions: { output: { format: 'cjs', entryFileNames: 'preload.cjs', inlineDynamicImports: true } },
+    },
+  });
 }
 
 // ── the fixture Chrome store ─────────────────────────────────────────────────

@@ -4,6 +4,7 @@ import type { BrowserProfile, BrowserProfileResult } from '../../shared/types';
 import { BROWSER_PROFILE_NAME_MAX, EPHEMERAL_CHOICE, mainProfile, PROFILE_AT_REST_WARNING } from '../../shared/browser-profile';
 import { useStore } from '../store';
 import { dialog } from './Dialog';
+import { ChromeSyncSettings } from './ChromeSyncSettings';
 
 interface Props {
   onClose: () => void;
@@ -195,6 +196,7 @@ export function BrowserSettings({ onClose }: Props) {
             </span>
             <span>{warning}</span>
           </div>
+          <ChromeSyncSettings />
         </div>
         {error && (
           <div className="modal-error" role="alert" data-bp-error>

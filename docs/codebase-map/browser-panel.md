@@ -457,6 +457,22 @@ URL bar, and each workspace's tabs come back after an app restart. The tabs regi
   clauses are the only oracle for that (DOM cannot see paint). `Browser.close` over the debug port is a graceful quit that reaches
   `before-quit` (the flush); a SIGKILL restart relies on the 400 ms debounce alone — both are driven.
 
+## Synchro Chrome — the settings (#1162, ADR 0019)
+
+Settings > Browser turns the synchro Chrome on/off, shows its last pass + failure, and keeps the **sites exclus** (each covers its subdomains).
+
+- **Rules** `shared/chrome-sync-settings.ts` (`normalizeSite` / `checkNewSite` / `isSiteExcluded`). **Store + operations** `main/chrome-sync-settings.ts`:
+  `<userData>/orchestra/chrome-sync.json` is the APP's file (the partitions live there); absent = on, unreadable or corrupt = OFF.
+- **Human-only**: `main/chrome-sync-settings-ipc.ts` (`chromeSync:*`, sender-checked like the profile channels), wired by `chrome-sync-settings-host.ts`;
+  no CLI verb, socket, phone or Slack route. UI: `renderer/components/ChromeSyncSettings.tsx`.
+- **The pass** (`main/chrome-sync.ts`) obeys them through `ChromeSyncDeps.settings` (wired in `chrome-sync-host.ts`), re-read before each
+  write: off = Chrome is not read and the status keeps the last real pass (panel changes stay dated); a site exclu is filtered before
+  `decideCookieSync`, CDP batch included. Turning on and removing a site ask for a pass.
+  `lastSuccessAt` is kept in the pass's ledger, so it survives a restart. A SESSION cookie it copied and will not copy again (off, or its
+  site just excluded) gets the profile keep-alive (`handOver`), so a restart does not sign the panel out; excluding and turning off ask
+  for a pass for that.
+- Rigs: the criteria in `pnpm run test:chrome-sync` (`chrome-sync-settings.rig.test.ts`), the dialog on screen `pnpm run test:chrome-sync-settings`.
+
 ## Profils navigateur (#400, ADR 0010; #1160, ADR 0019) — the profil principal, navigation éphémère
 
 Every workspace's panel carries the one **profil principal** (a named, persistent sign-in) with nothing to attach, however the workspace was

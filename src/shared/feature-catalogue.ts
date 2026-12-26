@@ -131,7 +131,7 @@ export const FEATURE_CATALOGUE: readonly Feature[] = [
   feature(34, 'browser-panel', 'Browser panel',
     { frontend: 'browserNavigate browserBack browserForward browserReload browserTabNew browserTabActivate browserTabClose', cli: 'browser *' },
     { frontend: 'browserShow browserHide browserSetBounds browserState' }),
-  feature(35, 'browser-profiles', 'Profils navigateur', { frontend: 'browserProfileCreate browserProfileRename browserProfileDelete browserProfileAttach' }, { frontend: 'browserProfiles' }),
+  feature(35, 'browser-profiles', 'Profils navigateur', { frontend: 'browserProfileCreate browserProfileRename browserProfileDelete browserProfileAttach chromeSyncSetEnabled chromeSyncExclude chromeSyncInclude' }, { frontend: 'browserProfiles chromeSyncState' }),
   feature(36, 'design-mode', 'Design mode', {}, { frontend: 'browserDesignArm browserDesignDisarm browserDesignPoll' }),
   feature(37, 'linear-tickets', 'Linear tickets',
     {

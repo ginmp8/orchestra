@@ -206,6 +206,10 @@ export const FRONTEND_ONLY_REASONS: Readonly<Record<string, string>> = {
   browserProfileRename: 'human-only by design: an agent never manages the human\'s logged-in browser profiles (ADR 0009)',
   browserProfileDelete: 'human-only by design: an agent never manages the human\'s logged-in browser profiles (ADR 0009)',
   browserProfileAttach: 'human-only by design: an agent never manages the human\'s logged-in browser profiles (ADR 0009)',
+  chromeSyncState: 'human-only by design: the settings of the synchro Chrome decide which of the human\'s sign-ins the panel gets (ADR 0019)',
+  chromeSyncSetEnabled: 'human-only by design: an agent never turns the synchro Chrome on or off',
+  chromeSyncExclude: 'human-only by design: an agent never changes the excluded sites',
+  chromeSyncInclude: 'human-only by design: an agent never changes the excluded sites',
   browserDesignArm: 'the human\'s own click in the page (design mode); its result reaches the agent as a prompt',
   browserDesignDisarm: 'the human\'s own click in the page (design mode); its result reaches the agent as a prompt',
   browserDesignPoll: 'the human\'s own click in the page (design mode); its result reaches the agent as a prompt',
@@ -306,6 +310,10 @@ export const FRONTEND_ONLY_IPC_CHANNELS: readonly string[] = [
   'browserProfiles:rename',
   'browserProfiles:delete',
   'browser:profileAttach',
+  'chromeSync:state',
+  'chromeSync:setEnabled',
+  'chromeSync:exclude',
+  'chromeSync:include',
 ];
 
 const hostSet = new Set(HOST_API_METHODS);

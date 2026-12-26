@@ -3,6 +3,7 @@
 // Built by chrome-sync.rig.test.ts into dist-electron/chrome-sync-rig/. No window is ever shown (--ozone-platform=headless).
 import { app, BrowserWindow, session, WebContentsView } from 'electron';
 import fs from 'node:fs';
+import path from 'node:path';
 import readline from 'node:readline';
 import { initPlatform } from '../../src/main/platform';
 import { createElectronPlatform } from '../../src/main/platform/electron';
@@ -10,6 +11,7 @@ import { destroyPanel, ensurePanel, flushBrowserTabs, flushProfileStorage, initB
 import { bindProfilesMirror, initBrowserProfiles } from '../../src/main/browser-profiles-host';
 import { createProfilesMirror, PROFILES_READ } from '../../src/main/hostd-profiles';
 import { startChromeSync, stopChromeSync } from '../../src/main/chrome-sync-host';
+import { initChromeSyncSettings } from '../../src/main/chrome-sync-settings-host';
 import { chromeSyncStatus, runChromeSyncPass } from '../../src/main/chrome-sync';
 import { effectiveProfileId, ephemeralPartition, profilePartition } from '../../src/shared/browser-profile';
 import { initLogger } from '../../src/main/logger';
@@ -59,6 +61,11 @@ const ops: Record<string, (a: Record<string, string>) => unknown> = {
   cookies: ({ ws }) => cookiesOf(partitionOf(ws)),
   status: () => chromeSyncStatus(),
   pass: () => runChromeSyncPass(),
+  /** What Settings > Browser invokes: the app window's own `window.orchestra.<method>`, through the real preload and IPC (#1162). */
+  settings: ({ method, arg }) =>
+    win!.webContents.executeJavaScript(`window.orchestra[${JSON.stringify(method)}](${arg === undefined ? '' : JSON.stringify(arg)})`),
+  /** What the page an agent drives in the panel has of the app's bridge. */
+  bridge: ({ ws }) => tabContents(ws, ensurePanel(ws).activeId)!.executeJavaScript('typeof window.orchestra'),
   partitionDir: ({ ws }) => session.fromPartition(partitionOf(ws)).storagePath,
   quit: async () => {
     flushBrowserTabs();
@@ -75,10 +82,11 @@ app.on('window-all-closed', () => {});
 void app.whenReady().then(async () => {
   initLogger();
   // offscreen: a windowless (headless ozone) Electron crashes creating a normal window; the panel views it hosts are the product's own
-  win = new BrowserWindow({ width: 900, height: 600, show: false, webPreferences: { offscreen: true } });
+  win = new BrowserWindow({ width: 900, height: 600, show: false, webPreferences: { offscreen: true, preload: path.join(__dirname, 'preload.cjs'), sandbox: false } });
   await win.loadURL('about:blank');
   initBrowserPanels(() => win);
   initBrowserProfiles(() => win?.webContents.id ?? null);
+  initChromeSyncSettings(() => win?.webContents.id ?? null); // as index.ts
   // the daemon's answer to the app's mirror
   const profiles = createProfilesMirror(async (method) => (method === PROFILES_READ ? { profiles: store.profiles, workspaces: store.workspaces } : undefined));
   bindProfilesMirror(profiles);
