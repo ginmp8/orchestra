@@ -1,6 +1,6 @@
 {
   "name": "orchestra",
-  "version": "0.5.504",
+  "version": "0.5.505",
   "description": "Run parallel Claude Code agents in isolated git worktrees",
   "license": "Apache-2.0",
   "author": "Lucas Mas",
@@ -212,6 +212,7 @@
     "canary:memhog-bars-mutants": "node scripts/pause-canary/mutate-bars.mjs --memhog",
     "smoke:session-budget-real": "node scripts/session-budget/smoke-real.mjs",
     "test:turn-boundary": "node scripts/session-budget/turn-boundary.mjs --proof",
+    "test:inflight-history": "node scripts/session-budget/inflight.mjs --proof",
     "test:rewind": "node scripts/session-budget/rewind.mjs --proof",
     "test:turn-messages": "node scripts/session-budget/turn-messages.mjs",
     "test:slack-question": "node scripts/session-budget/slack-question.mjs --proof",
