@@ -1402,13 +1402,14 @@ export async function navigate(
   wsId: string,
   to: string,
   tabId?: BrowserTabId,
+  opts: { keyboard?: boolean } = {},
 ): Promise<BrowserPanelState> {
   // An explicit tabId must already exist (throws "not found"); only the
   // default (active-tab) form opens the panel.
   const tab = tabId === undefined ? (ensurePanel(wsId), getActiveTab(wsId)) : resolveTab(wsId, tabId);
   if (!tab) return getState(wsId);
   const loading = loadIn(tab, to);
-  focusIfShown(tab); // at the START: at load end it would pull the keyboard from a human gone back to the composer meanwhile
+  if (opts.keyboard !== false) focusIfShown(tab); // at the START: at load end it would pull the keyboard from a human gone back to the composer meanwhile
   await loading;
   return getState(wsId);
 }
@@ -1433,24 +1434,24 @@ function focusIfShown(tab: Tab | undefined): void {
   if (tab?.surface === 'visible') liveContents(tab)?.focus();
 }
 
-export function goBack(wsId: string, tabId?: BrowserTabId): void {
+export function goBack(wsId: string, tabId?: BrowserTabId, opts: { keyboard?: boolean } = {}): void {
   const tab = resolveTab(wsId, tabId);
   const wc = liveContents(tab);
   if (wc?.navigationHistory.canGoBack()) wc.navigationHistory.goBack();
-  focusIfShown(tab);
+  if (opts.keyboard !== false) focusIfShown(tab);
 }
 
-export function goForward(wsId: string, tabId?: BrowserTabId): void {
+export function goForward(wsId: string, tabId?: BrowserTabId, opts: { keyboard?: boolean } = {}): void {
   const tab = resolveTab(wsId, tabId);
   const wc = liveContents(tab);
   if (wc?.navigationHistory.canGoForward()) wc.navigationHistory.goForward();
-  focusIfShown(tab);
+  if (opts.keyboard !== false) focusIfShown(tab);
 }
 
-export function reload(wsId: string, tabId?: BrowserTabId): void {
+export function reload(wsId: string, tabId?: BrowserTabId, opts: { keyboard?: boolean } = {}): void {
   const tab = resolveTab(wsId, tabId);
   liveContents(tab)?.reload();
-  focusIfShown(tab);
+  if (opts.keyboard !== false) focusIfShown(tab);
 }
 
 /** Current state snapshot (a freshly-mounted renderer requests this). */
@@ -1465,6 +1466,7 @@ function destroyPanelViews(wsId: string): void {
   if (!panel) return;
   hidePanel(wsId);
   panels.delete(wsId);
+  lastPicks.delete(wsId);
   for (const tab of panel.tabs) {
     removeView(tab);
     destroyTab(tab);
@@ -1971,6 +1973,11 @@ function endDesign(tab: Tab, gen: number): void {
   releaseDesignHold(tab);
 }
 
+/** The last element picked per workspace (#1187), until the panel goes. */
+const lastPicks = new Map<string, DesignPick>();
+export const lastDesignPick = (wsId: string): DesignPick | null => lastPicks.get(wsId) ?? null;
+export const isDesignArmed = (wsId: string): boolean => armedTabs(wsId).length > 0;
+
 /** Every tab of `wsId` design mode is armed on. The renderer addresses design mode by workspace only, so after a tab switch (an agent tab
  *  opened with activate, the user clicking another tab) the armed tab is not necessarily the active one. */
 function armedTabs(wsId: string): Tab[] {
@@ -2084,7 +2091,9 @@ export async function designModePoll(
   // It is one-shot for the whole workspace: a picker still armed on another tab (the user switched tabs
   // mid-pick) is torn down too, so no overlay or lease is left behind on a tab nobody is polling.
   try {
-    return await finishPick(wsId, pin, raw);
+    const result = await finishPick(wsId, pin, raw);
+    if (!('cancelled' in result)) lastPicks.set(wsId, result); // #1187: what `panel design-result` reads, whoever polled
+    return result;
   } finally {
     endDesign(pinned, gen); // a re-arm landing during the read or the screenshot owns the tab now
     for (const other of armedTabs(wsId)) if (other !== pinned) void disarmTab(wsId, other);

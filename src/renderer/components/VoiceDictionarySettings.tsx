@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useStore } from '../store';
 import { createPortal } from 'react-dom';
 import {
   parseVoiceDictionary,
@@ -17,6 +18,8 @@ interface Props {
  *  the mic starts), so there is nothing to restart. */
 export function VoiceDictionarySettings({ onClose }: Props) {
   const [text, setText] = useState<string>(() => readVoiceDictionaryRaw());
+  const prefsRefresh = useStore((s) => s.windowRefresh.prefs ?? 0); // #1187: `settings set ui.voice-dictionary` while this is open
+  useEffect(() => setText(readVoiceDictionaryRaw()), [prefsRefresh]);
 
   // Persist on every keystroke: the modal has no Cancel, exactly like the other
   // settings panes, so there is no draft state to reconcile.

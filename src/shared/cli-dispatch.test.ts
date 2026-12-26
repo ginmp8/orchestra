@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { CLI_REGISTRY, type CliRegistryEntry } from './cli-registry.ts';
 import { CLOSURE_REGISTRY_ENTRIES } from './cli-registry-closure.ts';
 import { registryProblems } from './cli-registry-check.ts';
-import { HOST_API_METHODS, HOST_PUSH_SUBSCRIPTIONS } from './host-api-split.ts';
+import { HOST_API_METHODS, HOST_PUSH_SUBSCRIPTIONS, FRONTEND_ONLY_COMMANDS } from './host-api-split.ts';
 import { routeProblems, renderDispatchNounHelp, routeInvocation, type DispatchTables } from './cli-dispatch.ts';
 import type { VerbRoute } from './cli-verb-routes.ts';
 
@@ -77,7 +77,7 @@ test('routeProblems: the real tables agree; a route that collides with a registr
 });
 
 test('a route covers no host method: dropping the entry of a method an old verb serves (addRepo ← add-repo) is RED — there is no pending list (#903)', () => {
-  const real = { hostMethods: HOST_API_METHODS, pushSubscriptions: HOST_PUSH_SUBSCRIPTIONS, registry: CLI_REGISTRY };
+  const real = { hostMethods: HOST_API_METHODS, pushSubscriptions: HOST_PUSH_SUBSCRIPTIONS, windowMethods: Object.keys(FRONTEND_ONLY_COMMANDS), registry: CLI_REGISTRY };
   assert.deepEqual(registryProblems(real), []);
   const dropped = registryProblems({ ...real, registry: CLI_REGISTRY.filter((e) => e.method !== 'addRepo') });
   assert.ok(dropped.some((x) => x.includes('addRepo') && /no CLI_REGISTRY entry/.test(x)), dropped.join('\n'));

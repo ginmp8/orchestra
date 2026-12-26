@@ -143,7 +143,10 @@ export function BrowserPanel({ workspaceId, isActive }: Props) {
   // Armed state lives here (not in the store) because it is per-panel UI state
   // that must die with the panel: leaving design mode armed on an unmounted
   // panel would leave an invisible click-swallowing overlay in that page.
-  const [designArmed, setDesignArmed] = useState(false);
+  // The armed flag lives in the store (#1187) so a command can arm it; it still dies with the panel (the unmount cleanup below).
+  const designArmed = useStore((s) => s.designArmed.has(workspaceId));
+  const setDesignArmedFor = useStore((s) => s.setDesignArmed);
+  const setDesignArmed = useCallback((armed: boolean) => setDesignArmedFor(workspaceId, armed), [setDesignArmedFor, workspaceId]);
   const addDesignPick = useStore((s) => s.addDesignPick);
 
   // While armed, poll main for a completed pick. The picker holds no CDP event
@@ -213,6 +216,7 @@ export function BrowserPanel({ workspaceId, isActive }: Props) {
       void window.orchestra.browserDesignDisarm(workspaceId).catch(() => {
         /* nothing armed / no live view */
       });
+      useStore.getState().setDesignArmed(workspaceId, false); // #1187: the flag dies with the panel, as before
     };
   }, [workspaceId]);
 
@@ -255,8 +259,9 @@ export function BrowserPanel({ workspaceId, isActive }: Props) {
     }
   }, [state.activeTabId, state.url]);
 
-  // The profile list: on mount, when the choice bar opens, and after Settings > Browser closes (a profile may have been
-  // created / renamed / deleted there).
+  // The profile list: on mount, when the choice bar opens, after Settings > Browser closes (a profile may have been
+  // created / renamed / deleted there) and after `orchestra profile …` changed it (#1187).
+  const profilesRefresh = useStore((s) => s.windowRefresh['browser-profiles'] ?? 0);
   useEffect(() => {
     if (settingsOpen) return;
     let cancelled = false;
@@ -267,7 +272,7 @@ export function BrowserPanel({ workspaceId, isActive }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [profileBarOpen, settingsOpen]);
+  }, [profileBarOpen, settingsOpen, profilesRefresh]);
 
   const chooseProfile = async (profileId: string | null) => {
     if (profileBusy) return;
@@ -465,7 +470,7 @@ export function BrowserPanel({ workspaceId, isActive }: Props) {
           aria-pressed={designArmed}
           onClick={() => {
             if (!designArmed) reportGesture('design-mode');
-            setDesignArmed((v) => !v);
+            setDesignArmed(!designArmed);
           }}
         >
           {/* Crosshair */}

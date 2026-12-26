@@ -8,7 +8,8 @@
 //           settings  Settings > Browser names the profil principal (no rename / delete), navigation éphémère and the unencrypted-storage warning
 //           attach    URL bar: Principal | Ephemeral; éphémère rebuilds ALL tabs in place (same ids/URLs, no leaked view, painted), signed out;
 //                     one shared jar across tabs and workspaces; an old ephemeral sign-in never resurfaces
-//           human     no agent path can switch / create / rename / delete; the principal cannot be renamed or deleted even from the app's window
+//           cli       (#1187) an agent does each window action by command, for its own and another workspace: profiles, synchro Chrome, panel, tabs, design
+//                     mode, a Bloc link, preferences; the open window shows each change; journaled; with no app the records are served, the rest refused
 //           restore   GRACEFUL quit then boot: éphémère chosen survives and is signed out, the others come back signed in; then a sign-in seconds
 //                     before SIGKILL survives
 //           delete    delete an unused older profile: record forgotten, cookie DB emptied on disk, the principal untouched
@@ -19,12 +20,11 @@
 // Every clause prints PASS/FAIL with the value that proves it; ctl/* clauses are controls (identity, scratch containment, own sway, instrument).
 // Mutant BUILDS that must redden each arm: scripts/e2e-browser-profiles-mutants.mjs.
 //
-// Usage (via scripts/e2e-browser-profiles.sh): <app-dir> --live-home <real $HOME> [--out dir] [--label name] [--arms update,settings,attach,human,restore,delete,flush,session,logout,rebuild,cdp]
+// Usage (via scripts/e2e-browser-profiles.sh): <app-dir> --live-home <real $HOME> [--out dir] [--label name] [--arms update,settings,attach,cli,restore,delete,flush,session,logout,rebuild,cdp]
 import './lib/rig-supervise.mjs';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -40,7 +40,7 @@ const flag = (n, d) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] 
 const APP_DIR = argv[0] && !argv[0].startsWith('--') ? fs.realpathSync(argv[0]) : null;
 const LIVE_HOME = flag('--live-home', null);
 const LABEL = flag('--label', APP_DIR ? path.basename(APP_DIR) : 'app');
-const ARMS = new Set(flag('--arms', 'update,settings,attach,human,restore,delete,flush,session,logout,rebuild,cdp').split(','));
+const ARMS = new Set(flag('--arms', 'update,settings,attach,cli,restore,delete,flush,session,logout,rebuild,cdp').split(','));
 
 const refuse = (m) => { console.log(`REFUSED: ${m}`); process.exit(3); };
 if (!APP_DIR) refuse('no <app-dir>');
@@ -372,13 +372,14 @@ async function evalIn(b, urlPart, expr) {
 }
 /** `expires` of the page's `sid` cookie in ms (null = a SESSION cookie), straight from the page's CookieStore. */
 const sidExpiry = (b, urlPart) => evalIn(b, urlPart, `cookieStore.get('sid').then((c) => (c ? (c.expires ?? null) : 'absent'))`);
-/** The REAL bundled CLI as an agent's Bash tool would run it: `env -i` allowlist, the workspace's host-vouched session key, `orchestra browser <args>`. */
-function browserCli(world, wsRec, args, timeout = 90000) {
+/** The REAL bundled CLI as an agent's Bash tool would run it: `env -i` allowlist, the workspace's host-vouched session key, `orchestra <args>`. */
+function cliAs(world, wsRec, args, timeout = 90000) {
   const tmp = path.join(world.fakeHome, 'agent-tmp', wsRec.name); fs.mkdirSync(tmp, { recursive: true });
-  const r = spawnSync(process.execPath, [path.join(APP_DIR, 'dist-electron', 'cli.js'), 'browser', ...args], { encoding: 'utf8', timeout, cwd: world.fakeHome,
+  const r = spawnSync(process.execPath, [path.join(APP_DIR, 'dist-electron', 'cli.js'), ...args], { encoding: 'utf8', timeout, cwd: world.fakeHome,
     env: { PATH: `${path.dirname(process.execPath)}:/usr/bin:/bin`, HOME: world.fakeHome, ORCHESTRA_HOME: world.ohome, ORCHESTRA_WS_ID: wsRec.id, ORCHESTRA_SESSION_KEY: world.keys[wsRec.id], ORCHESTRA_AGENT_TMPDIR: tmp, LANG: 'C.UTF-8' } });
   return { code: r.status ?? (r.signal ? 137 : 1), out: ((r.stdout ?? '') + (r.stderr ?? '')).trim() };
 }
+const browserCli = (world, wsRec, args, timeout) => cliAs(world, wsRec, ['browser', ...args], timeout);
 const appLog = (world) => { try { return fs.readFileSync(path.join(world.ohome, 'logs', 'orchestra.log'), 'utf8'); } catch { return ''; } };
 /** CDP methods the proxy sent to the DEBUGGER since `mark` (an offset into the app log). */
 const debuggerMethodsSince = (world, mark) => [...appLog(world).slice(mark).matchAll(/proxy->debugger (\{.*)/g)].map((m) => /"method":"([^"]+)"/.exec(m[1])?.[1]).filter(Boolean);
@@ -400,20 +401,6 @@ function liveCanary() {
   return snap;
 }
 
-// ── agent-path probes ──────────────────────────────────────────────────────────────────────────────
-function orch(world, args, wsId) {
-  const sock = fs.readFileSync(path.join(world.ohome, 'sock'), 'utf8').trim();
-  const r = spawnSync(process.execPath, [path.join(APP_DIR, 'dist-electron', 'cli.js'), ...args], { encoding: 'utf8', timeout: 60000, env: { PATH: process.env.PATH, HOME: world.fakeHome, ORCHESTRA_HOME: world.ohome, ORCHESTRA_SOCK: sock, ...(wsId ? { ORCHESTRA_WS_ID: wsId } : {}) } });
-  return { code: r.status, out: (r.stdout ?? '') + (r.stderr ?? '') };
-}
-function postHooks(world, route, body) {
-  const socketPath = fs.readFileSync(path.join(world.ohome, 'sock'), 'utf8').trim();
-  return new Promise((resolve, reject) => {
-    const payload = JSON.stringify(body);
-    const r = http.request({ socketPath, path: route, method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) } }, (res) => { let t = ''; res.on('data', (c) => (t += c)); res.on('end', () => resolve({ status: res.statusCode, body: t })); });
-    r.on('error', reject); r.end(payload);
-  });
-}
 /** Run `snippet` in the MAIN process through the Node inspector (--inspect): a hidden window with node integration = a FOREIGN webContents. */
 async function inMain(b, expression) {
   const list = await (await fetch(`http://127.0.0.1:${b.inspectPort}/json/list`)).json();
@@ -425,18 +412,6 @@ async function inMain(b, expression) {
     return r.result.value;
   } finally { c.close(); }
 }
-const FOREIGN_INVOKE = (calls) => `(async () => {
-  const { BrowserWindow } = require('electron');
-  const w = new BrowserWindow({ show: false, webPreferences: { nodeIntegration: true, contextIsolation: false, sandbox: false } });
-  try {
-    await w.loadURL('about:blank');
-    const out = [];
-    for (const [ch, ...args] of ${JSON.stringify(calls)}) {
-      out.push(await w.webContents.executeJavaScript('require("electron").ipcRenderer.invoke(' + JSON.stringify(ch) + ',' + args.map((a) => JSON.stringify(a)).join(',') + ')'));
-    }
-    return JSON.stringify(out);
-  } finally { w.destroy(); }
-})()`;
 
 // ═════════════════════════════════════ main ═════════════════════════════════════
 const before = liveCanary();
@@ -452,7 +427,7 @@ console.log(`[rig] app ${APP_DIR} label ${LABEL} arms ${[...ARMS].join(',')} out
 const world = seedWorld(path.join(RIG_DIR, 'world'));
 let b = null;
 const S = { main: MAIN_ID, other: OTHER_ID, doomed: DOOMED_ID, sidPre: sidOf(), sidDoomed: sidOf() };
-const MAIN = ['update', 'settings', 'attach', 'human', 'restore', 'delete'].some((a) => ARMS.has(a));
+const MAIN = ['update', 'settings', 'attach', 'cli', 'restore', 'delete'].some((a) => ARMS.has(a));
 try {
   seedSignIns(world, BASE, { [MAIN_ID]: S.sidPre, [DOOMED_ID]: S.sidDoomed });
   const ws1 = world.ws1.id, ws2 = world.ws2.id, ws3 = world.ws3.id;
@@ -646,54 +621,190 @@ try {
     await selectWorkspace(b, 'e2e/bp400-1');
   }
 
-  // ── human: no agent path can attach / switch / create ──
-  if (ARMS.has('human')) {
-    const stateBefore = JSON.stringify({ ws: readStore(world).workspaces.map((w) => [w.id, w.browserProfileId ?? null]), profiles: profilesOnDisk(world) });
-    await selectWorkspace(b, 'e2e/bp400-2');
-    const ctlPeers = orch(world, ['workspace', 'peers'], ws2);
-    clause('human', 'ctl/cli-reaches-the-app', ctlPeers.code === 0, `orchestra workspace peers → rc ${ctlPeers.code} (the instrument can reach the app's socket)`);
-    const verbs = [['browser', 'profile', 'attach', MAIN_ID], ['profile', 'attach', MAIN_ID], ['browser', 'attach-profile', MAIN_ID], ['browser', 'use-profile', MAIN_ID], ['profiles', 'create', 'Evil'], ['browser', 'profile', 'create', 'Evil']];
-    const verbRes = verbs.map((v) => ({ v: v.join(' '), ...orch(world, v, ws2) }));
-    clause('human', 'cli-has-no-profile-verb', verbRes.every((r) => r.code !== 0), `orchestra <verb> → rc ${verbRes.map((r) => `${r.v}: ${r.code}`).join(' | ')}`);
-    const routes = ['/browserProfileAttach', '/profile', '/browser/profile', '/attachProfile', '/browserProfiles/create'];
-    const routeRes = [];
-    for (const r of routes) routeRes.push({ r, ...(await postHooks(world, r, { id: ws2, profileId: MAIN_ID, name: 'Evil', from: ws2 })) });
-    const ctlRoute = await postHooks(world, '/whoami', { id: ws2 });
-    clause('human', 'ctl/socket-answers-a-real-route', ctlRoute.status === 200 && /"ok":\s*true/.test(ctlRoute.body), `POST /whoami → ${ctlRoute.status} ${ctlRoute.body.slice(0, 80)}`);
-    clause('human', 'socket-has-no-profile-route', routeRes.every((x) => x.status === 200 && x.body.trim() === '{}'), `unknown routes answer an empty {}: ${routeRes.map((x) => `${x.r}: ${x.status} ${x.body.slice(0, 20)}`).join(' | ')}`);
-    // the agent's own page: no bridge at all
-    await openBrowserPane(b);
-    await typeUrl(b, P(2, '&h=1'));
-    await softWait(async () => (await tabs(b))[0]?.tip?.includes('&h=1'), 15000, 'ws2 page');
-    const pageHasBridge = async () => { const t = (await viewTargets(b))[0]; if (!t) return '<no target>'; const c = await Cdp.connect(t.webSocketDebuggerUrl); try { return await c.eval(`JSON.stringify([typeof window.orchestra, typeof require, typeof process, typeof ipcRenderer])`); } finally { c.close(); } };
-    const pb = await pageHasBridge();
-    const rendererBridge = await b.cdp.eval(`typeof window.orchestra`);
-    clause('human', 'agents-page-has-no-ipc-bridge', pb === '["undefined","undefined","undefined","undefined"]' && rendererBridge === 'object', `panel page: ${pb}; app renderer: typeof window.orchestra = ${rendererBridge} (control)`);
-    // a FOREIGN webContents (not the app window) invokes every write channel
-    const foreign = JSON.parse(await inMain(b, FOREIGN_INVOKE([
-      ['browser:profileAttach', ws2, null],
-      ['browser:profileAttach', ws1, null],
-      ['browserProfiles:create', 'Evil'],
-      ['browserProfiles:rename', MAIN_ID, 'Evil'],
-      ['browserProfiles:delete', S.other],
-      ['browserProfiles:list'],
-    ])));
-    const refusedAll = foreign.slice(0, 5).every((r) => r && r.ok === false && r.reason === 'not-human');
-    clause('human', 'foreign-webcontents-refused-on-every-write-channel', refusedAll, `attach/attach/create/rename/delete from a hidden foreign window → ${JSON.stringify(foreign.slice(0, 5).map((r) => r && [r.ok, r.reason]))}`);
-    clause('human', 'foreign-webcontents-can-still-read-the-list', Array.isArray(foreign[5]) && foreign[5].length === 3, `browserProfiles:list from the foreign window → ${JSON.stringify(foreign[5]?.map?.((p) => p.name))}`);
-    await sleep(800);
-    const stateAfter = JSON.stringify({ ws: readStore(world).workspaces.map((w) => [w.id, w.browserProfileId ?? null]), profiles: profilesOnDisk(world) });
-    const j2d = await jarOf(b, 'ws=2&h=1');
-    clause('human', 'nothing-moved-after-every-agent-path-attempt', stateBefore === stateAfter && j2d !== 'anon' && (await chip(b)).id === MAIN_ID, `store (workspaces' profile ids + profiles) identical before/after: ${stateBefore === stateAfter}; ws2 chip ${JSON.stringify(await chip(b))}; ws2 jar ${j2d}`);
-    // the principal cannot be deleted or renamed even by the human (the app's own window)
-    const keep = JSON.parse(await b.cdp.eval(`Promise.all([window.orchestra.browserProfileDelete(${JSON.stringify(MAIN_ID)}), window.orchestra.browserProfileRename(${JSON.stringify(MAIN_ID)}, 'Mine')]).then((r) => JSON.stringify(r.map((x) => [x.ok, x.reason ?? null])))`));
-    clause('human', 'the-principal-cannot-be-deleted-or-renamed', JSON.stringify(keep) === '[[false,"main-profile"],[false,"main-profile"]]' && profilesOnDisk(world).some((p) => p.id === MAIN_ID && p.name === 'Principal'), `delete / rename from the app window → ${JSON.stringify(keep)}; disk ${profileShape(world)}`);
-    // control: the app's OWN window can switch (so the refusals above are about the SENDER, not a dead channel)
-    const own = await b.cdp.eval(`window.orchestra.browserProfileAttach(${JSON.stringify(ws2)}, null).then((r) => ({ ok: r.ok, profileId: r.state?.profileId ?? null }))`);
-    clause('human', 'ctl/the-apps-own-window-can-attach', own.ok === true && own.profileId === null && wsRec(world, ws2).browserProfileId === 'ephemeral', `window.orchestra.browserProfileAttach(ws2, null) → ${JSON.stringify(own)}; record ${wsRec(world, ws2).browserProfileId}`);
-    await b.cdp.eval(`window.orchestra.browserProfileAttach(${JSON.stringify(ws2)}, ${JSON.stringify(MAIN_ID)})`);
-    await sleep(800);
+  // ── cli (#1187): every window action by command, from an agent (ws2), for its own and another workspace; the open window shows each change ──
+  if (ARMS.has('cli')) {
+    const agent = (args) => cliAs(world, world.ws2, args);
+    const json = (args) => { const r = agent([...args, '--json']); try { return { ...r, v: JSON.parse(r.out) }; } catch { return { ...r, v: null }; } };
+    const rowNames = async () => (await rows(b)).map((r) => r.name);
     await selectWorkspace(b, 'e2e/bp400-1');
+
+    // profiles: Settings stays open while the commands change the list
+    await openSettings(b);
+    const before = await rowNames();
+    const made = agent(['profile', 'create', 'Agent made']);
+    await softWait(async () => (await rowNames()).includes('Agent made'), 8000, 'the new row in the open dialog');
+    const afterCreate = await rowNames();
+    clause('cli', 'create-shows-in-the-open-settings-at-once', made.code === 0 && !before.includes('Agent made') && afterCreate.includes('Agent made'), `profile create → rc ${made.code}; rows ${JSON.stringify(before)} -> ${JSON.stringify(afterCreate)}`);
+    saveShot('cli-settings-after-create.png', await b.cdp.shot());
+    const dup = agent(['profile', 'create', 'Agent made']);
+    const main = agent(['profile', 'delete', 'Principal']);
+    clause('cli', 'the-windows-refusals', dup.code === 1 && /already|name/i.test(dup.out) && main.code === 1 && /principal/i.test(main.out), `duplicate → ${dup.code} ${dup.out.slice(0, 90)} | delete Principal → ${main.code} ${main.out.slice(0, 90)}`);
+    const renamed = agent(['profile', 'rename', 'Agent made', 'Agent renamed']);
+    await softWait(async () => (await rowNames()).includes('Agent renamed'), 8000, 'the renamed row');
+    const afterRename = await rowNames();
+    const gone = agent(['profile', 'delete', 'Agent renamed']);
+    await softWait(async () => !(await rowNames()).includes('Agent renamed'), 15000, 'the row to go');
+    const afterDelete = await rowNames();
+    clause('cli', 'rename-and-delete-show-in-the-open-settings', renamed.code === 0 && afterRename.includes('Agent renamed') && gone.code === 0 && !afterDelete.includes('Agent renamed'), `rename rc ${renamed.code} rows ${JSON.stringify(afterRename)}; delete rc ${gone.code} ${gone.out.slice(0, 80)} rows ${JSON.stringify(afterDelete)}`);
+
+    // synchro Chrome: the dialog polls the same service the command writes
+    const csSites = () => b.cdp.eval(`(document.querySelector('[data-cs]')?.textContent ?? '')`);
+    const ex = agent(['chrome-sync', 'exclude', 'example.com']);
+    await softWait(async () => (await csSites()).includes('example.com'), 6000, 'the excluded site in the dialog');
+    const exDup = agent(['chrome-sync', 'exclude', 'example.com']);
+    const exBad = agent(['chrome-sync', 'exclude', 'not a site']);
+    const off = agent(['chrome-sync', 'set', 'off']);
+    await softWait(async () => (await b.cdp.eval(`document.querySelector('[data-cs-enabled]')?.checked`)) === false, 6000, 'the toggle off');
+    const offSeen = await b.cdp.eval(`document.querySelector('[data-cs-enabled]')?.checked`);
+    await b.cdp.eval(`document.querySelector('[data-cs-site="example.com"]')?.scrollIntoView({ block: 'center' })`);
+    await sleep(300);
+    saveShot('cli-settings-chrome-sync.png', await b.cdp.shot());
+    const st = json(['chrome-sync', 'state']);
+    clause('cli', 'chrome-sync-by-command', ex.code === 0 && (await csSites()).includes('example.com') && exDup.code === 1 && exBad.code === 1 && off.code === 0 && offSeen === false && st.v?.enabled === false && st.v?.excludedSites?.join() === 'example.com',
+      `exclude ${ex.code}; dup ${exDup.code} « ${exDup.out.slice(0, 80)} »; invalid ${exBad.code} « ${exBad.out.slice(0, 60)} »; set off ${off.code}, checkbox ${offSeen}; state ${JSON.stringify(st.v)}`);
+    agent(['chrome-sync', 'set', 'on']); agent(['chrome-sync', 'include', 'example.com']);
+    await closeSettings(b);
+
+    // the panel: close / open for the workspace on screen, then for another one without changing the workspace shown
+    const paneShown = () => b.cdp.eval(`!!document.querySelector('.browser-tabs')`);
+    const activeBranch = () => b.cdp.eval(`document.querySelector('.ws-item.active')?.textContent ?? ''`);
+    await openBrowserPane(b);
+    const c1 = agent(['panel', 'close', 'e2e/bp400-1']);
+    await softWait(async () => !(await paneShown()), 6000, 'the pane to close');
+    const closed = !(await paneShown());
+    const o1 = agent(['panel', 'open', 'e2e/bp400-1']);
+    await softWait(paneShown, 8000, 'the pane to open');
+    clause('cli', 'panel-close-and-open', c1.code === 0 && closed && o1.code === 0 && (await paneShown()), `close rc ${c1.code} → pane gone ${closed}; open rc ${o1.code} → pane shown ${await paneShown()}`);
+    const own = agent(['panel', 'open', ws2]);
+    const nav = agent(['panel', 'navigate', ws2, P(2, '&cli=1')]);
+    const still = await activeBranch();
+    const state2 = json(['panel', 'state', ws2]);
+    clause('cli', 'another-workspaces-panel-does-not-change-what-is-shown', own.code === 0 && nav.code === 0 && still.includes('bp400-1') && state2.v?.open === true && String(state2.v?.tabs?.[0]?.url ?? state2.v?.url ?? '').includes('cli=1'),
+      `open/navigate ws2 rc ${own.code}/${nav.code}; workspace on screen still ${JSON.stringify(still.slice(0, 40))}; state open ${state2.v?.open} url ${state2.v?.tabs?.[0]?.url ?? state2.v?.url}`);
+    await selectWorkspace(b, 'e2e/bp400-2');
+    await softWait(paneShown, 8000, 'ws2 pane');
+    await softWait(async () => (await urlBar(b))?.includes('cli=1'), 15000, 'ws2 url bar');
+    clause('cli', 'the-window-shows-the-commands-page', (await paneShown()) && (await urlBar(b))?.includes('cli=1'), `ws2 pane shown, URL bar ${await urlBar(b)}`);
+    const painted = await holderColor(b, 'cli-panel-by-command', COLOR_P); // the composed window: the native view is not in a renderer capture
+    clause('cli', 'the-commands-page-is-painted-on-screen', near(painted.color, COLOR_P), `compositor colour at the pane ${hex(painted.color)} (fixture ${hex(COLOR_P)})`);
+    const n0 = (await tabs(b)).length;
+    const tn = agent(['panel', 'tab-new', ws2, P(2, '&tab=2')]);
+    await softWait(async () => (await tabs(b)).length === n0 + 1, 8000, 'the new tab');
+    const opened = (await tabs(b));
+    const tc = agent(['panel', 'tab-close', ws2, opened.at(-1).id]);
+    await softWait(async () => (await tabs(b)).length === n0, 8000, 'the tab to go');
+    const tbad = agent(['panel', 'tab-close', ws2, 't999']);
+    clause('cli', 'tabs-by-command', tn.code === 0 && opened.length === n0 + 1 && tc.code === 0 && (await tabs(b)).length === n0 && tbad.code === 1, `tabs ${n0} -> ${opened.length} -> ${(await tabs(b)).length}; unknown tab rc ${tbad.code} ${tbad.out.slice(0, 60)}`);
+
+    // profile attach, from ws2 onto ANOTHER workspace (ws1): the open window's chip follows, the sign-in goes and comes back
+    await selectWorkspace(b, 'e2e/bp400-1');
+    await openBrowserPane(b);
+    await typeUrl(b, P(1, '&cli=attach'));
+    await softWait(async () => /^[0-9a-f]{16}$/.test(await jarOf(b, PQ(1))), 20000, 'ws1 signed in'); // whichever sign-in the earlier arms left
+    const jar0 = await jarOf(b, PQ(1)), chip0 = await chip(b);
+    const eph = agent(['profile', 'attach', 'e2e/bp400-1', 'ephemeral']);
+    await softWait(async () => (await chip(b))?.id === '', 20000, 'the chip to read ephemeral');
+    await sleep(1500);
+    const jar1 = await jarOf(b, PQ(1)), chip1 = await chip(b);
+    const unknown = agent(['profile', 'attach', 'e2e/bp400-1', 'nope']);
+    const back = agent(['profile', 'attach', 'e2e/bp400-1', 'Principal']);
+    await softWait(async () => (await chip(b))?.id === MAIN_ID, 20000, 'the chip back on the principal');
+    await sleep(1500);
+    const jar2 = await jarOf(b, PQ(1));
+    clause('cli', 'attach-another-workspace-shows-in-the-window', eph.code === 0 && chip0?.id === MAIN_ID && chip1?.id === '' && /^[0-9a-f]{16}$/.test(jar0) && jar1 === 'anon' && unknown.code === 1 && back.code === 0 && jar2 === jar0,
+      `chip ${JSON.stringify(chip0)} -> ${JSON.stringify(chip1)}; jar ${jar0} -> ${jar1} -> ${jar2}; unknown profile rc ${unknown.code} « ${unknown.out.slice(0, 80)} »`);
+    await selectWorkspace(b, 'e2e/bp400-2');
+
+    // the agent's page still has no bridge to the app
+    const t0 = (await viewTargets(b))[0];
+    let pb = '<no target>';
+    if (t0) { const c = await Cdp.connect(t0.webSocketDebuggerUrl); try { pb = await c.eval(`JSON.stringify([typeof window.orchestra, typeof require, typeof process])`); } finally { c.close(); } }
+    clause('cli', 'agents-page-has-no-ipc-bridge', pb === '["undefined","undefined","undefined"]', `panel page: ${pb}`);
+
+    // design mode: armed by command (the button shows it), a click picks, the result is read by command
+    const armedBtn = () => b.cdp.eval(`document.querySelector('.browser-design-btn')?.getAttribute('aria-pressed')`);
+    const arm = agent(['panel', 'design-arm', ws2]);
+    await softWait(async () => (await armedBtn()) === 'true', 6000, 'the design button armed');
+    const armed = await armedBtn();
+    await sleep(600);
+    saveShot('cli-design-armed.png', await b.cdp.shot());
+    const pageT = (await viewTargets(b)).find((x) => x.url.includes(PQ(2)));
+    if (pageT) { const c = await Cdp.connect(pageT.webSocketDebuggerUrl); try { await c.click(30, 30); } finally { c.close(); } }
+    await softWait(async () => (await armedBtn()) === 'false', 8000, 'the pick to disarm');
+    const res = json(['panel', 'design-result', ws2]);
+    const shotFile = res.v?.pick?.screenshotPath;
+    clause('cli', 'design-mode-by-command', arm.code === 0 && armed === 'true' && res.v?.armed === false && !!res.v?.pick?.selector && !res.v?.pick?.screenshotBase64 && !!shotFile && fs.existsSync(shotFile),
+      `arm rc ${arm.code}, button aria-pressed ${armed}; result selector ${JSON.stringify(res.v?.pick?.selector)} screenshot file ${shotFile ? fs.statSync(shotFile).size + ' B' : '<none>'}`);
+
+    // a Bloc HTML's pending link: a sub-frame asks to navigate, the command reads and answers the same confirmation the window shows
+    await b.cdp.eval(`(() => { const f = document.createElement('iframe'); f.id = 'rig-bloc'; f.sandbox = 'allow-scripts allow-top-navigation-by-user-activation'; f.style.cssText = 'position:fixed;left:0;top:0;width:200px;height:80px;z-index:99999'; f.srcdoc = '<a href="https://example.invalid/rig-bloc" style="display:block;width:200px;height:80px">go</a>'; document.body.appendChild(f); return true; })()`);
+    await sleep(800);
+    await clickSel(b, '#rig-bloc');
+    await softWait(async () => json(['bloc', 'pending']).v?.url, 8000, 'the pending link');
+    const pend = json(['bloc', 'pending']).v;
+    const domHas = () => b.cdp.eval(`document.body.textContent.includes('example.invalid/rig-bloc')`);
+    const shownBefore = await domHas();
+    saveShot('cli-bloc-pending.png', await b.cdp.shot());
+    const no = agent(['bloc', 'answer', pend?.id ?? 'x', 'no']);
+    await softWait(async () => !(await domHas()), 6000, 'the confirmation to go');
+    const stale = agent(['bloc', 'answer', pend?.id ?? 'x', 'no']);
+    clause('cli', 'bloc-link-read-and-answered', pend?.url === 'https://example.invalid/rig-bloc' && shownBefore && no.code === 0 && !(await domHas()) && stale.code === 1, `pending ${JSON.stringify(pend?.url)}; confirmation in the window ${shownBefore} -> ${await domHas()}; answer rc ${no.code}; again rc ${stale.code} « ${stale.out.slice(0, 60)} »`);
+    await b.cdp.eval(`document.querySelector('#rig-bloc')?.remove()`);
+
+    // the window's own preferences
+    const rowVar = () => b.cdp.eval(`[...document.querySelectorAll('[style*="--sb-row-h"]')][0]?.style.getPropertyValue('--sb-row-h') ?? null`);
+    const h0 = await rowVar();
+    const set = agent(['settings', 'set', 'ui.sidebar.row-height', '34']);
+    await softWait(async () => (await rowVar()) === '34px', 6000, 'the sidebar row height');
+    const got = agent(['settings', 'get', 'ui.sidebar.row-height']);
+    const badSound = agent(['settings', 'set', 'ui.sound', 'boom']);
+    clause('cli', 'window-preferences-by-command', set.code === 0 && h0 !== '34px' && (await rowVar()) === '34px' && got.out.trim() === '34' && badSound.code === 1, `row height ${h0} -> ${await rowVar()}; get ${got.out.trim()}; unknown sound rc ${badSound.code}`);
+
+    // the login terminal the window draws: stop it, and the app's own refusal of a bad URL comes back
+    const lstop = agent(['account', 'login-stop', 'rig-bp400']);
+    const lurl = agent(['account', 'login-open-url', 'rig-bp400', 'not-a-url']);
+    clause('cli', 'login-terminal-by-command', lstop.code === 0 && lurl.code === 1 && /not a web url/.test(lurl.out), `login-stop rc ${lstop.code} ${lstop.out.slice(0, 80)}; bad url rc ${lurl.code} « ${lurl.out.slice(0, 80)} »`);
+
+    // the journal: one line per write, none per read
+    const log = agent(['log', 'calls', '--json']);
+    let lines = [];
+    try { lines = JSON.parse(log.out); } catch {}
+    const methods = lines.map((l) => l.method);
+    clause('cli', 'each-write-is-journaled', methods.includes('browserProfileDelete') && methods.includes('browserProfileAttach') && methods.includes('browserShow') && methods.includes('answerBlocNavigation') && !methods.includes('browserState') && lines.some((l) => l.outcome === 'refused') && lines.every((l) => l.caller === ws2),
+      `${lines.length} lines; methods ${[...new Set(methods)].join(',')}; callers ${[...new Set(lines.map((l) => l.caller))].join(',')}`);
+    await selectWorkspace(b, 'e2e/bp400-1');
+
+    // ── no app open: the daemon serves its records, the rest is refused in one line ──
+    const v = await (await fetch(`http://127.0.0.1:${b.port}/json/version`)).json();
+    const bc = await Cdp.connect(v.webSocketDebuggerUrl);
+    b.cdp.close();
+    bc.send('Browser.close').catch(() => {});
+    await softWait(() => !pidAlive(b.app.pid), 30000, 'the app to quit');
+    bc.close();
+    // On a scratch home the app OWNS its daemon and stops it at quit (#462); an install's daemon survives. Start one the app does not own.
+    const daemon = spawn(path.join(APP_DIR, 'node_modules/electron/dist/electron'), [APP_DIR, '--ozone-platform=headless', '--password-store=basic'], {
+      cwd: APP_DIR, detached: true, stdio: ['ignore', fs.openSync(path.join(RIG_DIR, 'daemon-alone.log'), 'w'), 'inherit'],
+      env: { PATH: `${world.stubDir}:/usr/local/bin:/usr/bin:/bin`, HOME: world.fakeHome, XDG_RUNTIME_DIR: XDG, XDG_CONFIG_HOME: path.join(world.fakeHome, '.config'), XDG_CACHE_HOME: path.join(world.fakeHome, '.cache'),
+        ORCHESTRA_ROLE: 'hostd', ORCHESTRA_HOME: world.ohome, CLAUDE_CONFIG_DIR: world.cfg, LANG: 'C.UTF-8', ...(process.env.DBUS_SESSION_BUS_ADDRESS ? { DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS } : {}) } });
+    daemon.unref();
+    await softWait(() => agent(['workspace', 'list']).code === 0, 40000, 'the daemon with no app');
+    const noApp = agent(['panel', 'open', ws2]);
+    const alone = agent(['profile', 'create', 'With no app']);
+    const aloneCs = agent(['chrome-sync', 'exclude', 'noapp.test']);
+    clause('cli', 'no-app-window-verbs-say-so-records-still-served', !pidAlive(b.app.pid) && noApp.code === 1 && /open Orchestra/.test(noApp.out) && noApp.out.trim().split('\n').length === 1 && alone.code === 0 && profilesOnDisk(world).some((p) => p.name === 'With no app') && aloneCs.code === 0,
+      `panel open rc ${noApp.code} « ${noApp.out.trim().slice(0, 120)} »; profile create rc ${alone.code} (on disk ${profilesOnDisk(world).map((p) => p.name).join(',')}); chrome-sync exclude rc ${aloneCs.code} ${aloneCs.out.slice(0, 80)}`);
+    // it leads its own group: Chromium rewrites its environ, so the by-home sweep of teardown cannot see all of it
+    await closeApp(daemon, { label: 'daemon-alone' });
+    await teardown(b, 'term'); b = null;
+    b = await boot(world, 'boot-after-cli');
+    const after = json(['chrome-sync', 'state']).v;
+    await openSettings(b);
+    const laterRows = await rows(b);
+    await closeSettings(b);
+    clause('cli', 'the-next-app-reads-what-was-set-without-it', after?.excludedSites?.includes('noapp.test') && laterRows.some((r) => r.name === 'With no app'), `state in the next app: ${JSON.stringify(after)}; profiles ${JSON.stringify(laterRows.map((r) => r.name))}`);
+    agent(['chrome-sync', 'include', 'noapp.test']);
+    agent(['profile', 'delete', 'With no app']);
+    agent(['panel', 'close', ws2]);
   }
 
   // ── delete: an older profile nobody can attach any more ──

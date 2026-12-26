@@ -156,16 +156,6 @@ export function decideDelete(input: {
   return { ok: true, forget: input.workspaces.filter((w) => w.browserProfileId === input.profileId).map((w) => w.id) };
 }
 
-/** Who may attach, switch, create, rename or delete a profile: ONLY the app's own main window (its top frame). An
- *  agent has no such path — no CLI verb, no socket route, no MCP tool — so this refuses anything else that reaches the
- *  IPC channel (a panel page, another window, a sub-frame), fail closed on unknown ids. */
-export function isHumanProfileCaller(c: {
-  senderId: number | null | undefined;
-  mainId: number | null | undefined;
-  senderIsMainFrame: boolean;
-}): boolean {
-  return typeof c.senderId === 'number' && typeof c.mainId === 'number' && c.senderId === c.mainId && c.senderIsMainFrame;
-}
 
 /** The warning Settings > Browser ALWAYS shows (ADR 0010, review F1 of #400): Chromium encrypts cookies at rest only when Electron's
  *  `EnableCookieEncryption` fuse is on, and it is OFF in the shipped build (the repo flips no fuse; measured: the profile's Cookies DB holds `value` in

@@ -6,8 +6,8 @@ import { ipcMain, session } from 'electron';
 import { randomBytes } from 'node:crypto';
 import { effectiveProfileId, ephemeralPartition, profilePartition } from '../shared/browser-profile.ts';
 import { reprofilePanel, settleClosedViews, setBrowserProfileResolver, stopSignInPersistence, workspacesOnProfile } from './browser-panel';
-import { createBrowserProfilesService } from './browser-profiles.ts';
-import { registerBrowserProfilesIpc, type ProfileIpcEvent } from './browser-profiles-ipc.ts';
+import { createBrowserProfilesService, type BrowserProfilesService } from './browser-profiles.ts';
+import { registerBrowserProfilesIpc } from './browser-profiles-ipc.ts';
 import { log } from './logger';
 import type { ProfilesMirror } from './hostd-profiles';
 
@@ -21,7 +21,7 @@ const need = (): ProfilesMirror => {
   return mirror;
 };
 
-export function initBrowserProfiles(getMainWebContentsId: () => number | null): void {
+export function initBrowserProfiles(): BrowserProfilesService {
   // A panel's identity comes from the workspace RECORD: the profil principal unless it says navigation éphémère.
   setBrowserProfileResolver((wsId) => effectiveProfileId(mirror?.profileOf(wsId), mirror?.getProfiles() ?? []));
 
@@ -53,9 +53,9 @@ export function initBrowserProfiles(getMainWebContentsId: () => number | null): 
   });
 
   registerBrowserProfilesIpc({
-    ipc: { handle: (channel, fn) => ipcMain.handle(channel, (e, ...args) => fn(e as unknown as ProfileIpcEvent, ...args)) },
-    getMainWebContentsId,
+    ipc: { handle: (channel, fn) => ipcMain.handle(channel, (_e, ...args) => fn(...args)) },
     service,
-    log: { warn: (m) => log.warn(m), error: (m, e) => log.error(m, e) },
+    log: { error: (m, e) => log.error(m, e) },
   });
+  return service; // #1187: `orchestra profile …` calls the same service (main/window-actions.ts)
 }

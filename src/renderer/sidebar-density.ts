@@ -51,6 +51,7 @@ export function setSidebarDensity(d: SidebarDensity): void {
   try { localStorage.setItem(DENSITY_KEY, JSON.stringify(current)); } catch { /* best-effort, like the other UI prefs */ }
   subs.forEach((f) => f());
 }
+export const sidebarDensity = (): SidebarDensity => read();
 export function useSidebarDensity(): SidebarDensity {
   return useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f); }; }, read);
 }

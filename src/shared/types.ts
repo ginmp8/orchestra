@@ -178,7 +178,7 @@ export interface Workspace {
    *  that has none, and bills it at a higher price — so only the human's toggle or the CLI verb sets it. */
   sdkFastMode?: boolean;
   /** The human's recorded choice for this workspace's browser panel (#1160, ADR 0019): `EPHEMERAL_CHOICE` = navigation
-   *  éphémère; absent = the profil principal. Set only by the human-facing IPC (`browserProfileAttach`). Read it through
+   *  éphémère; absent = the profil principal. Set by `browserProfileAttach` (the window or `orchestra profile attach`). Read it through
    *  `effectiveProfileId`: any other id (attached before #1160) is the profil principal too. */
   browserProfileId?: BrowserProfileId;
   /** Last Claude Agent SDK session id for this workspace's structured session.
@@ -2266,8 +2266,7 @@ export interface BrowserProfile {
   createdAt: number;
 }
 
-/** Why a profile operation was refused. `not-human`: the call did not come from the app's own window. `storage`: the
- *  partition's storage could not be cleared (the profile is KEPT so the delete can be retried).
+/** Why a profile operation was refused. `storage`: the partition's storage could not be cleared (the profile is KEPT so the delete can be retried).
  *  `failed`: an unexpected error (the message says what). */
 export type BrowserProfileRefusal =
   | 'empty'
@@ -2276,7 +2275,6 @@ export type BrowserProfileRefusal =
   | 'unknown-profile'
   | 'unknown-workspace'
   | 'main-profile'
-  | 'not-human'
   | 'storage'
   | 'failed';
 
@@ -2299,7 +2297,7 @@ export interface ChromeSyncView {
 /** A change of those settings: done, or refused with a message safe to show as-is. */
 export type ChromeSyncResult =
   | { ok: true; view: ChromeSyncView }
-  | { ok: false; reason: 'empty' | 'invalid' | 'duplicate' | 'unknown-site' | 'not-human' | 'failed'; message: string; view: ChromeSyncView };
+  | { ok: false; reason: 'empty' | 'invalid' | 'duplicate' | 'unknown-site' | 'failed'; message: string; view: ChromeSyncView };
 
 /** Why a tab operation was refused (#393). `cap`: the workspace already holds the maximum
  *  number of tabs. `not-owner`: an agent tried to close a tab the user opened. `unknown-tab`:

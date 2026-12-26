@@ -1,26 +1,17 @@
-// #1162 — the ONLY way to change the synchro Chrome's settings: these channels, refused to any sender that is not the
-// app's own window. Not in the generic api-handlers table, no CLI verb, no socket / phone / Slack route (as the
-// profile channels, browser-profiles-ipc.ts). Electron-free: `ipc` is injected.
-import { isHumanProfileCaller } from '../shared/browser-profile.ts';
+// #1162 — the synchro Chrome's settings channels, the window's way in (`orchestra chrome-sync …` calls the same service, #1187). Not in the generic
+// api-handlers table: the file is the app's own. Electron-free: `ipc` is injected.
 import type { ChromeSyncResult } from '../shared/types';
 import type { ChromeSyncSettingsService } from './chrome-sync-settings.ts';
-import type { ProfileIpcEvent, ProfileIpcLog } from './browser-profiles-ipc.ts';
 
 export function registerChromeSyncSettingsIpc(deps: {
-  ipc: { handle(channel: string, fn: (e: ProfileIpcEvent, ...args: any[]) => unknown): void };
-  getMainWebContentsId: () => number | null;
+  ipc: { handle(channel: string, fn: (...args: any[]) => unknown): void };
   service: ChromeSyncSettingsService;
-  log: ProfileIpcLog;
+  log: { error(msg: string, err?: unknown): void };
 }): void {
   const { ipc, service, log } = deps;
 
   const write = (channel: string, fn: (arg: unknown) => ChromeSyncResult) =>
-    ipc.handle(channel, (e, arg: unknown) => {
-      const fromMainFrame = e.senderFrame != null && e.senderFrame === e.sender?.mainFrame;
-      if (!isHumanProfileCaller({ senderId: e.sender?.id, mainId: deps.getMainWebContentsId(), senderIsMainFrame: fromMainFrame })) {
-        log.warn(`chrome-sync: ${channel} refused — sender ${e.sender?.id ?? '?'} is not the app window`);
-        return { ok: false, reason: 'not-human', message: 'The Chrome sync can only be changed from the Orchestra window.', view: service.view() };
-      }
+    ipc.handle(channel, (arg: unknown) => {
       try {
         return fn(arg);
       } catch (err) {

@@ -59,6 +59,9 @@ export const FRONTEND_CHANNEL_MEMBERS: Readonly<Record<string, string>> = {
   'chromeSync:setEnabled': 'chromeSyncSetEnabled',
   'chromeSync:exclude': 'chromeSyncExclude',
   'chromeSync:include': 'chromeSyncInclude',
+  'window:prefs': 'windowPrefs',
+  'window:setPref': 'setWindowPref',
+  'window:commandReply': 'windowCommandReply',
 };
 
 /** channel → member over every table the app registers from. */

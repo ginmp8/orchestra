@@ -94,8 +94,8 @@ export const FEATURE_CATALOGUE: readonly Feature[] = [
     { host: 'agentSdkStopTask agentSdkBackgroundTasks agentSdkOpenTaskTranscript', cli: 'agent tasks-list, agent tasks-stop, agent tasks-background, agent tasks-open-transcript' },
     { host: 'agentSdkTaskList' }),
   feature(19, 'bloc-html', 'Bloc HTML',
-    { host: 'setBlocHtmlEnabled', frontend: 'answerBlocNavigation', cli: 'settings bloc-html, settings set-bloc-html' },
-    { host: 'blocHtmlEnabled', frontend: 'blocNavigationPending', phone: '/mobile/bloc-enabled' }),
+    { host: 'setBlocHtmlEnabled', frontend: 'answerBlocNavigation', cli: 'settings bloc-html, settings set-bloc-html, bloc answer' },
+    { host: 'blocHtmlEnabled', frontend: 'blocNavigationPending', cli: 'bloc pending', phone: '/mobile/bloc-enabled' }),
   feature(20, 'voice', 'Voice dictation', { frontend: 'voiceStart' }, { frontend: 'voiceAvailable voicePcm voiceStop' }),
   feature(21, 'handoff', 'Handoff', { cli: 'agent handoff' }),
   // ── Code
@@ -126,10 +126,12 @@ export const FEATURE_CATALOGUE: readonly Feature[] = [
     { host: 'pauseOverview' }),
   // ── Services
   feature(34, 'browser-panel', 'Browser panel',
-    { frontend: 'browserNavigate browserBack browserForward browserReload browserTabNew browserTabActivate browserTabClose', cli: 'browser *' },
-    { frontend: 'browserShow browserHide browserSetBounds browserState browserAgentBrowsing' }),
-  feature(35, 'browser-profiles', 'Profils navigateur', { frontend: 'browserProfileCreate browserProfileRename browserProfileDelete browserProfileAttach chromeSyncSetEnabled chromeSyncExclude chromeSyncInclude' }, { frontend: 'browserProfiles chromeSyncState' }),
-  feature(36, 'design-mode', 'Design mode', {}, { frontend: 'browserDesignArm browserDesignDisarm browserDesignPoll' }),
+    { frontend: 'browserNavigate browserBack browserForward browserReload browserTabNew browserTabActivate browserTabClose', cli: 'browser *, panel navigate, panel back, panel forward, panel reload, panel tab-new, panel tab-activate, panel tab-close' },
+    { frontend: 'browserShow browserHide browserSetBounds browserState browserAgentBrowsing', cli: 'panel open, panel close, panel state, panel browsing' }),
+  feature(35, 'browser-profiles', 'Profils navigateur',
+    { frontend: 'browserProfileCreate browserProfileRename browserProfileDelete browserProfileAttach chromeSyncSetEnabled chromeSyncExclude chromeSyncInclude', cli: 'profile create, profile rename, profile delete, profile attach, chrome-sync set, chrome-sync exclude, chrome-sync include' },
+    { frontend: 'browserProfiles chromeSyncState', cli: 'profile list, chrome-sync state' }),
+  feature(36, 'design-mode', 'Design mode', {}, { frontend: 'browserDesignArm browserDesignDisarm browserDesignPoll', cli: 'panel design-arm, panel design-disarm, panel design-result' }),
   feature(37, 'linear-tickets', 'Linear tickets',
     {
       host: 'removeTicket spawnFromTicket saveLinearKey clearLinearKey',
@@ -151,6 +153,7 @@ export const FEATURE_CATALOGUE: readonly Feature[] = [
     {
       host: 'listAccounts isSecretStorageEncrypted getSecretsState listAccountApiKeyIds listAccountBaseUrlIds getAccountUsage getAllAccountUsage getWorkspaceAccounts refreshAccounts listGlobalInheritables getUsage',
       frontend: 'accountLoginStop accountLoginOpenUrl',
+      cli: 'account login-stop, account login-open-url',
     }),
   feature(42, 'mobile-access', 'Accès mobile',
     { host: 'setAccesMobile regenerateAccesMobileToken', cli: 'settings acces-mobile, settings set-acces-mobile, settings regenerate-acces-mobile-token', phone: '/mobile/relaunch' },
@@ -188,7 +191,7 @@ export const FEATURE_CATALOGUE: readonly Feature[] = [
 export const PLUMBING_PARTS: readonly { surface: FeatureSurface; name: string }[] = (
   [
     ['host', 'listWorkspaces setActiveWorkspace markSeen setUnread reorderWorkspaces reorderRepos listRepos logPath logLevel log getEnvStatus appUpdateState relaunchInstalled restartAgent agentSdkStatus'],
-    ['frontend', 'openExternal getAppVersion revealLogs ptyWrite ptyResize reportUsage'],
+    ['frontend', 'openExternal getAppVersion revealLogs ptyWrite ptyResize reportUsage windowPrefs setWindowPref windowCommandReply'],
     [
       'cli',
       [
@@ -199,6 +202,7 @@ export const PLUMBING_PARTS: readonly { surface: FeatureSurface; name: string }[
         'fanout subagent-model-refused, fanout seat-help, fanout park-help, fanout loop-help',
         'watch app-update, watch workspace-update, watch workspace-removed, watch workspaces-removed, watch workspaces-delete-progress, watch workspace-focus, watch agent-finished, watch agent-needs-input, watch agent-tool, watch agent-context, watch agent-event, watch repos-update',
         'settings list, settings get, settings set, settings clear',
+        'app open-url, log reveal, settings window-prefs, settings set-window-pref',
         'login-url, promote, demote',
       ].join(', '),
     ],

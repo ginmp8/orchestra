@@ -45,6 +45,11 @@ import { dialog } from './components/Dialog';
 import { dlog, debugEnabled } from './debug';
 import { isWorkspaceRemoved, noteWorkspacesRemoved } from './removed-workspaces';
 import { mergeHistoryIntoLive } from './history-backfill';
+import { answerWindowCommand } from './window-commands';
+import { getSelectedSoundId, setSelectedSoundId, SOUNDS } from './chime';
+import { setSidebarDensity, sidebarDensity } from './sidebar-density';
+import { setTranscriptDensity, transcriptDensity } from './transcript-density';
+import { readVoiceDictionaryRaw, writeVoiceDictionary } from './voice-dictionary';
 
 // How many workspace probes (each an IPC → git/gh subprocess in main) a poll
 // fans out at once. The polls used to `Promise.all` over every workspace, so a
@@ -276,6 +281,13 @@ interface State {
    *  this on mount and whenever the queue grows, so a pick is consumed exactly
    *  once even if two composers ever mounted for the same workspace. */
   takeDesignPicks: (wsId: string) => DesignPick[];
+  /** #1187: workspaces whose panel has design mode armed — by its button or by `orchestra panel design-arm`. */
+  designArmed: ReadonlySet<string>;
+  setDesignArmed: (wsId: string, armed: boolean) => void;
+  /** #1187: open / close a panel to a given state (a command's order; the button keeps {@link toggleBrowserPane}). */
+  setBrowserPaneOpen: (wsId: string, open: boolean) => void;
+  /** #1187: bumped when a command changed something a mounted view read once. */
+  windowRefresh: Readonly<Record<string, number>>;
 }
 
 export const useStore = create<State>((set, get) => ({
@@ -300,6 +312,24 @@ export const useStore = create<State>((set, get) => ({
   vagueMarks: null,
   agentBrowsing: null,
   browserOpenIds: new Set<string>(),
+  designArmed: new Set<string>(),
+  setDesignArmed: (wsId, armed) =>
+    set((s) => {
+      if (s.designArmed.has(wsId) === armed) return {};
+      const next = new Set(s.designArmed);
+      if (armed) next.add(wsId);
+      else next.delete(wsId);
+      return { designArmed: next };
+    }),
+  setBrowserPaneOpen: (wsId, open) =>
+    set((s) => {
+      if (s.browserOpenIds.has(wsId) === open) return {};
+      const next = new Set(s.browserOpenIds);
+      if (open) next.add(wsId);
+      else next.delete(wsId);
+      return { browserOpenIds: next };
+    }),
+  windowRefresh: {},
   toggleBrowserPane: (wsId) => {
     if (!get().browserOpenIds.has(wsId)) reportGesture('browser-panel');
     set((s) => {
@@ -1019,6 +1049,24 @@ window.orchestra.onSlackEcoutes((snapshot) => {
 
 window.orchestra.onBrowserAgentBrowsing((agentBrowsing) => {
   useStore.setState({ agentBrowsing });
+});
+
+// #1187: a command's order, passed on by the app — answered every time, so the command never waits on silence.
+window.orchestra.onWindowCommand((order) => {
+  const reply = answerWindowCommand(order, {
+    isPanelOpen: (wsId) => useStore.getState().browserOpenIds.has(wsId),
+    setPanelOpen: (wsId, open) => useStore.getState().setBrowserPaneOpen(wsId, open),
+    setDesignArmed: (wsId, armed) => useStore.getState().setDesignArmed(wsId, armed),
+    addDesignPick: (wsId, pick) => useStore.getState().addDesignPick(wsId, pick),
+    refresh: (what) => useStore.setState((st) => ({ windowRefresh: { ...st.windowRefresh, [what]: (st.windowRefresh[what] ?? 0) + 1 } })),
+    prefs: () => ({ sound: getSelectedSoundId(), sidebar: sidebarDensity(), transcript: transcriptDensity(), voiceDictionary: readVoiceDictionaryRaw() }),
+    soundIds: () => SOUNDS.map((s) => s.id),
+    setSound: setSelectedSoundId,
+    setSidebar: setSidebarDensity,
+    setTranscript: setTranscriptDensity,
+    setVoiceDictionary: writeVoiceDictionary,
+  });
+  void window.orchestra.windowCommandReply(order.id, reply);
 });
 
 // #1163: a sign-in asks the human's approval — show who and where until that same request ends.

@@ -11,6 +11,7 @@ import type { VagueMarks } from '../shared/vague-human';
 import type { SlackEcouteSnapshot } from '../shared/slack-ecoute-view';
 import type { HostLinkState } from '../shared/hostd-protocol';
 import type { BlocNavigationRequest } from '../shared/bloc-html-navigation';
+import type { WindowCommandEnvelope } from '../shared/window-verbs';
 
 const api: OrchestraAPI = {
   addRepo: (p) => ipcRenderer.invoke('repos:add', p),
@@ -240,6 +241,15 @@ const api: OrchestraAPI = {
   browserTabNew: (wsId, url) => ipcRenderer.invoke('browser:tabNew', wsId, url),
   browserTabActivate: (wsId, tabId) => ipcRenderer.invoke('browser:tabActivate', wsId, tabId),
   browserTabClose: (wsId, tabId) => ipcRenderer.invoke('browser:tabClose', wsId, tabId),
+  // #1187: window preferences + the orders a command passes on to the window
+  windowPrefs: () => ipcRenderer.invoke('window:prefs'),
+  setWindowPref: (key, value) => ipcRenderer.invoke('window:setPref', key, value),
+  windowCommandReply: (id, reply) => ipcRenderer.invoke('window:commandReply', id, reply),
+  onWindowCommand: (cb) => {
+    const listener = (_e: unknown, order: unknown) => cb(order as WindowCommandEnvelope);
+    ipcRenderer.on('window:command', listener);
+    return () => ipcRenderer.off('window:command', listener);
+  },
   browserProfiles: () => ipcRenderer.invoke('browserProfiles:list'),
   browserProfileCreate: (name) => ipcRenderer.invoke('browserProfiles:create', name),
   browserProfileRename: (id, name) => ipcRenderer.invoke('browserProfiles:rename', id, name),

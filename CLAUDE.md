@@ -98,6 +98,7 @@ whole map instead of hand-editing.
 
 ## Conventions
 
+- **Every action of the app has a command** (ADR 0016, no human-only exception): a new feature ships with its `orchestra <noun> <verb>` in the registry (`src/shared/cli-registry*.ts`); a window-only member with no verb is plumbing from the closed list of `src/shared/host-api-split.ts`.
 - End git commit messages with the repo's `Co-Authored-By` trailer.
 - Match the surrounding code's style; `src/shared/types.ts` is heavily commented —
   read it to learn the domain model fast.

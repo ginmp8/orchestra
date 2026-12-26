@@ -17,6 +17,8 @@ import { reverseServerSeams } from './hostd-reverse-wiring';
 import { bindDaemonLink } from './host-clients';
 import { focusHostMethods, withFocusSeams } from './hostd-focus';
 import { profilesHostMethods } from './hostd-profiles';
+import { bindCallWindow } from './call-window.ts';
+import { createWindowFallback } from './window-fallback.ts';
 
 const hlog = scoped('hostd');
 let server: AttachServer | null = null;
@@ -42,6 +44,21 @@ const profileDaemonDeps = {
     platform.broadcast('workspace:update', updated);
   },
 };
+
+// #1187: `orchestra profile …` / `chrome-sync …` with no app open act on the daemon's own records; an archived workspace gets no panel nor terminal back
+bindCallWindow({
+  fallback: createWindowFallback({
+    getProfiles: () => store.getBrowserProfiles(),
+    setProfiles: (next) => profileDaemonDeps.write(next),
+    workspaces: () => profileDaemonDeps.read().workspaces,
+    setWorkspaceProfile: (wsId, profileId) => profileDaemonDeps.setWorkspace(wsId, profileId),
+    chromeSyncFile: () => path.join(platform.getUserDataDir(), 'orchestra', 'chrome-sync.json'),
+    mintId: () => `bp-${crypto.randomBytes(6).toString('hex')}`,
+    now: () => Date.now(),
+    warn: (m, e) => hlog.warn(m, e),
+  }),
+  isArchived: (wsId) => store.getWorkspace(wsId)?.archived === true,
+});
 
 export async function startHostdAttachServer(captured: ReadonlyMap<string, (event: any, ...args: any[]) => unknown>): Promise<AttachServer> {
   if (server) return server;

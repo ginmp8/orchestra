@@ -14,7 +14,6 @@ import {
   ephemeralPartition,
   mainProfile,
   isBrowserProfileId,
-  isHumanProfileCaller,
   normalizeBrowserProfiles,
   PROFILE_REFUSED_CDP_METHODS,
   partitionFor,
@@ -131,15 +130,6 @@ test('decideDelete: never the profil principal; another profile lists the record
   assert.equal(!main.ok && main.reason, 'main-profile');
   assert.deepEqual(decideDelete({ profiles, workspaces, profileId: B }), { ok: true, forget: ['w1'] });
   assert.equal(decideDelete({ profiles, workspaces, profileId: 'bp-eeeeeeeeeeee' }).ok, false);
-});
-
-test('isHumanProfileCaller: only the main window top frame; fail closed on anything unknown', () => {
-  assert.equal(isHumanProfileCaller({ senderId: 3, mainId: 3, senderIsMainFrame: true }), true);
-  assert.equal(isHumanProfileCaller({ senderId: 7, mainId: 3, senderIsMainFrame: true }), false, 'a panel/other window');
-  assert.equal(isHumanProfileCaller({ senderId: 3, mainId: 3, senderIsMainFrame: false }), false, 'a sub-frame of the main window');
-  assert.equal(isHumanProfileCaller({ senderId: 3, mainId: null, senderIsMainFrame: true }), false, 'no main window known');
-  assert.equal(isHumanProfileCaller({ senderId: undefined, mainId: undefined, senderIsMainFrame: true }), false, 'undefined === undefined must not pass');
-  assert.equal(isHumanProfileCaller({ senderId: null, mainId: null, senderIsMainFrame: true }), false);
 });
 
 test('PROFILE_AT_REST_WARNING: always shown at creation, says the cookies are UNENCRYPTED on disk (the Electron cookie-encryption fuse is off in the shipped build), independent of any keyring state', () => {

@@ -1,11 +1,13 @@
 ---
-status: accepted; default and attachment rule superseded by ADR 0019
+status: accepted; default and attachment rule superseded by ADR 0019; « only the human » replaced by ADR 0016 (#1187, 2026-12-26)
 date: 2026-10-25
 ---
 
 # Browser panels may use persistent profils navigateur, attached only by the human
 
 The panel's storage was deliberately non-persistent and per workspace (`partitionFor`, `src/main/browser-panel.ts`): no signed-in session should outlive a workspace. The cost is that every panel starts signed out, also after each app restart, so agents do their Mobile Club admin/staging work in the human's own Chrome instead, with his personal session. We add **profils navigateur**: named `persist:` partitions the human creates in Settings and attaches to a workspace from the panel's URL bar; one profile covers all the workspace's tabs, and several workspaces may share one. **Navigation éphémère** stays the default. Only the human attaches, switches or creates a profile; a spawned agent starts ephemeral unless its spawn names a profile its parent already holds, so sign-ins never spread through a fleet silently. Deleting an attached profile returns its workspaces to navigation éphémère. Decided with the maintainer in a grilling session (2026-10-25).
+
+> **Replaced by ADR 0016 (2026-12-26, #1187):** « We add profils navigateur: named partitions the human creates in Settings and attaches… » — the human still can, and so can any agent (`orchestra profile …`); and « Only the human attaches, switches or creates a profile; a spawned agent starts ephemeral unless its spawn names a profile its parent already holds, so sign-ins never spread through a fleet silently. » — no longer true: every action has a command, and each write leaves a line in the call journal (`orchestra log calls`).
 
 ## Considered options
 

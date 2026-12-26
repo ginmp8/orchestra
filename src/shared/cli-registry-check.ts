@@ -4,6 +4,8 @@ import type { CliRegistryEntry } from './cli-registry.ts';
 export interface RegistryCheckInput {
   hostMethods: readonly string[];
   pushSubscriptions: readonly string[];
+  /** The window's own actions (`FRONTEND_ONLY_COMMANDS`): an entry may name one; the split test checks which must (#1187). */
+  windowMethods?: readonly string[];
   registry: readonly CliRegistryEntry[];
 }
 
@@ -15,7 +17,8 @@ export function registryProblems(i: RegistryCheckInput): string[] {
   for (const m of host) {
     if (!registered.has(m)) out.push(`host member ${m} has no CLI_REGISTRY entry (a new UI capability must ship with its CLI command; there is no pending list, #903)`);
   }
-  for (const e of i.registry) if (!host.has(e.method)) out.push(`registry entry ${e.noun} ${e.verb} names ${e.method}, which is no host method nor push subscription`);
+  const window = new Set(i.windowMethods ?? []);
+  for (const e of i.registry) if (!host.has(e.method) && !window.has(e.method)) out.push(`registry entry ${e.noun} ${e.verb} names ${e.method}, which is no host method, push subscription nor window action`);
   for (const [m, n] of registered) if (n > 1) out.push(`${m} has ${n} registry entries (one entry per host method)`);
   const seen = new Set<string>();
   for (const e of i.registry) {

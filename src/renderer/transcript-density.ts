@@ -47,6 +47,7 @@ export function setTranscriptDensity(d: TranscriptDensity): void {
   try { localStorage.setItem(TRANSCRIPT_KEY, JSON.stringify(current)); } catch { /* best-effort, like the other UI prefs */ }
   subs.forEach((f) => f());
 }
+export const transcriptDensity = (): TranscriptDensity => read();
 export function useTranscriptDensity(): TranscriptDensity {
   return useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f); }; }, read);
 }

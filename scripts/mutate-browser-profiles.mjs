@@ -177,19 +177,9 @@ const MUTANTS = [
   [SVC, 'operations are not serialized', 'const run = chain.then(fn, fn);', 'const run = fn();'],
   [SVC, 'create may reuse a taken id', '        while (profiles.some((p) => p.id === id)) id = deps.mintId();\n', ''],
   [SVC, 'rename ignores the name check', 'const c = checkProfileName(name, profiles, cur.id);\n        if (!c.ok) return refuse(c.reason, c.message);', 'const c = { ok: true as const, name: String(name) };'],
-  // --- browser-profiles-ipc.ts: who may ask ---
-  [IPC, 'create is not sender-checked', "guard('browserProfiles:create', e) ?? run(", 'run('],
-  [IPC, 'rename is not sender-checked', "guard('browserProfiles:rename', e) ?? run(", 'run('],
-  [IPC, 'delete is not sender-checked', "guard('browserProfiles:delete', e) ?? run(", 'run('],
-  [IPC, 'attach is not sender-checked', "guard('browser:profileAttach', e) ?? run(", 'run('],
-  [IPC, 'the guard accepts a sub-frame / unknown frame', 'const fromMainFrame = e.senderFrame != null && e.senderFrame === e.sender?.mainFrame;', 'const fromMainFrame = true;'],
-  [IPC, 'a frameless sender is admitted (undefined === undefined)', 'const fromMainFrame = e.senderFrame != null && e.senderFrame === e.sender?.mainFrame;', 'const fromMainFrame = e.senderFrame === e.sender?.mainFrame;'],
-  [IPC, 'a refusal is not logged', "    log.warn(`browser-profiles: ${channel} refused — sender ${e.sender?.id ?? '?'} is not the app window`);\n", ''],
+  // --- browser-profiles-ipc.ts: the window's channels ---
   [IPC, 'an unexpected failure rejects the invoke', "    try {\n      return await fn();\n    } catch (e) {\n      log.error(`browser-profiles: ${channel} failed`, e);\n      return { ok: false, reason: 'failed', message: e instanceof Error ? e.message : String(e), profiles: service.list() };\n    }", '    return await fn();'],
   // --- shared/browser-profile.ts: the rules ---
-  [PURE, 'the caller check accepts unknown ids (undefined === undefined)', "typeof c.senderId === 'number' && typeof c.mainId === 'number' && ", ''],
-  [PURE, 'the caller check ignores which window sent it', 'c.senderId === c.mainId && c.senderIsMainFrame', 'c.senderIsMainFrame'],
-  [PURE, 'the caller check ignores sub-frames', 'c.senderId === c.mainId && c.senderIsMainFrame', 'c.senderId === c.mainId'],
   [PURE, 'a profile partition is not persist:', '`persist:orchestra-profile-${profileId}`', '`orchestra-profile-${profileId}`'],
   [PURE, 'partitionFor swaps the identities', 'profileId === undefined ? ephemeralPartition(wsId) : profilePartition(profileId)', 'profileId === undefined ? profilePartition(profileId as never) : ephemeralPartition(wsId)'],
   [PURE, 'the ephemeral partition is shared by all workspaces', '`orchestra-browser-${wsId}`', '`orchestra-browser`'],
@@ -206,7 +196,7 @@ const MUTANTS = [
   ['src/main/browser-cdp-host.ts', 'the agent CDP host can re-profile a panel', "import * as bp from './browser-panel.ts';", "import * as bp from './browser-panel.ts';\nvoid bp.reprofilePanel;"],
   ['src/main/hooks-server.ts', 'a socket route can attach a profile', "const maxBytes = route === '/spawn' || route === '/message' ? 1_048_576 : 4096;", "const maxBytes = route === '/spawn' || route === '/message' || route === '/profileAttach' ? 1_048_576 : 4096;"],
   ['src/main/api-handlers.ts', 'the generic table serves a profile write', "  browserTabClose: 'browser:tabClose',", "  browserTabClose: 'browser:tabClose',\n  browserProfileAttach: 'browser:profileAttach',"],
-  ['src/main/index.ts', 'the human wiring is never installed', 'initBrowserProfiles(() => mainWindow?.webContents.id ?? null);', ''],
+  ['src/main/index.ts', 'the window wiring is never installed', 'const profilesService = initBrowserProfiles();', ''],
   ['src/renderer/components/BrowserSettings.tsx', 'Settings can attach a profile', "setError(r.ok ? null : r.message);\n    return r.ok;", "setError(r.ok ? null : r.message);\n    void window.orchestra.browserProfileAttach('x', null);\n    return r.ok;"],
 ];
 

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { HOST_API_METHODS, HOST_PUSH_SUBSCRIPTIONS } from './host-api-split.ts';
+import { FRONTEND_ONLY_COMMANDS, HOST_API_METHODS, HOST_PUSH_SUBSCRIPTIONS } from './host-api-split.ts';
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const walk = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]));
@@ -29,7 +29,7 @@ test('criterion 1 — completeness is strict both ways: every host method / push
   const named = new Set(CLI_REGISTRY.map((e) => e.method));
   const uncovered = [...HOST_API_METHODS, ...HOST_PUSH_SUBSCRIPTIONS].filter((m) => !named.has(m));
   assert.deepEqual(uncovered, [], `host methods / push subscriptions with no CLI entry: ${uncovered.join(', ')}`);
-  const host = new Set([...HOST_API_METHODS, ...HOST_PUSH_SUBSCRIPTIONS]);
+  const host = new Set([...HOST_API_METHODS, ...HOST_PUSH_SUBSCRIPTIONS, ...Object.keys(FRONTEND_ONLY_COMMANDS)]); // #1187: the window's actions
   const ghosts = CLI_REGISTRY.filter((e) => !e.method || !host.has(e.method));
-  assert.deepEqual(ghosts.map((e) => `${e.noun} ${e.verb}`), [], 'registry entries naming no host method / subscription');
+  assert.deepEqual(ghosts.map((e) => `${e.noun} ${e.verb}`), [], 'registry entries naming no host method / subscription / window action');
 });

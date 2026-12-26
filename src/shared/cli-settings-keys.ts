@@ -1,5 +1,5 @@
 // #899 — the key table `orchestra settings list | get <key> | set <key> <value>` is generated from: one row per setting the window's Settings dialog edits,
-// with its type, the host method that reads it and the one that writes it (both HOST_API_METHODS members: the CLI calls the SAME handlers the dialog does).
+// with its type, the method that reads it and the one that writes it (HOST_API_METHODS members, or the window's own for `ui.…` keys: the CLI calls the SAME handlers the dialog does).
 // Pure data + pure parsing, no Electron. A secret row is write-only: `get` shows whether one is stored, never the value.
 import { BUS_MECHANISMS } from './bus-switches.ts';
 import { MAX_CONGE_DELAY_HOURS } from './conge-auto.ts';
@@ -43,6 +43,10 @@ const mobile = (key: string, field: string, type: SettingType, help: string, ext
 const slack = (key: string, field: string, type: SettingType, help: string, extra: Partial<SettingsKey> = {}): SettingsKey =>
   row({ key: `slack.${key}`, type, getMethod: 'slackBot', setMethod: 'setSlackBot', secret: false, read: ['settings', field], form: 'patch', field, help, ...extra });
 
+/** A preference of the window itself (`ui.…`): `get` reads it from the attached app, `set` sends it there. */
+const win = (name: string, type: SettingType, read: readonly string[], help: string, extra: Partial<SettingsKey> = {}): SettingsKey =>
+  row({ key: `ui.${name}`, type, getMethod: 'windowPrefs', setMethod: 'setWindowPref', secret: false, read, form: 'kind', fixed: name, help, ...extra });
+
 export const SETTINGS_KEYS: readonly SettingsKey[] = [
   row({ key: 'model.workspace', type: 'string', getMethod: 'modelDefaults', setMethod: 'setModelDefaults', secret: false, read: ['workspace'], form: 'patch', field: 'workspace', help: 'default model of a workspace a human creates' }),
   row({ key: 'model.spawned', type: 'string', getMethod: 'modelDefaults', setMethod: 'setModelDefaults', secret: false, read: ['spawned'], form: 'patch', field: 'spawned', help: 'default model of a workspace an agent spawns' }),
@@ -77,6 +81,14 @@ export const SETTINGS_KEYS: readonly SettingsKey[] = [
   row({ key: 'slack.user-token', type: 'string', getMethod: 'slackBot', setMethod: 'setSlackBotToken', secret: true, read: ['tokens', 'user'], form: 'kind', fixed: 'user', help: 'your Slack user token xoxp-…, reads your direct messages only (stdin only)' }),
   row({ key: 'linear.key', type: 'string', getMethod: 'getLinearKeySource', setMethod: 'saveLinearKey', secret: true, read: [], form: 'value', help: 'Linear API key (stdin only; get shows stored | env | none)' }),
   ...BUS_MECHANISMS.map((m) => row({ key: `bus.${m}`, type: 'bool', getMethod: 'busSwitches', setMethod: 'setBusSwitches', secret: false, read: [m], form: 'patch', field: m, help: `bus switch ${m} (the NEXT run freezes it)` })),
+  // the window's own preferences (#1187): read and written in the attached app, which validates them
+  win('sound', 'string', ['sound'], 'the notification sound (an id of Settings > Sound; `none` = silent)'),
+  win('sidebar.font', 'number', ['sidebar', 'font'], 'sidebar text size in px', { min: 10, max: 14 }),
+  win('sidebar.row-height', 'int', ['sidebar', 'rowH'], 'sidebar row height in px', { min: 20, max: 36 }),
+  win('sidebar.gap', 'int', ['sidebar', 'gap'], 'gap between sidebar rows in px', { min: 0, max: 8 }),
+  win('transcript.font', 'int', ['transcript', 'font'], 'Agent view prose size in px', { min: 12, max: 17 }),
+  win('transcript.column', 'int', ['transcript', 'col'], 'Agent view column width in px (1600 = full width)', { min: 600, max: 1600 }),
+  win('voice-dictionary', 'string', ['voiceDictionary'], 'the words voice dictation spells your way, one per line (empty = none)'),
   row({ key: 'log.level', type: 'string', getMethod: 'logLevel', setMethod: null, secret: false, read: [], form: 'value', help: 'active log level (set with $ORCHESTRA_LOG_LEVEL at start)' }),
 ];
 

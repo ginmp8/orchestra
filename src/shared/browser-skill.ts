@@ -128,10 +128,27 @@ orchestra browser snapshot -i              # check where you landed
 
 ## What you cannot do
 
-- Sign in with the human's password beyond §sign-in§ above. If that does not sign you in, ask the human. You cannot create, rename, delete or switch profiles, or leave navigation éphémère — the human does that from the pane's URL bar.
-- Reach another browser or another workspace's pane: §connect§, §close§, §session§, §install§, §batch§, §plugin§, §profiles§ and the flags §--cdp§, §--session§, §--profile§, §--headed§ are refused ("not available" for a command, "not allowed" for a flag).
+- Sign in with the human's password beyond §sign-in§ above. If that does not sign you in, ask the human.
+- Reach another browser or another workspace's pane with §orchestra browser§ (another workspace's pane: §orchestra panel§, below): §connect§, §close§, §session§, §install§, §batch§, §plugin§, §profiles§ and the flags §--cdp§, §--session§, §--profile§, §--headed§ are refused ("not available" for a command, "not allowed" for a flag).
 - Navigate a tab the human opened to a browser-internal page (§chrome://…§, §devtools:§, §about:§ other than §about:blank§): refused (exit 1) and the page stays where it was.
 - Not yet available: §download§, §trace§, §record§, §profiler§, §clipboard§.
+
+## The pane itself, profiles, the synchro Chrome
+
+Everything the human does around the pane has a command too (§orchestra panel --help§, §orchestra profile --help§, §orchestra chrome-sync --help§). Use them for what you were asked to do: they act on his real sign-ins and his screen, and each write is logged (§orchestra log calls§).
+
+§§§bash
+orchestra panel open "$ORCHESTRA_WS_ID"          # show the pane (your §orchestra browser§ commands never do); §panel close§ hides it
+orchestra panel state other-branch               # another workspace: open or not, tabs, URL; also §navigate§, §back§, §reload§, §tab-new§
+orchestra panel design-arm "$ORCHESTRA_WS_ID"    # the next click on the page picks an element …
+orchestra panel design-result "$ORCHESTRA_WS_ID" # … read it: selector, HTML, styles, screenshot file
+orchestra profile list                           # also §create§, §rename§, §delete§ (erases sign-ins for good)
+orchestra profile attach "$ORCHESTRA_WS_ID" ephemeral   # signed out, nothing kept; §Principal§ to come back
+orchestra chrome-sync state                      # §set off§, §exclude example.com§, §include example.com§
+orchestra bloc pending                           # the link a Bloc HTML asks to open; §orchestra bloc answer <id> yes§
+§§§
+
+§<ws>§ is a workspace id, branch name or handle. A verb that needs the window says « open Orchestra » when no app is open.
 
 ## Gotchas
 

@@ -29,14 +29,26 @@ const { SETTINGS_READS_OWNED_BY_901 } = await import('../shared/cli-registry-set
 /** Until #901's entries are connected, the reads it owns (`busSwitches`, `logLevel`) are refused by the route: their rows read `?`. After the CONNECT this is empty. */
 const notYet901 = SETTINGS_READS_OWNED_BY_901.filter((m) => !registryEntryForMethod(m));
 const { SETTINGS_KEYS } = await import('../shared/cli-settings-keys.ts');
-const { HOST_API_METHODS } = await import('../shared/host-api-split.ts');
+const { FRONTEND_ONLY_COMMANDS, HOST_API_METHODS } = await import('../shared/host-api-split.ts');
 
 const { getLiveSwitches, setLiveSwitches } = await import('../main/bus-settings.ts');
+// The `ui.*` keys (#1187) are the window's: the app's REAL action over the window's REAL order handler, on in-memory preferences.
+const { windowActions } = await import('../main/window-actions.ts');
+const { runWindowCommand } = await import('../renderer/window-commands.ts');
+const prefs = { sound: 'knock', sidebar: { font: 11.5, rowH: 28, gap: 2 }, transcript: { font: 14, col: 1600 }, voiceDictionary: '' };
+const appWindow = windowActions({
+  command: async (c) => runWindowCommand(c, {
+    isPanelOpen: () => false, setPanelOpen: () => {}, setDesignArmed: () => {}, addDesignPick: () => {}, refresh: () => {}, prefs: () => prefs, soundIds: () => ['knock', 'none'],
+    setSound: (id) => void (prefs.sound = id), setSidebar: (n) => void (prefs.sidebar = n), setTranscript: (n) => void (prefs.transcript = n), setVoiceDictionary: (v) => void (prefs.voiceDictionary = v),
+  }),
+});
 // `busSwitches` / `setBusSwitches` are served by their registrar (index.ts `bus:setSwitches`), not by the generic table: the same two functions that channel runs.
 const handlers: Record<string, (...a: unknown[]) => Promise<unknown>> = {
   ...(apiHandlers as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>),
   busSwitches: async () => getLiveSwitches(),
   setBusSwitches: async (next: unknown) => { await setLiveSwitches(next as Record<string, boolean>); return getLiveSwitches(); },
+  windowPrefs: async () => appWindow.windowPrefs(),
+  setWindowPref: async (key: unknown, value: unknown) => appWindow.setWindowPref(key, value),
 };
 /** What the host journals (the REAL `appendCallJournal` line shape): one line per WRITE, never an argument. */
 const journal: Array<{ method: string; outcome: 'ok' | 'refused'; reason?: string; caller: string | null }> = [];
@@ -105,6 +117,12 @@ test('2. settings set changes what the window\'s Settings dialog reads', async (
   const bad = await run('settings', ['set', 'memory-guard.critical-gb', '99999']);
   assert.equal(bad.exit, 1, bad.stderr);
   assert.ok(journal.some((j) => j.method === 'setModelDefaults' && j.outcome === 'ok'), 'the write was journaled');
+  // a window preference goes through the window's own setter, and the window's refusal comes back
+  assert.equal((await run('settings', ['set', 'ui.sidebar.row-height', '24'])).exit, 0);
+  assert.equal(prefs.sidebar.rowH, 24);
+  const badSound = await run('settings', ['set', 'ui.sound', 'boom']);
+  assert.ok(badSound.exit !== 0 && /no sound/.test(badSound.stderr), badSound.stderr);
+  assert.equal(prefs.sound, 'knock');
 });
 
 test('3. a secret in argv is refused naming --stdin; via stdin it is stored, never printed, the journal line carries no value', async () => {
@@ -161,9 +179,9 @@ test('5. account verbs cover every account host method', async () => {
     assert.equal(r.exit, 0, `${entry.verb}: ${r.stderr}`);
     assert.deepEqual(calls, [method], entry.verb);
   }
-  // every method behind a settings key is a registered host method too
+  // every method behind a settings key is a registered host method (or a window action, #1187) too
   for (const k of SETTINGS_KEYS) for (const m of [k.getMethod, k.setMethod]) if (m) {
-    assert.ok(HOST_API_METHODS.includes(m), `${m} is a host method`);
+    assert.ok(HOST_API_METHODS.includes(m) || m in FRONTEND_ONLY_COMMANDS, `${m} is a host method or a window action`);
     assert.ok(registryEntryForMethod(m) || notYet901.includes(m), `${m} is a registry entry of CLI_REGISTRY (or a read #901 owns)`);
   }
 });

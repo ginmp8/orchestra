@@ -30,6 +30,11 @@ export function bindHostRequestHandlers(h: HostRequestHandlers): void {
   hostRequestHandlers = h;
 }
 
+/** #1187: more handlers for the same link (the window verbs), added after the browser's. */
+export function addHostRequestHandlers(h: HostRequestHandlers): void {
+  hostRequestHandlers = { ...hostRequestHandlers, ...h };
+}
+
 /** The app side: the client's `onUnknownFrame`. */
 export function reverseClientSeam(): (frame: unknown, write: (frame: unknown) => void) => void {
   return (frame, write) => void answerHostRequest(frame, hostRequestHandlers, write);

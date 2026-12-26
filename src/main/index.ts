@@ -172,6 +172,11 @@ import { destroyPanel, flushBrowserTabs, flushProfileStorage, initBrowserPanels 
 import { bindProfilesMirror, initBrowserProfiles } from './browser-profiles-host';
 import { createProfilesMirror } from './hostd-profiles';
 import { initChromeSyncSettings } from './chrome-sync-settings-host';
+import { createWindowCommands, registerWindowCommands } from './window-commands';
+import { initWindowActions } from './window-actions-host';
+import type { BrowserProfilesService } from './browser-profiles';
+import type { ChromeSyncSettingsService } from './chrome-sync-settings';
+import type { BlocNavigationGate } from './bloc-html-guard';
 import { startChromeSync, stopChromeSync } from './chrome-sync-host';
 import { effectiveProfileId } from '../shared/browser-profile';
 import { createBrowserTabsStore } from './browser-tabs-store';
@@ -216,6 +221,15 @@ import { initLogger, log, isLevelEnabled } from './logger';
 import { onBlocNavigationAttempt, createBlocNavigationGate, installBlocNavigationGate, blocFrameInfo, registerBlocNavigationIpc, BLOC_NAV_PUSH_CHANNEL } from './bloc-html-guard';
 
 let mainWindow: BrowserWindow | null = null;
+/** #1187: what the window verbs act on, filled by registerFrontend; the app serves them to the daemon once attached. */
+let frontend: { profiles: BrowserProfilesService; chromeSync: ChromeSyncSettingsService; bloc: BlocNavigationGate } | null = null;
+const windowCommands = createWindowCommands({
+  send: (channel, payload) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return false;
+    mainWindow.webContents.send(channel, payload);
+    return true;
+  },
+});
 
 // The platform seam (src/main/platform/): every subsystem broadcasts, opens
 // URLs, reads app paths, etc. through it instead of touching Electron. The
@@ -397,6 +411,8 @@ async function createClientWindow(link: HostdClient): Promise<void> {
   watchInstalledApp();
   const { forwarded, local } = installForwarders(ipcMain, link, METHOD_IPC_CHANNELS, { ...terminals, ...appLocal });
   log.info(`attached to the daemon: ${forwarded.length} host channel(s) forwarded, ${local.length} terminal channel(s) run in the app`);
+  // #1187: the window verbs the daemon forwards (`orchestra profile …`, `panel …`)
+  if (frontend) initWindowActions({ ...frontend, commands: windowCommands, login: terminals as unknown as import('./window-actions').LoginActions, accounts: () => link.call('listAccounts', []) as Promise<Array<{ id: string; label?: string }>> });
   // #842: the window's focus + open workspace go to the daemon (its « seen »); the daemon's notifications are shown here and a click goes back through it
   const focusBinding = bindHostdFocusClient(
     link,
@@ -565,8 +581,9 @@ function registerFrontend(): void {
 
   // Profils navigateur (#400, ADR 0010): the panel's identity resolver + the HUMAN-ONLY profile channels (create / rename /
   // delete / attach). Module scope, ONCE (a second ipcMain.handle THROWS on darwin); the main-window id is read lazily.
-  initBrowserProfiles(() => mainWindow?.webContents.id ?? null);
-  initChromeSyncSettings(() => mainWindow?.webContents.id ?? null); // #1162 — synchro Chrome on/off + sites exclus, human-only
+  const profilesService = initBrowserProfiles();
+  const chromeSyncService = initChromeSyncSettings(); // #1162 — synchro Chrome on/off + sites exclus
+  registerWindowCommands({ handle }, windowCommands); // #1187: preferences and command orders, answered by the window
 
   // Voice dictation (composer mic). Registers its own ipcMain handlers; the
   // feature self-gates on the local STT models existing (voiceAvailable).
@@ -588,6 +605,7 @@ function registerFrontend(): void {
   });
   installBlocNavigationGate(blocNavGate);
   registerBlocNavigationIpc(ipcMain, blocNavGate);
+  frontend = { profiles: profilesService, chromeSync: chromeSyncService, bloc: blocNavGate };
 
   // Frontend-local by design: the native directory picker needs a host window,
   // so it is NOT part of the shared table.

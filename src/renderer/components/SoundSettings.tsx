@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useStore } from '../store';
 import { createPortal } from 'react-dom';
 import { SOUNDS, getSelectedSoundId, playSoundById, setSelectedSoundId } from '../chime';
 
@@ -16,6 +17,8 @@ function PlayIcon() {
 
 export function SoundSettings({ onClose }: Props) {
   const [selected, setSelected] = useState<string>(getSelectedSoundId());
+  const prefsRefresh = useStore((s) => s.windowRefresh.prefs ?? 0); // #1187: `settings set ui.sound` while this is open
+  useEffect(() => setSelected(getSelectedSoundId()), [prefsRefresh]);
 
   const pick = (id: string) => {
     setSelected(id);

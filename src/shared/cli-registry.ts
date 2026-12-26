@@ -1,6 +1,7 @@
 // #904 (CLI 1/10, spec #890, ADR 0016) — the ONE registry the `orchestra <noun> <verb> [target] [--flags]` grammar is generated from.
-// One entry per host method / push subscription (`HOST_API_METHODS` / `HOST_PUSH_SUBSCRIPTIONS`, host-api-split.ts); help, parsing and the host's
-// `/call` route (src/main/call-route-host.ts) all read it. cli-registry.test.ts: every host member is registered (no pending list, #903), and no entry names a non-host member.
+// One entry per host method / push subscription (`HOST_API_METHODS` / `HOST_PUSH_SUBSCRIPTIONS`, host-api-split.ts) and per window action
+// (`FRONTEND_ONLY_COMMANDS`, #1187: served by the attached app); help, parsing and the host's `/call` route (src/main/call-route-host.ts) all read it.
+// cli-registry.test.ts: every host member and every window action is registered (no pending list, #903), and no entry names a plumbing member.
 import { TOOLS_REGISTRY_ENTRIES } from './cli-registry-tools.ts'; // #900
 
 import { AGENT_REGISTRY_ENTRIES } from './cli-registry-agent.ts';
@@ -8,6 +9,7 @@ import { CLOSURE_REGISTRY_ENTRIES } from './cli-registry-closure.ts';
 import { FLEET_REGISTRY_ENTRIES } from './cli-registry-fleet.ts';
 import { SETTINGS_ACCOUNT_REGISTRY_ENTRIES } from './cli-registry-settings.ts';
 import { WATCH_REGISTRY_ENTRIES } from './cli-registry-agent-wait.ts';
+import { WINDOW_REGISTRY_ENTRIES } from './cli-registry-window.ts';
 import { AGENT_ANSWER_ENTRIES } from './cli-registry-agent-answer.ts';
 
 /** `json` (#899) = any JSON value the handler takes as-is (a settings patch, an account list); the CLI parses it, the route does not check its shape. `workspace` / `workspace[]` are resolved by the HOST (id, branch name or handle), never by the CLI. */
@@ -26,7 +28,7 @@ export interface CliArg {
 export interface CliRegistryEntry {
   noun: string;
   verb: string;
-  /** A `HOST_API_METHODS` member or an `on*` member of `HOST_PUSH_SUBSCRIPTIONS`. */
+  /** A `HOST_API_METHODS` member, an `on*` member of `HOST_PUSH_SUBSCRIPTIONS`, or a `FRONTEND_ONLY_COMMANDS` member (the app serves it). */
   method: string;
   /** In HANDLER order. When `targetRequired`, args[0] is the target (positional, type `workspace`): the route fills it from the request's `target`. */
   args: readonly CliArg[];
@@ -59,8 +61,12 @@ export const NOUN_HELP: Readonly<Record<string, string>> = {
   fanout: 'The fanout loop',
   resources: 'CPU, memory, disk, watchers',
   hostd: 'The daemon host',
-  app: 'The app: update state, relaunch, Claude Code update, environment, usage',
+  app: 'The app: update state, relaunch, Claude Code update, environment, usage, open a URL',
   log: 'The host log and the call journal',
+  profile: 'Browser profiles: list, create, rename, delete, attach',
+  'chrome-sync': 'The synchro Chrome: state, on or off, excluded sites',
+  panel: "A workspace's browser panel: open, close, navigate, tabs, design mode",
+  bloc: "A Bloc HTML's pending link: read it, answer it",
 };
 
 const T = (): CliArg => ({ name: 'target', type: 'workspace', required: true, positional: true });
@@ -151,6 +157,7 @@ export const CLI_REGISTRY: readonly CliRegistryEntry[] = [
   ...AGENT_ANSWER_ENTRIES, // #897: answering for the human
   ...TOOLS_REGISTRY_ENTRIES, // #900: repo / review / ticket
   ...CLOSURE_REGISTRY_ENTRIES, // #903: the last host members no other ticket claimed
+  ...WINDOW_REGISTRY_ENTRIES, // #1187: the window's own actions
 ];
 
 const byMethod = new Map(CLI_REGISTRY.map((x) => [x.method, x]));
