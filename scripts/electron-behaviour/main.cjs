@@ -253,7 +253,7 @@ const scenarios = {
     await wc.loadURL(base);
     const js = (code) => wc.executeJavaScript(code).catch((e) => { throw new Error(`${code.slice(0, 60)}: ${e.message}`); });
     const normalUa = wc.getUserAgent();
-    const spin = () => js(`Math.min(...[1, 2, 3, 4, 5].map(() => { const t = performance.now(); let x = 0; for (let i = 0; i < 6e6; i++) x += i; return performance.now() - t }))`); // best of five: load only ever slows a run
+    const spin = () => js(`Array.from({ length: 9 }, () => { const t = performance.now(); let x = 0; for (let i = 0; i < 1e7; i++) x += i; return performance.now() - t }).sort((a, b) => a - b)[4]`); // the median: a single short loop can slip between two throttle slices, a load spike slows a few
     const state = async () => ({
       width: await js('window.innerWidth'),
       touch: await js('navigator.maxTouchPoints'),
@@ -275,7 +275,7 @@ const scenarios = {
       await wc.loadURL(base);
       return { scripts, cspBypassed };
     };
-    const snapshot = async () => ({ ...(await state()), ...(await onNewDocument()), spinMs: Math.round(await spin()) });
+    const snapshot = async () => ({ ...(await state()), ...(await onNewDocument()), spinMs: await spin() });
     await js(`navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready).then(() => true)`);
     await wc.loadURL(base); // now controlled by the worker
     const clean = await snapshot();
@@ -290,14 +290,14 @@ const scenarios = {
     await send('Emulation.setGeolocationOverride', { latitude: 12.5, longitude: 3, accuracy: 1 });
     await send('Emulation.setTimezoneOverride', { timezoneId: 'Pacific/Chatham' });
     await send('Emulation.setLocaleOverride', { locale: 'eu' });
-    await send('Emulation.setCPUThrottlingRate', { rate: 8 });
+    await send('Emulation.setCPUThrottlingRate', { rate: 20 });
     await send('Emulation.setFocusEmulationEnabled', { enabled: true });
     await send('Network.setExtraHTTPHeaders', { headers: { 'x-probe': 'yes' } });
     await send('Network.setCacheDisabled', { cacheDisabled: true });
     await send('Network.setBypassServiceWorker', { bypass: true });
     await send('Page.setBypassCSP', { enabled: true });
     await send('Fetch.enable', { patterns: [{ urlPattern: '*/i?*' }] });
-    const overridden = { ...(await state()), ...(await onNewDocument()), spinMs: Math.round(await spin()) };
+    const overridden = { ...(await state()), ...(await onNewDocument()), spinMs: await spin() };
     await send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
     const offline = await js(`fetch('/o?' + Math.random(), { cache: 'no-store' }).then(() => false, () => true)`);
     await send('Emulation.setScriptExecutionDisabled', { value: true });
