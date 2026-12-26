@@ -12,9 +12,10 @@ const probeOf = (kinds: FieldKind[]): PageProbe => ({ href: SITE, origin: 'https
 function flow(look: (fills: number) => PageProbe, accounts = ['work']) {
   let clock = 0;
   const fills: string[][] = [];
+  const esc = (t: string) => t.replace(/[[\]{}]/g, '\x1b[1m$&\x1b[0m'); // the real op colours its JSON on a terminal
   const terminal = {
     run: async (_bin: string, args: string[]) => {
-      const ok = (stdout: unknown) => ({ code: 0, stdout: JSON.stringify(stdout), stderr: '' });
+      const ok = (stdout: unknown) => ({ code: 0, stdout: args.includes('--no-color') ? JSON.stringify(stdout) : esc(JSON.stringify(stdout)), stderr: '' });
       if (args[0] === 'account') return ok(accounts.map((a) => ({ account_uuid: a, email: `${a}@example.test` })));
       if (args[0] === 'item' && args[1] === 'list') return args.includes('broken') ? { code: 1, stdout: '', stderr: 'boom' } : ok([ITEM]);
       return ok({ fields: [{ purpose: 'USERNAME', value: 'alice' }, { purpose: 'PASSWORD', value: 'hunter2-hunter2' }] });
