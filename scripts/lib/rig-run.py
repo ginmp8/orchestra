@@ -9,12 +9,18 @@ Runs <command> and, however it ends (success, failure, SIGTERM/SIGINT/SIGKILL of
   3. the compositor and the private bus, LAST.
 A Chromium `--type=` process never gets SIGTERM, and nothing gets a group signal: both crash Electron (core dumps of 0.6-3.3 GB).
 
+One rig at a time on a computer (#1180): before <command> starts, the supervisor takes the turn (a file lock it alone holds, so
+it goes back the moment it dies). A rig waits its turn before its own timers exist. No queue in CI, nor for a rig that a rig starts.
+
 The supervisor is a subreaper in its own session, so an orphan stays its descendant and a signal to the caller's group does not
 reach the rig's processes. Only its own descendants are ever signalled.
 """
 import ctypes
+import fcntl
+import json
 import os
 import signal
+import stat
 import sys
 import time
 
@@ -144,7 +150,82 @@ def close_all(statuses):
     reap(statuses)
 
 
-def supervise(command, parent):
+def is_supervisor(pid):
+    """True for a rig-run.py process: the SCRIPT python runs, not a command line that only names it."""
+    argv = read(f'/proc/{pid}/cmdline').split(b'\0')
+    return os.path.basename(argv[0]).startswith(b'python') and any(os.path.basename(a) == b'rig-run.py' for a in argv[1:4])
+
+
+def nested(pid):
+    """A rig started by a rig (through `env -i`, a shell, a detached child): its ancestor already holds the turn."""
+    while pid > 1:
+        if is_supervisor(pid):
+            return True
+        fields = read(f'/proc/{pid}/stat').rsplit(b') ', 1)[-1].split()
+        pid = int(fields[1]) if len(fields) > 1 else 0
+    return False
+
+
+def turn_dir():
+    d = os.environ.get('ORCHESTRA_RIG_TURN_DIR') or f'/var/tmp/orchestra-rig-turn-{os.getuid()}'
+    try:
+        os.makedirs(d, 0o700)
+    except FileExistsError:
+        pass
+    st = os.lstat(d)
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
+        raise SystemExit(f'[rig-turn] {d} is not a directory of mine — refusing to queue through it')
+    return d
+
+
+def span(seconds):
+    s = int(seconds)
+    return f'{s // 60}m{s % 60:02d}s' if s >= 60 else f'{s}s'
+
+
+def take_turn(command, stop):
+    """Waits for the computer's one rig turn. Returns the lock fd (held until this process dies), or None when told to stop."""
+    d = turn_dir()
+    record = os.path.join(d, 'holder.json')
+    fd = os.open(os.path.join(d, 'turn.lock'), os.O_RDWR | os.O_CREAT, 0o600)  # not inheritable: no process of the rig keeps the turn
+    every = int(os.environ.get('ORCHESTRA_RIG_TURN_REPORT_MS') or 30000) / 1000
+    began = time.monotonic()
+    said = None
+    while not stop:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except BlockingIOError:
+            pass
+        if said is None or time.monotonic() - said >= every:
+            said = time.monotonic()
+            try:
+                h = json.loads(read(record))
+                who = f"{h['name']} (workspace {(h.get('ws') or 'none')[:8]}) for {span(time.time() - h['since'])} — {h['cmd']}"
+            except (ValueError, KeyError, TypeError):
+                who = 'a rig that has not written its name yet'
+            say_turn(f'waiting: the turn is held by {who}; waited {span(time.monotonic() - began)}. Run this in the background if your call has a time limit.')
+        if not os.path.isdir(os.path.join(REPO, 'scripts')):
+            stop.append(signal.SIGTERM)
+        time.sleep(0.2)
+    if stop:
+        return None
+    if said is not None:
+        say_turn(f'got the turn after {span(time.monotonic() - began)}')
+    with open(record + '.new', 'w') as f:
+        json.dump({'pid': os.getpid(), 'name': os.path.basename(REPO), 'ws': os.environ.get('ORCHESTRA_WS_ID'), 'cmd': ' '.join(command)[-160:], 'since': time.time()}, f)
+    os.replace(record + '.new', record)
+    return fd
+
+
+def say_turn(msg):
+    try:
+        print(f'[rig-turn] {msg}', file=sys.stderr, flush=True)
+    except OSError:
+        pass
+
+
+def supervise(command, parent, queue):
     os.setsid()
     libc = ctypes.CDLL(None, use_errno=True)
     libc.prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0)
@@ -154,6 +235,8 @@ def supervise(command, parent):
     libc.prctl(PR_SET_PDEATHSIG, signal.SIGTERM, 0, 0, 0)
     if os.getppid() != parent:
         return 143
+    if queue and take_turn(command, stop) is None:
+        return 128 + stop[0]
 
     env = dict(os.environ, ORCHESTRA_RIG_SUPERVISOR_PID=str(os.getpid()))
     rig = os.fork()
@@ -193,10 +276,11 @@ def main(argv):
     signal.signal(signal.SIGPIPE, signal.SIG_IGN)
     caller = os.getppid()
     wrapper = os.getpid()
+    queue = not os.environ.get('CI') and not nested(caller)
     child = os.fork()
     if child == 0:
         signal.signal(signal.SIGPIPE, signal.SIG_DFL)
-        code = supervise(argv, wrapper)
+        code = supervise(argv, wrapper, queue)
         os._exit(code if code >= 0 else 128 - code)
     for sig in SIGNALS:
         signal.signal(sig, lambda n, _f: send(child, n))

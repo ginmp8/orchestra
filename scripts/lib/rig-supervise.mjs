@@ -4,6 +4,7 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 function supervised() {
@@ -11,7 +12,8 @@ function supervised() {
   if (RIG_DIR && XDG_RUNTIME_DIR === `${RIG_DIR}/xdg`) return true; // inside e2e-contained-rig.sh, which supervises itself
   try {
     for (let pid = process.ppid; pid > 1; pid = Number(fs.readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ').pop().split(' ')[1])) {
-      if (fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('rig-run.py')) return true;
+      const argv = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0'); // the script python RUNS, not a line that only names it
+      if (path.basename(argv[0]).startsWith('python') && argv.slice(1, 4).some((a) => path.basename(a) === 'rig-run.py')) return true;
     }
   } catch { /* an ancestor exited under our feet: supervise */ }
   return false;

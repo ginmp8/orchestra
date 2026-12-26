@@ -45,3 +45,13 @@ test('a rig that opens Electron or a compositor outside the supervisor is refuse
   assert.deepEqual(rig('exec "$HERE/e2e-contained-rig.sh" node x.mjs', 'scripts/e2e-new.sh'), []);
   assert.deepEqual(rig(`// ${spawnIt}`), []);
 });
+
+test('#1180: a new Electron rig that skips the queue is refused', () => {
+  const electron = "spawn(bin, ['--ozone-platform=wayland']);";
+  assert.match(rig(electron).join(), /unsupervised/, 'outside the supervisor = outside the queue');
+  assert.match(rig("spawnSync('bash', ['scripts/e2e-slack-bot.sh'], { timeout: 1000 });").join(), /unsupervised/);
+  for (const line of ["spawn(bin, [], { env: { CI: 'true' } });", 'process.env.CI = "1";', "const env = { ORCHESTRA_RIG_TURN_DIR: tmp };"]) {
+    assert.match(rig(SUPERVISED + line).join(), /queue-skip/, line);
+  }
+  assert.match(rig('CI=true bash scripts/e2e-contained-rig.sh true', 'scripts/e2e-new.sh').join(), /queue-skip/);
+});

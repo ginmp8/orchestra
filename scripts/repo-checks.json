@@ -231,6 +231,7 @@
   "src/shared/workspace-cleanup.test.ts"
  ],
  "excluded": {
+  "src/shared/rig-turn.test.ts": "queues real process trees, several seconds; the CI suite runs it",
   "scripts/chrome-sync-rig/chrome-sync.rig.test.ts": "a rig: it boots real processes; its own test:* script runs it in CI",
   "src/shared/rig-shutdown.test.ts": "starts and kills process trees, several seconds; the CI suite runs it",
   "scripts/cli-surface/cli-surface.test.mjs": "a rig: it boots hosts or real processes; its own test:* script runs it in CI",
