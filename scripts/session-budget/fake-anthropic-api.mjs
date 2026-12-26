@@ -219,7 +219,13 @@ export async function startFakeApi(opts = {}) {
         res.end(streamedToolUseReply({ model: rec.model ?? 'claude-fake', id, inputTokens: override?.inputTokens, toolUse: override.toolUse }));
       } else if (rec.stream) {
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive', 'request-id': `req_fake_${rec.seq}` });
-        res.end(streamedTextReply({ model: rec.model ?? 'claude-fake', text, id, inputTokens: override?.inputTokens, cache }));
+        const body = streamedTextReply({ model: rec.model ?? 'claude-fake', text, id, inputTokens: override?.inputTokens, cache });
+        if (override?.stallMs) { // #1214: the reply has begun (message_start, first delta) and then takes its time
+          const cut = body.indexOf('event: content_block_stop');
+          res.write(body.slice(0, cut));
+          await new Promise((r) => setTimeout(r, override.stallMs));
+          res.end(body.slice(cut));
+        } else res.end(body);
       } else {
         res.writeHead(200, { 'content-type': 'application/json', 'request-id': `req_fake_${rec.seq}` });
         res.end(JSON.stringify(jsonTextReply({ model: rec.model ?? 'claude-fake', text, id, inputTokens: override?.inputTokens })));

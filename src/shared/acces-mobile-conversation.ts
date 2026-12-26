@@ -3,7 +3,7 @@
 // line, pending questions. No fs, no Electron: node --test drives it with real folded fixtures.
 
 import type { AgentAnswerableEvent, AgentImage, AgentSession, RenderMessage } from './types.ts';
-import { isPeerMessage, peerSender } from './peer-messages.ts';
+import { isPeerMessage, peerSender, recognizeFormattedPeerMessage } from './peer-messages.ts';
 import { isTaskNoticeMessage, parseTaskNotice } from './task-notices.ts';
 import { clip, oneLine, reasoningDuration, toolLabel, toolLine, type ToolState } from './tool-line.ts';
 
@@ -13,7 +13,7 @@ export { toolLabel };
 export type PhoneLine =
   /** `rewindId`: the turn can be rewound from the phone (the desktop bubble's rewind target); absent on a message read
    *  mid-turn or a turn with no id (externally originated, pre-feature history). `waiting`: sent, not yet read (#1214). */
-  | { id: string; kind: 'user'; text: string; at?: number; attachments?: ('image' | 'pdf')[]; rewindId?: string; waiting?: true; from?: string }
+  | { id: string; kind: 'user'; text: string; at?: number; attachments?: ('image' | 'pdf')[]; rewindId?: string; waiting?: true; atTurnEnd?: true; from?: string }
   | { id: string; kind: 'assistant'; text: string; streaming: boolean; at?: number }
   /** A thinking block: open (`running`, no text yet) or settled with its summary; a settled block without one is not sent. */
   | { id: string; kind: 'thinking'; title: string; text: string; running: boolean; at?: number }
@@ -152,7 +152,14 @@ export function projectConversation(id: string, session: AgentSession, version: 
     if (l) all.push(l);
   }
   // Sent, not yet read: they follow the conversation and move into it when the agent reads them.
-  for (const q of session.queuedPrompts) all.push({ id: `waiting:${q.id}`, kind: 'user', text: clip(q.text.trim(), MAX_PHONE_TEXT), waiting: true });
+  for (const q of session.queuedPrompts) {
+    // An agent's or host message keeps its sender and its end-of-turn timing; a person's is read as soon as the tools end.
+    const peer = recognizeFormattedPeerMessage(q.text);
+    const line: PhoneLine = { id: `waiting:${q.id}`, kind: 'user', text: clip((peer?.body ?? q.text).trim(), MAX_PHONE_TEXT), waiting: true };
+    if (peer) line.from = peer.origin.name;
+    if (q.typedByUser === false) line.atTurnEnd = true;
+    all.push(line);
+  }
   let from = Math.max(0, all.length - MAX_PHONE_LINES);
   for (let k = all.length - 1, chars = 0; k >= from; k--) {
     const l = all[k];

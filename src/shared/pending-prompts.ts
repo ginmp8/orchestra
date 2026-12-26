@@ -65,6 +65,8 @@ export interface PendingPrompt {
   text: string;
   /** When it was handed to the CLI (epoch ms). A transcript message older than this is not this prompt. Absent on an older entry. */
   at?: number;
+  /** #1214: the CLI holds it, unread — a reattach puts it back in the tray. */
+  handed?: boolean;
   /** Set when this prompt was an inter-agent delivery, so a resend re-enters
    *  tagged as a peer message instead of impersonating a human turn. */
   peer?: { from: string; name: string };
@@ -229,6 +231,7 @@ export function normalizePendingPrompts(raw: unknown, mintId: () => string = def
           key: typeof rec.key === 'string' && rec.key ? rec.key : pendingPromptKey({ text: rec.text }),
           text: rec.text,
           ...(typeof rec.at === 'number' ? { at: rec.at } : {}),
+          ...(rec.handed === true ? { handed: true } : {}),
           ...(rec.peer && typeof rec.peer.from === 'string' && typeof rec.peer.name === 'string'
             ? { peer: { from: rec.peer.from, name: rec.peer.name } }
             : {}),

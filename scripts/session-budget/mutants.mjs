@@ -21,8 +21,8 @@ export const MUTANTS = {
   // A message counts as read when handed to the CLI, not when a frame names it.
   'if-read-at-send': {
     file: '/src/main/agent-sdk.ts',
-    find: /      if \(w\) w\.handed = true;\n/g,
-    replace: '      if (w) w.handed = true;\n      if (w) emit(session.wsId, makeUserMessage(session.ctx, w.text, w.images, undefined, true, w.peerOrigin));\n',
+    find: /      if \(w\) markHanded\(session, w\);\n/g,
+    replace: '      if (w) markHanded(session, w);\n      if (w) emit(session.wsId, makeUserMessage(session.ctx, w.text, w.images, undefined, true, w.peerOrigin));\n',
   },
   'if-no-take-back': {
     file: '/src/main/agent-sdk.ts',
@@ -59,6 +59,16 @@ export const MUTANTS = {
     file: '/src/main/agent-sdk.ts',
     find: /  if \(w\.parts\) \{\n/g,
     replace: '  if (false) {\n',
+  },
+  'if-no-opener-reset': {
+    file: '/src/main/agent-sdk.ts',
+    find: /            session\.turnHasOpener = false; \/\/ #1214: that turn read none of them[^\n]*\n/g,
+    replace: '',
+  },
+  'if-no-restore': {
+    file: '/src/main/agent-sdk.ts',
+    find: /                  restoreHanded\(live\); \/\/ #1214\n/g,
+    replace: '',
   },
   'if-no-carry': {
     file: '/src/main/agent-sdk.ts',

@@ -52,6 +52,9 @@ const api = await startFakeApi({
     if (tool) return { toolUse: { name: 'Bash', input: { command: Number(tool[1]) < 20 ? `sleep ${tool[1]}; echo done` : `node -e "setTimeout(() => console.log('done'), ${tool[1]}000)"` } } };
     if (last.includes('RUN-ASK')) return { toolUse: { name: 'AskUserQuestion', input: { questions: [{ question: 'Which one?', header: 'Pick', multiSelect: false, options: [{ label: 'A', description: 'a' }, { label: 'B', description: 'b' }] }] } } };
     if (last.includes('N-NEXT')) return { text: 'NEXT-REPLY', delayMs: 1500 }; // the second turn stays open long enough to be read
+    if (last.includes('RUN-BG')) return { toolUse: { name: 'Bash', input: { command: 'sleep 2', run_in_background: true } } };
+    // the turn the CLI starts by itself when the background task ends: slow, so a message lands during it
+    if (/task-notification|SYSTEM NOTIFICATION/.test(last) && !last.includes('tool_result')) return { text: 'BG-REPLY', stallMs: 3000 }; // streaming: the CLI's turn has output when the message is typed
     if (last.includes('RUN-SLOW')) return { text: 'SLOW-REPLY', delayMs: 2500 };
     return { text: 'OK' };
   },
@@ -329,6 +332,42 @@ const scenarios = {
     await sleep(500);
     const shown = of(ws, 'user-message').filter((e) => e.text.startsWith('J-'));
     return { set, shown: shown.map((e) => e.text), rewindable: shown.filter((e) => e.rewindId).length, midTurn: shown.every((e) => e.midTurn === true), sent: copies('J-TWO'), gone: sdk.sdkQueueParts(ws, id, []) };
+  },
+  // A message sent during a turn the CLI started by itself (not folded: text only) opens the next one — rewindable.
+  async cliturn() {
+    const ws = await workspace('ws-if-cliturn');
+    await send(ws, 'P12 RUN-BG');
+    await waitTurns(ws, 1);
+    await until('the CLI’s own turn to be streaming', () => evs(ws).some((e) => e.type === 'text-delta' && e.text === 'BG-REPLY'));
+    await send(ws, 'T-DURING the own turn');
+    const read = await until('it to be read', () => userEvent(ws, 'T-DURING the own turn'), 40_000);
+    await until('it to reach the model', () => requestsWith('T-DURING').length > 0);
+    await sleep(500);
+    return { rewindable: typeof read.rewindId === 'string', midTurn: read.midTurn === true, once: copies('T-DURING') === 1 };
+  },
+  // The app is relaunched while the CLI (in its keeper) holds an unread message: still in the tray, cancellable, read once.
+  async relaunch() {
+    const relaunched = async (id, marker) => {
+      const ws = await workspace(id);
+      await send(ws, `${marker} RUN-TOOL20`);
+      await waitTool(ws);
+      await send(ws, `${marker}-HELD note`);
+      await sleep(800);
+      sdk.__detachSessionForTests(ws);
+      events.set(ws, []);
+      await sdk.sdkAttachIfDetached(ws);
+      await sdk.forgetPreviousRunPrompts(ws); // as opening the conversation does
+      await until('the tray to show it again', () => tray(ws).includes(`${marker}-HELD note`), 15_000);
+      return ws;
+    };
+    const kept = await relaunched('ws-if-relaunch', 'K1');
+    const inTray = tray(kept);
+    await until('it to be read', () => userEvent(kept, 'K1-HELD note'), 45_000);
+    await sleep(1500);
+    const gone = await relaunched('ws-if-relaunch-cancel', 'K2');
+    const cancelled = await sdk.sdkQueueRemove(gone, trayId(gone, 'K2-HELD note'));
+    await sleep(100);
+    return { inTray, shownOnce: of(kept, 'user-message').filter((e) => e.text === 'K1-HELD note').length, sentOnce: copies('K1-HELD') === 1, cancelled, never: requestsWith('K2-HELD').length === 0 && tray(gone).length === 0 };
   },
   // Criterion 10: the session restarts while a message is unread.
   async restart() {

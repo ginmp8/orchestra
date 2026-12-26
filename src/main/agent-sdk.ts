@@ -34,7 +34,7 @@ import { agentIsCalling } from './call-author.ts';
 import { isLocalCommand } from '../shared/wait-judge.ts';
 import { getAccountApiCredentials } from './secrets';
 import { log, scoped } from './logger';
-import { openerAmong, readBy, takeBackOrder, type Waiting } from '../shared/in-flight.ts';
+import { attachmentLabel, openerAmong, pdfNote, readBy, takeBackOrder, type Waiting } from '../shared/in-flight.ts';
 import { decideGateRelease, isProofOfLifeMessage, namedTurnUuids, resultEndsAnotherTurn, shouldRedriveInbox } from '../shared/session-wedge.ts';
 import { awaitingCount, readInput, splitAtResult, turnIsHuman, turnUuids, type TurnMessages } from '../shared/turn-messages.ts';
 import { resolveLaunchModel } from '../shared/model-defaults.ts';
@@ -1296,10 +1296,30 @@ function namingPdfFiles(wsId: string, msg: SDKUserMessage, images: AgentImage[] 
     log.warn(`agent-sdk: could not write the PDF of a message of ${wsId}`, err);
     return msg;
   }
-  const note = paths.map((p) => `[Attached PDF saved to ${p} — read it with the Read tool.]`).join('\n');
+  const note = paths.map(pdfNote).join('\n');
   const copy: SDKUserMessage = { ...msg, message: { ...msg.message } };
   setQueueEntryText(copy, [queueEntryText(msg), note].filter(Boolean).join('\n\n'));
   return copy;
+}
+
+/** The CLI holds it now. Recorded on its pending prompt: the CLI's keeper outlives the app (`restoreHanded`). */
+function markHanded(session: Session, w: WaitingEntry): void {
+  w.handed = true;
+  void mutatePendingPrompts(session.wsId, (pending) => (pending.some((p) => p.id === w.uuid) ? pending.map((p) => (p.id === w.uuid ? { ...p, handed: true } : p)) : null));
+}
+
+/** After an app relaunch the reattached CLI still holds what it was handed and has not read: back in the tray, where it
+ *  can be cancelled, and into the conversation when read. */
+function restoreHanded(session: Session): void {
+  const held = normalizePendingPrompts(store.getWorkspace(session.wsId)?.sdkPendingPrompts).filter((p) => p.handed && !waitingByUuid(session, p.id));
+  for (const p of held) {
+    sentThisRun.add(p.id);
+    session.cliReceived.add(p.id);
+    session.humanTurns.add(p.id);
+    const msg: SDKUserMessage = { type: 'user', parent_tool_use_id: null, uuid: p.id as ReturnType<typeof randomUUID>, message: { role: 'user', content: p.text } };
+    session.waiting.push({ id: p.id, uuid: p.id, text: p.text, handed: true, atOnce: true, msg, prefix: '' });
+  }
+  if (held.length > 0) emitQueueUpdate(session);
 }
 
 /** A read message leaves the tray and enters the conversation at this point (#1212's `markMessagesRead` has settled its receipt). */
@@ -1414,7 +1434,7 @@ async function* promptStream(session: Session): AsyncGenerator<SDKUserMessage> {
       turnWatcher?.turnStarted(session.wsId);
     }
     if (w && midCliTurn) {
-      w.handed = true;
+      markHanded(session, w);
       msg = { ...namingPdfFiles(session.wsId, msg, w.images), priority: 'next' };
     } else if (w) {
       // A waiting message that opens a turn is read as it goes (an idle CLI takes it at once).
@@ -1471,7 +1491,7 @@ async function nextForRunningTurn(session: Session, turnEnded: Promise<void>): P
     if (i >= 0) {
       const [msg] = session.queue.splice(i, 1);
       const w = waitingByUuid(session, msg.uuid);
-      if (w) w.handed = true;
+      if (w) markHanded(session, w);
       joinRunningTurn(session, msg, msg.uuid!);
       return w ? namingPdfFiles(session.wsId, msg, w.images) : msg;
     }
@@ -1817,6 +1837,7 @@ async function consume(session: Session): Promise<void> {
           const stillQueued = new Set<string>();
           for (const m of session.queue) if (m.uuid) stillQueued.add(m.uuid);
           for (const u of turnUuids(session.resultOfAnotherTurn ? session.gateTurnMessages : unread)) stillQueued.add(u); // handed over, not run yet
+          for (const w of session.waiting) stillQueued.add(w.uuid); // still in the tray (a restored one is in no turn set) — #1214
           if (stillQueued.size === 0) {
             void clearPendingPrompts(session.wsId);
           } else {
@@ -1871,7 +1892,10 @@ async function consume(session: Session): Promise<void> {
         if (session.resultOfAnotherTurn) {
           session.resultOfAnotherTurn = false;
           // #1212: a turn that slipped in before a carried one closed the view again.
-          if (session.gateTurnMessages.size > 0 && [...session.gateTurnMessages.values()].every((m) => m.awaiting)) showHeldTurnRunning(session);
+          if (session.gateTurnMessages.size > 0 && [...session.gateTurnMessages.values()].every((m) => m.awaiting)) {
+            session.turnHasOpener = false; // #1214: that turn read none of them — the first one the CLI names next opens its own
+            showHeldTurnRunning(session);
+          }
           continue;
         }
         for (const [u, m] of settled) {
@@ -2471,6 +2495,7 @@ async function ensureSessionInner(wsId: string): Promise<Session> {
                   live.unexplainedTurnSeen = true;
                   live.mainTurnSeen = true; // the turn is the one running before: not a new start
                   notifyTurnStart(wsId);
+                  restoreHanded(live); // #1214
                 }
               }
             }, dockerRelaySpecFor(sdkEnv.ORCHESTRA_RUN_ID, remote, ws),
@@ -3207,7 +3232,7 @@ function emitQueueUpdate(session: Session): void {
     session.wsId,
     stamp(session.ctx, {
       type: 'queue-update',
-      queued: session.waiting.map((w) => ({ id: w.id, text: w.text, typedByUser: session.humanTurns.has(w.uuid) })),
+      queued: session.waiting.map((w) => ({ id: w.id, text: w.text || attachmentLabel((w.images ?? []).map((i) => i.mediaType)), typedByUser: w.atOnce })),
     }),
   );
 }
@@ -3280,6 +3305,16 @@ export function sdkQueueParts(wsId: string, id: string, parts: Array<{ text: str
   if (!w) return false;
   w.parts = parts;
   return true;
+}
+
+/** Test/rig seam: the app goes away without its session stopping — the keeper and the CLI live on, as at a quit. */
+export function __detachSessionForTests(wsId: string): void {
+  const session = sessions.get(wsId);
+  if (!session) return;
+  session.stopping = true;
+  session.cleared = true;
+  for (const w of session.waiting) sentThisRun.delete(w.uuid);
+  sessions.delete(wsId);
 }
 
 /** #896 — the waiting messages as the tray shows them (the CLI's `agent queue-list`). [] with no live session. */
@@ -3954,7 +3989,7 @@ const sentThisRun = new Set<string>();
  *  « active » and come back at a later restart). A turn still running in a reattached CLI already has its prompt. */
 export async function forgetPreviousRunPrompts(wsId: string): Promise<void> {
   await mutatePendingPrompts(wsId, (pending) => {
-    const keep = pending.filter((p) => sentThisRun.has(p.id));
+    const keep = pending.filter((p) => sentThisRun.has(p.id) || p.handed); // handed: a reattached CLI may still hold it (`restoreHanded`)
     if (keep.length === pending.length) return null;
     log.info(`agent-sdk: forgot ${pending.length - keep.length} prompt(s) of a previous run for ${wsId}`);
     return keep;
@@ -5109,6 +5144,7 @@ function livePromptIds(wsId: string): Set<string> {
   for (const m of session.queue) if (m.uuid) ids.add(m.uuid);
   if (session.gateTurnUuid) ids.add(session.gateTurnUuid);
   for (const uuid of turnUuids(session.gateTurnMessages)) ids.add(uuid);
+  for (const w of session.waiting) ids.add(w.uuid);
   return ids;
 }
 

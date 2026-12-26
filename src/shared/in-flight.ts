@@ -34,3 +34,16 @@ export function takeBackOrder<W extends Waiting>(waiting: readonly W[], id: stri
   const i = handed.findIndex((w) => w.id === id);
   return i < 0 ? [] : handed.slice(i).reverse();
 }
+
+/** The line Orchestra adds to a message read mid-turn whose PDF the CLI drops (agent-sdk `namingPdfFiles`). */
+export const pdfNote = (file: string): string => `[Attached PDF saved to ${file} — read it with the Read tool.]`;
+/** …which is not what the human wrote: history drops it from the bubble. */
+export const stripPdfNotes = (text: string): string =>
+  text.replace(/\n*\[Attached PDF saved to [^\]\n]*[\\/]\.orchestra[\\/]attachments[\\/][^\]\n]*\.pdf — read it with the Read tool\.\]/g, '');
+
+/** What a waiting message with no text is shown as: an image or a PDF alone must still name itself in the tray. */
+export function attachmentLabel(mediaTypes: readonly string[]): string {
+  const pdfs = mediaTypes.filter((t) => t === 'application/pdf').length;
+  const images = mediaTypes.length - pdfs;
+  return [images ? (images === 1 ? '(image)' : `(${images} images)`) : '', pdfs ? (pdfs === 1 ? '(PDF)' : `(${pdfs} PDF)`) : ''].filter(Boolean).join(' ');
+}

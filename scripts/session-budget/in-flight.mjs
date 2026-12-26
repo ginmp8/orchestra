@@ -34,6 +34,10 @@ export const CLAUSES = {
   'clock-next-turn': ['text', (r) => typeof r.between.running === 'string' && r.between.clock.startedAt >= r.between.clock.endedAt && r.runningWhileSecond && r.after === null],
   // #1215: joined messages are one message for the model, one bubble each for the human, none with Rewind.
   'joined-parts': ['parts', (r) => r.set === true && JSON.stringify(r.shown) === '["J-ONE","J-TWO"]' && r.rewindable === 0 && r.midTurn && r.sent === 1 && r.gone === false],
+  // A message that opens a turn keeps its Rewind, also when a turn the CLI started by itself came first.
+  'cli-turn-opener': ['cliturn', (r) => r.rewindable === true && r.midTurn === false && r.once],
+  // An app relaunch keeps what the CLI holds in the tray: cancellable, or shown once when read.
+  'relaunch': ['relaunch', (r) => JSON.stringify(r.inTray) === '["K1-HELD note"]' && r.shownOnce === 1 && r.sentOnce && r.cancelled === true && r.never],
   // 10: a restart with an unread message delivers it exactly once, with its picture.
   'restart': ['restart', (r) => r.before.tray.length === 1 && r.before.sent === 0 && r.once && r.image && r.pendingLeft === 0 && r.keptOnFailure],
 };
@@ -53,8 +57,10 @@ export function judge(res) {
 
 /** Each mutant removes one behaviour (mutants.mjs `if-*`) and must fail exactly these clauses. */
 export const PROOF = {
-  'if-hold-until-turn-end': ['same-turn', 'read-on-name', 'edit', 'attachments', 'question', 'clock-same-turn'],
+  'if-hold-until-turn-end': ['same-turn', 'read-on-name', 'edit', 'attachments', 'question', 'clock-same-turn', 'relaunch'],
   'if-no-parts': ['joined-parts'],
+  'if-no-opener-reset': ['cli-turn-opener'],
+  'if-no-restore': ['relaunch'],
   'if-read-at-send': ['read-on-name', 'next-turn', 'cancel', 'edit', 'attachments', 'question', 'joined-parts', 'restart'],
   'if-no-take-back': ['cancel', 'edit'],
   'if-resend-same-uuid': ['edit'],

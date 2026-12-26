@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { openerAmong, readBy, takeBackOrder, type Waiting } from './in-flight.ts';
+import { attachmentLabel, openerAmong, pdfNote, readBy, stripPdfNotes, takeBackOrder, type Waiting } from './in-flight.ts';
+import { transcriptToEvents } from './agent-transcript.ts';
 
 const w = (id: string, handed = true): Waiting => ({ id, uuid: `cli-${id}`, text: id, handed, atOnce: true, msg: null });
 const ids = (l: Waiting[]): string[] => l.map((x) => x.id);
@@ -23,4 +24,21 @@ test('take-back order: the handed messages from the last one down to the target'
   assert.deepEqual(ids(takeBackOrder(list, 'b')), ['c', 'b']);
   assert.deepEqual(ids(takeBackOrder(list, 'd')), []);
   assert.deepEqual(ids(takeBackOrder(list, 'nope')), []);
+});
+
+test('a waiting message with no text names its attachments', () => {
+  assert.equal(attachmentLabel(['image/png']), '(image)');
+  assert.equal(attachmentLabel(['application/pdf']), '(PDF)');
+  assert.equal(attachmentLabel(['image/png', 'image/jpeg', 'application/pdf']), '(2 images) (PDF)');
+  assert.equal(attachmentLabel([]), '');
+});
+
+test('history shows what the human wrote, not the note Orchestra added for a PDF read mid-turn', () => {
+  const note = pdfNote('/w/.orchestra/attachments/ab-1.pdf');
+  assert.equal(stripPdfNotes(`look at this\n\n${note}`), 'look at this');
+  assert.equal(stripPdfNotes(note), '');
+  assert.equal(stripPdfNotes('[Attached PDF saved to /elsewhere/x.pdf — read it with the Read tool.]'), '[Attached PDF saved to /elsewhere/x.pdf — read it with the Read tool.]', 'only Orchestra’s own file');
+  const line = JSON.stringify({ type: 'attachment', uuid: 'a', timestamp: '2026-01-01T00:00:00Z', attachment: { type: 'queued_command', source_uuid: 's', prompt: [{ type: 'text', text: `look at this\n\n${note}` }] } });
+  const shown = transcriptToEvents(line, { seq: 0 }).flatMap((e) => (e.type === 'user-message' ? [e.text] : []));
+  assert.deepEqual(shown, ['look at this']);
 });

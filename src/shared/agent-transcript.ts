@@ -30,6 +30,7 @@
  * Pure data-in/data-out (no node/electron imports) so `node --test` covers it.
  */
 
+import { stripPdfNotes } from './in-flight.ts';
 import type { AgentEvent, AgentImage } from './types';
 // Explicit .ts extension: the `node --test` strip-types runner resolves this
 // import at runtime (vite/esbuild don't care either way).
@@ -363,6 +364,7 @@ export function transcriptToEvents(
     /** `text` may hold several messages: never read as ONE agent's (the reply footer would cut what follows it). */
     several = false,
   ): boolean => {
+    text = stripPdfNotes(text); // #1214: the note Orchestra adds for a PDF read mid-turn is not what the human wrote
     // INTER-AGENT DELIVERIES ALREADY ON DISK (issue #56). The live path now tags
     // peer messages structurally at the dispatcher, but the ~1141 already
     // written to fleet transcripts predate that tag and carry no `origin` at
