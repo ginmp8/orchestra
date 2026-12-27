@@ -188,3 +188,11 @@ test('rewind from the phone: a user line carries its rewind target (the on-disk 
   assert.ok(validRewindId('4c2d2bdc-c15c-44d0-bf26-87ff9b00ad7c') && validRewindId('r_1'));
   for (const bad of ['', 'a/b', '../x', 'a b', 'a'.repeat(101), 42, null, undefined]) assert.equal(validRewindId(bad), false, String(bad));
 });
+
+test('#1214 + #1216: a waiting agent message keeps its sender; it waits for the tools like a person’s', () => {
+  const envelope = "[message from agent 'impl-7' (abc)]\nbuild is green\n(Reply with: orchestra send abc --text \"…\")";
+  const s = foldEvent(emptySession('w'), { type: 'queue-update', seq: 1, at: 1, queued: [{ id: 'p', text: envelope, typedByUser: false }, { id: 'm', text: 'stop that', typedByUser: true }] } as unknown as AgentEvent);
+  const [peer, mine] = projectConversation('w', s, 1).lines as Array<{ text: string; from?: string; waiting?: true }>;
+  assert.deepEqual([peer.from, peer.waiting, peer.text.startsWith('build is green')], ['impl-7', true, true]);
+  assert.deepEqual([mine.from, mine.waiting, mine.text], [undefined, true, 'stop that']);
+});

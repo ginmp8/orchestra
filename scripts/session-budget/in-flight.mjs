@@ -23,15 +23,15 @@ export const CLAUSES = {
   // 4: cancel — never received; too late, the human is told (false).
   'cancel': ['cancel', (r) => r.removed === true && JSON.stringify(r.trayAfter) === '["Y-KEEP me"]' && r.never && r.keptOther && r.lateRemove === false],
   // 5: edit — only the new text, order kept; too late, false and nothing sent twice.
-  'edit': ['edit', (r) => r.edited === true && JSON.stringify(r.trayAfter) === '["E-A first","E-B-NEW second","E-C third"]' && r.noOld && r.orderKept && r.once && r.lateEdit === false && r.nothingTwice && r.afterEdit && r.idsKept],
+  'edit': ['edit', (r) => r.edited === true && JSON.stringify(r.trayAfter) === '["E-A first","E-B-NEW second","E-C third"]' && r.noOld && r.orderKept && r.once && r.lateEdit === false && r.nothingTwice && r.afterEdit && r.idsKept && r.escaped],
   // #1216 — 1: mail of every kind and the wake announcing it reach a busy agent in its current turn.
   'auto-mail': ['mail', (r) => ['dispatch', 'ask', 'status'].every((k) => r[k]?.sameTurn && r[k].turns === 1)],
   // #1216 — 2: at most one outstanding wake; 3: delivered live = read, late = taken back; 7: the agent row stays compact.
   'one-wake': ['wake', (r) => r.outstanding === 1 && r.merged && r.reachedOnce && r.turns === 1],
   'receipt': ['peer', (r) => r.outcome === 'started' && r.readWhenReported && r.late === 'timeout' && r.lateNever && r.lateTray === 0],
   'agent-row': ['peer', (r) => r.compact],
-  // #1216 — 6: a loop order read mid-turn is delivered once and counts as taken, the turn's clock unchanged.
-  'loop-order': ['order', (r) => r.once && r.taken && r.startKept],
+  // #1216 — 6: a loop order read mid-turn is delivered once and counts as taken.
+  'loop-order': ['order', (r) => r.once && r.taken],
   // #1216 — 4 + 5: a Pause takes back what is unread before the interrupt, starts no turn, the Resume delivers once; a person's passes.
   'pause-hard': ['pause-hard', (r) => r.interrupted && r.paused.autoSeen === 0 && r.paused.running === null && r.paused.ends === 1 && r.paused.held && r.once],
   'pause-soft': ['pause-soft', (r) => r.paused.autoSeen === 0 && r.paused.running === null && r.paused.ends === 1 && r.paused.held && r.once],
@@ -40,17 +40,40 @@ export const CLAUSES = {
   'attachments': ['image', (r) => r.waiting && r.sameTurn && r.kinds.includes('image') && r.pdfGiven && r.shown === 2],
   // 8: with a question pending the message stays waiting, and is read after the answer.
   'question': ['question', (r) => r.whilePending.tray.includes('Q-STEER meanwhile') && !r.whilePending.inConversation && r.whilePending.turns === 0 && r.answered && r.readAfter],
-  // 9: one turn answering several messages keeps its start stamp, and ends once; a message that opens the next turn keeps it « working ».
-  'clock-same-turn': ['steer', (r) => r.clock.after.startedAt === r.clock.started && r.clock.after.endedAt > r.clock.started && r.clock.running === null && r.clock.foldRunning === false],
+  // 9: one turn answering several messages keeps its elapsed clock and ends once (the session's own stamp moves to the read,
+  // #1212, for the fanout loop); a message that opens the next turn keeps it « working ».
+  'clock-same-turn': ['steer', (r) => r.elapsedFrom && r.clock.after.startedAt >= r.clock.started && r.clock.after.endedAt >= r.clock.after.startedAt && r.clock.running === null && r.clock.foldRunning === false],
   'clock-next-turn': ['text', (r) => typeof r.between.running === 'string' && r.between.clock.startedAt >= r.between.clock.endedAt && r.runningWhileSecond && r.after === null],
+  // #1215: joined messages are one message for the model, one bubble each for the human, none with Rewind.
+  'joined-parts': ['parts', (r) => r.set === true && JSON.stringify(r.shown) === '["J-ONE","J-TWO"]' && r.rewindable === 0 && r.midTurn && r.sent === 1 && r.gone === false],
+  // A message that opens a turn keeps its Rewind, also when a turn the CLI started by itself came first.
+  'cli-turn-opener': ['cliturn', (r) => r.rewindable === true && r.midTurn === false && r.once],
+  // An app relaunch keeps what the CLI holds in the tray: cancellable, or shown once when read.
+  'relaunch': ['relaunch', (r) => JSON.stringify(r.inTray) === '["K1-HELD note"]' && r.shownOnce === 1 && r.sentOnce && r.cancelled === true && r.never],
+  // The phone shows a waiting row as the desktop does: an attachment named, an agent's sender.
+  'phone-rows': ['phone', (r) => JSON.stringify(r.rows) === '[["(image)",null],["build is green","impl-7"]]'],
+  // What the CLI read while the app was away is not listed as waiting.
+  'relaunch-read-away': ['away', (r) => r.running && r.tray.length === 0 && r.history === 1 && r.pending === 0],
+  // A restored row keeps its attachments through an edit.
+  'relaunch-edit-attachments': ['restored', (r) => r.edited === true && r.image && r.old === 0],
   // 10: a restart with an unread message delivers it exactly once, with its picture.
-  'restart': ['restart', (r) => r.before.tray.length === 1 && r.before.sent === 0 && r.once && r.image && r.pendingLeft === 0],
+  'restart': ['restart', (r) => r.before.tray.length === 1 && r.before.sent === 0 && r.once && r.image && r.pendingLeft === 0 && r.keptOnFailure],
 };
 
-export function judge(res) {
+/** #1216's scenarios and mutants (messages nobody typed). A mutant arm runs its own family only — every arm running every
+ *  scenario would not fit CI's time budget; the unmutated arm runs them all. */
+const AUTO_SCENARIOS = ['mail', 'wake', 'peer', 'order', 'pause-hard', 'pause-soft'];
+const AUTO_MUTANTS = ['if-auto-waits', 'if-wake-stacks', 'if-receipt-no-take-back', 'if-read-unstamped', 'if-pause-keeps-unread'];
+const scenariosFor = (mutant) => {
+  if (only || !mutant) return only;
+  const all = [...new Set(Object.values(CLAUSES).map(([scenario]) => scenario))];
+  return all.filter((s) => AUTO_SCENARIOS.includes(s) === AUTO_MUTANTS.includes(mutant));
+};
+
+export function judge(res, scenarios = only) {
   return Object.fromEntries(
     Object.entries(CLAUSES)
-      .filter(([, [scenario]]) => !only || only.includes(scenario))
+      .filter(([, [scenario]]) => !scenarios || scenarios.includes(scenario))
       .map(([clause, [scenario, ok]]) => {
         const r = res.results[scenario];
         let pass = false;
@@ -62,15 +85,21 @@ export function judge(res) {
 
 /** Each mutant removes one behaviour (mutants.mjs `if-*`) and must fail exactly these clauses. */
 export const PROOF = {
-  'if-hold-until-turn-end': ['same-turn', 'read-on-name', 'edit', 'auto-mail', 'one-wake', 'agent-row', 'loop-order', 'attachments', 'question', 'clock-same-turn'],
-  'if-read-at-send': ['read-on-name', 'next-turn', 'cancel', 'edit', 'loop-order', 'pause-hard', 'pause-soft', 'attachments', 'question', 'restart'],
-  'if-no-take-back': ['cancel', 'edit', 'one-wake', 'receipt', 'pause-hard', 'pause-soft', 'pause-human'],
-  'if-resend-same-uuid': ['edit', 'one-wake', 'pause-hard', 'pause-soft', 'pause-human'],
+  'if-hold-until-turn-end': ['same-turn', 'read-on-name', 'edit', 'attachments', 'question', 'clock-same-turn', 'relaunch', 'relaunch-read-away', 'relaunch-edit-attachments'],
+  'if-no-parts': ['joined-parts'],
+  'if-no-opener-reset': ['cli-turn-opener'],
+  'if-no-restore': ['relaunch', 'relaunch-read-away', 'relaunch-edit-attachments'],
+  'if-bare-queue-list': ['phone-rows'],
+  'if-no-read-filter': ['relaunch-read-away'],
+  'if-restore-bare': ['relaunch-edit-attachments'],
+  'if-read-at-send': ['read-on-name', 'next-turn', 'cancel', 'edit', 'attachments', 'question', 'joined-parts', 'restart'],
+  'if-no-take-back': ['cancel', 'edit', 'relaunch-edit-attachments'],
+  'if-resend-same-uuid': ['edit', 'relaunch-edit-attachments'],
   'if-slash-as-text': ['slash'],
   'if-no-prearm': ['next-turn', 'clock-next-turn'],
-  'if-read-restarts-clock': ['loop-order', 'clock-same-turn'],
+  'if-read-restarts-clock': ['read-on-name', 'clock-same-turn'],
   'if-no-carry': ['restart'],
-  'if-auto-waits': ['auto-mail', 'one-wake', 'agent-row', 'loop-order'],
+  'if-auto-waits': ['auto-mail', 'one-wake', 'agent-row'],
   'if-wake-stacks': ['one-wake'],
   'if-receipt-no-take-back': ['receipt'],
   'if-read-unstamped': ['loop-order'],
@@ -80,11 +109,12 @@ export const PROOF = {
 ensureBuilt(repo);
 let bad = 0;
 async function arm(label, mutant, wantFail) {
-  const res = await runInFlightArm({ repo, arm: label, mutant, only, timeoutMs: 280_000 });
+  const scenarios = scenariosFor(mutant);
+  const res = await runInFlightArm({ repo, arm: label, mutant, only: scenarios, timeoutMs: 280_000 });
   const r = res.inFlight;
   if (res.void || res.error || !r) { bad++; console.log(`${label}: BROKEN ${res.error ?? 'no result'}${res.root ? ` (root ${res.root})` : ''}`); return; }
-  const failed = Object.entries(judge(r)).filter(([, ok]) => !ok).map(([k]) => k);
-  const want = wantFail.filter((c) => !only || only.includes(CLAUSES[c][0]));
+  const failed = Object.entries(judge(r, scenarios)).filter(([, ok]) => !ok).map(([k]) => k);
+  const want = wantFail.filter((c) => !scenarios || scenarios.includes(CLAUSES[c][0]));
   const ok = JSON.stringify([...failed].sort()) === JSON.stringify([...want].sort());
   if (!ok) bad++;
   console.log(`${label}: ${failed.length ? `FAIL [${failed.join(', ')}]` : 'PASS'} (${ok ? 'expected' : `UNEXPECTED — wanted ${want.length ? `FAIL [${want.join(', ')}]` : 'PASS'}`})`);

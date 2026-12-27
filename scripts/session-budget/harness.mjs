@@ -161,6 +161,11 @@ export function runRewindArm(o) {
   return runContained(o, 'rewind-runner.mjs', o.arm, { arm: o.arm, mutant: o.mutant ?? null, exitDelayMs: o.exitDelayMs ?? 0, cold: o.cold === true }, '{"rewind"');
 }
 
+/** The in-flight history rig (`inflight.mjs`, #1213): the captured transcript with in-flight messages, rewound / recovered through the real session path. */
+export function runInflightArm(o) {
+  return runContained(o, 'inflight-runner.mjs', o.arm, { arm: o.arm, scenario: o.scenario, mutant: o.mutant ?? null }, '{"inflight"');
+}
+
 /** The Slack-question rig (`slack-question.mjs`, #818): a real parked AskUserQuestion of a fil lié, posted in a fake Slack thread, answered by the owner / a colleague / Orchestra under the same containment. */
 export function runSlackQuestionArm(o) {
   return runContained(o, 'slack-question-runner.mjs', o.arm, { arm: o.arm, mutant: o.mutant ?? null }, '{"slackQuestion"');
@@ -184,6 +189,16 @@ export function runTurnClockArm(o) {
 /** The in-flight rig (`in-flight.mjs`, #1214): messages sent during a turn, read / cancelled / edited / restarted on the real session path. */
 export function runInFlightArm(o) {
   return runContained(o, 'in-flight-runner.mjs', o.arm, { arm: o.arm, mutant: o.mutant ?? null, only: o.only ?? null }, '{"inFlight"');
+}
+
+/** The in-flight MEASUREMENT (`inflight-measure.mjs`, #1212): the real CLI's treatment of a message sent during a turn, one case per arm. */
+export function runInflightMeasureArm(o) {
+  return runContained(o, 'inflight-measure-runner.mjs', o.arm, { arm: o.arm }, '{"inflight"');
+}
+
+/** The several-messages rig (`turn-messages.mjs`, #1212): a turn that answers several messages, over the real session path (and, for the Pause arms, the real trap). */
+export function runTurnMessagesArm(o) {
+  return runContained(o, 'turn-messages-runner.mjs', o.arm, { arm: o.arm }, '{"turnMessages"');
 }
 
 /** The Bloc HTML rig (`bloc-html.mjs`, #418): the instruction in the context the real CLI sends the fake API, per switch / session scenario. */

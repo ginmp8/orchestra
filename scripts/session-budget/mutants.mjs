@@ -15,19 +15,19 @@ export const MUTANTS = {
   // A message sent during a turn waits for the turn's result again (the pre-#1214 behaviour).
   'if-hold-until-turn-end': {
     file: '/src/main/agent-sdk.ts',
-    find: /    let paused: boolean \| undefined; \/\/ #252: read once, and only when an automatic message asks\n/g,
-    replace: '    return -1;\n',
+    find: /    const i = session\.holdHanding > 0 \|\| !readsMidTurn\(session\) \? -1 : /g,
+    replace: '    const i = true ? -1 : ',
   },
   // A message counts as read when handed to the CLI, not when a frame names it.
   'if-read-at-send': {
     file: '/src/main/agent-sdk.ts',
-    find: /    w\.handed = true;\n    return \{ \.\.\.\(midTurn/g,
-    replace: '    w.handed = true;\n    emit(session.wsId, makeUserMessage(session.ctx, w.text, w.images, undefined, true, w.peerOrigin));\n    return { ...(midTurn',
+    find: /      if \(w\) markHanded\(session, w\);\n/g,
+    replace: '      if (w) markHanded(session, w);\n      if (w) emit(session.wsId, makeUserMessage(session.ctx, w.text, w.images, undefined, true, w.peerOrigin));\n',
   },
   'if-no-take-back': {
     file: '/src/main/agent-sdk.ts',
-    find: /    taken = \(await withTimeout\(q\.cancelAsyncMessage\(id\), timeoutMs, 'cancelAsyncMessage'\)\) === true;\n/g,
-    replace: '    taken = true;\n',
+    find: /    answer = \(await withTimeout\(q\.cancelAsyncMessage\(id\), timeoutMs, 'cancelAsyncMessage'\)\) === true \? 'taken' : 'read';\n/g,
+    replace: "    answer = 'taken';\n",
   },
   // A re-sent message keeps its uuid: the CLI drops it.
   'if-resend-same-uuid': {
@@ -38,31 +38,64 @@ export const MUTANTS = {
   // The handed text no longer starts with the slash: the CLI reads a command as text, mid-turn.
   'if-slash-as-text': {
     file: '/src/main/agent-sdk.ts',
-    find: /    return \{ \.\.\.\(midTurn \? namingPdfFiles\(session\.wsId, msg, w\.images\) : msg\), priority: 'next' \};\n/g,
-    replace: "    const out = { ...(midTurn ? namingPdfFiles(session.wsId, msg, w.images) : msg), priority: 'next' as const };\n    if (typeof out.message.content === 'string' && out.message.content.startsWith('/')) out.message = { ...out.message, content: ' ' + out.message.content };\n    return out;\n",
+    find: /      return w \? namingPdfFiles\(session\.wsId, msg, w\.images\) : msg;\n/g,
+    replace: "      const out = w ? namingPdfFiles(session.wsId, msg, w.images) : msg;\n      if (typeof out.message.content === 'string' && out.message.content.startsWith('/')) out.message = { ...out.message, content: ' ' + out.message.content };\n      return out;\n",
   },
+  // The gate is not kept for the turn the CLI opens for a message it has not read.
   'if-no-prearm': {
     file: '/src/main/agent-sdk.ts',
-    find: /  openTurn\(session, handed\[0\]\.msg, handed\.some\(\(x\) => session\.humanTurns\.has\(x\.uuid\)\), false\);\n/g,
+    find: /        if \(carryUnreadMessages\(session, unread\)\) continue;\n/g,
     replace: '',
   },
-  // A mid-turn read restarts the turn's clock.
+  // A mid-turn read restarts the elapsed clock the human sees.
   'if-read-restarts-clock': {
     file: '/src/main/agent-sdk.ts',
-    find: /  emit\(session\.wsId, makeUserMessage\(session\.ctx, w\.text, w\.images, opensTurn \? w\.uuid : undefined, !opensTurn, w\.peerOrigin\)\);\n/g,
-    replace: '  emit(session.wsId, makeUserMessage(session.ctx, w.text, w.images, opensTurn ? w.uuid : undefined, !opensTurn, w.peerOrigin));\n  if (!opensTurn) session.turnStartedAt = Date.now();\n',
+    find: /opensTurn \? w\.uuid : undefined, !opensTurn, w\.peerOrigin\), /g,
+    replace: 'opensTurn ? w.uuid : undefined, false, w.peerOrigin), ',
   },
   // A restart no longer carries the unread messages over (the pending-prompt recovery has no pictures).
+  // Joined messages (#1215) show as one bubble again.
+  'if-no-parts': {
+    file: '/src/main/agent-sdk.ts',
+    find: /  if \(w\.parts\) \{\n/g,
+    replace: '  if (false) {\n',
+  },
+  'if-no-opener-reset': {
+    file: '/src/main/agent-sdk.ts',
+    find: /            session\.turnHasOpener = false; \/\/ #1214: that turn read none of them[^\n]*\n/g,
+    replace: '',
+  },
+  'if-no-restore': {
+    file: '/src/main/agent-sdk.ts',
+    find: /                  void restoreHanded\(live\); \/\/ #1214\n/g,
+    replace: '',
+  },
+  // The phone / CLI list goes back to bare id + text.
+  'if-bare-queue-list': {
+    file: '/src/main/agent-sdk.ts',
+    find: /  return session \? waitingRows\(session\) : \[\];\n/g,
+    replace: '  return session ? session.waiting.map((w) => ({ id: w.id, text: w.text })) : [];\n',
+  },
+  'if-no-read-filter': {
+    file: '/src/main/agent-sdk.ts',
+    find: /  const read = new Set\(await sentIdsOnDisk\(session\.wsId, handed\.map\(\(p\) => p\.id\)\)\);\n/g,
+    replace: '  const read = new Set<string>();\n',
+  },
+  'if-restore-bare': {
+    file: '/src/main/agent-sdk.ts',
+    find: /    const images = readAttachments\(p\.files\);\n/g,
+    replace: '    const images: AgentImage[] = [];\n',
+  },
   'if-no-carry': {
     file: '/src/main/agent-sdk.ts',
     find: /  const carried = live \? await takeWaiting\(live\) : \[\];\n/g,
     replace: '  const carried: WaitingEntry[] = [];\n',
   },
-  // #1216: only a person's message goes to a working agent (today's timing for agents and the host).
+  // #1216: only a person's message is sent `next` (today's timing for agents and the host).
   'if-auto-waits': {
     file: '/src/main/agent-sdk.ts',
-    find: /session\.humanTurns\.has\(m\.uuid!\) \|\| \(canTakeBack && !\(paused \?\?= pauseRefusalById\(session\.wsId, 'auto'\) !== null\)\)/g,
-    replace: 'session.humanTurns.has(m.uuid!)',
+    find: /  msg\.priority = \(session\.turnGate !== null \? midTurnPriority\(origin\) : undefined\) \?\? 'next';\n/g,
+    replace: "  if (typed) msg.priority = 'next';\n",
   },
   // A wake order the CLI holds is left there: the next one is a second order.
   'if-wake-stacks': {
@@ -73,13 +106,13 @@ export const MUTANTS = {
   // A message not read in time is left with the CLI while the sender falls back to the inbox.
   'if-receipt-no-take-back': {
     file: '/src/main/agent-sdk.ts',
-    find: /      if \(handed\?\.handed\) \{\n/g,
-    replace: '      if (handed?.handed === null) {\n',
+    find: /      if \(!\(await takeBackFromRunningTurn\(wsId, current\)\)\) return 'started';\n/g,
+    replace: '',
   },
   // A loop order read mid-turn leaves no trace in the turn clock.
   'if-read-unstamped': {
     file: '/src/main/agent-sdk.ts',
-    find: /    session\.turnReadAt = Date\.now\(\);[^\n]*\n/g,
+    find: /    session\.turnStartedAt = at; \/\/ the fanout loop reads [^\n]*\n/g,
     replace: '',
   },
   // A Pause leaves the unread automatic messages with the CLI.
@@ -252,6 +285,24 @@ export const MUTANTS = {
     file: '/src/main/agent-sdk.ts',
     find: /(        releaseTurnGate\(session\);\n)(?=        \/\/ #317)/g,
     replace: '$1        void session.q.getContextUsage().catch(() => {});\n',
+  },
+  // In-flight rig (inflight.mjs, #1213): history as before — `queued_command` lines ignored.
+  'inflight-history-ignores-attachments': {
+    file: '/src/shared/agent-transcript.ts',
+    find: /if \(a\?\.type !== 'queued_command' \|\| a\.isMeta === true\) continue;/g,
+    replace: 'continue;',
+  },
+  // In-flight rig: the whole-file lookup counts `user` lines only.
+  'inflight-disk-ignores-attachments': {
+    file: '/src/shared/agent-transcript.ts',
+    find: /: e\.attachment\?\.type === 'queued_command' \? \[e\.attachment\.source_uuid\]\n/g,
+    replace: ': false ? []\n',
+  },
+  // In-flight rig: recovery judged against the history's 4 MiB tail only — a read message further back is sent again.
+  'inflight-recovery-tail-only': {
+    file: '/src/main/agent-sdk.ts',
+    find: /if \(onDisk\.length\) read\.push\(/g,
+    replace: 'if (false) read.push(',
   },
   // Rewind rig (rewind.mjs): the pre-fix cut — resume at the PREVIOUS USER PROMPT, which drops that prompt's reply.
   'rewind-cut-at-prev-prompt': {

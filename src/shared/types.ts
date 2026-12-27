@@ -1217,7 +1217,8 @@ export interface AgentSessionClearEvent extends AgentEventBase {
  *  measures from the attach, the best information available). */
 export interface AgentSessionAttachEvent extends AgentEventBase {
   type: 'session/attach';
-  /** True when the keeper reports a turn mid-flight (activity seen, no result
+  /** Also sent when the host holds a turn the CLI opens by itself for a message the last one did not read (#1212).
+   *  True when the keeper reports a turn mid-flight (activity seen, no result
    *  yet). False attaches are informational only — the fold ignores them. */
   turnInFlight: boolean;
 }
@@ -1631,8 +1632,10 @@ export interface AgentUserMessageEvent extends AgentEventBase {
    *  Absent on turns Orchestra didn't originate (Remote Control / peer text
    *  arriving on the stream) and on pre-feature history, where the transcript
    *  backfill supplies the on-disk envelope uuid instead. A message without one
-   *  simply isn't a rewind target. */
+   *  is not a rewind / resume-from-here target (an in-flight message, #1213). */
   rewindId?: string;
+  /** History only (#1213): the send uuids this message holds, when the line's `uuid` is not the one it was sent with (an in-flight or merged message). Read by crash recovery and the live/history merge — never a rewind target. */
+  sourceUuids?: string[];
   /** Where an externally-originated turn came from, when it did NOT come from
    *  this composer — e.g. 'claude.ai' (Remote Control from phone/web) or
    *  'peer: <name>'. Locally-typed prompts omit it. Rendered as a small badge
@@ -1928,6 +1931,8 @@ export interface RenderMessage {
    *  turns Orchestra minted an id for, or history lines whose on-disk envelope
    *  carried one — the bubble shows its rewind affordance only when set. */
   rewindId?: string;
+  /** For a `user` message: see {@link AgentUserMessageEvent.sourceUuids}. */
+  sourceUuids?: string[];
   /** True while a thinking block is open on this message. */
   thinking?: boolean;
   /** The reasoning summary of a thinking block; absent when the model sent none. */

@@ -195,7 +195,7 @@ if (ARM === 'send_history') {
   await callAgent(A, 'send', B, ['running']);
   await waitUntil(() => ws(B).status === 'running', 5000);
   for (const t of ['q1', 'q2', 'q3']) await callAgent(A, 'send', B, [t]);
-  const windowQueue = () => { const u = evs(B, 'queue-update'); return (u.at(-1)?.queued ?? []).map((q) => ({ id: q.id, text: q.text })); };
+  const windowQueue = () => { const u = evs(B, 'queue-update'); return (u.at(-1)?.queued ?? []).map((q) => ({ id: q.id, text: q.text, typedByUser: q.typedByUser })); };
   await waitUntil(() => windowQueue().length === 3, 5000);
   const same = async (label) => { const cli = await callAgent(A, 'queue-list', B); const win = windowQueue(); return { label, cli, win, eq: JSON.stringify(cli) === JSON.stringify(win) }; };
   const steps = [await same('initial')];
