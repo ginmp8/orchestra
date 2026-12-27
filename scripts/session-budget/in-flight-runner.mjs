@@ -41,12 +41,17 @@ const flat = (m) => JSON.stringify(m?.content ?? '');
 /** Everything the request adds since the model last spoke. A message read mid-turn is in the tool result's own `user`
  *  message (CLI 2.1.355) or in a `system` message after it (2.1.325, what CI runs). */
 const newInput = (msgs) => (msgs ?? []).slice((msgs ?? []).findLastIndex((m) => m.role === 'assistant') + 1).map(flat).join('\n');
+let failedOnce = false;
 const api = await startFakeApi({
   apiPort: cfg.apiPort, proxyPort: cfg.proxyPort, keepMessages: true,
   reply: (rec) => {
     if (!(rec.tools > 0)) return undefined;
     const last = newInput(rec.messages);
     // #1215: a command that says when it started and when it finished; a reply slow enough to be cut by Ctrl+Enter.
+    const long = /CMDLONG-(ws-now-[a-z-]+)/.exec(last); // still running when the 30 s retry fires
+    if (long && !last.includes('tool_result')) return { toolUse: { name: 'Bash', input: { command: `touch ${root}/${long[1]}/started; node -e "setTimeout(() => {}, 90000)"`, description: long[1] } } };
+    if (last.includes('FAIL-ONCE') && !failedOnce) { failedOnce = true; return { status: 529 }; }
+    if (last.includes('HOLD-REPLY')) return { text: 'HELD-REPLY', delayMs: 6000 };
     const marked = /CMD-(ws-now-[a-z-]+)/.exec(last);
     if (marked && !last.includes('tool_result')) return { toolUse: { name: 'Bash', input: { command: `touch ${root}/${marked[1]}/started; sleep 9; touch ${root}/${marked[1]}/done`, description: marked[1] } } };
     if (last.includes('KEYS-SLOW') && !last.includes('tool_result')) return { text: 'SLOW-REPLY', delayMs: 5000 };
@@ -72,6 +77,7 @@ if (api.proxyUrl !== process.env.HTTPS_PROXY || process.env.NODE_USE_ENV_PROXY !
 delete process.env.NODE_USE_ENV_PROXY;
 delete process.env.ANTHROPIC_AUTH_TOKEN;
 Object.assign(process.env, {
+  CLAUDE_CODE_MAX_RETRIES: '0', // #1215: a refused request ends the turn at once, so the host's own retry is what re-sends
   ANTHROPIC_BASE_URL: api.url,
   ANTHROPIC_API_KEY: 'sk-ant-api03-in-flight-rig-fake-key-not-real',
   HTTPS_PROXY: api.proxyUrl, HTTP_PROXY: api.proxyUrl, https_proxy: api.proxyUrl, http_proxy: api.proxyUrl,
@@ -163,6 +169,7 @@ async function relaunched(id, marker, held, seconds = 20, whileAway, images) {
 const { apiHandlers } = await import(`${REPO}/src/main/api-handlers.ts`);
 const { dispatchCallRequest } = await import(`${REPO}/src/main/call-route-host.ts`);
 const { registerSessionKey } = await import(`${REPO}/src/main/session-identity-host.ts`);
+const { configureTurnErrorRetry } = await import(`${REPO}/src/main/turn-error-retry.ts`);
 const enter = (ws, text) => apiHandlers.agentSdkSend(ws, text);
 const ctrlEnter = (ws, text) => apiHandlers.agentSdkSendNow(ws, text);
 const escapeKey = (ws) => apiHandlers.agentSdkInterrupt(ws);
@@ -260,7 +267,7 @@ const scenarios = {
     const reopened = (await sdk.sdkHistory(ws)).filter((e) => e.type === 'user-message' && e.text.endsWith('-join'));
     return {
       duringCommand, waitingBefore, oneMessage, order: inOrder(sentTo('DRAFT-join'), marks), once: marks.map(copies),
-      live: shown.map((m) => m.text), reopened: reopened.map((e) => e.text), waitingAfter: sdk.sdkQueueList(ws).length, errors: errorRows(ws),
+      live: shown.map((m) => m.text), rewindable: shown.filter((m) => m.rewindId).length, reopened: reopened.map((e) => e.text), waitingAfter: sdk.sdkQueueList(ws).length, errors: errorRows(ws),
     };
   },
   // An agent's `agent send` and a waiting slash command are not taken along.
@@ -275,6 +282,43 @@ const scenarios = {
     await reached('AGENTSEND-theirs');
     await reached('CUSTOM-COMMAND-BODY SLASH-theirs');
     return { waited: joined.includes('WAIT-theirs'), tookAgent: joined.includes('AGENTSEND-theirs'), tookSlash: joined.includes('SLASH-theirs'), errors: errorRows(ws) };
+  },
+  // A slash command from `agent send-now` is not read at once: it runs when the turn ends, and takes no waiting message along.
+  async 'now-slash'() {
+    const ws = await commanding('slash');
+    await enter(ws, 'WAIT-slash');
+    await sleep(500);
+    const shell = await cli(['agent', 'send-now', ws, '/if-cmd NOWSLASH', '--json'], false);
+    await reached('CUSTOM-COMMAND-BODY NOWSLASH');
+    await reached('WAIT-slash');
+    // the waiting message is read by the running turn, not with the command
+    const alone = !JSON.stringify(requestsWith('WAIT-slash')[0].messages).includes('NOWSLASH');
+    return { alone, shell: shell.code, commandFinished: done(ws), movedToBackground: toolResultsOf(`CMD-${ws}`).includes('moved to the background'), errors: errorRows(ws) };
+  },
+  // Escape after a Ctrl+Enter message was read mid-turn: the session is idle, and the next message is read.
+  async 'now-then-escape'() {
+    const ws = await commanding('then-esc');
+    await ctrlEnter(ws, 'HOLD-REPLY after-now'); // its reply takes 6 s
+    await reached('HOLD-REPLY after-now');
+    await sleep(800);
+    await escapeKey(ws);
+    const idle = await until('the session to be idle', () => sdk.sdkRunningTurn(ws) === null, 15_000).then(() => true, () => false);
+    const running = fold(ws).running;
+    await enter(ws, 'AFTER-escape');
+    await reached('AFTER-escape');
+    return { idle, running, errors: errorRows(ws) };
+  },
+  // The turn that answers a Ctrl+Enter message errors: the host's retry re-sends that message, not the superseded prompt.
+  async 'now-retry'() {
+    const resent = [];
+    configureTurnErrorRetry({ resend: async (_id, text) => { resent.push(text); } });
+    const ws = await workspace('ws-now-retry');
+    await enter(ws, `CMDLONG-${ws} run it`);
+    await until('the command to start', () => done(ws, 'started'));
+    await sleep(6000); // after ~4 s the CLI answers the message in the prompt's own turn, whose input then names both
+    await ctrlEnter(ws, 'FAIL-ONCE instead');
+    await until('the retry to fire', () => resent.length > 0, 50_000);
+    return { resent };
   },
   // A message that stopped waiting while Ctrl+Enter was taking the others back is not sent by it.
   async 'now-gone'() {
@@ -317,21 +361,25 @@ const scenarios = {
       emptyBubble: fold(ws).messages.some((m) => m.role === 'user' && !m.text), waitingAfter: sdk.sdkQueueList(ws).length, errors: errorRows(ws),
     };
   },
-  // No agent message or host prompt can have a message read at once.
+  // No agent message or host prompt can have a message read at once. One message per command: CLI 2.1.325 leaves a command in
+  // the foreground when TWO `now` messages reach it in its first seconds, which would hide a broken build.
   async 'now-human-only'() {
     const ws = await commanding('only');
     const agent = await cli(['agent', 'send-now', ws, 'AGENT-only', '--json'], true);
-    const peer = sdk.sdkSendAwaitingStart(ws, 'PEER-only', { kind: 'peer', from: AGENT, name: 'other' }, 40_000);
-    await sdk.sdkSend(ws, 'HOST-only'); // a host prompt (wake, nudge): the default origin
-    await until('the command to end', () => done(ws) || toolResultsOf(`CMD-${ws}`).includes('moved to the background'), 30_000);
-    const movedToBackground = toolResultsOf(`CMD-${ws}`).includes('moved to the background');
+    const peerWs = await commanding('peer');
+    const peer = sdk.sdkSendAwaitingStart(peerWs, 'PEER-only', { kind: 'peer', from: AGENT, name: 'other' }, 40_000);
+    const hostWs = await commanding('host');
+    await sdk.sdkSend(hostWs, 'HOST-only'); // a host prompt (wake, nudge): the default origin
+    const moved = (id) => toolResultsOf(`CMD-${id}`).includes('moved to the background');
+    for (const id of [ws, peerWs, hostWs]) await until(`${id}: the command to end`, () => done(id) || moved(id), 30_000);
+    const movedToBackground = [ws, peerWs, hostWs].filter(moved);
     await peer;
     await reached('PEER-only');
     // the positive control: the same command from a human's shell is obeyed
     const human = await commanding('shell');
     const shell = await cli(['agent', 'send-now', human, 'SHELL-only', '--json'], false);
     if (shell.code === 0) await reached('SHELL-only');
-    return { agent, movedToBackground, agentTextSeen: requestsWith('AGENT-only').length, shell, shellDuringCommand: shell.code === 0 && !done(human), errors: errorRows(ws) };
+    return { agent, movedToBackground, agentTextSeen: requestsWith('AGENT-only').length, shell, shellDuringCommand: shell.code === 0 && !done(human), errors: [ws, peerWs, hostWs].flatMap(errorRows) };
   },
   // Escape stops the turn; the waiting messages are then read, in order.
   async 'esc'() {

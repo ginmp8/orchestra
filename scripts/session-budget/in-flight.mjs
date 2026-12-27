@@ -60,13 +60,16 @@ const NOW_CLAUSES = {
   'ctrl-enter-cut-turn': ['now-cut-turn', (r) => quiet(r) && r.gated && r.running],
   // waiting messages + draft = one message for the model, one bubble each live and after reopening
   'ctrl-enter-joined': ['now-joined', (r) => quiet(r) && r.waitingBefore === 2 && r.duringCommand && r.oneMessage && r.order && all(r.once, 1) && r.waitingAfter === 0
-    && same(r.live, ['WAIT1-join', 'WAIT2-join', 'DRAFT-join'])],
+    && same(r.live, ['WAIT1-join', 'WAIT2-join', 'DRAFT-join']) && r.rewindable === 0],
   'ctrl-enter-reopened': ['now-joined', (r) => same(r.reopened, ['WAIT1-join', 'WAIT2-join', 'DRAFT-join'])],
   'ctrl-enter-theirs': ['now-theirs', (r) => quiet(r) && r.waited && !r.tookAgent && !r.tookSlash],
+  'ctrl-enter-slash': ['now-slash', (r) => quiet(r) && r.shell === 0 && r.alone && r.commandFinished && !r.movedToBackground],
+  'ctrl-enter-then-escape': ['now-then-escape', (r) => quiet(r) && r.idle && r.running === false],
+  'ctrl-enter-retry': ['now-retry', (r) => r.resent.length === 1 && r.resent[0] === 'FAIL-ONCE instead'],
   'ctrl-enter-gone': ['now-gone', (r) => quiet(r) && r.removed === true && r.first === 0 && r.second === 1 && r.draft === 1],
   'ctrl-enter-read': ['now-read', (r) => quiet(r) && r.times === 1 && r.draft === 1],
   'ctrl-enter-empty': ['now-empty', (r) => quiet(r) && r.duringCommand && r.order && all(r.once, 1) && !r.emptyBubble && r.waitingAfter === 0],
-  'ctrl-enter-human-only': ['now-human-only', (r) => r.agent.code !== 0 && /only the human/.test(r.agent.stderr) && r.agentTextSeen === 0 && !r.movedToBackground
+  'ctrl-enter-human-only': ['now-human-only', (r) => r.agent.code !== 0 && /only the human/.test(r.agent.stderr) && r.agentTextSeen === 0 && same(r.movedToBackground, [])
     && r.shell.code === 0 && r.shellDuringCommand],
   'escape-reads-waiting': ['esc', (r) => quiet(r) && r.interrupted && r.commandKilled && r.order && all(r.once, 1) && r.waitingAfter === 0],
   'escape-alone-stays': ['esc-alone', (r) => quiet(r) && r.requestsAfter === 0 && r.commandKilled && r.running === false],
@@ -114,6 +117,9 @@ const NOW_PROOF = {
   'if-cut-drops-turn': ['ctrl-enter-cut-turn'],
   'if-joined-one-block': ['ctrl-enter-reopened'],
   'if-takes-slash': ['ctrl-enter-theirs'],
+  'if-slash-at-once': ['ctrl-enter-slash'],
+  'if-escape-after-now-hangs': ['ctrl-enter-then-escape'],
+  'if-retry-old-prompt': ['ctrl-enter-retry'],
   'if-resend-gone': ['ctrl-enter-gone'],
   'if-empty-noop': ['ctrl-enter-empty'],
   'if-agent-read-now': ['ctrl-enter-human-only'],

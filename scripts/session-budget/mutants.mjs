@@ -112,6 +112,22 @@ export const MUTANTS = {
     find: /        \.\.\.taken\.flatMap\(\(w\) => joinedPart\(w\.msg\.message\.content\)\),\n        \.\.\.\(drafted \? joinedPart\(own as SDKUserMessage\['message'\]\['content'\]\) : \[\]\),\n/g,
     replace: "        { type: 'text' as const, text: [...taken.map((w) => w.text), ...(drafted ? [text] : [])].join('\\n\\n') },\n",
   },
+  'if-slash-at-once': {
+    file: '/src/main/agent-sdk.ts',
+    find: / \|\| text\.trimStart\(\)\.startsWith\('\/'\)\) return/g,
+    replace: ') return',
+  },
+  // The turn an Escape stops after a Ctrl+Enter is never released.
+  'if-escape-after-now-hangs': {
+    file: '/src/main/agent-sdk.ts',
+    find: /        releaseTurnGate\(session\);\n(?=        \/\/ #317)/g,
+    replace: "        if (session.readNowInput !== undefined && (msg as { subtype?: string }).subtype === 'error_during_execution') continue;\n        releaseTurnGate(session);\n",
+  },
+  'if-retry-old-prompt': {
+    file: '/src/main/agent-sdk.ts',
+    find: /\(session\.readNowInput \?\? session\.lastTurnInput \?\? null\)/g,
+    replace: '(session.lastTurnInput ?? null)',
+  },
   'if-takes-slash': {
     file: '/src/main/agent-sdk.ts',
     find: /x\.atOnce && !x\.text\.trimStart\(\)\.startsWith\('\/'\)/g,
@@ -132,10 +148,11 @@ export const MUTANTS = {
     find: /  if \(!callerWs \|\| method !== 'agentSdkSendNow'\) return null;\n/g,
     replace: '  return null;\n',
   },
+  // Every message `now` as a HUMAN one: without the human origin the CLI waits for the command (measured, #1211).
   'if-every-send-now': {
     file: '/src/main/agent-sdk.ts',
-    find: /\(inFlight \? 'next' : undefined\);\n/g,
-    replace: "'now';\n",
+    find: /  const priority = readNow \? \('now' as const\) : [^\n]*\n/g,
+    replace: "  const priority = 'now' as const;\n  msg.origin = { kind: 'human' };\n",
   },
   'if-escape-drops': {
     file: '/src/main/agent-sdk.ts',

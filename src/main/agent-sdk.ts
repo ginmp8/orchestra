@@ -485,6 +485,8 @@ interface Session {
   /** #1215: the Ctrl/Cmd+Enter message handed to a turn already running. With no tool to background, the CLI cuts the reply being
    *  written: that turn ends `error_during_execution` without naming it. Cleared at every result. */
   readNowUuid?: string;
+  /** #1215: that message's text — what the #789 retry re-sends if this turn errors, never the prompt it superseded. Cleared with the turn. */
+  readNowInput?: string;
   /** Latched when a `rate-limit` notice is seen during the CURRENT turn (#74),
    *  carrying the reset time in epoch MS (null = reported without one).
    *
@@ -1487,7 +1489,7 @@ async function* promptStream(session: Session): AsyncGenerator<SDKUserMessage> {
     }
     if (w && midCliTurn) {
       markHanded(session, w);
-      if (msg.priority === 'now') session.readNowUuid = msg.uuid; // #1215: it cuts a CLI-started turn
+      if (msg.priority === 'now') noteReadNow(session, msg); // #1215: it cuts a CLI-started turn
       msg = { ...namingPdfFiles(session.wsId, msg, w.images), priority: msg.priority ?? 'next' };
     } else if (w) {
       // A waiting message that opens a turn is read as it goes (an idle CLI takes it at once).
@@ -1497,6 +1499,12 @@ async function* promptStream(session: Session): AsyncGenerator<SDKUserMessage> {
     session.turnStartedAt = Date.now(); // #747: the turn really starts here — read by the Boucle's turn reading (`sdkTurnClock`), whatever the spool says
     yield msg;
   }
+}
+
+/** #1215: a Ctrl/Cmd+Enter message goes to a running turn. */
+function noteReadNow(session: Session, msg: SDKUserMessage): void {
+  session.readNowUuid = msg.uuid;
+  session.readNowInput = queueEntryText(msg);
 }
 
 /** Release the turn gate so `promptStream` can proceed to the next queued turn.
@@ -1519,6 +1527,7 @@ function releaseTurnGate(session: Session): void {
   if (session.gateTurnHuman) markPauseHumanTurnEnd(session.wsId); // closes the window the trap shields (round-3 F3i)
   session.gateTurnHuman = false;
   session.turnHasOpener = true;
+  session.readNowInput = undefined;
   openNext?.();
 }
 
@@ -1546,7 +1555,7 @@ async function nextForRunningTurn(session: Session, turnEnded: Promise<void>): P
       const w = waitingByUuid(session, msg.uuid);
       if (w) markHanded(session, w);
       joinRunningTurn(session, msg, msg.uuid!);
-      if (msg.priority === 'now') session.readNowUuid = msg.uuid; // #1215
+      if (msg.priority === 'now') noteReadNow(session, msg); // #1215
       return w ? namingPdfFiles(session.wsId, msg, w.images) : msg;
     }
     await Promise.race([
@@ -1945,7 +1954,7 @@ async function consume(session: Session): Promise<void> {
           if ((msg as { is_error?: boolean }).is_error === true && errEv) {
             if (errEv.apiErrorStatus !== 429) {
               settleErroredTurn(session.wsId);
-              noteTurnError(session.wsId, { message: errEv.message, apiErrorStatus: errEv.apiErrorStatus, input: session.resultOfAnotherTurn ? null : (session.lastTurnInput ?? null), appStop });
+              noteTurnError(session.wsId, { message: errEv.message, apiErrorStatus: errEv.apiErrorStatus, input: session.resultOfAnotherTurn ? null : (session.readNowInput ?? session.lastTurnInput ?? null), appStop });
             }
           } else if ((msg as { is_error?: boolean }).is_error !== true) {
             noteTurnOk(session.wsId);
@@ -3440,8 +3449,8 @@ function joinedPart(content: SDKUserMessage['message']['content']): ContentBlock
 export async function sdkSendNow(wsId: string, text: string, images?: AgentImage[]): Promise<string | null> {
   const draft = text.trim() !== '' || !!images?.length;
   const session = sessions.get(wsId);
-  // Nothing runs: there is nothing to cut in on, so this is a plain send.
-  if (!session || sdkRunningTurn(wsId) === null) return draft ? sdkSend(wsId, text, images, undefined, undefined, false, false, 'human') : null;
+  // Nothing runs: there is nothing to cut in on; a slash command runs when the turn ends. Both are a plain send.
+  if (!session || sdkRunningTurn(wsId) === null || text.trimStart().startsWith('/')) return draft ? sdkSend(wsId, text, images, undefined, undefined, false, false, 'human') : null;
   const taken: WaitingEntry[] = [];
   // From the LAST one back: whatever the CLI reads meanwhile is then a prefix, and the order holds.
   for (const w of session.waiting.filter((x) => x.atOnce && !x.text.trimStart().startsWith('/')).reverse()) {
@@ -4039,6 +4048,7 @@ export function sdkReleaseStrandedGate(wsId: string, observedTurnUuid: string | 
   if (session.gateTurnHuman) markPauseHumanTurnEnd(session.wsId);
   session.gateTurnHuman = false;
   session.turnHasOpener = true;
+  session.readNowInput = undefined;
   openNext?.();
   return true;
 }
