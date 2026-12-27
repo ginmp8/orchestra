@@ -813,3 +813,17 @@ test('transcript: a merged line that cannot be split loses no message, even when
   const [user] = transcriptToEvents(lines([{ type: 'user', uuid: 'b', mergedSendUuids: ['a'], message: { role: 'user', content } }]), ctx()).flatMap((e) => (e.type === 'user-message' ? [e] : []));
   assert.ok(user.text.includes('from the agent') && user.text.includes('from the human'));
 });
+
+test('backfill: a message joined from several (Ctrl/Cmd+Enter, #1215) shows each one, with its own images', () => {
+  const img = (data: string) => ({ type: 'image', source: { type: 'base64', media_type: 'image/png', data } });
+  const jsonl = JSON.stringify({
+    type: 'user',
+    uuid: 'u-joined',
+    message: { role: 'user', content: [img('AAA'), { type: 'text', text: 'first' }, { type: 'text', text: 'second' }, img('BBB'), { type: 'text', text: 'draft' }] },
+  });
+  const users = foldEvents(emptySession('ws1'), transcriptToEvents(jsonl, ctx())).messages.filter((m) => m.role === 'user');
+  assert.deepEqual(
+    users.map((m) => [m.text, (m.images ?? []).map((i) => i.dataBase64)]),
+    [['first', ['AAA']], ['second', []], ['draft', ['BBB']]],
+  );
+});

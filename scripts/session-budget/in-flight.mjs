@@ -66,20 +66,47 @@ export const CLAUSES = {
   'restart': ['restart', (r) => r.before.tray.length === 1 && r.before.sent === 0 && r.once && r.image && r.pendingLeft === 0 && r.keptOnFailure],
 };
 
-/** #1216's scenarios and mutants (messages nobody typed). Every arm running every scenario would not fit CI's time budget: a
- *  #1216 mutant runs the scenarios of the clauses it must redden, the others run the rest; the unmutated arm runs them all. */
-const AUTO_SCENARIOS = ['mail', 'wake', 'peer', 'order', 'pause-hard', 'pause-soft', 'pause-relaunch-hard', 'pause-relaunch-soft'];
-const AUTO_MUTANTS = ['if-auto-waits', 'if-wake-stacks', 'if-receipt-no-take-back', 'if-receipt-gives-up', 'if-restart-drops-peer', 'if-read-unstamped', 'if-pause-keeps-unread', 'if-pause-no-reattach'];
-const scenariosFor = (mutant) => {
-  if (only || !mutant) return only;
-  if (AUTO_MUTANTS.includes(mutant)) return [...new Set(PROOF[mutant].map((clause) => CLAUSES[clause][0]))];
-  return [...new Set(Object.values(CLAUSES).map(([scenario]) => scenario))].filter((s) => !AUTO_SCENARIOS.includes(s));
+// ── #1215: Ctrl/Cmd+Enter and Escape. Their scenarios run in their own arm, so each arm stays inside its time limit. ──
+const all = (xs, v) => Array.isArray(xs) && xs.length > 0 && xs.every((x) => x === v);
+const quiet = (r) => r.errors.length === 0;
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const NOW_CLAUSES = {
+  // read before the command ends, which moves to the background and finishes
+  'ctrl-enter-background': ['now-background', (r) => quiet(r) && r.duringCommand && r.movedToBackground],
+  // a reply with no command is cut: read at once, no error row
+  'ctrl-enter-cut': ['now-cut', (r) => quiet(r) && r.readAfterMs < 3000 && r.replies === 0 && r.once === 1 && r.running === false],
+  'ctrl-enter-cut-turn': ['now-cut-turn', (r) => quiet(r) && r.gated && r.running],
+  // waiting messages + draft = one message for the model, one bubble each live and after reopening
+  'ctrl-enter-joined': ['now-joined', (r) => quiet(r) && r.waitingBefore === 2 && r.duringCommand && r.oneMessage && r.order && all(r.once, 1) && r.waitingAfter === 0
+    && same(r.live, ['WAIT1-join', 'WAIT2-join', 'DRAFT-join']) && r.rewindable === 0],
+  'ctrl-enter-reopened': ['now-joined', (r) => same(r.reopened, ['WAIT1-join', 'WAIT2-join', 'DRAFT-join'])],
+  'ctrl-enter-twice': ['now-twice', (r) => quiet(r) && r.order && all(r.once, 1)
+    && same(r.live, ['WAIT1-twice', 'DRAFT1-twice', 'DRAFT2-twice']) && same(r.reopened, r.live)],
+  'ctrl-enter-theirs': ['now-theirs', (r) => quiet(r) && r.waited && !r.tookAgent && !r.tookSlash],
+  'ctrl-enter-slash': ['now-slash', (r) => quiet(r) && r.shell === 0 && r.alone && r.commandFinished && !r.movedToBackground],
+  'ctrl-enter-then-escape': ['now-then-escape', (r) => quiet(r) && r.idle && r.running === false],
+  'ctrl-enter-retry': ['now-retry', (r) => r.resent.length === 1 && r.resent[0] === 'FAIL-ONCE instead'],
+  'ctrl-enter-gone': ['now-gone', (r) => quiet(r) && r.removed === true && r.first === 0 && r.second === 1 && r.draft === 1],
+  'ctrl-enter-read': ['now-read', (r) => quiet(r) && r.times === 1 && r.draft === 1],
+  'ctrl-enter-empty': ['now-empty', (r) => quiet(r) && r.duringCommand && r.order && all(r.once, 1) && !r.emptyBubble && r.waitingAfter === 0],
+  'ctrl-enter-human-only': ['now-human-only', (r) => r.agent.code !== 0 && /only the human/.test(r.agent.stderr) && r.agentTextSeen === 0 && same(r.movedToBackground, [])
+    && r.shell.code === 0 && r.shellDuringCommand],
+  'escape-reads-waiting': ['esc', (r) => quiet(r) && r.interrupted && r.commandKilled && r.order && all(r.once, 1) && r.waitingAfter === 0],
+  'escape-alone-stays': ['esc-alone', (r) => quiet(r) && r.requestsAfter === 0 && r.commandKilled && r.running === false],
 };
+const scenariosOf = (clauses) => [...new Set(clauses.map((c) => (CLAUSES[c] ?? NOW_CLAUSES[c])[0]))];
+/** #1216's scenarios (messages nobody typed), in their own arms: every scenario in one arm would not fit its time limit. */
+const AUTO_MAIL_SCENARIOS = ['mail', 'wake', 'peer', 'order'];
+const AUTO_PAUSE_SCENARIOS = ['pause-hard', 'pause-soft', 'pause-relaunch-hard', 'pause-relaunch-soft'];
+const AUTO_MUTANTS = ['if-auto-waits', 'if-wake-stacks', 'if-receipt-no-take-back', 'if-receipt-gives-up', 'if-restart-drops-peer', 'if-read-unstamped', 'if-pause-keeps-unread', 'if-pause-no-reattach'];
+const BEFORE_SCENARIOS = scenariosOf(Object.keys(CLAUSES)).filter((s) => !AUTO_MAIL_SCENARIOS.includes(s) && !AUTO_PAUSE_SCENARIOS.includes(s));
+const NOW_SCENARIOS = scenariosOf(Object.keys(NOW_CLAUSES));
+Object.assign(CLAUSES, NOW_CLAUSES);
 
-export function judge(res, scenarios = only) {
+export function judge(res, scenarios) {
   return Object.fromEntries(
     Object.entries(CLAUSES)
-      .filter(([, [scenario]]) => !scenarios || scenarios.includes(scenario))
+      .filter(([, [scenario]]) => scenarios.includes(scenario))
       .map(([clause, [scenario, ok]]) => {
         const r = res.results[scenario];
         let pass = false;
@@ -115,15 +142,36 @@ export const PROOF = {
   'if-pause-no-reattach': ['pause-relaunch-soft'],
 };
 
+/** #1215's mutants (mutants.mjs), each run on the scenarios of the clauses it must fail. */
+const NOW_PROOF = {
+  'if-now-is-next': ['ctrl-enter-background'],
+  'if-cut-is-error': ['ctrl-enter-cut'],
+  'if-cut-drops-turn': ['ctrl-enter-cut-turn'],
+  'if-no-join': ['ctrl-enter-joined', 'ctrl-enter-reopened'],
+  'if-rejoin-flattens': ['ctrl-enter-twice'],
+  'if-joined-one-block': ['ctrl-enter-reopened'],
+  'if-takes-slash': ['ctrl-enter-theirs'],
+  'if-slash-at-once': ['ctrl-enter-slash'],
+  'if-escape-after-now-hangs': ['ctrl-enter-then-escape'],
+  'if-retry-old-prompt': ['ctrl-enter-retry'],
+  'if-resend-gone': ['ctrl-enter-gone'],
+  'if-empty-noop': ['ctrl-enter-empty'],
+  'if-agent-read-now': ['ctrl-enter-human-only'],
+  'if-every-send-now': ['ctrl-enter-human-only'],
+  'if-escape-drops': ['escape-reads-waiting'],
+  'if-escape-goes-on': ['escape-alone-stays'],
+};
+
 ensureBuilt(repo);
 let bad = 0;
-async function arm(label, mutant, wantFail) {
-  const scenarios = scenariosFor(mutant);
+async function arm(label, mutant, wantFail, set) {
+  const scenarios = only ? set.filter((s) => only.includes(s)) : set;
+  if (!scenarios.length) return;
   const res = await runInFlightArm({ repo, arm: label, mutant, only: scenarios, timeoutMs: 280_000 });
   const r = res.inFlight;
   if (res.void || res.error || !r) { bad++; console.log(`${label}: BROKEN ${res.error ?? 'no result'}${res.root ? ` (root ${res.root})` : ''}`); return; }
   const failed = Object.entries(judge(r, scenarios)).filter(([, ok]) => !ok).map(([k]) => k);
-  const want = wantFail.filter((c) => !scenarios || scenarios.includes(CLAUSES[c][0]));
+  const want = wantFail.filter((c) => scenarios.includes(CLAUSES[c][0]));
   const ok = JSON.stringify([...failed].sort()) === JSON.stringify([...want].sort());
   if (!ok) bad++;
   console.log(`${label}: ${failed.length ? `FAIL [${failed.join(', ')}]` : 'PASS'} (${ok ? 'expected' : `UNEXPECTED — wanted ${want.length ? `FAIL [${want.join(', ')}]` : 'PASS'}`})`);
@@ -133,8 +181,9 @@ async function arm(label, mutant, wantFail) {
 const PARALLEL = 3;
 const pick = arg('--mutant');
 const jobs = [
-  ...(process.argv.includes('--mutants-only') ? [] : [['in-flight', null, []]]),
-  ...(proof ? Object.entries(PROOF).filter(([m]) => !pick || pick === m).map(([m, want]) => [`mutant-${m}`, m, want]) : []),
+  ...(process.argv.includes('--mutants-only') ? [] : [['in-flight', null, [], BEFORE_SCENARIOS], ['in-flight-keys', null, [], NOW_SCENARIOS], ['in-flight-auto', null, [], AUTO_MAIL_SCENARIOS], ['in-flight-auto-pause', null, [], AUTO_PAUSE_SCENARIOS]]),
+  ...(proof ? Object.entries(PROOF).filter(([m]) => !pick || pick === m).map(([m, want]) => [`mutant-${m}`, m, want, AUTO_MUTANTS.includes(m) ? scenariosOf(want) : BEFORE_SCENARIOS]) : []),
+  ...(proof ? Object.entries(NOW_PROOF).filter(([m]) => !pick || pick === m).map(([m, want]) => [`mutant-${m}`, m, want, scenariosOf(want)]) : []),
 ];
 await Promise.all(Array.from({ length: PARALLEL }, async () => {
   for (let job = jobs.shift(); job; job = jobs.shift()) await arm(...job);
