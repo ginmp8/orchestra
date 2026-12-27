@@ -667,9 +667,11 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   called by the trap for every member before any other work, by the Pause douce sweep, and by `sdkInterruptForPause`. A pending
   prompt records `auto`, so a message restored after an app relaunch (`restoreHanded`) is still taken back. **One wake**:
   `coalesceIntoUnreadWake` takes an unread order back and merges the new one into it. **Delivered live** = named by the stream;
-  on timeout `sdkSendAwaitingStart` takes the message back under its current uuid before the inbox fallback. `requeue` and a
-  restart move the sender's receipt watcher with the message. A restart carries every unread message, not only a person's.
-  Slack listening turns still wait out the running turn (`slack-listening-turn.ts`).
+  on timeout `sdkSendAwaitingStart` takes the message back under its current uuid before the inbox fallback — but a caller
+  waiting the standard bound keeps waiting while the running turn can still read it (`readableInRunningTurn`, a tool running,
+  capped at 11 min). `requeue` and a restart move the sender's receipt watcher with the message and keep its `peer` tag. A
+  restart carries every unread message, not only a person's. After an app relaunch a Pause attaches the kept CLI to take the
+  held automatic messages back (`reattachForHeld`). Slack listening turns go mid-turn too where the CLI reads mid-turn.
 - **The waiting tray** (`QueueTray.tsx`, docked INSIDE `.av-composer` above the input — the transcript scrolls). One LINE per
   message: `digestQueuedPrompt` (`src/shared/queued-prompt-digest.ts`) strips the text written for the agent (Slack wrapper,
   wake order, peer header) and names the source (Slack / Fleet / Agent / Auto / You); a click opens the content, `Show full

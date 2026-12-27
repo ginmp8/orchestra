@@ -36,6 +36,12 @@ export const CLAUSES = {
   'pause-hard': ['pause-hard', (r) => r.interrupted && r.paused.autoSeen === 0 && r.paused.running === null && r.paused.ends === 1 && r.paused.held && r.once],
   'pause-soft': ['pause-soft', (r) => r.paused.autoSeen === 0 && r.paused.running === null && r.paused.ends === 1 && r.paused.held && r.once],
   'pause-human': ['pause-hard', (r) => r.humanWhilePaused],
+  // #1216 — 3: a tool longer than the standard bound does not send the message to the inbox; 7: a restart keeps the sender.
+  'long-tool': ['peer', (r) => r.longTool.outcome === 'started' && r.longTool.sameTurn && r.longTool.turns === 1],
+  'restart-peer': ['peer', (r) => r.restartPeer.kept === 1 && r.restartPeer.from === 'ws-if-coord'],
+  // #1216 — 4: the same after an app relaunch, the kept CLI holding the message and no session attached.
+  'pause-relaunch-hard': ['pause-relaunch-hard', (r) => r.paused.autoSeen === 0 && r.paused.held && r.paused.ends === 1 && r.once],
+  'pause-relaunch-soft': ['pause-relaunch-soft', (r) => r.paused.autoSeen === 0 && r.paused.held && r.paused.ends === 1 && r.once],
   // 7: image + PDF follow the same rule.
   'attachments': ['image', (r) => r.waiting && r.sameTurn && r.kinds.includes('image') && r.pdfGiven && r.shown === 2],
   // 8: with a question pending the message stays waiting, and is read after the answer.
@@ -60,14 +66,14 @@ export const CLAUSES = {
   'restart': ['restart', (r) => r.before.tray.length === 1 && r.before.sent === 0 && r.once && r.image && r.pendingLeft === 0 && r.keptOnFailure],
 };
 
-/** #1216's scenarios and mutants (messages nobody typed). A mutant arm runs its own family only — every arm running every
- *  scenario would not fit CI's time budget; the unmutated arm runs them all. */
-const AUTO_SCENARIOS = ['mail', 'wake', 'peer', 'order', 'pause-hard', 'pause-soft'];
-const AUTO_MUTANTS = ['if-auto-waits', 'if-wake-stacks', 'if-receipt-no-take-back', 'if-read-unstamped', 'if-pause-keeps-unread'];
+/** #1216's scenarios and mutants (messages nobody typed). Every arm running every scenario would not fit CI's time budget: a
+ *  #1216 mutant runs the scenarios of the clauses it must redden, the others run the rest; the unmutated arm runs them all. */
+const AUTO_SCENARIOS = ['mail', 'wake', 'peer', 'order', 'pause-hard', 'pause-soft', 'pause-relaunch-hard', 'pause-relaunch-soft'];
+const AUTO_MUTANTS = ['if-auto-waits', 'if-wake-stacks', 'if-receipt-no-take-back', 'if-receipt-gives-up', 'if-restart-drops-peer', 'if-read-unstamped', 'if-pause-keeps-unread', 'if-pause-no-reattach'];
 const scenariosFor = (mutant) => {
   if (only || !mutant) return only;
-  const all = [...new Set(Object.values(CLAUSES).map(([scenario]) => scenario))];
-  return all.filter((s) => AUTO_SCENARIOS.includes(s) === AUTO_MUTANTS.includes(mutant));
+  if (AUTO_MUTANTS.includes(mutant)) return [...new Set(PROOF[mutant].map((clause) => CLAUSES[clause][0]))];
+  return [...new Set(Object.values(CLAUSES).map(([scenario]) => scenario))].filter((s) => !AUTO_SCENARIOS.includes(s));
 };
 
 export function judge(res, scenarios = only) {
@@ -99,11 +105,14 @@ export const PROOF = {
   'if-no-prearm': ['next-turn', 'clock-next-turn'],
   'if-read-restarts-clock': ['read-on-name', 'clock-same-turn'],
   'if-no-carry': ['restart'],
-  'if-auto-waits': ['auto-mail', 'one-wake', 'agent-row'],
+  'if-auto-waits': ['auto-mail', 'one-wake', 'agent-row', 'long-tool'],
   'if-wake-stacks': ['one-wake'],
   'if-receipt-no-take-back': ['receipt'],
   'if-read-unstamped': ['loop-order'],
-  'if-pause-keeps-unread': ['pause-hard', 'pause-soft', 'pause-human'],
+  'if-pause-keeps-unread': ['pause-hard', 'pause-soft', 'pause-human', 'pause-relaunch-hard', 'pause-relaunch-soft'],
+  'if-receipt-gives-up': ['long-tool'],
+  'if-restart-drops-peer': ['restart-peer'],
+  'if-pause-no-reattach': ['pause-relaunch-soft'],
 };
 
 ensureBuilt(repo);

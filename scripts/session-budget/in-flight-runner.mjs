@@ -166,6 +166,34 @@ async function relaunched(id, marker, held, seconds = 20, whileAway, images) {
   return ws;
 }
 
+async function pauseRelaunchScenario(mode) {
+  const coord = `ws-if-coord-relaunch-${mode}`;
+  await store.upsertWorkspace({ id: coord, name: coord, kind: 'scratch', repoPath: '', worktreePath: repoDir, status: 'idle', createdAt: Date.now(), hasInput: true });
+  busRuns.startRun(db, { id: coord, kind: 'mission', coordinator: coord }, SWITCHES);
+  const ws = await workspace(`ws-if-pause-relaunch-${mode}`);
+  await store.upsertWorkspace({ ...store.getWorkspace(ws), parentId: coord });
+  const host = await import(`${REPO}/src/main/pause-trap-host.ts`);
+  const trap = await import(`${REPO}/src/main/pause-trap.ts`);
+  const tag = `RL${mode.toUpperCase()}`;
+  await sdk.sdkSend(ws, `${tag}-BASE RUN-TOOL20`);
+  await waitTool(ws);
+  await sdk.sdkSend(ws, `${tag}-AUTO mail`);
+  await until('the automatic message to wait', () => tray(ws).includes(`${tag}-AUTO mail`), 10_000);
+  await sleep(800);
+  sdk.__detachSessionForTests(ws); // the app quit: the keeper and its CLI go on
+  events.set(ws, []);
+  trap.startPauseTrap({ ...host.buildPauseTrapDeps(), storeReady: () => true });
+  busPause.setRunPause(db, coord, true, coord, mode);
+  await until('the turn to end', () => of(ws, 'turn-end').length >= 1, 45_000);
+  await sleep(3000);
+  const paused = { autoSeen: requestsWith(`${tag}-AUTO`).length, held: tray(ws).includes(`${tag}-AUTO mail`), ends: of(ws, 'turn-end').length };
+  busPause.setRunPause(db, coord, false, coord);
+  await until('the held message to reach the model', () => requestsWith(`${tag}-AUTO`).length > 0, 30_000);
+  await sleep(4000);
+  trap.stopPauseTrap();
+  return { paused, once: copies(`${tag}-AUTO`) === 1 && of(ws, 'user-message').filter((e) => e.text === `${tag}-AUTO mail`).length === 1 };
+}
+
 /** The host's wake sweep over ONE reader, as the app wires it (roster literal: the store walk is wake-roster's own tests). */
 function startWakeFor(reader, runId) {
   wake.__resetBusWakeForTests();
@@ -440,7 +468,30 @@ const scenarios = {
     const late = await delivery.sdkDeliverConfirmed(ws2, 'PEER-LATE never', peer, 1500);
     await waitTurns(ws2, 1);
     await sleep(1500);
+    // A tool that runs longer than the standard bound: the sender waits, the message is read when the command ends.
+    const ws3 = await workspace('ws-if-peer-long');
+    await send(ws3, 'PEER-LONGBASE RUN-TOOL14');
+    await waitTool(ws3);
+    const long = await delivery.sdkDeliverConfirmed(ws3, formatPeerMessage(peer.name, peer.from, 'PEER-LONG wait for it'), peer);
+    await waitTurns(ws3, 1);
+    await sleep(800);
+    const longTool = { outcome: long, sameTurn: newInput(toolResultRequest('PEER-LONGBASE')?.messages).includes('PEER-LONG wait'), turns: of(ws3, 'turn-end').length };
+    // A restart carries an agent's unread message with its sender, so a recovery would re-send it tagged.
+    const ws4 = await workspace('ws-if-peer-restart');
+    await send(ws4, 'PEER-RSBASE RUN-TOOL20');
+    await waitTool(ws4);
+    const restartBody = formatPeerMessage(peer.name, peer.from, 'PEER-RESTART note');
+    await sdk.sdkSend(ws4, restartBody, undefined, peer);
+    await until('the agent message to wait', () => tray(ws4).includes(restartBody), 10_000);
+    await sleep(800);
+    sdk.__backdateStreamForTests(ws4, 30 * 60_000); // silent long enough: the restart is allowed mid-turn
+    await sdk.sdkRestart(ws4, { fresh: false, trigger: 'toolbar' });
+    const kept = (store.getWorkspace(ws4)?.sdkPendingPrompts ?? []).filter((p) => p.text === restartBody);
+    const restartPeer = { kept: kept.length, from: kept[0]?.peer?.from ?? null };
+    await until('it to reach the model', () => requestsWith('PEER-RESTART').length > 0, 30_000);
     return {
+      longTool,
+      restartPeer,
       outcome,
       readWhenReported,
       late,
@@ -470,6 +521,9 @@ const scenarios = {
   // a person's message is still read.
   'pause-hard': () => pauseScenario('hard'),
   'pause-soft': () => pauseScenario('soft'),
+  // The app relaunched while the kept CLI holds an unread automatic message: a Pause attaches and takes it back.
+  'pause-relaunch-hard': () => pauseRelaunchScenario('hard'),
+  'pause-relaunch-soft': () => pauseRelaunchScenario('soft'),
   // Criterion 7.
   async image() {
     const ws = await workspace('ws-if-image');

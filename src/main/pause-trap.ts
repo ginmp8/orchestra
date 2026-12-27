@@ -613,7 +613,16 @@ export async function runPauseTrap(deps: TrapDeps, carrier: RunPauseInfo): Promi
     log.info(`pause-trap: run ${carrier.runId} hard-paused at ${carrier.pausedAt} — trapping ${members.length} member(s)`);
   }
   // #1216: every member's unread messages FIRST — a member waiting for its turn in this trap would read them meanwhile.
-  await Promise.all(members.map((m) => takeBackUnread(deps, m)));
+  await Promise.all(
+    members.map(async (m) => {
+      trapArming.add(m.wsId); // a take-back after a relaunch attaches the session: that turn start is this trap's own (the per-member steps spare the pauser)
+      try {
+        await takeBackUnread(deps, m);
+      } finally {
+        trapArming.delete(m.wsId);
+      }
+    }),
+  );
   let n = 0;
   let failed = false;
   let aborted = false;

@@ -121,6 +121,24 @@ export const MUTANTS = {
     find: /export async function sdkPauseTakeBack\(wsId: string\): Promise<void> \{\n/g,
     replace: 'export async function sdkPauseTakeBack(wsId: string): Promise<void> {\n  if (wsId) return;\n',
   },
+  // The sender gives up at the standard bound although the running turn would read the message.
+  'if-receipt-gives-up': {
+    file: '/src/main/agent-sdk.ts',
+    find: /  while \(result === 'timeout' && !settled && Date\.now\(\) < giveUpAt && readableInRunningTurn\(wsId, currentUuid\(\), timeoutMs\)\) \{\n/g,
+    replace: '  while (giveUpAt < 0) {\n',
+  },
+  // A carried or re-sent agent message loses its sender in the pending prompt.
+  'if-restart-drops-peer': {
+    file: '/src/main/agent-sdk.ts',
+    find: /const peerTag = \(w: WaitingEntry\): Pick<PendingPrompt, 'peer'> => [^\n]*\n/g,
+    replace: "const peerTag = (w: WaitingEntry): Pick<PendingPrompt, 'peer'> => (w ? {} : {});\n",
+  },
+  // A Pause after an app relaunch finds no session and takes nothing back.
+  'if-pause-no-reattach': {
+    file: '/src/main/agent-sdk.ts',
+    find: /  if \(heldAutoPrompts\(wsId\)\.length === 0\) return undefined;\n/g,
+    replace: '  return undefined;\n',
+  },
   // #818 (slack-question rig): each must turn the named clause of scripts/session-budget/slack-question.mjs RED.
   'slack-q-no-owner': {
     file: '/src/main/slack-question.ts',
