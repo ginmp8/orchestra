@@ -47,7 +47,7 @@ const STUBS: Record<string, string> = {
   './agent-sdk': `export const sdkSend = async (id, text) => { await ${app}.send(); ${app}.sent.push({ id, text }); };
     export const sdkAnswerAskUserQuestion = () => ${app}.answer(); export const sdkAnswerPermission = () => ${app}.answer();
     export const sdkInterrupt = async () => {}; export const sdkListRepoSkills = async () => []; export const sdkListSkills = async () => [];
-    export const sdkLiveAnswerables = () => []; export const sdkHistory = async () => []; export const sdkSlashCommands = () => []; export const sdkStopMany = () => {};
+    export const sdkLiveAnswerables = () => []; export const sdkHistory = async () => []; export const sdkSlashCommands = () => []; export const sdkStopMany = () => {}; export const sdkQueueList = () => [];
     export const sdkRewind = async (id, rewindId) => { ${app}.rewinds.push(rewindId); return {}; };
     export const sdkRewindPreview = async () => ({ canRewind: true, filesChanged: [] });`,
   './acces-mobile-feed': `export const mobileFoldedMessages = async () => ${FOLD};

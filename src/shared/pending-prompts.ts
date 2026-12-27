@@ -65,6 +65,10 @@ export interface PendingPrompt {
   text: string;
   /** When it was handed to the CLI (epoch ms). A transcript message older than this is not this prompt. Absent on an older entry. */
   at?: number;
+  /** #1214: the CLI holds it, unread — a reattach puts it back in the tray. */
+  handed?: boolean;
+  /** #1214: its attachments on disk (written when it was handed over): a restored or recovered message keeps them. */
+  files?: Array<{ path: string; mediaType: string }>;
   /** Set when this prompt was an inter-agent delivery, so a resend re-enters
    *  tagged as a peer message instead of impersonating a human turn. */
   peer?: { from: string; name: string };
@@ -223,12 +227,15 @@ export function normalizePendingPrompts(raw: unknown, mintId: () => string = def
     }
     if (item && typeof item === 'object') {
       const rec = item as Partial<PendingPrompt>;
-      if (typeof rec.text === 'string' && rec.text.trim()) {
+      const files = Array.isArray(rec.files) ? rec.files.filter((f) => !!f && typeof f.path === 'string' && typeof f.mediaType === 'string') : [];
+      if (typeof rec.text === 'string' && (rec.text.trim() || files.length > 0)) {
         out.push({
           id: typeof rec.id === 'string' && rec.id ? rec.id : mintId(),
           key: typeof rec.key === 'string' && rec.key ? rec.key : pendingPromptKey({ text: rec.text }),
           text: rec.text,
           ...(typeof rec.at === 'number' ? { at: rec.at } : {}),
+          ...(rec.handed === true ? { handed: true } : {}),
+          ...(files.length ? { files } : {}),
           ...(rec.peer && typeof rec.peer.from === 'string' && typeof rec.peer.name === 'string'
             ? { peer: { from: rec.peer.from, name: rec.peer.name } }
             : {}),

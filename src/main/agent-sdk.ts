@@ -34,6 +34,7 @@ import { agentIsCalling } from './call-author.ts';
 import { isLocalCommand } from '../shared/wait-judge.ts';
 import { getAccountApiCredentials } from './secrets';
 import { log, scoped } from './logger';
+import { attachmentLabel, openerAmong, pdfNote, readBy, takeBackOrder, type Waiting } from '../shared/in-flight.ts';
 import { decideGateRelease, isProofOfLifeMessage, namedTurnUuids, resultEndsAnotherTurn, shouldRedriveInbox } from '../shared/session-wedge.ts';
 import { awaitingCount, readInput, splitAtResult, turnIsHuman, turnUuids, type TurnMessages } from '../shared/turn-messages.ts';
 import { resolveLaunchModel } from '../shared/model-defaults.ts';
@@ -156,6 +157,7 @@ import type {
   AgentEffortLevel,
   AgentEvent,
   BackgroundTask,
+  AgentQueuedPrompt,
   AgentInitEvent,
   AgentImage,
   AgentMcpServer,
@@ -322,14 +324,26 @@ interface Session {
   /** Pending user turns not yet yielded to the SDK. The async-generator prompt
    *  drains this; {@link Session.pump} wakes it when a new turn arrives. */
   queue: SDKUserMessage[];
-  /** Per-queue-entry flag: this entry is merged with the NEXT one, so
-   *  {@link promptStream} delivers them as a SINGLE turn. Keyed by the entry's
-   *  minted `uuid` because the queue array is spliced/reordered by the tray, so
-   *  positional indexes would not survive. Entries are pruned as they drain. */
-  coalesce: Set<string>;
+  /** #1214: messages sent and not yet read (no frame named their uuid), in order — the tray. Some are still in `queue`,
+   *  the CLI holds the others (`handed`). */
+  waiting: WaitingEntry[];
+  /** > 0 while an edit / cancel takes messages back: {@link promptStream} hands nothing, so their order holds. */
+  holdHanding: number;
+  /** Edits and cancels of one session run one after the other. */
+  queueOps: Promise<unknown>;
+  /** Uuids the CLI has said it received (`command_lifecycle queued`): a take-back before that finds nothing. */
+  cliReceived: Set<string>;
+  /** Uuids Orchestra is taking back itself: their `cancelled` lifecycle frame is not news. */
+  takingBack: Set<string>;
+  /** The running turn already has the message that opened it: a later read is mid-turn (no rewind target). */
+  turnHasOpener: boolean;
+  /** Set only by {@link __detachSessionForTests}: a quit app handles no more frames. */
+  detached?: boolean;
+  /** Every uuid a CLI frame has named: a late restore must not list a message read meanwhile. */
+  namedUuids: Set<string>;
   /** #252 fleet PAUSE: queue entries the HUMAN typed (composer / Send now / toolbar). While the
    *  session's run is paused {@link promptStream} drains only these; AUTO turns wait for the lift.
-   *  Pruned with `coalesce` in emitQueueUpdate. */
+   *  Pruned in emitQueueUpdate. */
   humanTurns: Set<string>;
   /** #1135: queued prompts that answer the agent (a person's); and whether the running turn is a built-in command's. */
   answerTurns: Set<string>;
@@ -835,6 +849,7 @@ function emitFrom(session: Session, msg: SdkMessage): AgentEvent[] {
       // reconnect/keeper-reattach can land on a different CLI build than the
       // one that started the session.
       session.capabilities = ev.capabilities ?? [];
+      session.pump?.(); // a message typed before this init can go now (#1214)
       if (ev.slashCommands) {
         // init repeats every request: relearn only when the list moved.
         if (session.slashCommands?.join() !== ev.slashCommands.join()) {
@@ -1244,6 +1259,132 @@ function makeOnElicitation(session: Session) {
 /** #252: how often a PAUSED session re-checks whether its run is still paused before draining a queued turn. */
 const PAUSE_DRAIN_POLL_MS = 2_000;
 
+/** A message sent and not yet read, with what its conversation row needs. */
+type WaitingEntry = Waiting<SDKUserMessage> & {
+  images?: AgentImage[];
+  peerOrigin?: PeerOrigin;
+  /** The `!command` output prepended to the SDK message, kept across an edit. */
+  prefix: string;
+  /** Messages joined into this one ({@link sdkQueueParts}): each shows as its own bubble, with no Rewind. */
+  parts?: Array<{ text: string; images?: AgentImage[] }>;
+};
+
+const waitingById = (session: Session, id: string | undefined): WaitingEntry | undefined =>
+  id === undefined ? undefined : session.waiting.find((w) => w.id === id);
+const waitingByUuid = (session: Session, uuid: string | undefined): WaitingEntry | undefined =>
+  uuid === undefined ? undefined : session.waiting.find((w) => w.uuid === uuid);
+
+/** The CLI says it queues, names and takes back messages (2.1.355). Without it (older CLI, before the first init)
+ *  nothing is handed mid-turn: a message waits for the turn's end and is read as it opens the next one. */
+const readsMidTurn = (session: Session): boolean =>
+  session.capabilities === undefined ? session.unexplainedTurnSeen === true : session.capabilities.includes('msg_lifecycle_v1');
+// (unknown + a turn running = a keeper reattach: the CLI Orchestra launched supports it, and its init is a turn away)
+
+/** A message's attachments as files in the worktree's git-ignored `.orchestra/attachments/`, named by its uuid. */
+function writeAttachments(wsId: string, uuid: string | undefined, images: AgentImage[] | undefined): Array<{ path: string; mediaType: string }> {
+  const cwd = store.getWorkspace(wsId)?.worktreePath;
+  if (!images?.length || !cwd) return [];
+  try {
+    const dir = path.join(cwd, '.orchestra', 'attachments');
+    fs.mkdirSync(dir, { recursive: true });
+    const ignore = path.join(cwd, '.orchestra', '.gitignore');
+    if (!fs.existsSync(ignore)) fs.writeFileSync(ignore, '*\n');
+    let pdf = 0;
+    let picture = 0;
+    return images.map((a) => {
+      const isPdf = a.mediaType === 'application/pdf';
+      const file = path.join(dir, isPdf ? `${uuid}-${++pdf}.pdf` : `${uuid}-${++picture}.${a.mediaType.split('/')[1] ?? 'img'}`);
+      fs.writeFileSync(file, Buffer.from(a.dataBase64, 'base64'));
+      return { path: file, mediaType: a.mediaType };
+    });
+  } catch (err) {
+    log.warn(`agent-sdk: could not write the attachments of a message of ${wsId}`, err);
+    return [];
+  }
+}
+
+/** The files of {@link writeAttachments} read back; a missing one is skipped. */
+function readAttachments(files: PendingPrompt['files']): AgentImage[] {
+  return (files ?? []).flatMap((f) => {
+    try {
+      return [{ mediaType: f.mediaType, dataBase64: fs.readFileSync(f.path).toString('base64') }];
+    } catch {
+      return [];
+    }
+  });
+}
+
+/** CLI 2.1.355 drops a PDF from a message it reads MID-TURN (an image passes; measured #1214): each one is written to
+ *  disk and named in the message, so the model can Read it. */
+function namingPdfFiles(wsId: string, msg: SDKUserMessage, images: AgentImage[] | undefined): SDKUserMessage {
+  const pdfs = (images ?? []).filter((i) => i.mediaType === 'application/pdf');
+  if (pdfs.length === 0) return msg;
+  const files = writeAttachments(wsId, msg.uuid, pdfs);
+  if (files.length === 0) return msg;
+  const note = files.map((f) => pdfNote(f.path)).join('\n');
+  const copy: SDKUserMessage = { ...msg, message: { ...msg.message } };
+  setQueueEntryText(copy, [queueEntryText(msg), note].filter(Boolean).join('\n\n'));
+  return copy;
+}
+
+/** The CLI holds it now. Recorded on its pending prompt, attachments included: the CLI's keeper outlives the app (`restoreHanded`). */
+function markHanded(session: Session, w: WaitingEntry): void {
+  w.handed = true;
+  const files = writeAttachments(session.wsId, w.uuid, w.images);
+  const held = { handed: true, ...(files.length ? { files } : {}) };
+  // A message with no text has no pending prompt yet (`sdkSend`): it gets one, for the reattach and the recovery.
+  void mutatePendingPrompts(session.wsId, (pending) =>
+    pending.some((p) => p.id === w.uuid)
+      ? pending.map((p) => (p.id === w.uuid ? { ...p, ...held } : p))
+      : files.length ? [...pending, { id: w.uuid, key: pendingPromptKey({ text: w.text }), text: w.text, at: Date.now(), ...held }] : null,
+  );
+}
+
+/** After an app relaunch the reattached CLI may still hold what it was handed: what the transcript does not show as read is
+ *  back in the tray, attachments included; what it read while the app was away is in the history, not above the composer. */
+async function restoreHanded(session: Session): Promise<void> {
+  const handed = normalizePendingPrompts(store.getWorkspace(session.wsId)?.sdkPendingPrompts).filter((p) => p.handed);
+  if (handed.length === 0) return;
+  for (const p of handed) sentThisRun.add(p.id); // before any await: opening the pane forgets older prompts
+  const read = new Set(await sentIdsOnDisk(session.wsId, handed.map((p) => p.id)));
+  if (sessions.get(session.wsId) !== session) return;
+  for (const p of handed) {
+    if (read.has(p.id) || session.namedUuids.has(p.id)) {
+      void dropPendingPromptById(session.wsId, p.id);
+      continue;
+    }
+    if (waitingByUuid(session, p.id)) continue;
+    session.cliReceived.add(p.id);
+    session.humanTurns.add(p.id);
+    const images = readAttachments(p.files);
+    const content = images.length ? [...images.map(attachmentContentBlock), ...(p.text ? [{ type: 'text' as const, text: p.text }] : [])] : p.text;
+    const msg: SDKUserMessage = { type: 'user', parent_tool_use_id: null, uuid: p.id as ReturnType<typeof randomUUID>, message: { role: 'user', content: content as SDKUserMessage['message']['content'] } };
+    session.waiting.push({ id: p.id, uuid: p.id, text: p.text, handed: true, atOnce: true, msg, prefix: '', ...(images.length ? { images } : {}) });
+  }
+  emitQueueUpdate(session);
+}
+
+/** A read message leaves the tray and enters the conversation at this point (#1212's `markMessagesRead` has settled its receipt). */
+function showRead(session: Session, w: WaitingEntry, opensTurn: boolean): void {
+  session.waiting.splice(session.waiting.indexOf(w), 1);
+  // `sourceUuids` (#1213): the uuid the transcript records it under, so reopening does not show it twice beside the live row.
+  if (w.parts) {
+    // The parts' own uuids are in no transcript line: no rewind target on any of them.
+    for (const p of w.parts) emit(session.wsId, { ...makeUserMessage(session.ctx, p.text, p.images, undefined, true, w.peerOrigin), sourceUuids: [w.uuid] });
+  } else emit(session.wsId, { ...makeUserMessage(session.ctx, w.text, w.images, opensTurn ? w.uuid : undefined, !opensTurn, w.peerOrigin), ...(opensTurn ? {} : { sourceUuids: [w.uuid] }) });
+  if (!opensTurn) void dropPendingPromptById(session.wsId, w.uuid); // read mid-turn: never sent again
+}
+
+/** A CLI frame named these messages: the model has them. */
+function noteRead(session: Session, named: readonly string[]): void {
+  const read = readBy(session.waiting, named);
+  if (read.length === 0) return;
+  const opener = session.turnGate === null ? null : openerAmong(read, session.turnHasOpener);
+  if (opener) session.turnHasOpener = true;
+  for (const w of read) showRead(session, w, w === opener);
+  emitQueueUpdate(session);
+}
+
 /** The async-generator prompt: yields queued user turns, gating each follow-up
  *  turn on the prior turn's `result` (spike h) so the SDK never has two turns in
  *  flight. Ends when the session stops.
@@ -1268,8 +1409,8 @@ async function* promptStream(session: Session): AsyncGenerator<SDKUserMessage> {
     }
     if (session.stopping) return;
 
-    // Wait for a queued turn to arrive.
-    while (session.queue.length === 0) {
+    // Wait for a queued turn to arrive (nothing goes while an edit / cancel takes messages back, #1214).
+    while (session.queue.length === 0 || session.holdHanding > 0) {
       if (session.stopping) return;
       await new Promise<void>((res) => {
         session.pump = res;
@@ -1298,39 +1439,15 @@ async function* promptStream(session: Session): AsyncGenerator<SDKUserMessage> {
       session.pump = null;
     }
     if (session.stopping) return;
-    if (session.queue.length === 0) continue; // emptied while held (tray cancel)
+    if (session.queue.length === 0 || session.holdHanding > 0) continue; // emptied while held (tray cancel)
 
-    const msg = session.queue.shift()!;
+    let msg = session.queue.shift()!;
     // #252 D1b (review F2): is a HUMAN-typed prompt part of the turn about to start? Marked at the YIELD below (the turn's real start), so a prompt
     // parked behind a running turn — or a second one typed during the first — is allowed when IT starts, however late.
     let humanTurn = !!msg.uuid && session.humanTurns.has(msg.uuid);
-    const absorbed: string[] = [];
-    // COALESCE: while the entry just taken is marked "merge with next", absorb
-    // the following entry's text into it so the agent receives ONE turn instead
-    // of several. Marks are dropped as they're consumed. The loop is bounded by
-    // the queue length, and a mark on the LAST entry simply finds nothing to
-    // absorb (the user merged, then cancelled what followed).
-    while (msg.uuid && session.coalesce.has(msg.uuid) && session.queue.length > 0) {
-      const nextMsg = session.queue.shift()!;
-      if (nextMsg.uuid && session.humanTurns.has(nextMsg.uuid)) humanTurn = true;
-      if (nextMsg.uuid) absorbed.push(nextMsg.uuid);
-      session.coalesce.delete(msg.uuid);
-      // The absorbed entry's TEXT does reach the model (inside this turn), so
-      // its delivery receipt is honest: settle it STARTED (issue #57 fault b).
-      settleDelivery(nextMsg.uuid, true);
-      const joined = [queueEntryText(msg), queueEntryText(nextMsg)].filter(Boolean).join('\n\n');
-      setQueueEntryText(msg, joined);
-      // Inherit the absorbed entry's mark so a run of merged prompts collapses
-      // into a single turn rather than stopping after the first pair.
-      if (nextMsg.uuid && session.coalesce.has(nextMsg.uuid)) {
-        session.coalesce.delete(nextMsg.uuid);
-        session.coalesce.add(msg.uuid);
-      }
-    }
-    if (msg.uuid) session.coalesce.delete(msg.uuid);
-    // This entry (and anything it absorbed) has left the queue — tell the tray
-    // before the turn starts, so the dispatched prompt stops rendering pending.
-    emitQueueUpdate(session);
+    // #1214: a message the CLI folds into a turn IT started waits to be read, like one sent during a turn of ours.
+    const w = waitingByUuid(session, msg.uuid);
+    const midCliTurn = session.unexplainedTurnSeen === true && w?.atOnce === true && readsMidTurn(session);
     // Arm the gate for THIS turn before yielding: consume() resolves it on the
     // turn's `result` (or stop()/interrupt() resolves it to unblock shutdown).
     turnInFlight = new Promise<void>((res) => {
@@ -1341,7 +1458,8 @@ async function* promptStream(session: Session): AsyncGenerator<SDKUserMessage> {
     // healthy turn that reused the slot.
     session.gateTurnUuid = msg.uuid ?? null;
     session.gateTurnHuman = humanTurn;
-    session.gateTurnMessages = new Map(msg.uuid ? [[msg.uuid, { byHuman: humanTurn, input: queueEntryText(msg), absorbed, awaiting: false }]] : []);
+    session.gateTurnMessages = new Map(msg.uuid ? [[msg.uuid, { byHuman: humanTurn, input: queueEntryText(msg), absorbed: [], awaiting: midCliTurn }]] : []);
+    session.turnHasOpener = true;
     session.lastStreamAt = Date.now();
     if (!session.firstMessageSeen) scheduleBootStallCheck(session, session.lastStreamAt);
     // This entry is now genuinely the session's turn — tell anyone who is
@@ -1349,13 +1467,21 @@ async function* promptStream(session: Session): AsyncGenerator<SDKUserMessage> {
     // yield: the yield hands control to the SDK and does not return until the
     // NEXT turn is requested, so settling after it would strand the sender for
     // the whole duration of the turn it just started.
-    settleDelivery(msg.uuid, true);
+    if (!midCliTurn) settleDelivery(msg.uuid, true);
     if (humanTurn) markPauseHumanTurn(session.wsId); // the pause trap's turn-start observer lets exactly this start through
     session.lastTurnInput = queueEntryText(msg); // #789
     session.localTurn = isLocalCommand(session.lastTurnInput); // #1135: a built-in's turn is neither a newer turn nor a message to judge
     if (!session.localTurn) {
       noteTurnStarted(session.wsId); // #1136: the agent goes on — its stop wait is over
       turnWatcher?.turnStarted(session.wsId);
+    }
+    if (w && midCliTurn) {
+      markHanded(session, w);
+      msg = { ...namingPdfFiles(session.wsId, msg, w.images), priority: 'next' };
+    } else if (w) {
+      // A waiting message that opens a turn is read as it goes (an idle CLI takes it at once).
+      showRead(session, w, true);
+      emitQueueUpdate(session);
     }
     session.turnStartedAt = Date.now(); // #747: the turn really starts here — read by the Boucle's turn reading (`sdkTurnClock`), whatever the spool says
     yield msg;
@@ -1381,6 +1507,7 @@ function releaseTurnGate(session: Session): void {
   session.gateTurnUuid = null;
   if (session.gateTurnHuman) markPauseHumanTurnEnd(session.wsId); // closes the window the trap shields (round-3 F3i)
   session.gateTurnHuman = false;
+  session.turnHasOpener = true;
   openNext?.();
 }
 
@@ -1401,11 +1528,14 @@ async function nextForRunningTurn(session: Session, turnEnded: Promise<void>): P
   void turnEnded.then(() => (over = true));
   while (!over && session.turnGate !== null && !session.stopping) {
     const paused = session.queue.some((m) => m.priority) && pauseRefusalById(session.wsId, 'auto') !== null;
-    const i = session.queue.findIndex((m) => !!m.priority && !!m.uuid && (!paused || session.humanTurns.has(m.uuid)));
+    // #1214: only to a CLI that can name and take it back, and never while an edit / cancel is under way.
+    const i = session.holdHanding > 0 || !readsMidTurn(session) ? -1 : session.queue.findIndex((m) => !!m.priority && !!m.uuid && (!paused || session.humanTurns.has(m.uuid)));
     if (i >= 0) {
       const [msg] = session.queue.splice(i, 1);
+      const w = waitingByUuid(session, msg.uuid);
+      if (w) markHanded(session, w);
       joinRunningTurn(session, msg, msg.uuid!);
-      return msg;
+      return w ? namingPdfFiles(session.wsId, msg, w.images) : msg;
     }
     await Promise.race([
       turnEnded,
@@ -1450,6 +1580,7 @@ function carryUnreadMessages(session: Session, unread: TurnMessages): boolean {
   session.turnEndedAt = Date.now();
   if (session.gateTurnHuman) markPauseHumanTurnEnd(session.wsId);
   session.gateTurnMessages = unread;
+  session.turnHasOpener = false; // #1214: the first message the CLI names in that turn opened it
   session.gateTurnUuid = unread.keys().next().value!;
   session.gateTurnHuman = turnIsHuman(unread);
   if (session.gateTurnHuman) markPauseHumanTurn(session.wsId);
@@ -1474,6 +1605,148 @@ function hasPendingAnswer(session: Session): boolean {
   return session.queue.some((m) => !!m.uuid && session.answerTurns.has(m.uuid)) || [...session.gateTurnMessages].some(([u, m]) => m.awaiting && session.answerTurns.has(u));
 }
 
+/** Take a message the CLI holds back. `taken` = the model will never read it; `read` = the CLI had it already;
+ *  `unanswered` = no answer (hung CLI). */
+async function takeBackFromCli(session: Session, id: string, timeoutMs = 5_000): Promise<'taken' | 'read' | 'unanswered'> {
+  const q = session.q as Query & { cancelAsyncMessage?: (uuid: string) => Promise<boolean> };
+  if (typeof q.cancelAsyncMessage !== 'function') return 'unanswered';
+  // The SDK writes the message after `promptStream` yields it: a cancel that overtakes it answers « not queued ».
+  const deadline = Date.now() + 2_000;
+  while (!session.cliReceived.has(id) && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  session.takingBack.add(id);
+  let answer: 'taken' | 'read' | 'unanswered' = 'unanswered';
+  try {
+    answer = (await withTimeout(q.cancelAsyncMessage(id), timeoutMs, 'cancelAsyncMessage')) === true ? 'taken' : 'read';
+  } catch (err) {
+    log.warn(`agent-sdk: could not take back message ${id} for ${session.wsId}`, err);
+  }
+  if (answer !== 'taken') session.takingBack.delete(id);
+  return answer;
+}
+
+/** Run one edit / cancel with nothing handed to the CLI meanwhile. */
+function queueOp<T>(session: Session, fn: () => Promise<T>): Promise<T> {
+  const run = async (): Promise<T> => {
+    session.holdHanding++;
+    try {
+      return await fn();
+    } finally {
+      session.holdHanding--;
+      session.pump?.();
+    }
+  };
+  const result = session.queueOps.then(run, run);
+  session.queueOps = result.catch(() => {});
+  return result;
+}
+
+/** #1212 holds the message for the running turn: take it out of that set (settles it 'dropped', drops its pending
+ *  prompt, releases a turn left with nothing). False = it was not there. */
+function detachFromTurn(session: Session, uuid: string): boolean {
+  if (!session.gateTurnMessages.has(uuid)) return false;
+  releaseCancelledTurn(session, { cancelled: [uuid] });
+  return true;
+}
+
+/** A waiting message leaves the session unread: never run, never re-sent. */
+function discardWaiting(session: Session, w: WaitingEntry): void {
+  const qi = session.queue.findIndex((m) => m.uuid === w.uuid);
+  if (qi >= 0) session.queue.splice(qi, 1);
+  session.waiting.splice(session.waiting.indexOf(w), 1);
+  if (!detachFromTurn(session, w.uuid)) {
+    settleDelivery(w.uuid, false); // a sender holding a delivery receipt is told (issue #57 fault b)
+    rollbackWakeForWithdrawnTurn(session.wsId, queueEntryText(w.msg)); // #172
+    void dropPendingPromptById(session.wsId, w.uuid);
+  }
+  emitQueueUpdate(session);
+}
+
+/** Put messages taken back from the CLI at the head of the queue, in order, under FRESH uuids: the CLI silently drops a
+ *  uuid it has cancelled (measured, 2.1.355). */
+function requeue(session: Session, back: WaitingEntry[]): void {
+  for (const w of back) {
+    const old = w.uuid;
+    const id = randomUUID();
+    const watcher = deliveryWatchers.get(old);
+    deliveryWatchers.delete(old); // it is sent again, not dropped
+    detachFromTurn(session, old);
+    if (watcher) deliveryWatchers.set(id, watcher);
+    w.uuid = id;
+    w.handed = false;
+    w.msg = { ...w.msg, uuid: id };
+    if (session.humanTurns.delete(old)) session.humanTurns.add(id);
+    if (session.answerTurns.delete(old)) session.answerTurns.add(id);
+    sentThisRun.add(id);
+    void dropPendingPromptById(session.wsId, old);
+    void appendPendingPrompt(session.wsId, { id, key: pendingPromptKey({ text: w.text }), text: w.text, at: Date.now() });
+  }
+  session.queue.unshift(...back.map((w) => w.msg));
+  emitQueueUpdate(session);
+  session.pump?.();
+}
+
+/** Uuids of messages a restart is carrying over: their pending prompts are live, not to be recovered. */
+const restartCarrying = new Set<string>();
+
+/** A restart that fails puts the messages it took in the conversation, as not delivered; their pending prompts stay. */
+async function carrying(wsId: string, carried: WaitingEntry[], restart: () => Promise<void>): Promise<void> {
+  try {
+    await restart();
+  } catch (err) {
+    for (const w of carried) {
+      if (restartCarrying.delete(w.uuid)) emit(wsId, makeUserMessage(cursorFor(wsId), w.text, w.images, undefined, true, w.peerOrigin));
+    }
+    throw err;
+  }
+}
+
+/** A restart replaces the process: take the person's unread messages out of the old session, to hand them to the new one. */
+function takeWaiting(session: Session): Promise<WaitingEntry[]> {
+  return queueOp(session, async () => {
+    const carried: WaitingEntry[] = [];
+    for (const w of session.waiting.filter((x) => x.atOnce && x.handed).reverse()) {
+      // Unanswered = a hung CLI the restart is about to kill: it cannot deliver it.
+      if ((await takeBackFromCli(session, w.uuid)) !== 'read') carried.unshift(w);
+    }
+    carried.push(...session.waiting.filter((x) => x.atOnce && !x.handed));
+    for (const w of carried) {
+      const qi = session.queue.findIndex((m) => m.uuid === w.uuid);
+      if (qi >= 0) session.queue.splice(qi, 1);
+      session.waiting.splice(session.waiting.indexOf(w), 1);
+      restartCarrying.add(w.uuid); // its pending prompt stays until the successor holds it: a failed restart loses nothing
+      // #1212's detach forgets the pending prompt with the turn membership: record it again, in order.
+      if (detachFromTurn(session, w.uuid)) void appendPendingPrompt(session.wsId, { id: w.uuid, key: pendingPromptKey({ text: w.text }), text: w.text, at: Date.now() });
+    }
+    emitQueueUpdate(session);
+    return carried;
+  });
+}
+
+/** The successor's half of {@link takeWaiting}: the same messages, sent once. */
+async function giveWaiting(session: Session, carried: WaitingEntry[]): Promise<void> {
+  if (carried.length === 0) return;
+  const turnRunning = session.turnGate !== null;
+  for (const w of carried) {
+    const old = w.uuid;
+    const uuid = randomUUID();
+    w.uuid = uuid;
+    w.handed = false;
+    w.msg = { ...w.msg, uuid };
+    session.waiting.push(w);
+    session.humanTurns.add(uuid);
+    sentThisRun.add(uuid);
+    await appendPendingPrompt(session.wsId, { id: uuid, key: pendingPromptKey({ text: w.text }), text: w.text, at: Date.now() });
+    await dropPendingPromptById(session.wsId, old);
+    restartCarrying.delete(old);
+    session.queue.push(w.msg);
+  }
+  if (turnRunning) log.info(`agent-sdk: ${carried.length} unread message(s) join the running turn after the restart of ${session.wsId}`);
+  emitQueueUpdate(session);
+  session.pump?.();
+}
+
 /** #230: ws id → the terminal-transcript id an adoption last wrote, until the next session start stamps `session.adoptedResume`
  *  (sdkWake/sdkWakeRestart adopt BEFORE ensureSession, whose own adoption is then a no-op). */
 const adoptedTranscripts = new Map<string, string>();
@@ -1486,6 +1759,7 @@ async function consume(session: Session): Promise<void> {
   try {
     for await (const raw of session.q) {
       const msg = raw as unknown as SdkMessage;
+      if (session.detached) continue;
       // Progress stamp (issue #90): refreshed by EVERY message, so a turn that
       // is still emitting anything at all is provably alive and the gate
       // watchdog will never touch it. See Session.lastStreamAt.
@@ -1532,6 +1806,17 @@ async function consume(session: Session): Promise<void> {
       // #1212: a result naming ANY message of the held turn ends that turn.
       session.resultOfAnotherTurn = msg.type === 'result' && resultEndsAnotherTurn({ gateUuid: named.find((u) => session.gateTurnMessages.has(u)) ?? session.gateTurnUuid, named, cliNamesTurns: session.cliNamesTurns === true, originKind: (msg as { origin?: { kind?: string } }).origin?.kind });
       markMessagesRead(session, named, streamNow);
+      // A CLI that turned out not to name what it read (reattached, older): what it holds is read when its turn ends.
+      if (msg.type === 'result' && !readsMidTurn(session)) noteRead(session, session.waiting.filter((w) => w.handed).map((w) => w.uuid));
+      for (const u of named) session.namedUuids.add(u);
+      if (named.length) noteRead(session, named); // #1214: BEFORE the frame is emitted — the message sits above the reply to it
+      // A message the CLI cancelled on its own (a cancel-pending mark) will never be read.
+      const life = msg as { type?: string; state?: string; command_uuid?: string };
+      if (life.type === 'command_lifecycle' && life.state === 'queued' && life.command_uuid) session.cliReceived.add(life.command_uuid);
+      if (life.type === 'command_lifecycle' && life.state === 'cancelled' && life.command_uuid && !session.takingBack.has(life.command_uuid)) {
+        const gone = waitingByUuid(session, life.command_uuid);
+        if (gone?.handed) discardWaiting(session, gone);
+      }
       const emitted = emitFrom(session, msg);
       // #227 D7: init is proof of LIFE, not of delivery. While the claimed brief's first turn is undecided this message may decide it:
       // the first non-error output delivers the brief; the turn's ERRORED END (`result is_error` — the synthetic API-error assistant
@@ -1596,6 +1881,7 @@ async function consume(session: Session): Promise<void> {
           const stillQueued = new Set<string>();
           for (const m of session.queue) if (m.uuid) stillQueued.add(m.uuid);
           for (const u of turnUuids(session.resultOfAnotherTurn ? session.gateTurnMessages : unread)) stillQueued.add(u); // handed over, not run yet
+          for (const w of session.waiting) stillQueued.add(w.uuid); // still in the tray (a restored one is in no turn set) — #1214
           if (stillQueued.size === 0) {
             void clearPendingPrompts(session.wsId);
           } else {
@@ -1650,7 +1936,10 @@ async function consume(session: Session): Promise<void> {
         if (session.resultOfAnotherTurn) {
           session.resultOfAnotherTurn = false;
           // #1212: a turn that slipped in before a carried one closed the view again.
-          if (session.gateTurnMessages.size > 0 && [...session.gateTurnMessages.values()].every((m) => m.awaiting)) showHeldTurnRunning(session);
+          if (session.gateTurnMessages.size > 0 && [...session.gateTurnMessages.values()].every((m) => m.awaiting)) {
+            session.turnHasOpener = false; // #1214: that turn read none of them — the first one the CLI names next opens its own
+            showHeldTurnRunning(session);
+          }
           continue;
         }
         for (const [u, m] of settled) {
@@ -1862,6 +2151,7 @@ async function consume(session: Session): Promise<void> {
       // otherwise holds a 'Delivered (live)' receipt for a message that died
       // here and is never told (issue #57 fault b).
       settleQueuedAsDropped(session);
+      showDropped(session);
       session.queue.length = 0;
       emit(
         session.wsId,
@@ -2041,7 +2331,13 @@ async function ensureSessionInner(wsId: string): Promise<Session> {
     // the counter mints ids that collide with rows already in it.
     ctx: cursorFor(wsId),
     queue: [],
-    coalesce: new Set(),
+    waiting: [],
+    holdHanding: 0,
+    queueOps: Promise.resolve(),
+    takingBack: new Set(),
+    cliReceived: new Set(),
+    turnHasOpener: true,
+    namedUuids: new Set(),
     humanTurns: new Set(),
     answerTurns: new Set(),
     localTurn: false,
@@ -2244,6 +2540,7 @@ async function ensureSessionInner(wsId: string): Promise<Session> {
                   live.unexplainedTurnSeen = true;
                   live.mainTurnSeen = true; // the turn is the one running before: not a new start
                   notifyTurnStart(wsId);
+                  void restoreHanded(live); // #1214
                 }
               }
             }, dockerRelaySpecFor(sdkEnv.ORCHESTRA_RUN_ID, remote, ws),
@@ -2972,76 +3269,108 @@ function mutatePendingPrompts(
   return next;
 }
 
-/** Project main's `session.queue` into the renderer-facing snapshot and emit it.
- *  Called after EVERY queue mutation (send, drain, cancel, edit, reorder,
- *  merge) so the tray can never drift from the real delivery order. */
+/** The waiting messages as every surface shows them (window, CLI, phone). */
+const waitingRows = (session: Session): AgentQueuedPrompt[] =>
+  session.waiting.map((w) => ({ id: w.id, text: w.text || attachmentLabel((w.images ?? []).map((i) => i.mediaType)), typedByUser: w.atOnce }));
+
+/** Publish the messages sent and not yet read. Called after every change to them, so the tray cannot drift. */
 function emitQueueUpdate(session: Session): void {
-  // Prune coalesce marks for entries that have drained, so the set can't grow
-  // unbounded across a long session.
-  const live = new Set<string>(session.queue.flatMap((m) => (m.uuid ? [m.uuid as string] : [])));
-  for (const id of session.coalesce) if (!live.has(id)) session.coalesce.delete(id);
+  const live = new Set<string>([...session.queue.flatMap((m) => (m.uuid ? [m.uuid as string] : [])), ...session.waiting.map((w) => w.uuid)]);
   for (const id of session.humanTurns) if (!live.has(id)) session.humanTurns.delete(id);
   emit(
     session.wsId,
     stamp(session.ctx, {
       type: 'queue-update',
-      queued: session.queue.map((m) => ({
-        id: m.uuid ?? '',
-        text: queueEntryText(m),
-        coalesceWithNext: !!m.uuid && session.coalesce.has(m.uuid),
-        typedByUser: !!m.uuid && session.humanTurns.has(m.uuid),
-      })),
+      queued: waitingRows(session),
     }),
   );
 }
 
-/** Drop a parked prompt the user cancelled from the tray. Returns false when the
- *  id is unknown — it already drained, which is a benign race (the user clicked
- *  cancel as the turn ended), not an error. */
-export function sdkQueueRemove(wsId: string, id: string): boolean {
+/** Messages thrown away unrun (Stop, session end) stay readable in the conversation: their text is not lost. */
+function showDropped(session: Session): void {
+  const dropped = session.waiting.splice(0);
+  for (const w of dropped) emit(session.wsId, makeUserMessage(session.ctx, w.text, w.images, undefined, true, w.peerOrigin));
+  if (dropped.length > 0) emitQueueUpdate(session);
+}
+
+/** #1214: take a waiting message back — the agent never receives it. False = unknown, or already read. */
+export async function sdkQueueRemove(wsId: string, id: string): Promise<boolean> {
   const session = sessions.get(wsId);
   if (!session) return false;
-  const i = session.queue.findIndex((m) => m.uuid === id);
-  if (i < 0) return false;
-  // Read the text BEFORE splicing — after the splice, index `i` is the NEXT
-  // entry, so reading it there would drop the wrong prompt from the insurance.
-  const removedText = queueEntryText(session.queue[i]);
-  // The user cancelled this prompt from the tray — it will never run, so any
-  // sender holding a delivery receipt for it must be told (issue #57 fault b)
-  // rather than left believing it was delivered.
-  settleDelivery(session.queue[i].uuid, false);
-  session.queue.splice(i, 1);
-  session.coalesce.delete(id);
-  // #172: a cancelled bus wake order rolls back its ledger mark so the next sweep
-  // re-fires — the mail it was ordered to check is still pending.
-  rollbackWakeForWithdrawnTurn(wsId, removedText);
-  // Keep the crash-recovery insurance in step: `sdkPendingPrompts` re-sends
-  // parked prompts if the app dies before they run, so leaving a CANCELLED
-  // prompt there would resurrect it on next open — the one outcome the user
-  // explicitly asked against.
-  void dropPendingPrompt(wsId, removedText);
-  emitQueueUpdate(session);
+  return queueOp(session, async () => {
+    const w = waitingById(session, id);
+    if (!w) return false;
+    if (w.handed && (await takeBackFromCli(session, w.uuid)) !== 'taken') return false;
+    if (!session.waiting.includes(w)) return false; // read while we asked
+    discardWaiting(session, w);
+    return true;
+  });
+}
+
+/** Replace a waiting message's text, keeping the order. False = already read (or unknown): nothing is sent. */
+export async function sdkQueueEdit(wsId: string, id: string, text: string): Promise<boolean> {
+  const session = sessions.get(wsId);
+  if (!session) return false;
+  return queueOp(session, async () => {
+    const w = waitingById(session, id);
+    if (!w) return false;
+    const rewrite = (): void => {
+      void replacePendingPrompt(wsId, w.text, text);
+      w.text = text;
+      delete w.parts; // the edited text replaces the joined ones
+      w.msg = { ...w.msg, message: { ...w.msg.message } };
+      setQueueEntryText(w.msg, w.prefix + text);
+      const qi = session.queue.findIndex((m) => m.uuid === w.uuid);
+      if (qi >= 0) session.queue[qi] = w.msg;
+    };
+    if (!w.handed) {
+      rewrite();
+      emitQueueUpdate(session);
+      return true;
+    }
+    // The CLI cannot edit in place: take back it and all after it, then hand them again in order.
+    const back: WaitingEntry[] = [];
+    for (const x of takeBackOrder(session.waiting, id)) {
+      if ((await takeBackFromCli(session, x.uuid)) !== 'taken') break;
+      back.unshift(x);
+    }
+    const got = back[0] === w;
+    if (got) rewrite();
+    requeue(session, back);
+    return got;
+  });
+}
+
+/** Test/rig seam: how many messages Orchestra has not handed to the CLI yet (the waiting list also holds the handed, unread ones). */
+export function __unhandedCountForTests(wsId: string): number {
+  return sessions.get(wsId)?.queue.length ?? 0;
+}
+
+/** A waiting message that carries SEVERAL messages (#1215 joins the waiting ones with the draft): once read, each part is
+ *  its own bubble, without Rewind. Call right after the `sdkSend` that returned `id`. False = it is not waiting. */
+export function sdkQueueParts(wsId: string, id: string, parts: Array<{ text: string; images?: AgentImage[] }>): boolean {
+  const session = sessions.get(wsId);
+  const w = session && waitingById(session, id);
+  if (!w) return false;
+  w.parts = parts;
   return true;
 }
 
-/** Replace a parked prompt's text (tray edit). */
-export function sdkQueueEdit(wsId: string, id: string, text: string): boolean {
+/** Test/rig seam: the app goes away without its session stopping — the keeper and the CLI live on, as at a quit. */
+export function __detachSessionForTests(wsId: string): void {
   const session = sessions.get(wsId);
-  if (!session) return false;
-  const msg = session.queue.find((m) => m.uuid === id);
-  if (!msg) return false;
-  const before = queueEntryText(msg);
-  setQueueEntryText(msg, text);
-  void replacePendingPrompt(wsId, before, text);
-  emitQueueUpdate(session);
-  return true;
+  if (!session) return;
+  session.stopping = true;
+  session.cleared = true;
+  session.detached = true;
+  for (const w of session.waiting) sentThisRun.delete(w.uuid);
+  sessions.delete(wsId);
 }
 
-/** #896 — the parked prompts exactly as `emitQueueUpdate` shows them to the window (the CLI's `agent queue-list`). [] with no live session. */
-export function sdkQueueList(wsId: string): Array<{ id: string; text: string; coalesceWithNext: boolean }> {
+/** #896 — the waiting messages as the tray shows them (the CLI's `agent queue-list`). [] with no live session. */
+export function sdkQueueList(wsId: string): AgentQueuedPrompt[] {
   const session = sessions.get(wsId);
-  if (!session) return [];
-  return session.queue.map((m) => ({ id: m.uuid ?? '', text: queueEntryText(m), coalesceWithNext: !!m.uuid && session.coalesce.has(m.uuid) }));
+  return session ? waitingRows(session) : [];
 }
 
 /** #896 — the session's live background tasks (the `bgTasks` the window's tasks panel folds); [] with no live session. */
@@ -3055,30 +3384,6 @@ export async function sdkBackgroundTaskDetails(wsId: string): Promise<Background
   const tasks = sdkBackgroundTaskList(wsId);
   const ws = tasks.length > 0 ? store.getWorkspace(wsId) : undefined;
   return withScriptDetails(tasks, ws?.sdkSessionId ? path.join(transcriptDir(ws), `${ws.sdkSessionId}.jsonl`) : null);
-}
-
-/** Move a parked prompt one slot earlier (-1) or later (+1) in delivery order. */
-export function sdkQueueMove(wsId: string, id: string, dir: -1 | 1): boolean {
-  const session = sessions.get(wsId);
-  if (!session) return false;
-  const i = session.queue.findIndex((m) => m.uuid === id);
-  const j = i + dir;
-  if (i < 0 || j < 0 || j >= session.queue.length) return false;
-  const q = session.queue;
-  [q[i], q[j]] = [q[j], q[i]];
-  emitQueueUpdate(session);
-  return true;
-}
-
-/** Toggle whether a parked prompt is merged into one turn with the next one. */
-export function sdkQueueSetCoalesce(wsId: string, id: string, on: boolean): boolean {
-  const session = sessions.get(wsId);
-  if (!session) return false;
-  if (!session.queue.some((m) => m.uuid === id)) return false;
-  if (on) session.coalesce.add(id);
-  else session.coalesce.delete(id);
-  emitQueueUpdate(session);
-  return true;
 }
 
 /** #1212: the SDK priority of a message sent while a turn runs — what hands it to that turn. None yet: messages wait for the turn's end. */
@@ -3222,6 +3527,8 @@ export async function sdkSend(
     const existing = session.queue[coalesce.mergeIndex];
     if (existing.uuid) {
       setQueueEntryText(existing, coalesce.mergedText);
+      const shown = waitingByUuid(session, existing.uuid);
+      if (shown) shown.text = coalesce.mergedText;
       // The incoming order's content is now folded into the surviving turn —
       // that turn is the honest delivery of this send, so return ITS uuid and
       // settle any watcher against it (no-op on the wake path, which arms none).
@@ -3281,26 +3588,26 @@ export async function sdkSend(
     // image + text blocks match the Messages API vision contract exactly.
     message: { role: 'user', content: content as SDKUserMessage['message']['content'] },
   };
-  const priority = session.turnGate !== null ? midTurnPriority(origin) : undefined;
+  const typed = origin === 'human';
+  // A person's message goes to a working agent at once (#1214); an agent's or host one keeps today's timing.
+  const inFlight = typed && !peerOrigin && !onTurnQueued && !agentIsCalling();
+  const priority = (session.turnGate !== null ? midTurnPriority(origin) : undefined) ?? (inFlight ? 'next' : undefined);
   if (priority) msg.priority = priority; // #1212: handed to the running turn (`nextForRunningTurn`)
-  if (origin === 'human') {
+  if (typed) {
     session.humanTurns.add(rewindId);
     notePauseHumanTurn(wsId); // D1b: the trap's turn-start observer lets a turn with a fresh HUMAN mark through
     if (noteHumanAnswer(wsId, text)) session.answerTurns.add(rewindId); // #1135
   }
-  // A turn already in flight means this prompt is PARKED, not started —
-  // `turnGate` is non-null exactly while a turn runs (same idiom as consume()'s
-  // hadOpenTurn check). Read it BEFORE pushing, and note that a non-empty queue
-  // also counts: two prompts fired between turns both park behind the first.
-  const parked = session.turnGate !== null || session.queue.length > 0;
+  // A turn running (ours, or one the CLI started) or messages ahead: this one WAITS until it is read. Read the state
+  // BEFORE pushing; a non-empty queue also counts: two prompts fired between turns both wait behind the first.
+  const waits = session.turnGate !== null || session.queue.length > 0 || session.waiting.length > 0 || session.unexplainedTurnSeen === true;
+  if (waits) session.waiting.push({ id: rewindId, uuid: rewindId, text, handed: false, atOnce: inFlight, msg, images, peerOrigin, prefix: contextPrefix });
   const sentAt = Date.now(); // before the CLI can write its transcript line (`PendingPrompt.at`)
   session.queue.push(msg);
-  // Echo the prompt (text + images) to every attached UI — the SDK stream never
-  // repeats plain user content, so this event is the transcript's only record.
-  const userMsg = makeUserMessage(session.ctx, text, images, rewindId, parked, peerOrigin);
-  emit(session.wsId, userMsg);
-  // Publish the new queue depth so the tray appears the instant a prompt parks.
-  if (parked) emitQueueUpdate(session);
+  // The SDK stream never repeats plain user content, so this event is the transcript's only record: at send for a
+  // message that opens a turn, at READ for one that waits (`showRead`).
+  if (waits) emitQueueUpdate(session);
+  else emit(session.wsId, makeUserMessage(session.ctx, text, images, rewindId, false, peerOrigin));
   // Remember what we fed the generator so emitFrom can drop a stream replay of
   // this exact text (see the guard there). `sendText` is what a replay would
   // carry (context prefix included). Bounded — this is a dedupe window, not a log.
@@ -3454,7 +3761,8 @@ function dequeueUnstartedTurn(wsId: string, uuid: string): void {
   if (i < 0) return; // already started (or already gone) — nothing to withdraw
   const withdrawnText = queueEntryText(session.queue[i]);
   session.queue.splice(i, 1);
-  session.coalesce.delete(uuid);
+  const w = waitingByUuid(session, uuid);
+  if (w) session.waiting.splice(session.waiting.indexOf(w), 1);
   // #172: if this withdrawn turn was a bus wake order, roll back its ledger mark
   // so the next sweep re-fires — the sweep marked it woken on the QUEUE PUSH, and
   // it never started.
@@ -3481,6 +3789,11 @@ async function takeBackFromRunningTurn(wsId: string, uuid: string): Promise<bool
     return true;
   }
   releaseCancelledTurn(session, { cancelled: [uuid] });
+  const w = waitingByUuid(session, uuid);
+  if (w) {
+    session.waiting.splice(session.waiting.indexOf(w), 1); // #1214: out of the tray too
+    emitQueueUpdate(session);
+  }
   return true;
 }
 
@@ -3535,7 +3848,7 @@ export function sdkGateProbe(
     turnUuid: session.gateTurnUuid,
     lastStreamAt: session.lastStreamAt,
     lastStreamMessageAt: session.lastStreamMessageAt,
-    queuedCount: session.queue.length,
+    queuedCount: session.queue.length + awaitingCount(session.gateTurnMessages),
     firstMessageSeen: session.firstMessageSeen,
     pendingPromptCount: normalizePendingPrompts(store.getWorkspace(wsId)?.sdkPendingPrompts).length,
   };
@@ -3624,6 +3937,7 @@ export function sdkReleaseStrandedGate(wsId: string, observedTurnUuid: string | 
   session.gateTurnUuid = null;
   if (session.gateTurnHuman) markPauseHumanTurnEnd(session.wsId);
   session.gateTurnHuman = false;
+  session.turnHasOpener = true;
   openNext?.();
   return true;
 }
@@ -3725,7 +4039,7 @@ const sentThisRun = new Set<string>();
  *  « active » and come back at a later restart). A turn still running in a reattached CLI already has its prompt. */
 export async function forgetPreviousRunPrompts(wsId: string): Promise<void> {
   await mutatePendingPrompts(wsId, (pending) => {
-    const keep = pending.filter((p) => sentThisRun.has(p.id));
+    const keep = pending.filter((p) => sentThisRun.has(p.id) || p.handed); // handed: a reattached CLI may still hold it (`restoreHanded`)
     if (keep.length === pending.length) return null;
     log.info(`agent-sdk: forgot ${pending.length - keep.length} prompt(s) of a previous run for ${wsId}`);
     return keep;
@@ -3778,7 +4092,10 @@ async function recoverPendingPromptsInner(wsId: string, history: AgentEvent[]): 
   }
   // "Absent from the transcript" != "lost": a prompt still queued behind
   // session init is absent too. Ask the live session (#112, session-keeper.md).
-  const { live, recoverable } = partitionLivePrompts(pending, livePromptIds(wsId));
+  const split = partitionLivePrompts(pending, livePromptIds(wsId));
+  // #1214: a restart under way holds its carried messages itself — recovering them too would send them twice.
+  const live = [...split.live, ...split.recoverable.filter((p) => restartCarrying.has(p.id))];
+  const recoverable = split.recoverable.filter((p) => !restartCarrying.has(p.id));
   if (live.length > 0) {
     log.info(
       `agent-sdk: ${live.length} pending prompt(s) for ${wsId} are still live in this session — not recovering`,
@@ -3815,7 +4132,7 @@ async function recoverPendingPromptsInner(wsId: string, history: AgentEvent[]): 
       // owed — it must be the SAME delivery as a racing wake's claim (deduped), never a second copy.
       const cur = store.getWorkspace(wsId);
       const isOwedBrief = !!cur?.lastTask && p.text.trim() === cur.lastTask.trim();   // dedupe only bites while a claimed brief is in flight, so a delivered brief is unaffected
-      await sdkSend(wsId, p.text, undefined, p.peer ? { kind: 'peer', ...p.peer } : undefined, undefined, false, isOwedBrief);
+      await sdkSend(wsId, p.text, p.files ? readAttachments(p.files) : undefined, p.peer ? { kind: 'peer', ...p.peer } : undefined, undefined, false, isOwedBrief);
     } catch (err) {
       if (isPauseRefusal(err)) {
         unsent.push(...missing.slice(i));
@@ -4165,15 +4482,30 @@ async function interruptCancellingQueued(session: Session): Promise<void> {
   // `cancel_queued` cannot see them: without this they would be delivered as
   // fresh turns the moment the interrupt settles — the user hits Escape and the
   // agent keeps going. Clear locally and republish so the tray empties too.
-  if (session.queue.length > 0) {
-    // Tell every sender still holding a delivery receipt that its message was
-    // thrown away rather than run (issue #57 fault b) — before the array is
-    // emptied, while the entries are still readable.
-    settleQueuedAsDropped(session);
-    session.queue.length = 0;
-    session.coalesce.clear();
-    emitQueueUpdate(session);
-  }
+  // In line with edits and cancels: one under way would otherwise hand its messages back after this Stop.
+  await queueOp(session, async () => {
+    // What the CLI holds unread is taken back first; a message it has read stays waiting until a frame names it.
+    const held = session.waiting.filter((w) => w.handed).reverse();
+    const taken = await Promise.all(held.map((w) => takeBackFromCli(session, w.uuid, 2_000)));
+    const gone = new Set<string>(held.filter((_, i) => taken[i] === 'taken').map((w) => w.uuid));
+    if (session.queue.length > 0 || gone.size > 0) {
+      // Tell every sender still holding a delivery receipt that its message was
+      // thrown away rather than run (issue #57 fault b) — before the array is
+      // emptied, while the entries are still readable.
+      for (const m of session.queue) {
+        settleDelivery(m.uuid, false);
+        rollbackWakeForWithdrawnTurn(session.wsId, queueEntryText(m));
+        if (m.uuid) gone.add(m.uuid);
+      }
+      session.queue.length = 0;
+      for (const uuid of gone) detachFromTurn(session, uuid);
+      for (const w of session.waiting.filter((x) => gone.has(x.uuid))) {
+        session.waiting.splice(session.waiting.indexOf(w), 1);
+        emit(session.wsId, makeUserMessage(session.ctx, w.text, w.images, undefined, true, w.peerOrigin));
+      }
+      emitQueueUpdate(session);
+    }
+  });
   const supported = supportsCancelQueued(session.capabilities);
   const req = (session.q as unknown as ControlRequester).request;
   if (supported && typeof req === 'function') {
@@ -4281,7 +4613,7 @@ export function sdkPauseActivity(
   const now = Date.now();
   return {
     turnRunning: s.turnGate !== null || s.unexplainedTurnSeen === true,
-    queued: s.queue.length,
+    queued: s.queue.length + awaitingCount(s.gateTurnMessages),
     bgTasks: Object.values(s.bgTasks),
     openTools: [...s.openToolUses].map(([toolUseId, t]) => ({ tool: t.tool, toolUseId, input: t.input, sinceMs: now - t.startedAt })),
   };
@@ -4788,6 +5120,14 @@ function settleQueuedAsDropped(session: Session): void {
  *  unrelated workspaces never serialize against each other. */
 const pendingPromptWrites = new Map<string, Promise<void>>();
 
+/** Forget the pending prompt of one send (it was read, or withdrawn). */
+function dropPendingPromptById(wsId: string, id: string): Promise<void> {
+  return mutatePendingPrompts(wsId, (pending) => {
+    const keep = pending.filter((p) => p.id !== id);
+    return keep.length === pending.length ? null : keep;
+  });
+}
+
 /** Append one entry to `ws.sdkPendingPrompts`, serialized per workspace.
  *  Re-reads the workspace INSIDE the chain — reading before awaiting the tail
  *  would reintroduce the very race this exists to close. */
@@ -4854,6 +5194,7 @@ function livePromptIds(wsId: string): Set<string> {
   for (const m of session.queue) if (m.uuid) ids.add(m.uuid);
   if (session.gateTurnUuid) ids.add(session.gateTurnUuid);
   for (const uuid of turnUuids(session.gateTurnMessages)) ids.add(uuid);
+  for (const w of session.waiting) ids.add(w.uuid);
   return ids;
 }
 
@@ -5550,98 +5891,103 @@ export async function sdkRestart(
   if (guard === 'refuse') {
     throw new Error('The agent is working — interrupt it first, then restart.');
   }
-  if (guard === 'stalled') {
-    // Started turn, stream silent ≥ RESTART_STALL_MS: tear down (conversation
-    // kept), then redeliver still-owed prompts against the real transcript so
-    // one that did run is not re-sent. Same recipe as the watchdog recycle.
+  // #1214: the person's unread messages follow the restart, sent once.
+  const carried = live ? await takeWaiting(live) : [];
+  await carrying(wsId, carried, async () => {
+    if (guard === 'stalled') {
+      // Started turn, stream silent ≥ RESTART_STALL_MS: tear down (conversation
+      // kept), then redeliver still-owed prompts against the real transcript so
+      // one that did run is not re-sent. Same recipe as the watchdog recycle.
+      bumpCoordinatorIfSelf();
+      const trigger: RestartTrigger = opts.trigger ?? 'cli';
+      if (live) {
+        live.restartRequested = trigger;
+        live.interruptRequested = false;
+      }
+      log.info(`agent-sdk: restart of stalled turn for ${wsId} — tearing down and redelivering pending prompts`);
+      await recordRestart(wsId, trigger);
+      await sdkStop(wsId).catch((e) => log.warn(`agent-sdk: stop failed during stalled restart for ${wsId}`, e));
+      await killKeeper(wsId).catch(() => {
+        /* already gone */
+      });
+      const history = await sdkHistory(wsId).catch(() => [] as AgentEvent[]);
+      await recoverPendingPrompts(wsId, history).catch((e) =>
+        log.warn(`agent-sdk: pending-prompt recovery failed during stalled restart for ${wsId}`, e),
+      );
+      await giveWaiting(await ensureSession(wsId), carried);
+      return;
+    }
+    if (guard === 'fresh') {
+      // A never-started session wedged on its opening turn. CONVERGE (#179 D2):
+      // tear it down and route through the EXISTING #174 redelivery seam
+      // (recoverPendingPrompts) so the opening prompt is redelivered EXACTLY once —
+      // the same recipe recycleSession uses (session-watchdog.ts). seam (a) above
+      // has already dropped any phantom id, so the fresh session does not resume a
+      // corpse. This replaces the process, so bump the coordinator generation.
+      bumpCoordinatorIfSelf();
+      // #148 intent marker: the teardown makes the keeper synthesize exit(-1); mark
+      // it as an intentional restart so the wedged session's consume-loop catch
+      // renders a NEUTRAL row, not the red error box. `live` is non-null here (the
+      // 'fresh' verdict requires a live session).
+      if (live) live.restartRequested = opts.trigger ?? 'cli';
+      log.info(
+        `agent-sdk: restart of never-started session ${wsId} — tearing down the wedged ` +
+          `opening turn and redelivering fresh (issue #179)`,
+      );
+      await sdkStop(wsId).catch((e) =>
+        log.warn(`agent-sdk: stop failed during never-started restart for ${wsId}`, e),
+      );
+      await killKeeper(wsId).catch(() => {
+        /* already gone — the common case after a graceful stop */
+      });
+      // Redeliver the opening prompt through the honest, exactly-once seam. With
+      // no live session after the stop, `livePromptIds` is empty and the boot
+      // wedge consumed no transcript, so the opening prompt is re-sent once (it
+      // lazy-starts a FRESH session via sdkSend → ensureSession). A message the
+      // transcript records was read and is not re-sent (#1213).
+      await recoverPendingPrompts(wsId, await sdkHistory(wsId).catch(() => [])).catch((e) =>
+        log.warn(`agent-sdk: opening-prompt recovery failed during restart for ${wsId}`, e),
+      );
+      if (carried.length > 0) await giveWaiting(await ensureSession(wsId), carried);
+      return;
+    }
+    // Past the mid-turn guard: this restart WILL replace the process → bump now,
+    // before the teardown + ensureSession that rebuilds the env.
     bumpCoordinatorIfSelf();
+    // #148: mark the intent BEFORE the teardown that makes the keeper synthesize
+    // exit(-1). The consume-loop catch reads `restartRequested` to render a
+    // neutral row instead of the red error box. Set it on the live session (if
+    // any) so the catch sees it; if there is no in-memory session (a detached
+    // keeper), there is no consume loop to catch anything and no error row to
+    // suppress — the persisted record below still gives the reopened pane its row.
     const trigger: RestartTrigger = opts.trigger ?? 'cli';
     if (live) {
       live.restartRequested = trigger;
+      // D-H2: deterministic precedence. The teardown below rides the SDK
+      // `interrupt()` (sdkStop), so a racing user interrupt could otherwise leave
+      // `interruptRequested` set and make the rendered label depend on timing.
+      // Clear it HERE — scoped to the restart path (a genuine standalone interrupt
+      // never enters sdkRestart, so it keeps its flag and still renders
+      // "Interrupted by user"). The classifier's restart-before-interrupted order
+      // is the primary guard; this keeps the session flag itself consistent.
       live.interruptRequested = false;
     }
-    log.info(`agent-sdk: restart of stalled turn for ${wsId} — tearing down and redelivering pending prompts`);
+    // Persist the record NOW (before teardown), scoped to the session being
+    // resumed, so a REOPENED pane rebuilds the same neutral row (backfill==live,
+    // #57). `sdkHistory` interleaves it by `at`. The live catch will ALSO emit the
+    // row into the running pane, but a remount rebuilds the transcript from
+    // history, so the two never double (same as #145's live-vs-backfill wake).
     await recordRestart(wsId, trigger);
-    await sdkStop(wsId).catch((e) => log.warn(`agent-sdk: stop failed during stalled restart for ${wsId}`, e));
-    await killKeeper(wsId).catch(() => {
-      /* already gone */
-    });
-    const history = await sdkHistory(wsId).catch(() => [] as AgentEvent[]);
-    await recoverPendingPrompts(wsId, history).catch((e) =>
-      log.warn(`agent-sdk: pending-prompt recovery failed during stalled restart for ${wsId}`, e),
-    );
-    if (!sessions.has(wsId)) await ensureSession(wsId);
-    return;
-  }
-  if (guard === 'fresh') {
-    // A never-started session wedged on its opening turn. CONVERGE (#179 D2):
-    // tear it down and route through the EXISTING #174 redelivery seam
-    // (recoverPendingPrompts) so the opening prompt is redelivered EXACTLY once —
-    // the same recipe recycleSession uses (session-watchdog.ts). seam (a) above
-    // has already dropped any phantom id, so the fresh session does not resume a
-    // corpse. This replaces the process, so bump the coordinator generation.
-    bumpCoordinatorIfSelf();
-    // #148 intent marker: the teardown makes the keeper synthesize exit(-1); mark
-    // it as an intentional restart so the wedged session's consume-loop catch
-    // renders a NEUTRAL row, not the red error box. `live` is non-null here (the
-    // 'fresh' verdict requires a live session).
-    if (live) live.restartRequested = opts.trigger ?? 'cli';
-    log.info(
-      `agent-sdk: restart of never-started session ${wsId} — tearing down the wedged ` +
-        `opening turn and redelivering fresh (issue #179)`,
-    );
-    await sdkStop(wsId).catch((e) =>
-      log.warn(`agent-sdk: stop failed during never-started restart for ${wsId}`, e),
-    );
+    await sdkStop(wsId);
     await killKeeper(wsId).catch(() => {
       /* already gone — the common case after a graceful stop */
     });
-    // Redeliver the opening prompt through the honest, exactly-once seam. With
-    // no live session after the stop, `livePromptIds` is empty and the boot
-    // wedge consumed no transcript, so the opening prompt is re-sent once (it
-    // lazy-starts a FRESH session via sdkSend → ensureSession). A message the
-    // transcript records was read and is not re-sent (#1213).
-    await recoverPendingPrompts(wsId, await sdkHistory(wsId).catch(() => [])).catch((e) =>
-      log.warn(`agent-sdk: opening-prompt recovery failed during restart for ${wsId}`, e),
-    );
-    return;
-  }
-  // Past the mid-turn guard: this restart WILL replace the process → bump now,
-  // before the teardown + ensureSession that rebuilds the env.
-  bumpCoordinatorIfSelf();
-  // #148: mark the intent BEFORE the teardown that makes the keeper synthesize
-  // exit(-1). The consume-loop catch reads `restartRequested` to render a
-  // neutral row instead of the red error box. Set it on the live session (if
-  // any) so the catch sees it; if there is no in-memory session (a detached
-  // keeper), there is no consume loop to catch anything and no error row to
-  // suppress — the persisted record below still gives the reopened pane its row.
-  const trigger: RestartTrigger = opts.trigger ?? 'cli';
-  if (live) {
-    live.restartRequested = trigger;
-    // D-H2: deterministic precedence. The teardown below rides the SDK
-    // `interrupt()` (sdkStop), so a racing user interrupt could otherwise leave
-    // `interruptRequested` set and make the rendered label depend on timing.
-    // Clear it HERE — scoped to the restart path (a genuine standalone interrupt
-    // never enters sdkRestart, so it keeps its flag and still renders
-    // "Interrupted by user"). The classifier's restart-before-interrupted order
-    // is the primary guard; this keeps the session flag itself consistent.
-    live.interruptRequested = false;
-  }
-  // Persist the record NOW (before teardown), scoped to the session being
-  // resumed, so a REOPENED pane rebuilds the same neutral row (backfill==live,
-  // #57). `sdkHistory` interleaves it by `at`. The live catch will ALSO emit the
-  // row into the running pane, but a remount rebuilds the transcript from
-  // history, so the two never double (same as #145's live-vs-backfill wake).
-  await recordRestart(wsId, trigger);
-  await sdkStop(wsId);
-  await killKeeper(wsId).catch(() => {
-    /* already gone — the common case after a graceful stop */
+    // Resumes ws.sdkSessionId (query({resume})) → same transcript, fresh CLI that
+    // re-reads CLAUDE.md/settings. A workspace that only ever ran the terminal
+    // agent (hasInput, no sdkSessionId) is not routed here — see classifyRestartMode;
+    // it goes through sdkWakeRestart, which adopts its terminal transcript first.
+    await giveWaiting(await ensureSession(wsId), carried);
   });
-  // Resumes ws.sdkSessionId (query({resume})) → same transcript, fresh CLI that
-  // re-reads CLAUDE.md/settings. A workspace that only ever ran the terminal
-  // agent (hasInput, no sdkSessionId) is not routed here — see classifyRestartMode;
-  // it goes through sdkWakeRestart, which adopts its terminal transcript first.
-  await ensureSession(wsId);
 }
 
 /** Restart a LEGACY terminal-only workspace (`hasInput`, no `sdkSessionId`) into
@@ -6030,6 +6376,8 @@ export async function sdkStop(wsId: string, opts?: { hibernate?: boolean }): Pro
   // result racing in after the stop request does not retroactively make the
   // graceful close reach the keeper in time.
   const sawResult = session.sawResult;
+  // #1214: what the CLI holds unread must not run while it unwinds (the interrupt would start a turn for it).
+  await Promise.all(session.waiting.filter((w) => w.handed).reverse().map((w) => takeBackFromCli(session, w.uuid, 2_000)));
   // Anything still queued when the session is torn down will never run, so any
   // sender holding a delivery receipt for it is told now (issue #57 fault b).
   // Done here as well as in consume()'s finally because an explicit stop can
