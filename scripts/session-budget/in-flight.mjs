@@ -29,7 +29,7 @@ export const CLAUSES = {
   // #1216 — 2: at most one outstanding wake; 3: delivered live = read, late = taken back; 7: the agent row stays compact.
   'one-wake': ['wake', (r) => r.outstanding === 1 && r.merged && r.reachedOnce && r.turns === 1],
   'receipt': ['peer', (r) => r.outcome === 'started' && r.readWhenReported && r.late === 'timeout' && r.lateNever && r.lateTray === 0],
-  'agent-row': ['peer', (r) => r.compact],
+  'agent-row': ['peer', (r) => r.compact && r.reopened],
   // #1216 — 6: a loop order read mid-turn is delivered once and counts as taken.
   'loop-order': ['order', (r) => r.once && r.taken],
   // #1216 — 4 + 5: a Pause takes back what is unread before the interrupt, starts no turn, the Resume delivers once; a person's passes.

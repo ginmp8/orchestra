@@ -425,11 +425,15 @@ const scenarios = {
     const ws = await workspace('ws-if-peer');
     await send(ws, 'PEER-BASE RUN-TOOL3');
     await waitTool(ws);
-    const outcome = await delivery.sdkDeliverConfirmed(ws, 'PEER-LIVE correction', peer);
-    const readWhenReported = requestsWith('PEER-LIVE').length > 0 || !!userEvent(ws, 'PEER-LIVE correction');
+    const body = formatPeerMessage(peer.name, peer.from, 'PEER-LIVE correction'); // what `dispatchMessageRequest` sends
+    const outcome = await delivery.sdkDeliverConfirmed(ws, body, peer);
+    const readWhenReported = requestsWith('PEER-LIVE').length > 0 || !!userEvent(ws, body);
     await waitTurns(ws, 1);
     await sleep(800);
-    const live = userEvent(ws, 'PEER-LIVE correction');
+    const live = userEvent(ws, body);
+    // Reopened: the history read off the transcript (the pane's own backfill) shows the same agent row, once.
+    const rows = (await sdk.sdkHistory(ws)).filter((e) => e.type === 'user-message' && e.text.includes('PEER-LIVE'));
+    const reopened = rows.length === 1 && rows[0].origin?.kind === live?.origin?.kind && !!rows[0].origin && rows[0].rewindId === undefined;
     const ws2 = await workspace('ws-if-peer-late');
     await send(ws2, 'PEER-SLOW RUN-TOOL5');
     await waitTool(ws2);
@@ -443,6 +447,7 @@ const scenarios = {
       lateNever: requestsWith('PEER-LATE').length === 0,
       lateTray: tray(ws2).length,
       compact: !!live?.origin && live.midTurn === true && copies('PEER-LIVE') === 1,
+      reopened,
     };
   },
   // #1216: a fanout loop's order (what `deliverOrderNow` sends) read mid-turn: once, and the loop's reading of the turn sees it.
