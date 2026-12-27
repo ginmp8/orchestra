@@ -11,58 +11,138 @@ const FAKE_MCP_SERVER = fileURLToPath(new URL('./fake-mcp-server.mjs', import.me
 
 /** name -> { file suffix, regex (global), replace } */
 export const MUTANTS = {
-  // #1215 (inflight-keys rig): each must turn the clauses named in scripts/session-budget/inflight-keys.mjs RED.
-  'ik-now-is-next': {
+  // #1214 (in-flight rig): each must turn exactly the clauses of `PROOF` in scripts/session-budget/in-flight.mjs RED.
+  // A message sent during a turn waits for the turn's result again (the pre-#1214 behaviour).
+  'if-hold-until-turn-end': {
     file: '/src/main/agent-sdk.ts',
-    find: /\.\.\.\(readNow \? \{ priority: 'now' as const, origin/g,
-    replace: "...(readNow ? { priority: 'next' as const, origin",
+    find: /    const i = session\.holdHanding > 0 \|\| !readsMidTurn\(session\) \? -1 : /g,
+    replace: '    const i = true ? -1 : ',
   },
-  'ik-cut-is-error': {
+  // A message counts as read when handed to the CLI, not when a frame names it.
+  'if-read-at-send': {
     file: '/src/main/agent-sdk.ts',
-    find: /          session\.interruptRequested = true; \/\/ no error row, no retry\n/g,
+    find: /      if \(w\) markHanded\(session, w\);\n/g,
+    replace: '      if (w) markHanded(session, w);\n      if (w) emit(session.wsId, makeUserMessage(session.ctx, w.text, w.images, undefined, true, w.peerOrigin));\n',
+  },
+  'if-no-take-back': {
+    file: '/src/main/agent-sdk.ts',
+    find: /    answer = \(await withTimeout\(q\.cancelAsyncMessage\(id\), timeoutMs, 'cancelAsyncMessage'\)\) === true \? 'taken' : 'read';\n/g,
+    replace: "    answer = 'taken';\n",
+  },
+  // A re-sent message keeps its uuid: the CLI drops it.
+  'if-resend-same-uuid': {
+    file: '/src/main/agent-sdk.ts',
+    find: /    const old = w\.uuid;\n    const id = randomUUID\(\);\n/g,
+    replace: '    const old = w.uuid;\n    const id = old as ReturnType<typeof randomUUID>;\n',
+  },
+  // The handed text no longer starts with the slash: the CLI reads a command as text, mid-turn.
+  'if-slash-as-text': {
+    file: '/src/main/agent-sdk.ts',
+    find: /      return w \? namingPdfFiles\(session\.wsId, msg, w\.images\) : msg;\n/g,
+    replace: "      const out = w ? namingPdfFiles(session.wsId, msg, w.images) : msg;\n      if (typeof out.message.content === 'string' && out.message.content.startsWith('/')) out.message = { ...out.message, content: ' ' + out.message.content };\n      return out;\n",
+  },
+  // The gate is not kept for the turn the CLI opens for a message it has not read.
+  'if-no-prearm': {
+    file: '/src/main/agent-sdk.ts',
+    find: /        if \(carryUnreadMessages\(session, unread\)\) continue;\n/g,
     replace: '',
   },
-  'ik-cut-drops-the-turn': {
+  // A mid-turn read restarts the elapsed clock the human sees.
+  'if-read-restarts-clock': {
     file: '/src/main/agent-sdk.ts',
-    find: /          session\.resultOfAnotherTurn = true;\n        \}\n        session\.readNowUuid = undefined;\n/g,
-    replace: '        }\n        session.readNowUuid = undefined;\n',
+    find: /opensTurn \? w\.uuid : undefined, !opensTurn, w\.peerOrigin\), /g,
+    replace: 'opensTurn ? w.uuid : undefined, false, w.peerOrigin), ',
   },
-  'ik-takes-theirs': {
+  // A restart no longer carries the unread messages over (the pending-prompt recovery has no pictures).
+  // Joined messages (#1215) show as one bubble again.
+  'if-no-parts': {
     file: '/src/main/agent-sdk.ts',
-    find: /q\.uuid && typedByAPerson\.has\(q\) && !deliveryWatchers\.has\(q\.uuid\)/g,
-    replace: 'q.uuid && session.humanTurns.has(q.uuid)',
+    find: /  if \(w\.parts\) \{\n/g,
+    replace: '  if (false) {\n',
   },
-  'ik-no-take-back': {
+  'if-no-opener-reset': {
     file: '/src/main/agent-sdk.ts',
-    find: /    if \(await sdkQueueRemove\(wsId, m\.uuid!\)\) taken\.push\(m\);\n/g,
+    find: /            session\.turnHasOpener = false; \/\/ #1214: that turn read none of them[^\n]*\n/g,
     replace: '',
   },
-  'ik-resend-gone': {
+  'if-no-restore': {
     file: '/src/main/agent-sdk.ts',
-    find: /    if \(await sdkQueueRemove\(wsId, m\.uuid!\)\) taken\.push\(m\);\n/g,
-    replace: '    await sdkQueueRemove(wsId, m.uuid!);\n    taken.push(m);\n',
+    find: /                  void restoreHanded\(live\); \/\/ #1214\n/g,
+    replace: '',
   },
-  'ik-empty-noop': {
+  // The phone / CLI list goes back to bare id + text.
+  'if-bare-queue-list': {
     file: '/src/main/agent-sdk.ts',
-    find: /  const taken: SDKUserMessage\[\] = \[\];\n/g,
-    replace: '  if (!draft) return null;\n  const taken: SDKUserMessage[] = [];\n',
+    find: /  return session \? waitingRows\(session\) : \[\];\n/g,
+    replace: '  return session ? session.waiting.map((w) => ({ id: w.id, text: w.text })) : [];\n',
   },
-  'ik-agent-allowed': {
+  'if-no-read-filter': {
+    file: '/src/main/agent-sdk.ts',
+    find: /  const read = new Set\(await sentIdsOnDisk\(session\.wsId, handed\.map\(\(p\) => p\.id\)\)\);\n/g,
+    replace: '  const read = new Set<string>();\n',
+  },
+  'if-restore-bare': {
+    file: '/src/main/agent-sdk.ts',
+    find: /    const images = readAttachments\(p\.files\);\n/g,
+    replace: '    const images: AgentImage[] = [];\n',
+  },
+  'if-no-carry': {
+    file: '/src/main/agent-sdk.ts',
+    find: /  const carried = live \? await takeWaiting\(live\) : \[\];\n/g,
+    replace: '  const carried: WaitingEntry[] = [];\n',
+  },
+  // #1215 (in-flight rig, `NOW_PROOF`): Ctrl/Cmd+Enter and Escape.
+  'if-now-is-next': {
+    file: '/src/main/agent-sdk.ts',
+    find: /  const priority = readNow \? \('now' as const\) : /g,
+    replace: "  const priority = readNow ? ('next' as const) : ",
+  },
+  'if-cut-is-error': {
+    file: '/src/main/agent-sdk.ts',
+    find: /        if \(cutByReadNow\) session\.interruptRequested = true; \/\/ no error row, no retry\n/g,
+    replace: '',
+  },
+  'if-cut-drops-turn': {
+    file: '/src/main/agent-sdk.ts',
+    find: /        if \(carryUnreadMessages\(session, unread\)\) continue;\n/g,
+    replace: '',
+  },
+  'if-joined-one-block': {
+    file: '/src/main/agent-sdk.ts',
+    find: /        \.\.\.taken\.flatMap\(\(w\) => joinedPart\(w\.msg\.message\.content\)\),\n        \.\.\.\(drafted \? joinedPart\(own as SDKUserMessage\['message'\]\['content'\]\) : \[\]\),\n/g,
+    replace: "        { type: 'text' as const, text: [...taken.map((w) => w.text), ...(drafted ? [text] : [])].join('\\n\\n') },\n",
+  },
+  'if-takes-slash': {
+    file: '/src/main/agent-sdk.ts',
+    find: /x\.atOnce && !x\.text\.trimStart\(\)\.startsWith\('\/'\)/g,
+    replace: 'true',
+  },
+  'if-resend-gone': {
+    file: '/src/main/agent-sdk.ts',
+    find: /    if \(await sdkQueueRemove\(wsId, w\.id\)\) taken\.unshift\(w\);\n/g,
+    replace: '    await sdkQueueRemove(wsId, w.id);\n    taken.unshift(w);\n',
+  },
+  'if-empty-noop': {
+    file: '/src/main/agent-sdk.ts',
+    find: /  const taken: WaitingEntry\[\] = \[\];\n/g,
+    replace: '  if (!draft) return null;\n  const taken: WaitingEntry[] = [];\n',
+  },
+  'if-agent-read-now': {
     file: '/src/main/cli-self-approval.ts',
     find: /  if \(!callerWs \|\| method !== 'agentSdkSendNow'\) return null;\n/g,
     replace: '  return null;\n',
   },
-  'ik-every-send-now': {
+  'if-every-send-now': {
     file: '/src/main/agent-sdk.ts',
-    find: /\.\.\.\(readNow \? \{ priority: 'now' as const, origin: \{ kind: 'human' as const \} \} : \{\}\),/g,
-    replace: "priority: 'now' as const, origin: { kind: 'human' as const },",
+    find: /\(inFlight \? 'next' : undefined\);\n/g,
+    replace: "'now';\n",
   },
-  'ik-escape-drops': {
+  'if-escape-drops': {
     file: '/src/main/agent-sdk.ts',
     find: /    releaseCancelledTurn\(session, await session\.q\.interrupt\(\)\);\n  \} catch/g,
-    replace: '    session.queue.length = 0;\n    releaseCancelledTurn(session, await session.q.interrupt());\n  } catch',
+    replace: "    for (const w of [...session.waiting]) { if (w.handed) await takeBackFromCli(session, w.uuid, 2_000); discardWaiting(session, w); }\n    releaseCancelledTurn(session, await session.q.interrupt());\n  } catch",
   },
-  'ik-escape-goes-on': {
+  'if-escape-goes-on': {
     file: '/src/main/agent-sdk.ts',
     find: /    releaseCancelledTurn\(session, await session\.q\.interrupt\(\)\);\n  \} catch/g,
     replace: "    releaseCancelledTurn(session, await session.q.interrupt());\n    void sdkSend(wsId, 'go on', undefined, undefined, undefined, false, false, 'human');\n  } catch",
@@ -231,6 +311,24 @@ export const MUTANTS = {
     file: '/src/main/agent-sdk.ts',
     find: /(        releaseTurnGate\(session\);\n)(?=        \/\/ #317)/g,
     replace: '$1        void session.q.getContextUsage().catch(() => {});\n',
+  },
+  // In-flight rig (inflight.mjs, #1213): history as before — `queued_command` lines ignored.
+  'inflight-history-ignores-attachments': {
+    file: '/src/shared/agent-transcript.ts',
+    find: /if \(a\?\.type !== 'queued_command' \|\| a\.isMeta === true\) continue;/g,
+    replace: 'continue;',
+  },
+  // In-flight rig: the whole-file lookup counts `user` lines only.
+  'inflight-disk-ignores-attachments': {
+    file: '/src/shared/agent-transcript.ts',
+    find: /: e\.attachment\?\.type === 'queued_command' \? \[e\.attachment\.source_uuid\]\n/g,
+    replace: ': false ? []\n',
+  },
+  // In-flight rig: recovery judged against the history's 4 MiB tail only — a read message further back is sent again.
+  'inflight-recovery-tail-only': {
+    file: '/src/main/agent-sdk.ts',
+    find: /if \(onDisk\.length\) read\.push\(/g,
+    replace: 'if (false) read.push(',
   },
   // Rewind rig (rewind.mjs): the pre-fix cut — resume at the PREVIOUS USER PROMPT, which drops that prompt's reply.
   'rewind-cut-at-prev-prompt': {

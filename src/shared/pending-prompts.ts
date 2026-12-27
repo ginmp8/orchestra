@@ -63,6 +63,12 @@ export interface PendingPrompt {
   /** The raw text to re-send if this prompt really was lost. Never used to
    *  decide whether it was consumed. */
   text: string;
+  /** When it was handed to the CLI (epoch ms). A transcript message older than this is not this prompt. Absent on an older entry. */
+  at?: number;
+  /** #1214: the CLI holds it, unread — a reattach puts it back in the tray. */
+  handed?: boolean;
+  /** #1214: its attachments on disk (written when it was handed over): a restored or recovered message keeps them. */
+  files?: Array<{ path: string; mediaType: string }>;
   /** Set when this prompt was an inter-agent delivery, so a resend re-enters
    *  tagged as a peer message instead of impersonating a human turn. */
   peer?: { from: string; name: string };
@@ -171,6 +177,36 @@ export function countConsumedKeys(messages: readonly { text?: string | null }[])
   return counts;
 }
 
+/** A message of the history, as far as « was it read? » goes (#1213). */
+export interface ReadMessage {
+  text?: string | null;
+  at?: number;
+  rewindId?: string;
+  sourceUuids?: readonly string[];
+}
+
+/** The pending prompts the history does not show as read. A prompt is read when a message carries its send uuid (`id`: the
+ *  `user` line's `uuid` / `mergedSendUuids`, or a `queued_command`'s `source_uuid`); else, by body, by a message no pending id
+ *  claims and not older than the prompt — an earlier « continue » never cancels a later unread one. `claimed` = every pending
+ *  id, the live ones included. */
+export function unreadPrompts<T extends PendingPrompt>(
+  recoverable: readonly T[],
+  history: readonly ReadMessage[],
+  claimed: Iterable<string> = recoverable.map((p) => p.id),
+): T[] {
+  const idsOf = (m: ReadMessage): string[] => [...(m.rewindId ? [m.rewindId] : []), ...(m.sourceUuids ?? [])];
+  const readIds = new Set(history.flatMap(idsOf));
+  const pendingIds = new Set(claimed);
+  const spare = history.filter((m) => !idsOf(m).some((id) => pendingIds.has(id)));
+  return recoverable.filter((p) => {
+    if (readIds.has(p.id)) return false;
+    const i = spare.findIndex((m) => (p.at === undefined || m.at === undefined || m.at >= p.at) && pendingPromptKey(m) === p.key);
+    if (i < 0) return true;
+    spare.splice(i, 1); // one message cancels at most one prompt
+    return false;
+  });
+}
+
 /** Migrate a persisted value that may predate the typed shape.
  *
  *  `ws.sdkPendingPrompts` shipped as `string[]`; a store written by an older
@@ -191,11 +227,15 @@ export function normalizePendingPrompts(raw: unknown, mintId: () => string = def
     }
     if (item && typeof item === 'object') {
       const rec = item as Partial<PendingPrompt>;
-      if (typeof rec.text === 'string' && rec.text.trim()) {
+      const files = Array.isArray(rec.files) ? rec.files.filter((f) => !!f && typeof f.path === 'string' && typeof f.mediaType === 'string') : [];
+      if (typeof rec.text === 'string' && (rec.text.trim() || files.length > 0)) {
         out.push({
           id: typeof rec.id === 'string' && rec.id ? rec.id : mintId(),
           key: typeof rec.key === 'string' && rec.key ? rec.key : pendingPromptKey({ text: rec.text }),
           text: rec.text,
+          ...(typeof rec.at === 'number' ? { at: rec.at } : {}),
+          ...(rec.handed === true ? { handed: true } : {}),
+          ...(files.length ? { files } : {}),
           ...(rec.peer && typeof rec.peer.from === 'string' && typeof rec.peer.name === 'string'
             ? { peer: { from: rec.peer.from, name: rec.peer.name } }
             : {}),
