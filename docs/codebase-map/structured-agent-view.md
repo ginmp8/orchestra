@@ -645,9 +645,8 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
 - **In-flight messages (#1214) — a message sent to a working agent is read in the same turn.** `sdkSend` (`agent-sdk.ts`)
   computes `waits` (a turn of ours or the CLI's is running, or messages are ahead) and then pushes a `WaitingEntry` to
   `session.waiting` instead of emitting the `user-message`. `promptStream` yields the head of the queue with no turn running
-  (arming the gate, `openTurn`), and DURING a turn hands the CLI a person's message at once with `priority: 'next'`
-  (`handOver`; `origin === 'human'`, no peer, not an agent's CLI call, not `sdkSendAwaitingStart`). Agents' and host messages
-  still wait for the turn's end.
+  (arming the gate). Every message carries `priority: 'next'`, whoever sent it (#1216), so `nextForRunningTurn` hands it to
+  the RUNNING turn (only to a CLI that advertises `msg_lifecycle_v1`; a paused run hands a person's only).
   **Read** = a CLI frame names the uuid (`user_message_uuids`, `noteRead` → `showRead`; the folded messages are named by a
   `system/status` frame before the reply): the entry leaves the tray and the `user-message` is emitted there, `midTurn` with no
   `rewindId` (the fold does not restart the clock). `sdkQueueParts(wsId, id, parts)` marks a waiting message that joins several
@@ -662,7 +661,17 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   (`takeWaiting` / `giveWaiting`); `sdkStop` takes them back first so the dying CLI cannot run them. A PDF of a message read
   mid-turn is dropped by the CLI (measured, 2.1.355): `namingPdfFiles` writes it to `.orchestra/attachments/` and names it.
   Pure decisions: `src/shared/in-flight.ts`. Rigs: `pnpm run test:in-flight` (real CLI + fake API, one clause per behaviour,
-  8 mutant arms) and `test:in-flight-app` (built app, local only).
+  mutant arms per family — a person's messages, automatic ones) and `test:in-flight-app` (built app, local only).
+- **Agents' and host messages in flight (#1216).** **Pause**: `sdkPauseTakeBack` cancels every handed message that is not a
+  person's (`humanTurns`) and `requeue`s it (the pause hold keeps it; `releaseCancelledTurn` moves or releases the turn gate);
+  called by the trap for every member before any other work, by the Pause douce sweep, and by `sdkInterruptForPause`. A pending
+  prompt records `auto`, so a message restored after an app relaunch (`restoreHanded`) is still taken back. **One wake**:
+  `coalesceIntoUnreadWake` takes an unread order back and merges the new one into it. **Delivered live** = named by the stream;
+  on timeout `sdkSendAwaitingStart` takes the message back under its current uuid before the inbox fallback — but a caller
+  waiting the standard bound keeps waiting while the running turn can still read it (`readableInRunningTurn`, a tool running,
+  capped at 11 min). `requeue` and a restart move the sender's receipt watcher with the message and keep its `peer` tag. A
+  restart carries every unread message, not only a person's. After an app relaunch a Pause attaches the kept CLI to take the
+  held automatic messages back (`reattachForHeld`). Slack listening turns go mid-turn too where the CLI reads mid-turn.
 - **The waiting tray** (`QueueTray.tsx`, docked INSIDE `.av-composer` above the input — the transcript scrolls). One LINE per
   message: `digestQueuedPrompt` (`src/shared/queued-prompt-digest.ts`) strips the text written for the agent (Slack wrapper,
   wake order, peer header) and names the source (Slack / Fleet / Agent / Auto / You); a click opens the content, `Show full
@@ -712,8 +721,8 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   (`src/shared/turn-messages.ts`) holds every message of the running turn;
   `gateTurnUuid` stays the turn's identity (its first message — what the watchdog
   and `sdkRunningTurn` compare). A queued entry carrying an SDK `priority` is
-  handed to the RUNNING turn by `nextForRunningTurn` (nothing sets one yet: #1214;
-  test seam `__setMidTurnPriorityForTests`). It is READ when a CLI frame names its
+  handed to the RUNNING turn by `nextForRunningTurn` (`sdkSend` sets `next` on every
+  message, #1216; test seam `__setMidTurnPriorityForTests`). It is READ when a CLI frame names its
   uuid (`markMessagesRead`: receipt `started`, turn clock re-stamped, so the
   fanout loop reads "a turn took the order"). A `result` settles what it names;
   an unread message keeps the gate held for the turn the CLI opens by itself

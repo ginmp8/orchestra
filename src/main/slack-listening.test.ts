@@ -14,12 +14,12 @@ const open = (workspaceId = 'ws-1'): string => openSlackListening({ workspaceId,
 const item = (ts: string) => ({ ts, user: 'U0ALICE01', author: 'Alice', place: 'p', text: 't' });
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
-function world(over: Partial<{ paused: boolean; memory: boolean; accepts: boolean }> = {}) {
-  const w = { paused: false, memory: false, accepts: true, running: null as string | null, failed: 0, turns: [] as string[], ...over };
+function world(over: Partial<{ paused: boolean; memory: boolean; accepts: boolean; running: string; midTurn: boolean }> = {}) {
+  const w = { paused: false, memory: false, accepts: true, running: null as string | null, midTurn: false, failed: 0, turns: [] as string[], ...over };
   configureSlackListeningTurn({
     workspaceState: () => 'live', paused: () => w.paused, heldForMemory: async () => w.memory,
     start: async (_ws, text) => { if (w.accepts) w.turns.push(text); return w.accepts; },
-    runningTurn: () => w.running, onFailed: () => void w.failed++, log: () => {}, heldRetryMs: 20, retryMs: 20, busyPollMs: 5,
+    runningTurn: () => w.running, readsMidTurn: () => w.midTurn, onFailed: () => void w.failed++, log: () => {}, heldRetryMs: 20, retryMs: 20, busyPollMs: 5,
   });
   return w;
 }
@@ -89,6 +89,16 @@ test('the messages of two écoutes of one workspace received during a turn go in
   assert.equal(w.turns[0].match(/### Slack message/g)!.length, 2);
   assert.deepEqual(listSlackListenings().map((e) => e.lastDeliveredTs), ['1700000001.000000', '1700000002.000000']);
   for (const id of [a, b]) closeSlackListening(id);
+});
+
+test('#1216: an agent that reads mid-turn gets the message during its running turn, not after it', async () => {
+  const w = world({ running: 'turn-1', midTurn: true });
+  const id = open();
+  wakeSlackListening(id, item('1700000001.000000'));
+  await sleep(40);
+  assert.equal(w.turns.length, 1, 'sent while turn-1 still runs');
+  assert.equal(listSlackListenings()[0].lastDeliveredTs, '1700000001.000000');
+  closeSlackListening(id);
 });
 
 test('a running turn is waited out: everything received during it goes in ONE turn, and a later turn does not starve the écoute', async () => {

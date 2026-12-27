@@ -307,7 +307,7 @@ export const CONVERSATION_JS = `(function () {
         return;
       }
       tools = null;
-      if (l.kind === 'user') { row = l.from ? peerRow(l) : el('div', 'msg user u' + (l.waiting ? ' waiting' : ''), l.text); if (l.attachments && l.attachments.length) row.appendChild(el('div', 'msg-atts', attLabel(l.attachments))); if (l.waiting) row.appendChild(el('div', 'msg-atts', l.atTurnEnd ? 'En attente : lu à la fin du tour' : 'En attente : lu dès la fin des outils en cours')); }
+      if (l.kind === 'user') { row = l.from ? peerRow(l) : el('div', 'msg user u' + (l.waiting ? ' waiting' : ''), l.text); if (l.attachments && l.attachments.length) row.appendChild(el('div', 'msg-atts', attLabel(l.attachments))); if (l.waiting) row.appendChild(el('div', 'msg-atts', 'En attente : lu dès la fin des outils en cours')); }
       else if (l.kind === 'assistant') {
         row = l.text.indexOf('html-render') >= 0 ? assistantBlocRow(l, blocOn) : null;
         if (!row) { row = el('div', 'msg assistant a md' + (l.streaming ? ' streaming' : '')); row.appendChild(md(l.text)); }

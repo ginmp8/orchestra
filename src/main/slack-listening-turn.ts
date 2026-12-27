@@ -1,7 +1,7 @@
 // Écoute Slack (#1075): the ONE way a message wakes an agent — a host turn carrying it (never the human's origin), behind the Pause and
 // Admission gates, resuming a Veille'd agent (`start`). A workspace is woken once per channel+ts, and `lastDeliveredTs` moves only after
-// the turn started. A running turn is waited out, so all the workspace received goes in the NEXT one; a turn held, refused or thrown
-// away unrun is retried until its écoute closes. Electron-free: the host injects the gates.
+// the turn started. An agent that reads mid-turn gets it in the running turn (#1216); else the running turn is waited out, so all the
+// workspace received goes in the NEXT one. A turn held, refused or thrown away unrun is retried until its écoute closes. Electron-free.
 
 import { buildSlackListeningPrompt, type SlackListening, type SlackListeningItem } from '../shared/slack-listening.ts';
 import { compareTs } from '../shared/slack-thread-prompt.ts';
@@ -19,6 +19,8 @@ export interface SlackListeningTurnDeps {
   start(workspaceId: string, text: string): Promise<boolean>;
   /** Identity of the turn running now, null when idle. */
   runningTurn(workspaceId: string): string | null;
+  /** #1216: the agent reads a message during its turn, so the turn is not waited out. Omitted / false = it is. */
+  readsMidTurn?(workspaceId: string): boolean;
   /** A wake failed (feature report). */
   onFailed(): void;
   log(line: string): void;
@@ -187,8 +189,8 @@ async function flush(workspaceId: string): Promise<void> {
   flushing.add(workspaceId);
   try {
     while (owedBy(workspaceId).length) {
-      await turnOver(workspaceId);
-      const shares = owedBy(workspaceId); // everything received while that turn ran
+      if (!deps?.readsMidTurn?.(workspaceId)) await turnOver(workspaceId); // #1216: a host prompt reaches a working agent in its turn
+      const shares = owedBy(workspaceId); // everything received while that turn ran (or while the last one was unread)
       if (!shares.length) break;
       const r = await serialized(workspaceId, shares);
       if (r !== 'delivered') {

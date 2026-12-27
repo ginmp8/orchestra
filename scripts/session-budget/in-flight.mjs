@@ -24,6 +24,24 @@ export const CLAUSES = {
   'cancel': ['cancel', (r) => r.removed === true && JSON.stringify(r.trayAfter) === '["Y-KEEP me"]' && r.never && r.keptOther && r.lateRemove === false],
   // 5: edit — only the new text, order kept; too late, false and nothing sent twice.
   'edit': ['edit', (r) => r.edited === true && JSON.stringify(r.trayAfter) === '["E-A first","E-B-NEW second","E-C third"]' && r.noOld && r.orderKept && r.once && r.lateEdit === false && r.nothingTwice && r.afterEdit && r.idsKept && r.escaped],
+  // #1216 — 1: mail of every kind and the wake announcing it reach a busy agent in its current turn.
+  'auto-mail': ['mail', (r) => ['dispatch', 'ask', 'status'].every((k) => r[k]?.sameTurn && r[k].turns === 1)],
+  // #1216 — 2: at most one outstanding wake; 3: delivered live = read, late = taken back; 7: the agent row stays compact.
+  'one-wake': ['wake', (r) => r.outstanding === 1 && r.merged && r.reachedOnce && r.turns === 1],
+  'receipt': ['peer', (r) => r.outcome === 'started' && r.readWhenReported && r.late === 'timeout' && r.lateNever && r.lateTray === 0],
+  'agent-row': ['peer', (r) => r.compact && r.reopened],
+  // #1216 — 6: a loop order read mid-turn is delivered once and counts as taken.
+  'loop-order': ['order', (r) => r.once && r.taken],
+  // #1216 — 4 + 5: a Pause takes back what is unread before the interrupt, starts no turn, the Resume delivers once; a person's passes.
+  'pause-hard': ['pause-hard', (r) => r.interrupted && r.paused.autoSeen === 0 && r.paused.running === null && r.paused.ends === 1 && r.paused.held && r.once],
+  'pause-soft': ['pause-soft', (r) => r.paused.autoSeen === 0 && r.paused.running === null && r.paused.ends === 1 && r.paused.held && r.once],
+  'pause-human': ['pause-hard', (r) => r.humanWhilePaused],
+  // #1216 — 3: a tool longer than the standard bound does not send the message to the inbox; 7: a restart keeps the sender.
+  'long-tool': ['peer', (r) => r.longTool.outcome === 'started' && r.longTool.sameTurn && r.longTool.turns === 1],
+  'restart-peer': ['peer', (r) => r.restartPeer.kept === 1 && r.restartPeer.from === 'ws-if-coord'],
+  // #1216 — 4: the same after an app relaunch, the kept CLI holding the message and no session attached.
+  'pause-relaunch-hard': ['pause-relaunch-hard', (r) => r.paused.autoSeen === 0 && r.paused.held && r.paused.ends === 1 && r.once],
+  'pause-relaunch-soft': ['pause-relaunch-soft', (r) => r.paused.autoSeen === 0 && r.paused.held && r.paused.ends === 1 && r.once],
   // 7: image + PDF follow the same rule.
   'attachments': ['image', (r) => r.waiting && r.sameTurn && r.kinds.includes('image') && r.pdfGiven && r.shown === 2],
   // 8: with a question pending the message stays waiting, and is read after the answer.
@@ -38,8 +56,8 @@ export const CLAUSES = {
   'cli-turn-opener': ['cliturn', (r) => r.rewindable === true && r.midTurn === false && r.once],
   // An app relaunch keeps what the CLI holds in the tray: cancellable, or shown once when read.
   'relaunch': ['relaunch', (r) => JSON.stringify(r.inTray) === '["K1-HELD note"]' && r.shownOnce === 1 && r.sentOnce && r.cancelled === true && r.never],
-  // The phone shows a waiting row as the desktop does: an attachment named, an agent's sender and its end-of-turn timing.
-  'phone-rows': ['phone', (r) => JSON.stringify(r.rows) === '[["(image)",null,false],["build is green","impl-7",true]]'],
+  // The phone shows a waiting row as the desktop does: an attachment named, an agent's sender.
+  'phone-rows': ['phone', (r) => JSON.stringify(r.rows) === '[["(image)",null],["build is green","impl-7"]]'],
   // What the CLI read while the app was away is not listed as waiting.
   'relaunch-read-away': ['away', (r) => r.running && r.tray.length === 0 && r.history === 1 && r.pending === 0],
   // A restored row keeps its attachments through an edit.
@@ -77,7 +95,11 @@ const NOW_CLAUSES = {
   'escape-alone-stays': ['esc-alone', (r) => quiet(r) && r.requestsAfter === 0 && r.commandKilled && r.running === false],
 };
 const scenariosOf = (clauses) => [...new Set(clauses.map((c) => (CLAUSES[c] ?? NOW_CLAUSES[c])[0]))];
-const BEFORE_SCENARIOS = scenariosOf(Object.keys(CLAUSES));
+/** #1216's scenarios (messages nobody typed), in their own arms: every scenario in one arm would not fit its time limit. */
+const AUTO_MAIL_SCENARIOS = ['mail', 'wake', 'peer', 'order'];
+const AUTO_PAUSE_SCENARIOS = ['pause-hard', 'pause-soft', 'pause-relaunch-hard', 'pause-relaunch-soft'];
+const AUTO_MUTANTS = ['if-auto-waits', 'if-wake-stacks', 'if-receipt-no-take-back', 'if-receipt-gives-up', 'if-restart-drops-peer', 'if-read-unstamped', 'if-pause-keeps-unread', 'if-pause-no-reattach'];
+const BEFORE_SCENARIOS = scenariosOf(Object.keys(CLAUSES)).filter((s) => !AUTO_MAIL_SCENARIOS.includes(s) && !AUTO_PAUSE_SCENARIOS.includes(s));
 const NOW_SCENARIOS = scenariosOf(Object.keys(NOW_CLAUSES));
 Object.assign(CLAUSES, NOW_CLAUSES);
 
@@ -110,6 +132,14 @@ export const PROOF = {
   'if-no-prearm': ['next-turn', 'clock-next-turn'],
   'if-read-restarts-clock': ['read-on-name', 'clock-same-turn'],
   'if-no-carry': ['restart'],
+  'if-auto-waits': ['auto-mail', 'one-wake', 'agent-row', 'long-tool'],
+  'if-wake-stacks': ['one-wake'],
+  'if-receipt-no-take-back': ['receipt'],
+  'if-read-unstamped': ['loop-order'],
+  'if-pause-keeps-unread': ['pause-hard', 'pause-soft', 'pause-human', 'pause-relaunch-hard', 'pause-relaunch-soft'],
+  'if-receipt-gives-up': ['long-tool'],
+  'if-restart-drops-peer': ['restart-peer'],
+  'if-pause-no-reattach': ['pause-relaunch-soft'],
 };
 
 /** #1215's mutants (mutants.mjs), each run on the scenarios of the clauses it must fail. */
@@ -151,8 +181,8 @@ async function arm(label, mutant, wantFail, set) {
 const PARALLEL = 3;
 const pick = arg('--mutant');
 const jobs = [
-  ...(process.argv.includes('--mutants-only') ? [] : [['in-flight', null, [], BEFORE_SCENARIOS], ['in-flight-keys', null, [], NOW_SCENARIOS]]),
-  ...(proof ? Object.entries(PROOF).filter(([m]) => !pick || pick === m).map(([m, want]) => [`mutant-${m}`, m, want, BEFORE_SCENARIOS]) : []),
+  ...(process.argv.includes('--mutants-only') ? [] : [['in-flight', null, [], BEFORE_SCENARIOS], ['in-flight-keys', null, [], NOW_SCENARIOS], ['in-flight-auto', null, [], AUTO_MAIL_SCENARIOS], ['in-flight-auto-pause', null, [], AUTO_PAUSE_SCENARIOS]]),
+  ...(proof ? Object.entries(PROOF).filter(([m]) => !pick || pick === m).map(([m, want]) => [`mutant-${m}`, m, want, AUTO_MUTANTS.includes(m) ? scenariosOf(want) : BEFORE_SCENARIOS]) : []),
   ...(proof ? Object.entries(NOW_PROOF).filter(([m]) => !pick || pick === m).map(([m, want]) => [`mutant-${m}`, m, want, scenariosOf(want)]) : []),
 ];
 await Promise.all(Array.from({ length: PARALLEL }, async () => {

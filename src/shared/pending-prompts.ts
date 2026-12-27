@@ -67,6 +67,8 @@ export interface PendingPrompt {
   at?: number;
   /** #1214: the CLI holds it, unread — a reattach puts it back in the tray. */
   handed?: boolean;
+  /** #1216: handed over and typed by nobody: a Pause after a reattach still takes it back. */
+  auto?: boolean;
   /** #1214: its attachments on disk (written when it was handed over): a restored or recovered message keeps them. */
   files?: Array<{ path: string; mediaType: string }>;
   /** Set when this prompt was an inter-agent delivery, so a resend re-enters
@@ -235,6 +237,7 @@ export function normalizePendingPrompts(raw: unknown, mintId: () => string = def
           text: rec.text,
           ...(typeof rec.at === 'number' ? { at: rec.at } : {}),
           ...(rec.handed === true ? { handed: true } : {}),
+          ...(rec.auto === true ? { auto: true } : {}),
           ...(files.length ? { files } : {}),
           ...(rec.peer && typeof rec.peer.from === 'string' && typeof rec.peer.name === 'string'
             ? { peer: { from: rec.peer.from, name: rec.peer.name } }

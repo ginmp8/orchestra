@@ -110,7 +110,19 @@ const keeper = await import(`${REPO}/src/main/keeper-client.ts`);
 const phoneFeed = await import(`${REPO}/src/main/acces-mobile-feed.ts`); // the phone's own binding
 const { formatPeerMessage } = await import(`${REPO}/src/shared/peer-messages.ts`);
 const { foldEvents, emptySession } = await import(`${REPO}/src/shared/agent-events.ts`);
+// #1216: the automatic-message clauses drive the real fleet host — its bus, its wake sweep and its Pause trap.
+const busMod = await import(`${REPO}/src/main/bus.ts`);
+const busRuns = await import(`${REPO}/src/main/bus-runs.ts`);
+const busPause = await import(`${REPO}/src/main/bus-pause.ts`);
+const wake = await import(`${REPO}/src/main/bus-wake.ts`);
+const { isWakeOrder } = await import(`${REPO}/src/shared/bus-wake.ts`);
+const { DEFAULT_BUS_SWITCHES } = await import(`${REPO}/src/shared/bus-switches.ts`);
+const delivery = await import(`${REPO}/src/main/sdk-delivery.ts`);
+const { mergedTurnStart } = await import(`${REPO}/src/shared/turn-clock.ts`);
 await store.load?.();
+busMod.initBus();
+const db = busMod.getBus();
+const SWITCHES = { ...DEFAULT_BUS_SWITCHES, wake: true, pause: true };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (what, pred, ms = 25_000) => {
@@ -163,6 +175,85 @@ async function relaunched(id, marker, held, seconds = 20, whileAway, images) {
   await sdk.forgetPreviousRunPrompts(ws); // as opening the conversation does
   if (!whileAway) await until('the tray to show it again', () => tray(ws).includes(held), 15_000);
   return ws;
+}
+
+async function pauseRelaunchScenario(mode) {
+  const coord = `ws-if-coord-relaunch-${mode}`;
+  await store.upsertWorkspace({ id: coord, name: coord, kind: 'scratch', repoPath: '', worktreePath: repoDir, status: 'idle', createdAt: Date.now(), hasInput: true });
+  busRuns.startRun(db, { id: coord, kind: 'mission', coordinator: coord }, SWITCHES);
+  const ws = await workspace(`ws-if-pause-relaunch-${mode}`);
+  await store.upsertWorkspace({ ...store.getWorkspace(ws), parentId: coord });
+  const host = await import(`${REPO}/src/main/pause-trap-host.ts`);
+  const trap = await import(`${REPO}/src/main/pause-trap.ts`);
+  const tag = `RL${mode.toUpperCase()}`;
+  await sdk.sdkSend(ws, `${tag}-BASE RUN-TOOL20`);
+  await waitTool(ws);
+  await sdk.sdkSend(ws, `${tag}-AUTO mail`);
+  await until('the automatic message to wait', () => tray(ws).includes(`${tag}-AUTO mail`), 10_000);
+  await sleep(800);
+  sdk.__detachSessionForTests(ws); // the app quit: the keeper and its CLI go on
+  events.set(ws, []);
+  trap.startPauseTrap({ ...host.buildPauseTrapDeps(), storeReady: () => true });
+  busPause.setRunPause(db, coord, true, coord, mode);
+  await until('the turn to end', () => of(ws, 'turn-end').length >= 1, 45_000);
+  await sleep(3000);
+  const paused = { autoSeen: requestsWith(`${tag}-AUTO`).length, held: tray(ws).includes(`${tag}-AUTO mail`), ends: of(ws, 'turn-end').length };
+  busPause.setRunPause(db, coord, false, coord);
+  await until('the held message to reach the model', () => requestsWith(`${tag}-AUTO`).length > 0, 30_000);
+  await sleep(4000);
+  trap.stopPauseTrap();
+  return { paused, once: copies(`${tag}-AUTO`) === 1 && of(ws, 'user-message').filter((e) => e.text === `${tag}-AUTO mail`).length === 1 };
+}
+
+/** The host's wake sweep over ONE reader, as the app wires it (roster literal: the store walk is wake-roster's own tests). */
+function startWakeFor(reader, runId) {
+  wake.__resetBusWakeForTests();
+  wake.__setBusReaderForTests(() => db);
+  wake.setWakeSwitchReader(() => true);
+  wake.setAskGateSwitchReader(() => true);
+  wake.setWakeRoster(() => [{ reader, wakeable: true, runId }]);
+  wake.setWakeDeliver((wsId, text) => delivery.sdkStartAndDeliver(wsId, text));
+  wake.startBusWake();
+}
+const peer = { kind: 'peer', from: 'ws-if-coord', name: 'coord-branch' };
+async function pauseScenario(mode) {
+  const coord = `ws-if-coord-${mode}`;
+  await store.upsertWorkspace({ id: coord, name: coord, kind: 'scratch', repoPath: '', worktreePath: repoDir, status: 'idle', createdAt: Date.now(), hasInput: true });
+  busRuns.startRun(db, { id: coord, kind: 'mission', coordinator: coord }, SWITCHES);
+  const ws = await workspace(`ws-if-pause-${mode}`);
+  await store.upsertWorkspace({ ...store.getWorkspace(ws), parentId: coord });
+  const host = await import(`${REPO}/src/main/pause-trap-host.ts`);
+  const trap = await import(`${REPO}/src/main/pause-trap.ts`);
+  const tag = mode.toUpperCase();
+  await sdk.sdkSend(ws, `${tag}-BASE RUN-TOOL5`); // automatic: the trap may interrupt it
+  await waitTool(ws);
+  await sdk.sdkSend(ws, `${tag}-AUTO mail`); // automatic, handed to the CLI during the turn
+  await until('the automatic message to wait', () => tray(ws).includes(`${tag}-AUTO mail`), 10_000);
+  await sleep(500);
+  trap.startPauseTrap({ ...host.buildPauseTrapDeps(), storeReady: () => true }); // the scratch home had no store.json to load
+  busPause.setRunPause(db, coord, true, coord, mode);
+  await until('the turn to end', () => of(ws, 'turn-end').length >= 1, 30_000);
+  await sleep(3000);
+  const paused = {
+    autoSeen: requestsWith(`${tag}-AUTO`).length,
+    ends: of(ws, 'turn-end').length,
+    running: sdk.sdkRunningTurn(ws),
+    held: tray(ws).includes(`${tag}-AUTO mail`),
+  };
+  await send(ws, `${tag}-HUMAN question`);
+  await until('the human message to reach the model', () => requestsWith(`${tag}-HUMAN`).length > 0, 20_000);
+  await until('the human turn to end', () => of(ws, 'turn-end').length >= paused.ends + 1, 20_000);
+  const humanWhilePaused = requestsWith(`${tag}-AUTO`).length === 0;
+  busPause.setRunPause(db, coord, false, coord);
+  await until('the held message to reach the model', () => requestsWith(`${tag}-AUTO`).length > 0, 30_000);
+  await sleep(4000);
+  trap.stopPauseTrap();
+  return {
+    interrupted: of(ws, 'turn-end')[0]?.stopReason === 'interrupted' || of(ws, 'turn-end')[0]?.isError === true,
+    paused,
+    humanWhilePaused,
+    once: copies(`${tag}-AUTO`) === 1 && of(ws, 'user-message').filter((e) => e.text === `${tag}-AUTO mail`).length === 1,
+  };
 }
 
 // ── #1215: Ctrl/Cmd+Enter and Escape, through the window's own handlers ────────────────────────────────────────────────────
@@ -577,6 +668,128 @@ const scenarios = {
       nothingTwice: requestsWith('W-REWRITTEN').length === 0 && copies('W-ORIGINAL') === 1 && of(ws2, 'turn-end').length === 1,
     };
   },
+  // #1216: a dispatch / ask / status to a busy worker — the mail's wake order reaches the model in the SAME turn.
+  async mail() {
+    const out = {};
+    for (const kind of ['dispatch', 'ask', 'status']) {
+      const ws = await workspace(`ws-if-mail-${kind}`);
+      const run = `run-if-${kind}`;
+      busRuns.startRun(db, { id: run, kind: 'mission', coordinator: 'ws-if-coord' }, SWITCHES);
+      await send(ws, `M-${kind} RUN-TOOL6`);
+      await waitTool(ws);
+      startWakeFor(ws, run);
+      busMod.send(db, { runId: run, sender: 'ws-if-coord', kind: kind === 'ask' ? 'question' : kind, recipient: ws, body: `BODY-${kind}` }); // `bus ask` files a `question` row
+      await until(`the ${kind} wake`, () => tray(ws).some((t) => isWakeOrder(t)) || of(ws, 'user-message').some((e) => isWakeOrder(e.text)), 10_000);
+      await waitTurns(ws, 1);
+      await sleep(1000);
+      wake.stopBusWake();
+      const req = toolResultRequest(`M-${kind}`);
+      out[kind] = { sameTurn: newInput(req?.messages).includes(`bus check --run ${run}`), turns: of(ws, 'turn-end').length };
+    }
+    return out;
+  },
+  // #1216: a second wake while the first is unread (the reader acked mid-turn and new mail arrived) — ONE order outstanding.
+  async wake() {
+    const ws = await workspace('ws-if-wake');
+    const [runA, runB] = ['run-if-wake-a', 'run-if-wake-b'];
+    busRuns.startRun(db, { id: runA, kind: 'mission', coordinator: 'ws-if-coord' }, SWITCHES);
+    busRuns.startRun(db, { id: runB, kind: 'mission', coordinator: 'ws-if-coord' }, SWITCHES);
+    await send(ws, 'W1 RUN-TOOL8');
+    await waitTool(ws);
+    // The order as the sweep builds it, delivered as the host delivers it, twice — the second while the first is held by the CLI.
+    const { buildWakeOrder } = await import(`${REPO}/src/shared/bus-wake.ts`);
+    await delivery.sdkStartAndDeliver(ws, buildWakeOrder([runA]));
+    await until('the first order', () => tray(ws).some((t) => isWakeOrder(t)), 10_000);
+    await sleep(500);
+    await delivery.sdkStartAndDeliver(ws, buildWakeOrder([runB]));
+    await sleep(800);
+    const outstanding = tray(ws).filter((t) => isWakeOrder(t));
+    await waitTurns(ws, 1);
+    await sleep(1500);
+    const seen = JSON.stringify(requestsWith('W1 RUN-TOOL8').at(-1)?.messages ?? []);
+    return {
+      outstanding: outstanding.length,
+      merged: outstanding[0]?.includes(runA) === true && outstanding[0]?.includes(runB) === true,
+      reachedOnce: times(seen, `bus check --run ${runA}`) === 1 && times(seen, `bus check --run ${runB}`) === 1,
+      turns: of(ws, 'turn-end').length,
+    };
+  },
+  // #1216: « delivered live » only once read; not read in time = taken back, never delivered twice; the agent's row stays compact.
+  async peer() {
+    const ws = await workspace('ws-if-peer');
+    await send(ws, 'PEER-BASE RUN-TOOL3');
+    await waitTool(ws);
+    const body = formatPeerMessage(peer.name, peer.from, 'PEER-LIVE correction'); // what `dispatchMessageRequest` sends
+    const outcome = await delivery.sdkDeliverConfirmed(ws, body, peer);
+    const readWhenReported = requestsWith('PEER-LIVE').length > 0 || !!userEvent(ws, body);
+    await waitTurns(ws, 1);
+    await sleep(800);
+    const live = userEvent(ws, body);
+    // Reopened: the history read off the transcript (the pane's own backfill) shows the same agent row, once.
+    const rows = (await sdk.sdkHistory(ws)).filter((e) => e.type === 'user-message' && e.text.includes('PEER-LIVE'));
+    const reopened = rows.length === 1 && rows[0].origin?.kind === live?.origin?.kind && !!rows[0].origin && rows[0].rewindId === undefined;
+    const ws2 = await workspace('ws-if-peer-late');
+    await send(ws2, 'PEER-SLOW RUN-TOOL5');
+    await waitTool(ws2);
+    const late = await delivery.sdkDeliverConfirmed(ws2, 'PEER-LATE never', peer, 1500);
+    await waitTurns(ws2, 1);
+    await sleep(1500);
+    // A tool that runs longer than the standard bound: the sender waits, the message is read when the command ends.
+    const ws3 = await workspace('ws-if-peer-long');
+    await send(ws3, 'PEER-LONGBASE RUN-TOOL14');
+    await waitTool(ws3);
+    const long = await delivery.sdkDeliverConfirmed(ws3, formatPeerMessage(peer.name, peer.from, 'PEER-LONG wait for it'), peer);
+    await waitTurns(ws3, 1);
+    await sleep(800);
+    const longTool = { outcome: long, sameTurn: newInput(toolResultRequest('PEER-LONGBASE')?.messages).includes('PEER-LONG wait'), turns: of(ws3, 'turn-end').length };
+    // A restart carries an agent's unread message with its sender, so a recovery would re-send it tagged.
+    const ws4 = await workspace('ws-if-peer-restart');
+    await send(ws4, 'PEER-RSBASE RUN-TOOL20');
+    await waitTool(ws4);
+    const restartBody = formatPeerMessage(peer.name, peer.from, 'PEER-RESTART note');
+    await sdk.sdkSend(ws4, restartBody, undefined, peer);
+    await until('the agent message to wait', () => tray(ws4).includes(restartBody), 10_000);
+    await sleep(800);
+    sdk.__backdateStreamForTests(ws4, 30 * 60_000); // silent long enough: the restart is allowed mid-turn
+    await sdk.sdkRestart(ws4, { fresh: false, trigger: 'toolbar' });
+    const kept = (store.getWorkspace(ws4)?.sdkPendingPrompts ?? []).filter((p) => p.text === restartBody);
+    const restartPeer = { kept: kept.length, from: kept[0]?.peer?.from ?? null };
+    await until('it to reach the model', () => requestsWith('PEER-RESTART').length > 0, 30_000);
+    return {
+      longTool,
+      restartPeer,
+      outcome,
+      readWhenReported,
+      late,
+      lateNever: requestsWith('PEER-LATE').length === 0,
+      lateTray: tray(ws2).length,
+      compact: !!live?.origin && live.midTurn === true && copies('PEER-LIVE') === 1,
+      reopened,
+    };
+  },
+  // #1216: a fanout loop's order (what `deliverOrderNow` sends) read mid-turn: once, and the loop's reading of the turn sees it.
+  async order() {
+    const ws = await workspace('ws-if-order');
+    await send(ws, 'O1 RUN-TOOL3');
+    await waitTool(ws);
+    await sleep(50);
+    const sentAt = Date.now();
+    await delivery.sdkStartAndDeliver(ws, 'SYNC ORDER-READ now');
+    await waitTurns(ws, 1);
+    await sleep(800);
+    const clock = sdk.sdkTurnClock(ws);
+    return {
+      once: copies('ORDER-READ') === 1 && of(ws, 'user-message').filter((e) => e.text === 'SYNC ORDER-READ now').length === 1,
+      taken: (mergedTurnStart(undefined, clock) ?? -1) >= sentAt,
+    };
+  },
+  // #1216: a Pause (dure / douce) takes back the unread automatic messages before the interrupt, starts no turn, the Resume delivers once;
+  // a person's message is still read.
+  'pause-hard': () => pauseScenario('hard'),
+  'pause-soft': () => pauseScenario('soft'),
+  // The app relaunched while the kept CLI holds an unread automatic message: a Pause attaches and takes it back.
+  'pause-relaunch-hard': () => pauseRelaunchScenario('hard'),
+  'pause-relaunch-soft': () => pauseRelaunchScenario('soft'),
   // Criterion 7.
   async image() {
     const ws = await workspace('ws-if-image');
@@ -654,7 +867,7 @@ const scenarios = {
     await send(ws, '', [{ mediaType: 'image/png', dataBase64: PNG }]);
     await sdk.sdkSend(ws, formatPeerMessage('impl-7', 'abc-id', 'build is green'), undefined, { kind: 'peer', from: 'abc-id', name: 'impl-7' });
     const conversation = await phoneFeed.getMobileConversation(ws);
-    return { rows: conversation.lines.filter((l) => l.waiting).map((l) => [l.text, l.from ?? null, l.atTurnEnd === true]) };
+    return { rows: conversation.lines.filter((l) => l.waiting).map((l) => [l.text, l.from ?? null]) };
   },
   // Read while the app was away: in the history, not above the composer.
   async away() {

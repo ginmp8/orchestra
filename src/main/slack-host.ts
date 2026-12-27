@@ -47,7 +47,7 @@ import { slackTokenVerdict } from '../shared/host-sidecars';
 import { dispatchSpawnRequest, unarchiveWorkspace } from './workspaces';
 import type { AgentEvent } from '../shared/types';
 import { noteClientsChanged } from './host-clients';
-import { sdkAnswerAskUserQuestion, sdkAnswerPermission, sdkLiveAnswerables, sdkParkedByWorkspace, sdkSend, sdkHistory, sdkCliTurn, sdkQueuedTexts, sdkLastTurnInput, sdkRunningTurn, sdkWakeUntilStarted } from './agent-sdk';
+import { sdkAnswerAskUserQuestion, sdkAnswerPermission, sdkLiveAnswerables, sdkParkedByWorkspace, sdkSend, sdkHistory, sdkCliTurn, sdkQueuedTexts, sdkLastTurnInput, sdkRunningTurn, sdkWakeUntilStarted, sdkReadsMidTurn } from './agent-sdk';
 import {
   patchSlackBotSettings,
   redactSlackTokens,
@@ -367,6 +367,7 @@ function registerSlackListening(): void {
     },
     start: (id, text) => sdkWakeUntilStarted(id, text), // automatic origin — never the human's
     runningTurn: sdkRunningTurn,
+    readsMidTurn: sdkReadsMidTurn,
     onFailed: () => void recordUse(orchestraHome(), { feature: 'slack-listen', part: '/slack/ecoute', source: 'host', outcome: 'failed' }),
     log: (l) => log.warn(l),
   });

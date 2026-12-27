@@ -78,6 +78,9 @@ export interface TrapDeps {
   /** The pause carrier governing `m` right now through the live tree (production: D1a's `pausedCarrierForWorkspace`, the
    *  gate's own decision). Omitted ⇒ the bus-level walk over `[m.runId, ...m.chain]`. */
   carrierFor?(m: TrapMember): RunPauseInfo | null;
+  /** #1216: take back every automatic message the member's CLI holds unread, so a Pause reaches no paused agent and the interrupt starts no turn for them;
+   *  the session holds them until the Resume. A human's message stays. Called BEFORE the interrupt (hard) and while a Pause douce waits. Omitted ⇒ no step. */
+  takeBack?(m: TrapMember): Promise<void>;
   /** Read-only: what the member is doing — called BEFORE any interrupt/kill. */
   activityOf(m: TrapMember): Promise<MemberActivity>;
   /** Interrupt the running turn. Never stops the session/keeper. */
@@ -575,6 +578,15 @@ function errMsg(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
+/** #1216: never a reason to stop the trap — a message the host could not take back is treated as read by the session. */
+async function takeBackUnread(deps: TrapDeps, m: TrapMember): Promise<void> {
+  try {
+    await deps.takeBack?.(m);
+  } catch (e) {
+    log.warn(`pause-trap: could not take back the unread messages of ${m.wsId}`, e);
+  }
+}
+
 /** Run the trap for one pause carrier. Safe to call again for a half-done trap (members done are skipped). */
 export async function runPauseTrap(deps: TrapDeps, carrier: RunPauseInfo): Promise<TrapSummary> {
   const db = deps.getBus();
@@ -600,6 +612,17 @@ export async function runPauseTrap(deps: TrapDeps, carrier: RunPauseInfo): Promi
     warned.add(`${carrier.runId}@${carrier.pausedAt}:start`);
     log.info(`pause-trap: run ${carrier.runId} hard-paused at ${carrier.pausedAt} — trapping ${members.length} member(s)`);
   }
+  // #1216: every member's unread messages FIRST — a member waiting for its turn in this trap would read them meanwhile.
+  await Promise.all(
+    members.map(async (m) => {
+      trapArming.add(m.wsId); // a take-back after a relaunch attaches the session: that turn start is this trap's own (the per-member steps spare the pauser)
+      try {
+        await takeBackUnread(deps, m);
+      } finally {
+        trapArming.delete(m.wsId);
+      }
+    }),
+  );
   let n = 0;
   let failed = false;
   let aborted = false;

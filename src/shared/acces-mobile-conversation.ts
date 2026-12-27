@@ -13,7 +13,7 @@ export { toolLabel };
 export type PhoneLine =
   /** `rewindId`: the turn can be rewound from the phone (the desktop bubble's rewind target); absent on a message read
    *  mid-turn or a turn with no id (externally originated, pre-feature history). `waiting`: sent, not yet read (#1214). */
-  | { id: string; kind: 'user'; text: string; at?: number; attachments?: ('image' | 'pdf')[]; rewindId?: string; waiting?: true; atTurnEnd?: true; from?: string }
+  | { id: string; kind: 'user'; text: string; at?: number; attachments?: ('image' | 'pdf')[]; rewindId?: string; waiting?: true; from?: string }
   | { id: string; kind: 'assistant'; text: string; streaming: boolean; at?: number }
   /** A thinking block: open (`running`, no text yet) or settled with its summary; a settled block without one is not sent. */
   | { id: string; kind: 'thinking'; title: string; text: string; running: boolean; at?: number }
@@ -153,11 +153,10 @@ export function projectConversation(id: string, session: AgentSession, version: 
   }
   // Sent, not yet read: they follow the conversation and move into it when the agent reads them.
   for (const q of session.queuedPrompts) {
-    // An agent's or host message keeps its sender and its end-of-turn timing; a person's is read as soon as the tools end.
+    // An agent's or host message keeps its sender; every message is read as soon as the running tools end (#1216).
     const peer = recognizeFormattedPeerMessage(q.text);
     const line: PhoneLine = { id: `waiting:${q.id}`, kind: 'user', text: clip((peer?.body ?? q.text).trim(), MAX_PHONE_TEXT), waiting: true };
     if (peer) line.from = peer.origin.name;
-    if (q.typedByUser === false) line.atTurnEnd = true;
     all.push(line);
   }
   let from = Math.max(0, all.length - MAX_PHONE_LINES);

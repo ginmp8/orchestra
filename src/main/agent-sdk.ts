@@ -79,7 +79,7 @@ import {
 } from '../shared/reload-skills';
 import { withCrossSessionInboundPolicy } from '../shared/cross-session-inbound';
 import { EFFORT_LEVELS, isEffortCommand } from '../shared/effort-defaults';
-import { coalesceWakeOrderInto, wakeOrderRuns } from '../shared/bus-wake.ts';
+import { coalesceWakeOrderInto, isWakeOrder, wakeOrderRuns } from '../shared/bus-wake.ts';
 import { rollbackWakeForWithdrawnTurn } from './bus-wake';
 import { syncAccountInheritance } from './account-inherit';
 import { agentCliBinDir } from './cli-shim';
@@ -112,7 +112,7 @@ import { clearScopedMember, memberHasScope } from './scope-stop-host';
 import { markPauseHumanTurn, markPauseHumanTurnEnd } from './pause-trap';
 import { noteToolDetail } from './hibernation-activity';
 import { applyToolEvent, type OpenTool } from '../shared/open-tools.ts';
-import { registerSdkDelivery, type SdkFirstTurnOutcome } from './sdk-delivery';
+import { DELIVERY_START_TIMEOUT_MS, registerSdkDelivery, type SdkFirstTurnOutcome } from './sdk-delivery';
 import { owesOpeningTask, refusedResumeClearValue } from '../shared/opening-task.ts';
 import { classifyTurnMessage, isIntentionalEnd } from '../shared/first-turn.ts';
 import { interleaveStartErrors } from '../shared/start-errors.ts';
@@ -340,6 +340,8 @@ interface Session {
   detached?: boolean;
   /** Every uuid a CLI frame has named: a late restore must not list a message read meanwhile. */
   namedUuids: Set<string>;
+  /** #1216: the reattach putting back what the CLI holds ({@link restoreHanded}). */
+  restoring?: Promise<void>;
   /** #252 fleet PAUSE: queue entries the HUMAN typed (composer / Send now / toolbar). While the
    *  session's run is paused {@link promptStream} drains only these; AUTO turns wait for the lift.
    *  Pruned in emitQueueUpdate. */
@@ -1269,6 +1271,10 @@ type WaitingEntry = Waiting<SDKUserMessage> & {
   peerOrigin?: PeerOrigin;
   /** The `!command` output prepended to the SDK message, kept across an edit. */
   prefix: string;
+  /** Set by {@link takeWaiting}: the successor re-marks a person's message as typed. */
+  typed?: boolean;
+  /** Set by {@link takeWaiting}: a sender was waiting on its receipt. */
+  watched?: boolean;
   /** Messages joined into this one ({@link sdkQueueParts}): each shows as its own bubble, with no Rewind. */
   parts?: Array<{ text: string; images?: AgentImage[] }>;
 };
@@ -1340,7 +1346,7 @@ function namingPdfFiles(wsId: string, msg: SDKUserMessage, images: AgentImage[] 
 function markHanded(session: Session, w: WaitingEntry): void {
   w.handed = true;
   const files = writeAttachments(session.wsId, w.uuid, w.images);
-  const held = { handed: true, ...(files.length ? { files } : {}) };
+  const held = { handed: true, ...(session.humanTurns.has(w.uuid) ? {} : { auto: true }), ...(files.length ? { files } : {}) };
   // A message with no text has no pending prompt yet (`sdkSend`): it gets one, for the reattach and the recovery.
   void mutatePendingPrompts(session.wsId, (pending) =>
     pending.some((p) => p.id === w.uuid)
@@ -1351,7 +1357,11 @@ function markHanded(session: Session, w: WaitingEntry): void {
 
 /** After an app relaunch the reattached CLI may still hold what it was handed: what the transcript does not show as read is
  *  back in the tray, attachments included; what it read while the app was away is in the history, not above the composer. */
-async function restoreHanded(session: Session): Promise<void> {
+function restoreHanded(session: Session): Promise<void> {
+  return (session.restoring = restoreHandedNow(session)); // #1216: a Pause right after the reattach waits for it
+}
+
+async function restoreHandedNow(session: Session): Promise<void> {
   const handed = normalizePendingPrompts(store.getWorkspace(session.wsId)?.sdkPendingPrompts).filter((p) => p.handed);
   if (handed.length === 0) return;
   for (const p of handed) sentThisRun.add(p.id); // before any await: opening the pane forgets older prompts
@@ -1364,11 +1374,12 @@ async function restoreHanded(session: Session): Promise<void> {
     }
     if (waitingByUuid(session, p.id)) continue;
     session.cliReceived.add(p.id);
-    session.humanTurns.add(p.id);
+    if (!p.auto) session.humanTurns.add(p.id);
     const images = readAttachments(p.files);
     const content = images.length ? [...images.map(attachmentContentBlock), ...(p.text ? [{ type: 'text' as const, text: p.text }] : [])] : p.text;
     const msg: SDKUserMessage = { type: 'user', parent_tool_use_id: null, uuid: p.id as ReturnType<typeof randomUUID>, message: { role: 'user', content: content as SDKUserMessage['message']['content'] } };
-    session.waiting.push({ id: p.id, uuid: p.id, text: p.text, handed: true, atOnce: true, msg, prefix: '', ...(images.length ? { images } : {}) });
+    const peerOrigin: PeerOrigin | undefined = p.peer ? { kind: 'peer', ...p.peer } : undefined;
+    session.waiting.push({ id: p.id, uuid: p.id, text: p.text, handed: true, byPerson: !p.auto && !p.peer, msg, prefix: '', ...(peerOrigin ? { peerOrigin } : {}), ...(images.length ? { images } : {}) });
   }
   emitQueueUpdate(session);
 }
@@ -1459,7 +1470,7 @@ async function* promptStream(session: Session): AsyncGenerator<SDKUserMessage> {
     let humanTurn = !!msg.uuid && session.humanTurns.has(msg.uuid);
     // #1214: a message the CLI folds into a turn IT started waits to be read, like one sent during a turn of ours.
     const w = waitingByUuid(session, msg.uuid);
-    const midCliTurn = session.unexplainedTurnSeen === true && w?.atOnce === true && readsMidTurn(session);
+    const midCliTurn = session.unexplainedTurnSeen === true && !!w && readsMidTurn(session);
     // Arm the gate for THIS turn before yielding: consume() resolves it on the
     // turn's `result` (or stop()/interrupt() resolves it to unblock shutdown).
     turnInFlight = new Promise<void>((res) => {
@@ -1665,9 +1676,9 @@ function queueOp<T>(session: Session, fn: () => Promise<T>): Promise<T> {
 
 /** #1212 holds the message for the running turn: take it out of that set (settles it 'dropped', drops its pending
  *  prompt, releases a turn left with nothing). False = it was not there. */
-function detachFromTurn(session: Session, uuid: string): boolean {
+function detachFromTurn(session: Session, uuid: string, resent = false): boolean {
   if (!session.gateTurnMessages.has(uuid)) return false;
-  releaseCancelledTurn(session, { cancelled: [uuid] });
+  releaseCancelledTurn(session, { cancelled: [uuid] }, resent);
   return true;
 }
 
@@ -1684,6 +1695,54 @@ function discardWaiting(session: Session, w: WaitingEntry): void {
   emitQueueUpdate(session);
 }
 
+/** An agent's message keeps its sender in its pending prompt: a recovery re-sends it tagged. */
+const peerTag = (w: WaitingEntry): Pick<PendingPrompt, 'peer'> => (w.peerOrigin ? { peer: { from: w.peerOrigin.from, name: w.peerOrigin.name } } : {});
+
+/** A re-sent message has a new uuid: the sender waiting on its receipt follows it. */
+function moveDeliveryWatcher(from: string, to: string): void {
+  const watcher = deliveryWatchers.get(from);
+  if (!watcher) return;
+  deliveryWatchers.delete(from);
+  deliveryWatchers.set(to, watcher);
+}
+
+/** Where a carried message's watcher waits while a restart holds the message. */
+const carryKey = (uuid: string): string => `carry:${uuid}`;
+
+/** The automatic messages the pending prompts say the CLI holds. */
+const heldAutoPrompts = (wsId: string): PendingPrompt[] => normalizePendingPrompts(store.getWorkspace(wsId)?.sdkPendingPrompts).filter((p) => p.handed && p.auto);
+
+/** After an app relaunch the kept CLI holds what it was handed and no session is here: a Pause attaches (starting no turn) to take it back. */
+async function reattachForHeld(wsId: string): Promise<Session | undefined> {
+  if (heldAutoPrompts(wsId).length === 0) return undefined;
+  const probe = await probeKeeper(wsId);
+  if (!probe?.running || probe.turnInFlight !== true || probe.everStarted === false || probe.shuttingDown === true) return undefined;
+  await sdkAttachIfDetached(wsId);
+  return sessions.get(wsId);
+}
+
+/** Waits (bounded) for a reattach to put back in `waiting` what the CLI holds ({@link restoreHanded}). */
+async function restoredHeld(session: Session): Promise<void> {
+  const missing = (): boolean => heldAutoPrompts(session.wsId).some((p) => !waitingByUuid(session, p.id));
+  for (let i = 0; i < 200 && !session.restoring && !session.stopping && missing(); i++) await new Promise((r) => setTimeout(r, 25));
+  await session.restoring;
+}
+
+/** #1216: entering a Pause takes back every AUTOMATIC message the CLI holds unread, before the interrupt — an interrupted CLI starts a
+ *  turn for what is still waiting. They stay listed and queued (the pause hold keeps them until the lift); a person's are left alone. */
+export async function sdkPauseTakeBack(wsId: string): Promise<void> {
+  const session = sessions.get(wsId) ?? (await reattachForHeld(wsId));
+  if (!session || session.stopping) return;
+  await restoredHeld(session);
+  await queueOp(session, async () => {
+    const back: WaitingEntry[] = [];
+    for (const w of session.waiting.filter((x) => x.handed && !session.humanTurns.has(x.uuid)).reverse()) {
+      if ((await takeBackFromCli(session, w.uuid)) === 'taken' && session.waiting.includes(w)) back.unshift(w);
+    }
+    if (back.length) requeue(session, back);
+  });
+}
+
 /** Put messages taken back from the CLI at the head of the queue, in order, under FRESH uuids: the CLI silently drops a
  *  uuid it has cancelled (measured, 2.1.355). */
 function requeue(session: Session, back: WaitingEntry[]): void {
@@ -1692,7 +1751,7 @@ function requeue(session: Session, back: WaitingEntry[]): void {
     const id = randomUUID();
     const watcher = deliveryWatchers.get(old);
     deliveryWatchers.delete(old); // it is sent again, not dropped
-    detachFromTurn(session, old);
+    detachFromTurn(session, old, true);
     if (watcher) deliveryWatchers.set(id, watcher);
     w.uuid = id;
     w.handed = false;
@@ -1701,7 +1760,7 @@ function requeue(session: Session, back: WaitingEntry[]): void {
     if (session.answerTurns.delete(old)) session.answerTurns.add(id);
     sentThisRun.add(id);
     void dropPendingPromptById(session.wsId, old);
-    void appendPendingPrompt(session.wsId, { id, key: pendingPromptKey({ text: w.text }), text: w.text, at: Date.now() });
+    void appendPendingPrompt(session.wsId, { id, key: pendingPromptKey({ text: w.text }), text: w.text, at: Date.now(), ...peerTag(w) });
   }
   session.queue.unshift(...back.map((w) => w.msg));
   emitQueueUpdate(session);
@@ -1717,28 +1776,34 @@ async function carrying(wsId: string, carried: WaitingEntry[], restart: () => Pr
     await restart();
   } catch (err) {
     for (const w of carried) {
-      if (restartCarrying.delete(w.uuid)) emit(wsId, makeUserMessage(cursorFor(wsId), w.text, w.images, undefined, true, w.peerOrigin));
+      if (!restartCarrying.delete(w.uuid)) continue;
+      settleDelivery(carryKey(w.uuid), false);
+      emit(wsId, makeUserMessage(cursorFor(wsId), w.text, w.images, undefined, true, w.peerOrigin));
     }
     throw err;
   }
 }
 
-/** A restart replaces the process: take the person's unread messages out of the old session, to hand them to the new one. */
+/** A restart replaces the process: take the unread messages out of the old session, to hand them to the new one. */
 function takeWaiting(session: Session): Promise<WaitingEntry[]> {
   return queueOp(session, async () => {
     const carried: WaitingEntry[] = [];
-    for (const w of session.waiting.filter((x) => x.atOnce && x.handed).reverse()) {
+    for (const w of session.waiting.filter((x) => x.handed).reverse()) {
       // Unanswered = a hung CLI the restart is about to kill: it cannot deliver it.
       if ((await takeBackFromCli(session, w.uuid)) !== 'read') carried.unshift(w);
     }
-    carried.push(...session.waiting.filter((x) => x.atOnce && !x.handed));
+    carried.push(...session.waiting.filter((x) => !x.handed));
     for (const w of carried) {
       const qi = session.queue.findIndex((m) => m.uuid === w.uuid);
       if (qi >= 0) session.queue.splice(qi, 1);
       session.waiting.splice(session.waiting.indexOf(w), 1);
       restartCarrying.add(w.uuid); // its pending prompt stays until the successor holds it: a failed restart loses nothing
+      w.typed = session.humanTurns.has(w.uuid);
+      // #1216: a sender waiting on the receipt follows the message to the successor, and is not told « dropped » here.
+      w.watched = deliveryWatchers.has(w.uuid);
+      moveDeliveryWatcher(w.uuid, carryKey(w.uuid));
       // #1212's detach forgets the pending prompt with the turn membership: record it again, in order.
-      if (detachFromTurn(session, w.uuid)) void appendPendingPrompt(session.wsId, { id: w.uuid, key: pendingPromptKey({ text: w.text }), text: w.text, at: Date.now() });
+      if (detachFromTurn(session, w.uuid, true)) void appendPendingPrompt(session.wsId, { id: w.uuid, key: pendingPromptKey({ text: w.text }), text: w.text, at: Date.now(), ...peerTag(w) });
     }
     emitQueueUpdate(session);
     return carried;
@@ -1751,14 +1816,21 @@ async function giveWaiting(session: Session, carried: WaitingEntry[]): Promise<v
   const turnRunning = session.turnGate !== null;
   for (const w of carried) {
     const old = w.uuid;
+    if (w.watched && !deliveryWatchers.has(carryKey(old))) {
+      // #1216: its sender timed out during the restart and took the inbox path.
+      await dropPendingPromptById(session.wsId, old);
+      restartCarrying.delete(old);
+      continue;
+    }
     const uuid = randomUUID();
+    moveDeliveryWatcher(carryKey(old), uuid);
     w.uuid = uuid;
     w.handed = false;
     w.msg = { ...w.msg, uuid };
     session.waiting.push(w);
-    session.humanTurns.add(uuid);
+    if (w.typed) session.humanTurns.add(uuid);
     sentThisRun.add(uuid);
-    await appendPendingPrompt(session.wsId, { id: uuid, key: pendingPromptKey({ text: w.text }), text: w.text, at: Date.now() });
+    await appendPendingPrompt(session.wsId, { id: uuid, key: pendingPromptKey({ text: w.text }), text: w.text, at: Date.now(), ...peerTag(w) });
     await dropPendingPromptById(session.wsId, old);
     restartCarrying.delete(old);
     session.queue.push(w.msg);
@@ -3300,7 +3372,7 @@ function mutatePendingPrompts(
 
 /** The waiting messages as every surface shows them (window, CLI, phone). */
 const waitingRows = (session: Session): AgentQueuedPrompt[] =>
-  session.waiting.map((w) => ({ id: w.id, text: w.text || attachmentLabel((w.images ?? []).map((i) => i.mediaType)), typedByUser: w.atOnce }));
+  session.waiting.map((w) => ({ id: w.id, text: w.text || attachmentLabel((w.images ?? []).map((i) => i.mediaType)), typedByUser: w.byPerson }));
 
 /** Publish the messages sent and not yet read. Called after every change to them, so the tray cannot drift. */
 function emitQueueUpdate(session: Session): void {
@@ -3415,7 +3487,40 @@ export async function sdkBackgroundTaskDetails(wsId: string): Promise<Background
   return withScriptDetails(tasks, ws?.sdkSessionId ? path.join(transcriptDir(ws), `${ws.sdkSessionId}.jsonl`) : null);
 }
 
-/** #1212: the SDK priority of a message sent while a turn runs — what hands it to that turn. None yet: messages wait for the turn's end. */
+/** #162 + #1216: fold a wake order into the one this reader has not read yet, so it has at most ONE outstanding. An order the CLI
+ *  holds is taken back first (refused = already read: the new one goes on its own). Returns the surviving message's uuid, else null.
+ *  Nothing is handed to the CLI meanwhile (`queueOp`). */
+function coalesceIntoUnreadWake(session: Session, sendText: string, onTurnQueued?: (uuid: string) => void): Promise<string | null> {
+  return queueOp(session, async () => {
+    const isUnreadWake = (w: WaitingEntry): boolean => !session.humanTurns.has(w.uuid) && isWakeOrder(queueEntryText(w.msg));
+    if (!session.queue.some((m) => isWakeOrder(queueEntryText(m)))) {
+      const held = session.waiting.find((w) => w.handed && isUnreadWake(w));
+      if (held && (await takeBackFromCli(session, held.uuid)) === 'taken' && session.waiting.includes(held)) requeue(session, [held]);
+    }
+    const coalesce = coalesceWakeOrderInto(
+      sendText,
+      session.queue.map((m) => queueEntryText(m)),
+    );
+    if (!coalesce) return null;
+    const existing = session.queue[coalesce.mergeIndex];
+    if (!existing.uuid) return null;
+    setQueueEntryText(existing, coalesce.mergedText);
+    const shown = waitingByUuid(session, existing.uuid);
+    if (shown) shown.text = coalesce.mergedText;
+    // The incoming order is folded into the surviving message — that is this send's delivery, so return ITS uuid and
+    // settle any watcher against it (no-op on the wake path, which arms none).
+    onTurnQueued?.(existing.uuid);
+    settleDelivery(existing.uuid, true);
+    // No new user bubble and no second pending-prompt entry: the durable inbox already holds every named run's mail.
+    emitQueueUpdate(session);
+    log.info(
+      `agent-sdk: coalesced wake order into unread ${existing.uuid} for ${session.wsId} — runs [${wakeOrderRuns(coalesce.mergedText).join(', ')}]`,
+    );
+    return existing.uuid;
+  });
+}
+
+/** #1212: the SDK priority a message is sent with — what hands it to the running turn. `next` for every sender (#1216); the seam overrides it. */
 let midTurnPriority: (origin: PauseOrigin) => 'now' | 'next' | undefined = () => undefined;
 export function __setMidTurnPriorityForTests(fn: typeof midTurnPriority | null): void {
   midTurnPriority = fn ?? (() => undefined);
@@ -3443,7 +3548,7 @@ function joinedPart(content: SDKUserMessage['message']['content']): ContentBlock
 
 /** Ctrl/Cmd+Enter (#1215): the HUMAN's message is read at once — running work that can continue moves to the background. The waiting
  *  messages a person typed are taken back and sent with the draft as ONE `now` message; one already read is left alone (never sent
- *  twice). Not taken: an agent's or a host's (not `atOnce`), and a slash command (it runs when the turn ends).
+ *  twice). Not taken: an agent's or a host's (not `byPerson`), and a slash command (it runs when the turn ends).
  *  The ONLY producer of `priority: 'now'`: an agent is refused at the CLI route (`refuseAgentReadNow`), host prompts never come here.
  *  Resolves to null when there was nothing to send. */
 export async function sdkSendNow(wsId: string, text: string, images?: AgentImage[]): Promise<string | null> {
@@ -3453,7 +3558,7 @@ export async function sdkSendNow(wsId: string, text: string, images?: AgentImage
   if (!session || sdkRunningTurn(wsId) === null || text.trimStart().startsWith('/')) return draft ? sdkSend(wsId, text, images, undefined, undefined, false, false, 'human') : null;
   const taken: WaitingEntry[] = [];
   // From the LAST one back: whatever the CLI reads meanwhile is then a prefix, and the order holds.
-  for (const w of session.waiting.filter((x) => x.atOnce && !x.text.trimStart().startsWith('/')).reverse()) {
+  for (const w of session.waiting.filter((x) => x.byPerson && !x.text.trimStart().startsWith('/')).reverse()) {
     if (await sdkQueueRemove(wsId, w.id)) taken.unshift(w);
   }
   if (!draft && !taken.length) return null;
@@ -3604,32 +3709,8 @@ async function sendTurn(
   // an ordinary prompt (or a peer message) never coalesces with a wake order and
   // #112's duplicate-prompt guard is untouched (acceptance arm 3). The engine-side
   // ledger dedup in bus-wake.ts is unchanged — it governs FIRING; this QUEUEING.
-  const coalesce = coalesceWakeOrderInto(
-    sendText,
-    session.queue.map((m) => queueEntryText(m)),
-  );
-  if (coalesce) {
-    const existing = session.queue[coalesce.mergeIndex];
-    if (existing.uuid) {
-      setQueueEntryText(existing, coalesce.mergedText);
-      const shown = waitingByUuid(session, existing.uuid);
-      if (shown) shown.text = coalesce.mergedText;
-      // The incoming order's content is now folded into the surviving turn —
-      // that turn is the honest delivery of this send, so return ITS uuid and
-      // settle any watcher against it (no-op on the wake path, which arms none).
-      onTurnQueued?.(existing.uuid);
-      settleDelivery(existing.uuid, true);
-      // Refresh the tray so the merged order's run list is what the human sees;
-      // no new user bubble is emitted (this is not a new turn) and no second
-      // pending-prompt insurance entry is appended (the durable inbox already
-      // holds every named run's mail — the wake carries an order, not content).
-      emitQueueUpdate(session);
-      log.info(
-        `agent-sdk: coalesced wake order into unstarted turn ${existing.uuid} for ${wsId} — runs [${wakeOrderRuns(coalesce.mergedText).join(', ')}]`,
-      );
-      return existing.uuid;
-    }
-  }
+  const merged = isWakeOrder(sendText) ? await coalesceIntoUnreadWake(session, sendText, onTurnQueued) : null;
+  if (merged) return merged;
   // With pasted images, the SDK message content becomes an ARRAY of content
   // blocks — image blocks (base64 source, per the Messages API vision shape)
   // followed by the text block. Plain text stays a bare string (the common path).
@@ -3690,9 +3771,9 @@ async function sendTurn(
   };
   const typed = origin === 'human';
   // A person's message goes to a working agent at once (#1214); an agent's or host one keeps today's timing.
-  const inFlight = typed && !peerOrigin && !onTurnQueued && !agentIsCalling();
-  const priority = readNow ? ('now' as const) : (session.turnGate !== null ? midTurnPriority(origin) : undefined) ?? (inFlight ? 'next' : undefined);
-  if (priority) msg.priority = priority; // #1212: handed to the running turn (`nextForRunningTurn`)
+  const byPerson = typed && !peerOrigin && !onTurnQueued && !agentIsCalling(); // the tray's « typed by the user »
+  // #1214 + #1216: whatever its sender, it goes to a working agent at once (`nextForRunningTurn`); Ctrl/Cmd+Enter (#1215) goes `now`.
+  msg.priority = readNow ? ('now' as const) : (session.turnGate !== null ? midTurnPriority(origin) : undefined) ?? 'next';
   if (typed) {
     session.humanTurns.add(rewindId);
     notePauseHumanTurn(wsId); // D1b: the trap's turn-start observer lets a turn with a fresh HUMAN mark through
@@ -3701,7 +3782,7 @@ async function sendTurn(
   // A turn running (ours, or one the CLI started) or messages ahead: this one WAITS until it is read. Read the state
   // BEFORE pushing; a non-empty queue also counts: two prompts fired between turns both wait behind the first.
   const waits = session.turnGate !== null || session.queue.length > 0 || session.waiting.length > 0 || session.unexplainedTurnSeen === true;
-  if (waits) session.waiting.push({ id: rewindId, uuid: rewindId, text: shownText, handed: false, atOnce: inFlight, msg, images: shownImages, peerOrigin, prefix: contextPrefix });
+  if (waits) session.waiting.push({ id: rewindId, uuid: rewindId, text: shownText, handed: false, byPerson, msg, images: shownImages, peerOrigin, prefix: contextPrefix });
   if (waits && parts) sdkQueueParts(wsId, rewindId, parts); // #1215: once read, one bubble per message, no Rewind
   const sentAt = Date.now(); // before the CLI can write its transcript line (`PendingPrompt.at`)
   session.queue.push(msg);
@@ -3761,6 +3842,17 @@ async function sendTurn(
   return rewindId;
 }
 
+/** #1216: the longest a sender waits for a message the running turn can still read (above a foreground command's 10 min). */
+const DELIVERY_READABLE_CAP_MS = 11 * 60_000;
+
+/** The CLI holds `uuid` unread in a turn that will read it: nothing asks the human, and a tool is running or the turn is streaming. */
+function readableInRunningTurn(wsId: string, uuid: string | undefined, quietMs: number): boolean {
+  const s = sessions.get(wsId);
+  if (!s || s.stopping || s.turnGate === null || !uuid || !s.gateTurnMessages.get(uuid)?.awaiting) return false;
+  if (s.liveAnswerables.size > 0) return false;
+  return s.openToolUses.size > 0 || Date.now() - s.lastStreamMessageAt < quietMs;
+}
+
 /** How a delivery to a live structured session actually ended (issue #57 b). */
 export type SdkDeliveryOutcome = 'started' | 'dropped';
 
@@ -3801,13 +3893,15 @@ export async function sdkSendAwaitingStart(
   // version measurably reported 'live' for an Escaped message.
   let uuid: string | undefined;
   let settled = false;
+  let watcher: ((started: boolean) => void) | undefined;
   const outcome = new Promise<SdkDeliveryOutcome>((resolve) => {
     const register = (id: string) => {
-      deliveryWatchers.set(id, (started) => {
+      watcher = (started) => {
         if (!started) onDropped?.(id);
         settled = true;
         resolve(started ? 'started' : 'dropped');
-      });
+      };
+      deliveryWatchers.set(id, watcher);
     };
     // Kick the send from inside the executor so `register` is bound before any
     // await can interleave another sender.
@@ -3823,11 +3917,19 @@ export async function sdkSendAwaitingStart(
       },
     );
   });
-  const timed = new Promise<'timeout'>((resolve) => {
-    const t = setTimeout(() => resolve('timeout'), timeoutMs);
-    t.unref?.();
-  });
-  const result = await Promise.race([outcome, timed]);
+  const timed = (): Promise<'timeout'> =>
+    new Promise((resolve) => {
+      const t = setTimeout(() => resolve('timeout'), timeoutMs);
+      t.unref?.();
+    });
+  const currentUuid = (): string | undefined => [...deliveryWatchers].find(([, w]) => w === watcher)?.[0] ?? uuid;
+  let result = await Promise.race([outcome, timed()]);
+  // #1216: a sender waiting the standard bound or longer keeps waiting while the running turn can still read it — a tool
+  // may run for minutes. A shorter bound is kept as asked.
+  const giveUpAt = Date.now() + (timeoutMs >= DELIVERY_START_TIMEOUT_MS ? DELIVERY_READABLE_CAP_MS : 0);
+  while (result === 'timeout' && !settled && Date.now() < giveUpAt && readableInRunningTurn(wsId, currentUuid(), timeoutMs)) {
+    result = await Promise.race([outcome, timed()]);
+  }
   if (result === 'timeout' && !settled) {
     // TIMEOUT MUST NOT DOUBLE-DELIVER (issue #57, review finding F3). Deleting
     // only the watcher left the entry ON `session.queue`, so the turn still ran
@@ -3838,10 +3940,12 @@ export async function sdkSendAwaitingStart(
     // watcher: dequeue it, and only then may the caller park it in the inbox.
     // (workspaces.ts:2828-2834 already guards this same race on the wake path;
     // this is the equivalent guarantee for the live path.)
-    if (uuid) {
-      deliveryWatchers.delete(uuid);
-      dequeueUnstartedTurn(wsId, uuid);
-      if (!(await takeBackFromRunningTurn(wsId, uuid))) return 'started';
+    // #1216: a message re-sent meanwhile (Pause, restart, merged wake) sits under another uuid: the watcher says which.
+    const current = currentUuid();
+    if (current) {
+      deliveryWatchers.delete(current);
+      dequeueUnstartedTurn(wsId, current);
+      if (!(await takeBackFromRunningTurn(wsId, current))) return 'started';
     }
   }
   return result;
@@ -4533,7 +4637,7 @@ export async function sdkRunBash(wsId: string, command: string): Promise<void> {
  *  the view self-heals (silent-failure audit M4). */
 /** #1078: a prompt the interrupt cancelled inside the CLI never runs and gets no `result` of its own (the CLI turn's names none): drop it from the
  *  turn, and end the turn here when nothing is left of it. */
-function releaseCancelledTurn(session: Session, receipt: unknown): void {
+function releaseCancelledTurn(session: Session, receipt: unknown, resent = false): void {
   const cancelled = (receipt as { cancelled?: string[] } | undefined)?.cancelled ?? [];
   const gone = new Set<string>();
   let neverStarted = true; // only a carried turn is made of awaiting messages alone: an opener is never awaiting
@@ -4542,7 +4646,7 @@ function releaseCancelledTurn(session: Session, receipt: unknown): void {
     if (!m) continue;
     neverStarted &&= m.awaiting;
     for (const id of [uuid, ...m.absorbed]) gone.add(id);
-    if (m.awaiting) rollbackWakeForWithdrawnTurn(session.wsId, m.input); // #172: a wake order cancelled unread fires again
+    if (m.awaiting && !resent) rollbackWakeForWithdrawnTurn(session.wsId, m.input); // #172: a wake order cancelled unread fires again
     settleDelivery(uuid, false);
     session.gateTurnMessages.delete(uuid);
   }
@@ -4569,6 +4673,12 @@ function releaseCancelledTurn(session: Session, receipt: unknown): void {
 }
 
 /** #1078: the turn about to end was started by the CLI itself (background task, /loop), not by a queued prompt. */
+/** #1216: the live session's CLI reads a message during its turn — a host prompt is sent at once instead of waiting the turn out. */
+export function sdkReadsMidTurn(wsId: string): boolean {
+  const s = sessions.get(wsId);
+  return !!s && !s.stopping && readsMidTurn(s);
+}
+
 export function sdkCliTurn(wsId: string): boolean {
   const s = sessions.get(wsId);
   return s?.unexplainedTurnSeen === true || s?.resultOfAnotherTurn === true;
@@ -4701,6 +4811,7 @@ export async function sdkInterruptForPause(wsId: string): Promise<PauseInterrupt
     }
     if (!attached) return 'no-session';
   }
+  await sdkPauseTakeBack(wsId); // #1216: BEFORE the interrupt, or the CLI starts a turn for what it still holds
   const session = sessions.get(wsId);
   if (!session) return 'no-session';
   // `unexplainedTurnSeen`: a CLI-started turn (cron, task-notification) runs with no app-yielded turn in flight. A non-empty

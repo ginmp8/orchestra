@@ -10,8 +10,8 @@ export interface Waiting<M = unknown> {
   /** What the human sees and edits (the SDK message may carry a `!command` context prefix). */
   text: string;
   handed: boolean;
-  /** A person typed it: it goes to the CLI during a turn. Agents' and host messages wait for the turn to end. */
-  atOnce: boolean;
+  /** A person typed it (the tray's « typed by the user »): every message is handed mid-turn, whoever sent it (#1216). */
+  byPerson: boolean;
   msg: M;
 }
 

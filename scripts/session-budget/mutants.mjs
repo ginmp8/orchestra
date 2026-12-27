@@ -91,11 +91,59 @@ export const MUTANTS = {
     find: /  const carried = live \? await takeWaiting\(live\) : \[\];\n/g,
     replace: '  const carried: WaitingEntry[] = [];\n',
   },
+  // #1216: only a person's message is sent `next` (today's timing for agents and the host).
+  'if-auto-waits': {
+    file: '/src/main/agent-sdk.ts',
+    find: /  msg\.priority = readNow \? \('now' as const\) : \(session\.turnGate !== null \? midTurnPriority\(origin\) : undefined\) \?\? 'next';\n/g,
+    replace: "  if (typed) msg.priority = readNow ? 'now' : 'next';\n",
+  },
+  // A wake order the CLI holds is left there: the next one is a second order.
+  'if-wake-stacks': {
+    file: '/src/main/agent-sdk.ts',
+    find: /      const held = session\.waiting\.find\(\(w\) => w\.handed && isUnreadWake\(w\)\);\n/g,
+    replace: '      const held = undefined as WaitingEntry | undefined;\n',
+  },
+  // A message not read in time is left with the CLI while the sender falls back to the inbox.
+  'if-receipt-no-take-back': {
+    file: '/src/main/agent-sdk.ts',
+    find: /      if \(!\(await takeBackFromRunningTurn\(wsId, current\)\)\) return 'started';\n/g,
+    replace: '',
+  },
+  // A loop order read mid-turn leaves no trace in the turn clock.
+  'if-read-unstamped': {
+    file: '/src/main/agent-sdk.ts',
+    find: /    session\.turnStartedAt = at; \/\/ the fanout loop reads [^\n]*\n/g,
+    replace: '',
+  },
+  // A Pause leaves the unread automatic messages with the CLI.
+  'if-pause-keeps-unread': {
+    file: '/src/main/agent-sdk.ts',
+    find: /export async function sdkPauseTakeBack\(wsId: string\): Promise<void> \{\n/g,
+    replace: 'export async function sdkPauseTakeBack(wsId: string): Promise<void> {\n  if (wsId) return;\n',
+  },
+  // The sender gives up at the standard bound although the running turn would read the message.
+  'if-receipt-gives-up': {
+    file: '/src/main/agent-sdk.ts',
+    find: /  while \(result === 'timeout' && !settled && Date\.now\(\) < giveUpAt && readableInRunningTurn\(wsId, currentUuid\(\), timeoutMs\)\) \{\n/g,
+    replace: '  while (giveUpAt < 0) {\n',
+  },
+  // A carried or re-sent agent message loses its sender in the pending prompt.
+  'if-restart-drops-peer': {
+    file: '/src/main/agent-sdk.ts',
+    find: /const peerTag = \(w: WaitingEntry\): Pick<PendingPrompt, 'peer'> => [^\n]*\n/g,
+    replace: "const peerTag = (w: WaitingEntry): Pick<PendingPrompt, 'peer'> => (w ? {} : {});\n",
+  },
+  // A Pause after an app relaunch finds no session and takes nothing back.
+  'if-pause-no-reattach': {
+    file: '/src/main/agent-sdk.ts',
+    find: /  if \(heldAutoPrompts\(wsId\)\.length === 0\) return undefined;\n/g,
+    replace: '  return undefined;\n',
+  },
   // #1215 (in-flight rig, `NOW_PROOF`): Ctrl/Cmd+Enter and Escape.
   'if-now-is-next': {
     file: '/src/main/agent-sdk.ts',
-    find: /  const priority = readNow \? \('now' as const\) : /g,
-    replace: "  const priority = readNow ? ('next' as const) : ",
+    find: /  msg\.priority = readNow \? \('now' as const\) : /g,
+    replace: "  msg.priority = readNow ? ('next' as const) : ",
   },
   'if-cut-is-error': {
     file: '/src/main/agent-sdk.ts',
@@ -141,7 +189,7 @@ export const MUTANTS = {
   },
   'if-takes-slash': {
     file: '/src/main/agent-sdk.ts',
-    find: /x\.atOnce && !x\.text\.trimStart\(\)\.startsWith\('\/'\)/g,
+    find: /x\.byPerson && !x\.text\.trimStart\(\)\.startsWith\('\/'\)/g,
     replace: 'true',
   },
   'if-resend-gone': {
@@ -162,8 +210,8 @@ export const MUTANTS = {
   // Every message `now` as a HUMAN one: without the human origin the CLI waits for the command (measured, #1211).
   'if-every-send-now': {
     file: '/src/main/agent-sdk.ts',
-    find: /  const priority = readNow \? \('now' as const\) : [^\n]*\n/g,
-    replace: "  const priority = 'now' as const;\n  msg.origin = { kind: 'human' };\n",
+    find: /  msg\.priority = readNow \? \('now' as const\) : [^\n]*\n/g,
+    replace: "  msg.priority = 'now';\n  msg.origin = { kind: 'human' };\n",
   },
   'if-escape-drops': {
     file: '/src/main/agent-sdk.ts',

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { attachmentLabel, openerAmong, pdfNote, readBy, stripPdfNotes, takeBackOrder, type Waiting } from './in-flight.ts';
 import { transcriptToEvents } from './agent-transcript.ts';
 
-const w = (id: string, handed = true): Waiting => ({ id, uuid: `cli-${id}`, text: id, handed, atOnce: true, msg: null });
+const w = (id: string, handed = true): Waiting => ({ id, uuid: `cli-${id}`, text: id, handed, byPerson: true, msg: null });
 const ids = (l: Waiting[]): string[] => l.map((x) => x.id);
 
 test('read = named by a frame AND handed to the CLI, in consumption order', () => {
