@@ -270,6 +270,21 @@ const scenarios = {
       live: shown.map((m) => m.text), rewindable: shown.filter((m) => m.rewindId).length, reopened: reopened.map((e) => e.text), waitingAfter: sdk.sdkQueueList(ws).length, errors: errorRows(ws),
     };
   },
+  // Ctrl+Enter twice before the first is read: the joined message is taken back and each of ITS messages stays one bubble.
+  async 'now-twice'() {
+    const ws = await commanding('twice');
+    await enter(ws, 'WAIT1-twice');
+    await sleep(500);
+    await ctrlEnter(ws, 'DRAFT1-twice');
+    await ctrlEnter(ws, 'DRAFT2-twice');
+    const marks = ['WAIT1-twice', 'DRAFT1-twice', 'DRAFT2-twice'];
+    await reached('DRAFT2-twice');
+    await waitTurns(ws, 1);
+    await sleep(2500);
+    const shown = fold(ws).messages.filter((m) => m.role === 'user' && m.text.endsWith('-twice'));
+    const reopened = (await sdk.sdkHistory(ws)).filter((e) => e.type === 'user-message' && e.text.endsWith('-twice'));
+    return { order: inOrder(sentTo('DRAFT2-twice'), marks), once: marks.map(copies), live: shown.map((m) => m.text), reopened: reopened.map((e) => e.text), errors: errorRows(ws) };
+  },
   // An agent's `agent send` and a waiting slash command are not taken along.
   async 'now-theirs'() {
     const ws = await commanding('theirs');

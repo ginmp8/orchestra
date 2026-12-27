@@ -3648,9 +3648,9 @@ async function sendTurn(
       ]
     : own;
   // #1215: the joined message as the conversation shows it — one bubble per message, and every message's attachments.
-  const parts = taken.length
-    ? [...taken.map((w) => ({ text: w.text, images: w.images })), ...(drafted ? [{ text, images }] : [])]
-    : undefined;
+  // A taken-back message may itself be a joined one (Ctrl/Cmd+Enter twice): its own messages, never its joined text.
+  const takenParts = taken.flatMap((w) => w.parts ?? [{ text: w.text, images: w.images }]);
+  const parts = taken.length ? [...takenParts, ...(drafted ? [{ text, images }] : [])] : undefined;
   const shownText = parts ? parts.map((p) => p.text).filter(Boolean).join('\n\n') : text;
   const shownImages = parts ? parts.flatMap((p) => p.images ?? []) : images;
   // Mint this turn's message uuid OURSELVES — the rewind target. `uuid` is an
@@ -3736,10 +3736,10 @@ async function sendTurn(
   // sends → one surviving entry). Losing the insurance silently is exactly the
   // silent-drop class fault (b) is about, so it is fixed here too.
   // #1215: taking them back dropped their recovery copy; one entry PER message, since history shows one bubble per message.
-  for (const w of taken) {
-    if (!w.text.trim()) continue;
+  for (const part of takenParts) {
+    if (!part.text.trim()) continue;
     sentThisRun.add(rewindId);
-    await appendPendingPrompt(wsId, { id: rewindId, key: pendingPromptKey({ text: w.text }), text: w.text, at: sentAt });
+    await appendPendingPrompt(wsId, { id: rewindId, key: pendingPromptKey({ text: part.text }), text: part.text, at: sentAt });
   }
   if (text.trim()) {
     const entry: PendingPrompt = {

@@ -128,6 +128,17 @@ export const MUTANTS = {
     find: /\(session\.readNowInput \?\? session\.lastTurnInput \?\? null\)/g,
     replace: '(session.lastTurnInput ?? null)',
   },
+  // The waiting messages are no longer taken back and sent with the draft.
+  'if-no-join': {
+    file: '/src/main/agent-sdk.ts',
+    find: /    if \(await sdkQueueRemove\(wsId, w\.id\)\) taken\.unshift\(w\);\n/g,
+    replace: '',
+  },
+  'if-rejoin-flattens': {
+    file: '/src/main/agent-sdk.ts',
+    find: /w\.parts \?\? \[\{ text: w\.text, images: w\.images \}\]/g,
+    replace: '[{ text: w.text, images: w.images }]',
+  },
   'if-takes-slash': {
     file: '/src/main/agent-sdk.ts',
     find: /x\.atOnce && !x\.text\.trimStart\(\)\.startsWith\('\/'\)/g,

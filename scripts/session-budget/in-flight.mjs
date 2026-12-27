@@ -62,6 +62,8 @@ const NOW_CLAUSES = {
   'ctrl-enter-joined': ['now-joined', (r) => quiet(r) && r.waitingBefore === 2 && r.duringCommand && r.oneMessage && r.order && all(r.once, 1) && r.waitingAfter === 0
     && same(r.live, ['WAIT1-join', 'WAIT2-join', 'DRAFT-join']) && r.rewindable === 0],
   'ctrl-enter-reopened': ['now-joined', (r) => same(r.reopened, ['WAIT1-join', 'WAIT2-join', 'DRAFT-join'])],
+  'ctrl-enter-twice': ['now-twice', (r) => quiet(r) && r.order && all(r.once, 1)
+    && same(r.live, ['WAIT1-twice', 'DRAFT1-twice', 'DRAFT2-twice']) && same(r.reopened, r.live)],
   'ctrl-enter-theirs': ['now-theirs', (r) => quiet(r) && r.waited && !r.tookAgent && !r.tookSlash],
   'ctrl-enter-slash': ['now-slash', (r) => quiet(r) && r.shell === 0 && r.alone && r.commandFinished && !r.movedToBackground],
   'ctrl-enter-then-escape': ['now-then-escape', (r) => quiet(r) && r.idle && r.running === false],
@@ -115,6 +117,8 @@ const NOW_PROOF = {
   'if-now-is-next': ['ctrl-enter-background'],
   'if-cut-is-error': ['ctrl-enter-cut'],
   'if-cut-drops-turn': ['ctrl-enter-cut-turn'],
+  'if-no-join': ['ctrl-enter-joined', 'ctrl-enter-reopened'],
+  'if-rejoin-flattens': ['ctrl-enter-twice'],
   'if-joined-one-block': ['ctrl-enter-reopened'],
   'if-takes-slash': ['ctrl-enter-theirs'],
   'if-slash-at-once': ['ctrl-enter-slash'],
