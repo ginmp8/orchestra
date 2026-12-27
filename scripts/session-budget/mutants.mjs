@@ -91,6 +91,90 @@ export const MUTANTS = {
     find: /  const carried = live \? await takeWaiting\(live\) : \[\];\n/g,
     replace: '  const carried: WaitingEntry[] = [];\n',
   },
+  // #1215 (in-flight rig, `NOW_PROOF`): Ctrl/Cmd+Enter and Escape.
+  'if-now-is-next': {
+    file: '/src/main/agent-sdk.ts',
+    find: /  const priority = readNow \? \('now' as const\) : /g,
+    replace: "  const priority = readNow ? ('next' as const) : ",
+  },
+  'if-cut-is-error': {
+    file: '/src/main/agent-sdk.ts',
+    find: /        if \(cutByReadNow\) session\.interruptRequested = true; \/\/ no error row, no retry\n/g,
+    replace: '',
+  },
+  'if-cut-drops-turn': {
+    file: '/src/main/agent-sdk.ts',
+    find: /        if \(carryUnreadMessages\(session, unread\)\) continue;\n/g,
+    replace: '',
+  },
+  'if-joined-one-block': {
+    file: '/src/main/agent-sdk.ts',
+    find: /        \.\.\.taken\.flatMap\(\(w\) => joinedPart\(w\.msg\.message\.content\)\),\n        \.\.\.\(drafted \? joinedPart\(own as SDKUserMessage\['message'\]\['content'\]\) : \[\]\),\n/g,
+    replace: "        { type: 'text' as const, text: [...taken.map((w) => w.text), ...(drafted ? [text] : [])].join('\\n\\n') },\n",
+  },
+  'if-slash-at-once': {
+    file: '/src/main/agent-sdk.ts',
+    find: / \|\| text\.trimStart\(\)\.startsWith\('\/'\)\) return/g,
+    replace: ') return',
+  },
+  // The turn an Escape stops after a Ctrl+Enter is never released.
+  'if-escape-after-now-hangs': {
+    file: '/src/main/agent-sdk.ts',
+    find: /        releaseTurnGate\(session\);\n(?=        \/\/ #317)/g,
+    replace: "        if (session.readNowInput !== undefined && (msg as { subtype?: string }).subtype === 'error_during_execution') continue;\n        releaseTurnGate(session);\n",
+  },
+  'if-retry-old-prompt': {
+    file: '/src/main/agent-sdk.ts',
+    find: /\(session\.readNowInput \?\? session\.lastTurnInput \?\? null\)/g,
+    replace: '(session.lastTurnInput ?? null)',
+  },
+  // The waiting messages are no longer taken back and sent with the draft.
+  'if-no-join': {
+    file: '/src/main/agent-sdk.ts',
+    find: /    if \(await sdkQueueRemove\(wsId, w\.id\)\) taken\.unshift\(w\);\n/g,
+    replace: '',
+  },
+  'if-rejoin-flattens': {
+    file: '/src/main/agent-sdk.ts',
+    find: /w\.parts \?\? \[\{ text: w\.text, images: w\.images \}\]/g,
+    replace: '[{ text: w.text, images: w.images }]',
+  },
+  'if-takes-slash': {
+    file: '/src/main/agent-sdk.ts',
+    find: /x\.atOnce && !x\.text\.trimStart\(\)\.startsWith\('\/'\)/g,
+    replace: 'true',
+  },
+  'if-resend-gone': {
+    file: '/src/main/agent-sdk.ts',
+    find: /    if \(await sdkQueueRemove\(wsId, w\.id\)\) taken\.unshift\(w\);\n/g,
+    replace: '    await sdkQueueRemove(wsId, w.id);\n    taken.unshift(w);\n',
+  },
+  'if-empty-noop': {
+    file: '/src/main/agent-sdk.ts',
+    find: /  const taken: WaitingEntry\[\] = \[\];\n/g,
+    replace: '  if (!draft) return null;\n  const taken: WaitingEntry[] = [];\n',
+  },
+  'if-agent-read-now': {
+    file: '/src/main/cli-self-approval.ts',
+    find: /  if \(!callerWs \|\| method !== 'agentSdkSendNow'\) return null;\n/g,
+    replace: '  return null;\n',
+  },
+  // Every message `now` as a HUMAN one: without the human origin the CLI waits for the command (measured, #1211).
+  'if-every-send-now': {
+    file: '/src/main/agent-sdk.ts',
+    find: /  const priority = readNow \? \('now' as const\) : [^\n]*\n/g,
+    replace: "  const priority = 'now' as const;\n  msg.origin = { kind: 'human' };\n",
+  },
+  'if-escape-drops': {
+    file: '/src/main/agent-sdk.ts',
+    find: /    releaseCancelledTurn\(session, await session\.q\.interrupt\(\)\);\n  \} catch/g,
+    replace: "    for (const w of [...session.waiting]) { if (w.handed) await takeBackFromCli(session, w.uuid, 2_000); discardWaiting(session, w); }\n    releaseCancelledTurn(session, await session.q.interrupt());\n  } catch",
+  },
+  'if-escape-goes-on': {
+    file: '/src/main/agent-sdk.ts',
+    find: /    releaseCancelledTurn\(session, await session\.q\.interrupt\(\)\);\n  \} catch/g,
+    replace: "    releaseCancelledTurn(session, await session.q.interrupt());\n    void sdkSend(wsId, 'go on', undefined, undefined, undefined, false, false, 'human');\n  } catch",
+  },
   // #818 (slack-question rig): each must turn the named clause of scripts/session-budget/slack-question.mjs RED.
   'slack-q-no-owner': {
     file: '/src/main/slack-question.ts',

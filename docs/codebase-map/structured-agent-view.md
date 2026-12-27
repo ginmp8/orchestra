@@ -514,22 +514,22 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   opens a turn (a lazy boot from bash mode / Remote Control used to wedge
   "Working…" forever). `sdkInterrupt` with NO live session emits a synthetic
   turn-end so a wedged view self-heals; interrupt failures surface as errors.
-  **Stop means stop (#26 item 3)**: when `system/init` advertises
-  `interrupt_cancel_queued_v1`, the interrupt also cancels QUEUED/pending-dispatch
-  messages (peer deliveries, task notifications) so they cannot start a fresh turn
-  the instant the abort lands. Capabilities are latched onto the session on every
-  init (`session.capabilities`, re-latched each turn since a keeper reattach can hit
-  a different CLI build); the pure gate is `supportsCancelQueued(caps)`
-  (`agent-events.ts`) — absent capabilities read as UNSUPPORTED, never "assume yes".
-  ⚠️ Mechanism note: the SDK's typed `Query.interrupt()` hardcodes
-  `{subtype:'interrupt'}` and CANNOT carry `cancel_queued` (verified in `sdk.mjs` at
-  0.3.241 — it also discards the response's `cancelled` field), and `request()` is not
-  on the public `Query` type. It IS a real runtime method (verified live:
-  `typeof q.request === 'function'`; round-trip returns
-  `{still_queued:[],cancelled:[]}`), so `interruptCancellingQueued` (`agent-sdk.ts`)
-  reaches it behind a narrow local type, gated THREE ways — capability advertised,
-  method present, call succeeded — each falling back to the plain `interrupt()`,
-  which is the pre-#26 behaviour.
+  **Escape keeps what waits (#1215, replaces #26 item 3)**: `sdkInterrupt` sends a PLAIN
+  `interrupt()` — no `cancel_queued`, and Orchestra's `session.queue` is left alone — so every
+  waiting message is read next, in order; with none waiting the agent stays stopped. Stop ■,
+  the phone and the CLI (`orchestra agent interrupt`) use the same call.
+- **Ctrl/Cmd+Enter reads at once (#1215).** `sdkSendNow` (`agent-sdk.ts`; IPC `agentSdkSendNow`,
+  CLI `orchestra agent send-now`) takes back the waiting messages a person typed (`sdkQueueRemove`,
+  from the LAST one back; refused = already read = not sent again; not an agent's, not a slash
+  command) and sends them with the draft as ONE message with `priority:'now'` + human origin: one
+  text block per message (images in front of theirs, `(image)` for an image-only one). Live,
+  `sdkQueueParts` shows one bubble each; reopened, history splits the blocks. Measured CLI 2.1.355:
+  a running command moves to the background; a reply being written with no tool is CUT and that turn
+  ends `error_during_execution` without naming the message — `readNowUuid` labels it an interrupt
+  (no error row, no retry), and `carryUnreadMessages` keeps the turn for the message. `now` is the
+  human's alone: `refuseAgentReadNow` (`cli-self-approval.ts`) refuses an agent on `/call`; host and
+  peer messages go through `sdkSend`, which never sets it. Rigs: `ctrl-enter-*` / `escape-*` clauses
+  of `pnpm run test:in-flight`, and `pnpm run test:inflight-keys-app` (built app, real keys).
 - **The stranded turn gate, and the self-healing watchdog (issue #90).**
   `session.turnGate` is armed by `promptStream` before every yield and, on the
   normal path, released in **exactly one place** — `consume()`'s
@@ -670,16 +670,15 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   so (`READ_EDIT_NOTICE` / `READ_CANCEL_NOTICE`). The list is capped at 40vh. `Auto` = `typedByUser === false`. Every change
   comes back as an `AgentQueueUpdateEvent` carrying the WHOLE list (`id`, `text`, `typedByUser`). IPC:
   `agent:sdkQueue{Remove,Edit,List}`. The phone shows the same list as trailing « En attente » lines.
-  ⚠️ `interruptCancellingQueued` (Escape) takes back what the CLI holds and clears Orchestra's own queue; dropped messages
-  are put in the conversation so their text is not lost. Cancelling / editing also rewrites `sdkPendingPrompts`, or the
-  crash-recovery replay would resurrect a message the user cancelled.
+  Escape does NOT drop waiting messages (#1215): they are read next. Cancelling / editing also rewrites
+  `sdkPendingPrompts`, or the crash-recovery replay would resurrect a message the user cancelled.
   ⚠️ **(c) A WIPED QUEUE MUST TELL THE SENDER (issue #57 fault b).** Peer
   messages reach a live session through this same queue
   (`dispatchMessageRequest` → `sdkDeliverConfirmed` → `sdkSend`), and the
   dispatcher used to report `delivery:'live'` — printed by the CLI as
   `Delivered (live).` — on the QUEUE PUSH ALONE. Every path that discards a
   queued entry therefore silently broke that promise:
-  `interruptCancellingQueued` (Escape), `consume()`'s `finally` (session ended),
+  `consume()`'s `finally` (session ended),
   `sdkQueueRemove` (tray cancel) and `sdkStop`. Each now calls
   `settleQueuedAsDropped`, settling the entry's **delivery watcher**
   (`deliveryWatchers`, keyed by the turn's minted uuid) as `dropped`;
