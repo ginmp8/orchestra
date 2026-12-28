@@ -530,6 +530,11 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   human's alone: `refuseAgentReadNow` (`cli-self-approval.ts`) refuses an agent on `/call`; host and
   peer messages go through `sdkSend`, which never sets it. Rigs: `ctrl-enter-*` / `escape-*` clauses
   of `pnpm run test:in-flight`, and `pnpm run test:inflight-keys-app` (built app, real keys).
+  **« Read now » in the tray** is Ctrl/Cmd+Enter on an empty composer: every waiting message is read now, whoever sent it. When
+  none is a person's, `readTheirsNow` moves the running commands to the background (`Query.backgroundTasks`), so an agent's or
+  Slack's message stays `next` under its own sender and no reply is cut. It repeats until the message is read (6 s): a command's
+  first 2-3 s ignore the request although the CLI answers `true` (measured, 2.1.355). `false` = still waiting, the tray says so.
+  Clause `read-now-theirs`.
 - **The stranded turn gate, and the self-healing watchdog (issue #90).**
   `session.turnGate` is armed by `promptStream` before every yield and, on the
   normal path, released in **exactly one place** — `consume()`'s

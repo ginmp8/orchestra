@@ -13,7 +13,7 @@ const read = { writes: false } as const;
 export const AGENT_REGISTRY_ENTRIES: readonly CliRegistryEntry[] = [
   // the conversation
   entry('send', 'agentSdkSend', 'send a prompt to the agent, exactly as the window composer does (starts a turn, or queues behind the running one)', [a('text', 'string')]),
-  entry('send-now', 'agentSdkSendNow', 'Ctrl/Cmd+Enter: the message is read at once (running work moves to the background), with the waiting messages; empty = the waiting ones alone. A human\'s shell only: refused to an agent', [a('text', 'string', true, false)]),
+  entry('send-now', 'agentSdkSendNow', 'Ctrl/Cmd+Enter: the message is read at once (running work moves to the background), with the waiting messages; empty = the waiting ones alone, whoever sent them (false = still waiting). A human\'s shell only: refused to an agent', [a('text', 'string', true, false)]),
   entry('interrupt', 'agentSdkInterrupt', 'stop the agent\'s running turn (Escape): waiting messages are kept and read next'),
   entry('history', 'agentSdkHistory', 'the agent\'s conversation as events (what the window replays)', [], read),
   entry('rewind-preview', 'agentSdkRewindPreview', 'preview a rewind to before a message: files touched, +/- lines, caveats — changes nothing', [a('rewindId', 'string')], read),

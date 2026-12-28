@@ -469,6 +469,33 @@ const scenarios = {
       emptyBubble: fold(ws).messages.some((m) => m.role === 'user' && !m.text), waitingAfter: sdk.sdkQueueList(ws).length, errors: errorRows(ws),
     };
   },
+  // An AGENT's waiting message, then the tray's « Read now » (= Ctrl+Enter on an empty composer), at once and 4 s into the command: read under
+  // its own sender (no human's copy) before the command ends, which finishes in the background. While a reply is written: false, nothing cut.
+  async 'now-their-message'() {
+    const one = async (name, afterMs) => {
+      const ws = await commanding(name);
+      await cli(['agent', 'send', ws, `AGENTSEND-${name}`, '--json'], true);
+      await until('the agent message to wait', () => tray(ws).includes(`AGENTSEND-${name}`), 10_000);
+      await sleep(afterMs);
+      const answer = await ctrlEnter(ws, '');
+      await reached(`AGENTSEND-${name}`);
+      const duringCommand = !done(ws);
+      const movedToBackground = toolResultsOf(`AGENTSEND-${name}`).includes('backgrounded');
+      await until('the backgrounded command to finish', () => done(ws), 30_000);
+      return { answer, duringCommand, movedToBackground, once: copies(`AGENTSEND-${name}`), waitingAfter: sdk.sdkQueueList(ws).length, errors: errorRows(ws) };
+    };
+    const early = await one('early', 0);
+    const late = await one('late', 4000);
+    const ws = await workspace('ws-now-writing');
+    await enter(ws, 'KEYS-SLOW-writing think');
+    await reached('KEYS-SLOW-writing');
+    await cli(['agent', 'send', ws, 'AGENTSEND-writing', '--json'], true);
+    await until('the agent message to wait', () => tray(ws).includes('AGENTSEND-writing'), 10_000);
+    void ctrlEnter(ws, '');
+    await reached('AGENTSEND-writing');
+    const replyKept = sentTo('AGENTSEND-writing').includes('SLOW-REPLY');
+    return { early, late, replyKept, errors: errorRows(ws) };
+  },
   // No agent message or host prompt can have a message read at once. One message per command: CLI 2.1.325 leaves a command in
   // the foreground when TWO `now` messages reach it in its first seconds, which would hide a broken build.
   async 'now-human-only'() {

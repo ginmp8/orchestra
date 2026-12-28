@@ -927,7 +927,7 @@ export const apiHandlers: ApiHandlerTable = {
   },
 
   agentSdkSendNow: async (wsId, text, images) => {
-    await sdkSendNow(wsId, text ?? '', images ?? undefined); // #896: an omitted CLI arg is null
+    return (await sdkSendNow(wsId, text ?? '', images ?? undefined)) !== null; // #896: an omitted CLI arg is null
   },
 
   agentSdkRunBash: async (wsId, command) => {

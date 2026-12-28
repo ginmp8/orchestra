@@ -79,7 +79,7 @@ const check = (label, cond, detail = '') => {
 };
 
 const noop = async () => true;
-const render = (queued) => renderToString(React.createElement(QueueTray, { queued, onRemove: noop, onEdit: noop }));
+const render = (queued) => renderToString(React.createElement(QueueTray, { queued, onRemove: noop, onEdit: noop, onReadNow: noop }));
 const q = (id, text) => ({ id, text, typedByUser: true });
 
 console.log('QueueTray visibility:');
@@ -95,6 +95,7 @@ check('numbers rows in reading order', html3.includes('data-queue-index="0"') &&
 console.log('Per-row affordances (#1214: edit and cancel only):');
 check('every row offers cancel', (html3.match(/Cancel message/g) ?? []).length === 3);
 check('every row offers edit', (html3.match(/Edit message/g) ?? []).length === 3);
+check('offers to read them now', html3.includes('Read now'));
 check('no merge anywhere', !/merge/i.test(html3) && !html3.includes('av-queue-row-merged'));
 check('no reorder anywhere', !/Move (message|earlier|later)/.test(html3) && !html3.includes('↑') && !html3.includes('↓'));
 

@@ -21,6 +21,8 @@ export interface QueueTrayProps {
   onRemove: (id: string) => Promise<boolean>;
   /** False = already read: nothing was sent. */
   onEdit: (id: string, text: string) => Promise<boolean>;
+  /** Ctrl/Cmd+Enter on an empty composer: every waiting message is read now, whoever sent it. False = still waiting. */
+  onReadNow: () => Promise<boolean>;
 }
 
 /** The row being edited. `read` = the agent got the original first: the draft stays, nothing is sent. */
@@ -33,10 +35,12 @@ interface Editing {
 
 export const READ_CANCEL_NOTICE = 'The agent already read this message, so it could not be cancelled.';
 export const READ_EDIT_NOTICE = 'The agent already read this message. Your edit was not sent.';
+export const STILL_WAITING_NOTICE = 'There was no command to move to the background. The agent reads the messages at its next step.';
 
-export function QueueTray({ queued, onRemove, onEdit }: QueueTrayProps) {
+export function QueueTray({ queued, onRemove, onEdit, onReadNow }: QueueTrayProps) {
   const [editing, setEditing] = useState<Editing | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [reading, setReading] = useState(false);
   const sending = useRef(false);
   // The edited message may leave the list while the editor is open: its row stays, under the same key.
   const gone = editing && !queued.some((q) => q.id === editing.id);
@@ -63,11 +67,32 @@ export function QueueTray({ queued, onRemove, onEdit }: QueueTrayProps) {
     if (!(await onRemove(id))) setNotice(READ_CANCEL_NOTICE);
   };
 
+  const readNow = async (): Promise<void> => {
+    setNotice(null);
+    setReading(true);
+    try {
+      if (!(await onReadNow())) setNotice(STILL_WAITING_NOTICE);
+    } finally {
+      setReading(false);
+    }
+  };
+
   return (
     <div className="av-queue" role="region" aria-label="Waiting messages">
       <div className="av-queue-head">
         <span className="av-queue-count">{queued.length} waiting</span>
         {queued.length > 0 && <span className="av-queue-sub">→ the agent reads them as soon as its running tools finish</span>}
+        {queued.length > 0 && (
+          <button
+            type="button"
+            className="av-queue-btn av-queue-now"
+            disabled={reading}
+            onClick={() => void readNow()}
+            title="The running command continues in the background, and the agent reads the waiting messages now"
+          >
+            {reading ? 'Reading…' : 'Read now'}
+          </button>
+        )}
       </div>
       {(notice || read) && (
         <div className="av-queue-notice" role="status">

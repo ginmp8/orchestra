@@ -91,6 +91,7 @@ const NOW_CLAUSES = {
   'ctrl-enter-gone': ['now-gone', (r) => quiet(r) && r.removed === true && r.first === 0 && r.second === 1 && r.draft === 1],
   'ctrl-enter-read': ['now-read', (r) => quiet(r) && r.times === 1 && r.draft === 1],
   'ctrl-enter-empty': ['now-empty', (r) => quiet(r) && r.duringCommand && r.order && all(r.once, 1) && !r.emptyBubble && r.waitingAfter === 0],
+  'read-now-theirs': ['now-their-message', (r) => quiet(r) && r.replyKept && [r.early, r.late].every((x) => quiet(x) && x.answer === true && x.duringCommand && x.movedToBackground && x.once === 1 && x.waitingAfter === 0)],
   'ctrl-enter-human-only': ['now-human-only', (r) => r.agent.code !== 0 && /only the human/.test(r.agent.stderr) && r.agentTextSeen === 0 && same(r.movedToBackground, [])
     && r.shell.code === 0 && r.shellDuringCommand],
   'escape-reads-waiting': ['esc', (r) => quiet(r) && r.interrupted && r.commandKilled && r.order && all(r.once, 1) && r.waitingAfter === 0],
@@ -170,6 +171,7 @@ const NOW_PROOF = {
   'if-retry-old-prompt': ['ctrl-enter-retry'],
   'if-resend-gone': ['ctrl-enter-gone'],
   'if-empty-noop': ['ctrl-enter-empty'],
+  'if-empty-leaves-theirs': ['read-now-theirs'],
   'if-agent-read-now': ['ctrl-enter-human-only'],
   'if-every-send-now': ['ctrl-enter-human-only'],
   'if-escape-drops': ['escape-reads-waiting'],

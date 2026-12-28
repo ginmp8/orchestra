@@ -208,6 +208,11 @@ export const MUTANTS = {
     find: /  const taken: WaitingEntry\[\] = \[\];\n/g,
     replace: '  if (!draft) return null;\n  const taken: WaitingEntry[] = [];\n',
   },
+  'if-empty-leaves-theirs': {
+    file: '/src/main/agent-sdk.ts',
+    find: /return \(await readTheirsNow\(session\)\) \? '' : null;\n/g,
+    replace: 'return null;\n',
+  },
   'if-agent-read-now': {
     file: '/src/main/cli-self-approval.ts',
     find: /  if \(!callerWs \|\| method !== 'agentSdkSendNow'\) return null;\n/g,

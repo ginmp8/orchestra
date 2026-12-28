@@ -1574,6 +1574,7 @@ function Composer({
         queued={session?.queuedPrompts ?? []}
         onRemove={(id) => window.orchestra.agentSdkQueueRemove(workspaceId, id)}
         onEdit={(id, t) => window.orchestra.agentSdkQueueEdit(workspaceId, id, t)}
+        onReadNow={() => window.orchestra.agentSdkSendNow(workspaceId, '')}
       />
       <div
         className={`av-composer-field ${bashMode ? 'av-composer-field-bash' : ''}`}

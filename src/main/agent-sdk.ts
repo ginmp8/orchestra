@@ -3559,11 +3559,26 @@ function joinedPart(content: SDKUserMessage['message']['content']): ContentBlock
   return [...blocks, { type: 'text', text: IMAGE_ONLY_PART }];
 }
 
+const READ_THEIRS_MS = 6000;
+
+/** Only messages of an agent, Slack or a host wait: move the running commands to the background, so the CLI reads them under their own
+ *  sender. Repeated until read: a command's first 2-3 s ignore the request, yet the CLI answers true (measured, 2.1.355). False = still waiting. */
+async function readTheirsNow(session: Session): Promise<boolean> {
+  const ids = new Set(session.waiting.filter((w) => w.handed && !w.text.trimStart().startsWith('/')).map((w) => w.id));
+  const unread = (): boolean => session.waiting.some((w) => ids.has(w.id));
+  const until = Date.now() + READ_THEIRS_MS;
+  while (unread() && !session.stopping && Date.now() < until) {
+    if (!(await sdkBackgroundForegroundTasks(session.wsId))) return false;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  return ids.size > 0 && !unread();
+}
+
 /** Ctrl/Cmd+Enter (#1215): the HUMAN's message is read at once — running work that can continue moves to the background. The waiting
  *  messages a person typed are taken back and sent with the draft as ONE `now` message; one already read is left alone (never sent
  *  twice). Not taken: an agent's or a host's (not `byPerson`), and a slash command (it runs when the turn ends).
  *  The ONLY producer of `priority: 'now'`: an agent is refused at the CLI route (`refuseAgentReadNow`), host prompts never come here.
- *  Resolves to null when there was nothing to send. */
+ *  Resolves to null when nothing was sent nor read (`''` = read, nothing sent). */
 export async function sdkSendNow(wsId: string, text: string, images?: AgentImage[]): Promise<string | null> {
   const draft = text.trim() !== '' || !!images?.length;
   const session = sessions.get(wsId);
@@ -3574,7 +3589,7 @@ export async function sdkSendNow(wsId: string, text: string, images?: AgentImage
   for (const w of session.waiting.filter((x) => x.byPerson && !x.text.trimStart().startsWith('/')).reverse()) {
     if (await sdkQueueRemove(wsId, w.id)) taken.unshift(w);
   }
-  if (!draft && !taken.length) return null;
+  if (!draft && !taken.length) return (await readTheirsNow(session)) ? '' : null;
   return sendTurn(wsId, text, images, undefined, undefined, false, false, 'human', { taken });
 }
 

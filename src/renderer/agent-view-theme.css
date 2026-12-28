@@ -3251,6 +3251,7 @@ button.av-reasoning-head:focus-visible { outline: 2px solid var(--av-focus-borde
   background: rgba(255, 255, 255, 0.06);
   color: var(--av-text);
 }
+.av-queue-now { margin-left: auto; color: var(--av-assistant); }
 .av-queue-icon { min-width: 22px; text-align: center; padding: 2px 4px; }
 .av-queue-remove:hover:not(:disabled) { color: var(--av-error); }
 

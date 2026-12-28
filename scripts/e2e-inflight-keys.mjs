@@ -2,12 +2,15 @@
 // CLI on the local fake Anthropic API (zero tokens), a real Bash command running.
 //   ctrl-enter  the draft reaches the model before the command ends, after the message already waiting; the command finishes anyway
 //   empty       Ctrl+Enter on an empty composer sends the waiting message at once
+//   read-now    a click on the tray's « Read now » has another sender's waiting message read at once, under that sender
 //   escape      Escape stops the command, then the waiting message is read
 //   escape-alone  with none waiting nothing more is asked of the model
 //   texts       the send button, the Interrupt button and the help describe the two keys
 // Run: pnpm run test:inflight-keys-app, or on a built tree: E2E_RIG_BASE=$HOME/.cache/e2e-inflight-keys scripts/e2e-contained-rig.sh node scripts/e2e-inflight-keys.mjs "$PWD" --live-home "$HOME" [--out <dir>]
 import './lib/rig-supervise.mjs';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { contain, launch, sleep, waitFor } from './lib/bloc-rig.mjs';
 import { startFakeApi } from './session-budget/fake-anthropic-api.mjs';
@@ -32,6 +35,7 @@ const api = await startFakeApi({ keepMessages: true, reply: (r) => {
       return { toolUse: { name: 'Bash', input: { command: `touch ${marks}/${name}.started; sleep 12; touch ${marks}/${name}.done`, description: `command ${name}` } } };
     }
   }
+  if (newest.includes('WRITE-slow') && !newest.includes('THEIRS-slow')) return { text: 'SLOW-REPLY', delayMs: 10000 };
   return { text: 'REPLY' };
 } });
 const h = await launch(ctx, { appDir, armDir: path.join(ctx.RIG_DIR, 'arm'), tag: 'keys', w: 1400, h: 900 });
@@ -85,6 +89,18 @@ const readDuring = async (name, mark) => {
 };
 const times = (mark) => userTexts(requests().at(-1)?.messages).join('\n').split(mark).length - 1;
 const order = (a, b) => { const all = userTexts(requests().at(-1)?.messages).join('\n'); return all.indexOf(a) >= 0 && all.indexOf(a) < all.indexOf(b); };
+/** Another sender's message, through the host's socket (nobody typed it). */
+const theirs = (text) => new Promise((resolve, reject) => {
+  const req = http.request({ socketPath: path.join(process.env.XDG_RUNTIME_DIR, `orchestra-${crypto.createHash('sha256').update(h.world.ohome).digest('hex').slice(0, 12)}.sock`), path: '/message', method: 'POST', headers: { 'Content-Type': 'application/json' } }, (res) => { res.resume(); res.on('end', resolve); });
+  req.on('error', reject);
+  req.end(JSON.stringify({ to: h.world.WS, text, emergency: true }));
+});
+/** A real mouse click; true when the button is inside the window. */
+const clickReadNow = async () => {
+  const b = await cdp.eval(`(() => { const r = document.querySelector('${PANE} .av-queue-now').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, ok: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && r.width > 0 }; })()`);
+  for (const type of ['mousePressed', 'mouseReleased']) await cdp.send('Input.dispatchMouseEvent', { type, x: b.x, y: b.y, button: 'left', clickCount: 1 });
+  return b.ok;
+};
 const start = async (name) => { await enter(`CMD-${name} run it`); await waitFor(() => has(name, 'started'), 60000, `the command ${name} to start`); };
 
 try {
@@ -112,13 +128,41 @@ try {
   await idle();
   clause('empty', during2 && times('WAIT-two') === 1, JSON.stringify({ during2, times: times('WAIT-two') }));
 
+  await start('now');
+  const sent = theirs('THEIRS-now');
+  const row = await waitFor(() => cdp.eval(`document.querySelector('${PANE} .av-queue-row')?.textContent ?? null`), 10000, 'the waiting row');
+  await shot('2-read-now');
+  const inside = await clickReadNow();
+  const during3 = await readDuring('now', 'THEIRS-now');
+  await waitFor(() => cdp.eval(`!document.querySelector('${PANE} .av-queue')`), 5000, 'the tray to close');
+  await shot('3-read-now-after');
+  await waitFor(() => has('now', 'done'), 30000, 'the backgrounded command to finish');
+  await idle();
+  await sent;
+  clause('read-now', inside && row.includes('THEIRS-now') && during3 && times('THEIRS-now') === 1, JSON.stringify({ row, during3, times: times('THEIRS-now') }));
+
+  // No command runs, the reply is being written: it is kept, and the tray says the message still waits.
+  await enter('WRITE-slow');
+  await waitFor(() => requests().some((r) => userTexts(r.messages).some((t) => t.includes('WRITE-slow'))), 20000, 'the slow reply');
+  const sentSlow = theirs('THEIRS-slow');
+  await waitFor(() => cdp.eval(`!!document.querySelector('${PANE} .av-queue-now')`), 5000, 'the waiting row');
+  await clickReadNow();
+  const label = await waitFor(() => cdp.eval(`(() => { const b = document.querySelector('${PANE} .av-queue-now'); return b?.disabled ? b.textContent : null; })()`), 2000, 'the busy button');
+  const notice = await waitFor(() => cdp.eval(`document.querySelector('${PANE} .av-queue-notice span')?.textContent ?? null`), 9000, 'the notice');
+  await shot('3b-still-waiting');
+  await readDuring('slow', 'THEIRS-slow');
+  await idle();
+  await sentSlow;
+  const kept = await cdp.eval(`document.querySelector('${PANE}').textContent.includes('SLOW-REPLY')`);
+  clause('read-now-nothing-runs', label === 'Reading…' && /still|next step/.test(notice) && kept && times('THEIRS-slow') === 1, JSON.stringify({ label, notice, kept, times: times('THEIRS-slow') }));
+
   await start('three');
   await enter('WAIT-three');
   const vim = await escape();
   await readDuring('three', 'WAIT-three');
   await idle();
   clause('escape', !has('three', 'done') && times('WAIT-three') === 1, JSON.stringify({ secondEsc: vim, commandFinished: has('three', 'done'), times: times('WAIT-three') }));
-  await shot('2-escape');
+  await shot('4-escape');
 
   await start('four');
   const before = requests().length;
@@ -129,7 +173,7 @@ try {
 
   await cdp.eval(`window.__orchestraSetState({ helpOpen: true }); 1`);
   const help = await waitFor(() => cdp.eval(`[...document.querySelectorAll('.help-item')].find((e) => e.textContent.includes('While the agent works'))?.textContent ?? null`), 10000, 'the help entry');
-  await shot('3-help');
+  await shot('5-help');
   const keys = (t) => /Ctrl\/Cmd\+Enter[^.]*read at once/.test(t) && /Esc \(twice from Vim insert mode\): stop/.test(t) && /then reads the waiting messages/.test(t);
   clause('texts', keys(titles.send) && /\(Esc in the composer\).*waiting messages are then read/.test(titles.stop) && /first Esc only leaves insert mode/.test(help) && /Ctrl\/Cmd\+Enter/.test(help) && /background/.test(help) && /Esc: the agent stops, then reads the waiting messages/.test(help),
     JSON.stringify({ titles, help }));
