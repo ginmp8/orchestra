@@ -71,7 +71,7 @@ test('no default repo and none named ⇒ a reply that says where to set it, NO w
   const w = world(undefined);
   assert.equal((await routeStartSlackRequest(slackRequest('<@UBOT> x'), w.ports)).kind, 'refused');
   assert.equal(w.workspaces.length, 0);
-  assert.match(w.replies[0], /Réglages/);
+  assert.match(w.replies[0], /Settings > Bot Slack/);
 });
 
 test('main re-checks what the process sent: an unregistered path or a Compte-less repo creates nothing, even when the process skipped its own check', async () => {

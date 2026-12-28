@@ -144,7 +144,7 @@ test('no default repo and none named ⇒ a reply, no workspace; naming a repo st
   try {
     await h.mention(OWNER, 'go', '1700000106.000100');
     await h.fake.waitFor(() => h.fake.posts().length === 1, 8000, 'the reply');
-    assert.match(h.fake.posts()[0].text, /Réglages/);
+    assert.match(h.fake.posts()[0].text, /Settings &gt; Bot Slack/);
     assert.equal(h.spawns.length, 0);
     await h.mention(OWNER, 'in api-v2, go', '1700000107.000100');
     await h.fake.waitFor(() => h.spawns.length === 1, 8000, 'the named workspace');
