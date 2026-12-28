@@ -116,9 +116,10 @@ export function readSlackRequestTurn(jsonl: string, prompt: string, known: reado
   let answer = null as { id: string; texts: string[]; at: number } | null;
   for (let i = start; i < lines.length; i++) {
     const m = messages[i];
-    // A line of another prompt — or, once the answer is written, ANY line that is not a tool's result (a scheduled wake is `isMeta`).
+    // Another prompt's line ends the turn (a scheduled wake is `isMeta`). The SAME prompt's goes on: a blocking Stop hook or a reply
+    // cut at the token limit is followed by the final answer. With no prompt id, any line after the answer ends it.
     const l = lines[i]!;
-    if (i > read && l.type === 'user' && !isToolResult(l) && (answer || (turn && l.promptId && l.promptId !== turn))) {
+    if (i > read && l.type === 'user' && !isToolResult(l) && (turn && l.promptId ? l.promptId !== turn : !!answer)) {
       if (m?.texts.some((t) => t.startsWith('[Request interrupted'))) failed = true;
       next = true;
       break;

@@ -24,6 +24,10 @@ interface World {
   told: string[];
   lines: string[];
   seq: number;
+  /** The running turn was started by the CLI itself. */
+  cli: boolean;
+  /** Holds the transcript read back, as a slow disk does. */
+  reading: Promise<void> | null;
   /** The Slack process confirms each post, as the real one does. */
   ack: boolean;
 }
@@ -31,7 +35,7 @@ interface World {
 function world(opts: { ecoutes?: SlackListening[] } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slack-origin-'));
   const file = path.join(dir, 'fil-lie.json');
-  const w: World = { input: undefined, typed: [], held: false, record: null, sent: [], posts: [], told: [], lines: [], seq: 0, ack: true };
+  const w: World = { input: undefined, typed: [], held: false, record: null, sent: [], posts: [], told: [], lines: [], seq: 0, ack: true, cli: false, reading: null };
   configureLinkedThread(file);
   /** What a boot does: the table read again from disk, a new routes object, a Slack process that subscribes. */
   const boot = (): SlackRoutes => {
@@ -52,7 +56,8 @@ function world(opts: { ecoutes?: SlackListening[] } = {}) {
       turnInput: () => w.input,
       typedInputs: () => w.typed,
       turnHeld: () => w.held,
-      turnRecord: async () => w.record,
+      turnRecord: async () => (await w.reading, w.record),
+      cliTurn: () => w.cli,
       tellOwner: (_id, text) => void w.told.push(text),
       settleDelayMs: 5,
     });
@@ -368,6 +373,66 @@ test('a question of the direct messages answered after a restart is replied to t
     assert.equal(w.posts.length, 1);
     assert.equal(w.posts[0].key, DM);
     assert.match(w.posts[0].text, /USED YES/);
+  } finally {
+    done();
+  }
+});
+
+test('a blocking Stop hook or a reply cut at the token limit: the final answer, not the draft', async () => {
+  const { w, boot, done } = world();
+  try {
+    recordLinkedThread(KEY, WS);
+    await ask(boot(), 'recap my config', '1700000001.000100');
+    const after = boot();
+    const opener = JSON.stringify({ ...JSON.parse(userLine(w.sent[0])), promptId: 'p1' });
+    const hook = JSON.stringify({ type: 'user', isMeta: true, promptId: 'p1', uuid: 'h1', timestamp: stamp(), message: { role: 'user', content: 'Stop hook feedback: not done' } });
+    transcript(w, opener, replyLine('DRAFT'), hook, replyLine('FINAL'));
+    await connected(after);
+    assert.equal(w.posts.length, 1);
+    assert.match(w.posts[0].text, /FINAL/);
+    assert.doesNotMatch(w.posts[0].text, /DRAFT/);
+  } finally {
+    done();
+  }
+});
+
+test('a question asked by a CLI-started turn is never answered with the previous turn', async () => {
+  const { w, boot, done } = world();
+  const DM = 'T0TEAM:D0OWNERDM1:1700000000.000500';
+  try {
+    recordLinkedThread(DM, WS, { question: 'r1' });
+    const routes = boot();
+    w.cli = true;
+    w.input = 'the previous turn'; // what the session still holds
+    await routes.handlers.call('/slack/answer', { user: OWNER, key: DM, text: 'yes', ts: '1700000001.000100' });
+    transcript(w, userLine('the previous turn'), replyLine('OLD ANSWER'));
+    w.cli = false;
+    await connected(routes);
+    assert.equal(w.posts.length, 0);
+  } finally {
+    done();
+  }
+});
+
+test('a cut turn: two requests one unseen turn answered get one reply, and a restart while the transcript is read loses none', async () => {
+  const { w, boot, done } = world();
+  try {
+    recordLinkedThread(KEY, WS);
+    const first = boot();
+    await ask(first, 'one', '1700000001.000100');
+    await ask(first, 'two', '1700000002.000100');
+    const after = boot();
+    transcript(w, userLine(w.sent.join('\n\n')), replyLine('BOTH'));
+    let release!: () => void;
+    w.reading = new Promise<void>((r) => (release = r));
+    w.input = 'private work';
+    after.onAgentEvent(WS, { type: 'turn-end', seq: 9, at: 9, resultText: null, isError: false, stopReason: 'interrupted', durationMs: 5 });
+    assert.equal(pendingSlackRequests(WS).length, 2, 'still owed on disk while the transcript is read');
+    release();
+    await settled();
+    assert.equal(w.posts.length, 1);
+    assert.match(w.posts[0].text, /BOTH/);
+    assert.deepEqual(pendingSlackRequests(WS), []);
   } finally {
     done();
   }

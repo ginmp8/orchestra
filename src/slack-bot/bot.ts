@@ -386,13 +386,13 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
       }
     }
     if (!ts) return; // left unacked: main replays it to the next process
+    for (let i = 0; i < 3; i++) {
+      // The post is done: confirm it at once, or a restart would replay (and double-post) the item.
+      if (await d.rpc.call('/slack/replied', { id: it.id, ts }).then(() => true, () => false)) break;
+    }
     if (it.reactionTs && (it.reaction === 'white_check_mark' || it.reaction === 'x')) {
       await react('reactions.remove', 'eyes', it.channel, it.reactionTs);
       await react('reactions.add', it.reaction, it.channel, it.reactionTs);
-    }
-    for (let i = 0; i < 3; i++) {
-      // The post is done: confirm it, or a restart would replay (and double-post) the item.
-      if (await d.rpc.call('/slack/replied', { id: it.id, ts }).then(() => true, () => false)) break;
     }
   }
 

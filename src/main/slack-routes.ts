@@ -283,6 +283,9 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
   /** Every thread whose demandes a workspace answers: its fil liés, then (#1081) the question threads it opened. */
   const linkedKeys = (workspaceId: string): string[] => [...linkedThreadKeysOfWorkspace(workspaceId), ...questionKeysOfWorkspace(workspaceId)];
 
+  /** #1232: the input of the turn running now; a CLI-started one has none (the session still holds the previous turn's). */
+  const runningInput = (workspaceId: string): string | undefined => (deps.cliTurn?.(workspaceId) ? undefined : deps.turnInput?.(workspaceId));
+
   /** #1078: the thread of the demande whose turn runs now, if it has a prompt of its own. */
   function runningKey(workspaceId: string): string | undefined {
     const input = deps.cliTurn?.(workspaceId) ? '' : (deps.turnInput?.(workspaceId) ?? '');
@@ -317,7 +320,9 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
       } else if (cut && !queued.some((q) => cutBlock(q, d.prompt!) !== null)) dropped.push(d);
     }
     const unknown = owed.filter((d) => !d.prompt); // stored by an older version: no turn can be shown to be its own
-    if (taken.length || dropped.length || unknown.length) pending.set(workspaceId, owed.filter((d) => !taken.includes(d) && !dropped.includes(d) && !unknown.includes(d)));
+    // A dropped one leaves the table only as it is posted (`postDropped`): a restart while the transcript is read keeps it.
+    const gone = [...taken, ...unknown, ...(deps.turnRecord ? [] : dropped)];
+    if (gone.length) pending.set(workspaceId, owed.filter((d) => !gone.includes(d)));
     if (unknown.length) tell(workspaceId, SLACK_UNSENT_UNKNOWN);
     // #1232: the turn also read something typed in Orchestra: its final text may answer that, so it stays here.
     const prompts = owed.flatMap((d) => (d.prompt ? [d.prompt] : []));
@@ -326,7 +331,7 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
     if (taken.length && mixed) tell(workspaceId, SLACK_UNSENT_PRIVATE);
     else for (const d of own.values()) post(workspaceId, linkKey, ev, d, ev.resultText);
     if (dropped.length) {
-      if (deps.turnRecord) void postDropped(workspaceId, linkKey, ev, dropped, prompts);
+      if (deps.turnRecord) void inTurn(workspaceId, () => postDropped(workspaceId, linkKey, ev, dropped, prompts));
       else for (const d of dropped) post(workspaceId, linkKey, ev, d, null);
     }
     if (pending.get(workspaceId)) scheduleSettle(workspaceId);
@@ -335,12 +340,23 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
   /** #1232: a demande a cut turn left neither carried nor queued may have had its own turn end unseen: the transcript decides. */
   async function postDropped(workspaceId: string, linkKey: string | undefined, ev: SlackTurnEnd, dropped: PendingSlackRequest[], prompts: string[]): Promise<void> {
     const record = await deps.turnRecord!(workspaceId, { since: Math.min(...dropped.map((d) => d.since ?? d.at)) }).catch(() => null);
-    for (const d of dropped) {
+    const owed = pending.get(workspaceId) ?? []; // read after the await; nothing below yields
+    const mine = owed.filter((d) => dropped.some((x) => x.ts === d.ts && x.key === d.key));
+    if (!mine.length) return;
+    pending.set(workspaceId, owed.filter((d) => !mine.includes(d)));
+    const answers = new Map<string, { d: PendingSlackRequest; text: string; durationMs: number }>(); // per turn and thread
+    for (const d of mine) {
       const r = readSlackRequestTurn(record?.transcript ?? '', d.prompt!, prompts, d.since ?? d.at);
-      if (r.state === 'answered') post(workspaceId, linkKey, { seq: -1, at: now(), isError: false, stopReason: 'end_turn', resultText: r.text, durationMs: r.durationMs }, d, r.text);
+      if (r.state === 'answered') answers.set(`${r.turn} ${d.key ?? linkKey ?? ''}`, { d, text: r.text, durationMs: r.durationMs });
       else if (r.state === 'private') tell(workspaceId, SLACK_UNSENT_PRIVATE);
       else post(workspaceId, linkKey, ev, d, null);
     }
+    for (const a of answers.values()) postAnswer(workspaceId, linkKey, a);
+  }
+
+  /** #1232: the post of an answer read from the transcript. */
+  function postAnswer(workspaceId: string, linkKey: string | undefined, a: { d: PendingSlackRequest; text: string; durationMs: number }): void {
+    post(workspaceId, linkKey, { seq: -1, at: now(), isError: false, stopReason: 'end_turn', resultText: a.text, durationMs: a.durationMs }, a.d, a.text);
   }
 
   const tell = (workspaceId: string, text: string): void => {
@@ -357,7 +373,12 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
   /** #1232: the demandes whose turn end this process did not see, or could not attribute — the CLI's transcript says which turn read
    *  each. `afterTurn`: a turn just ended here, so one that no turn read is told to the owner. */
   function settle(workspaceId: string, afterTurn = false): Promise<void> {
-    const run = (settling.get(workspaceId) ?? Promise.resolve()).then(() => settleOnce(workspaceId, afterTurn)).catch((e) => info(`slack: the owed replies of ${workspaceId} were not read: ${e instanceof Error ? e.message : String(e)}`));
+    return inTurn(workspaceId, () => settleOnce(workspaceId, afterTurn));
+  }
+
+  /** One reader of a workspace's owed demandes at a time. */
+  function inTurn(workspaceId: string, job: () => Promise<void>): Promise<void> {
+    const run = (settling.get(workspaceId) ?? Promise.resolve()).then(job).catch((e) => info(`slack: the owed replies of ${workspaceId} were not read: ${e instanceof Error ? e.message : String(e)}`));
     settling.set(workspaceId, run);
     void run.then(() => {
       if (settling.get(workspaceId) === run) settling.delete(workspaceId);
@@ -406,7 +427,7 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
     }
     if (done.size || flagged) pending.set(workspaceId, owed.filter((d) => !done.has(d)));
     else if (record.stamp && !queued.length) seen.set(workspaceId, { stamp: record.stamp, owed: owedNow });
-    for (const { d, text, durationMs } of answers.values()) post(workspaceId, linkKey, { seq: -1, at: now(), isError: false, stopReason: 'end_turn', resultText: text, durationMs }, d, text);
+    for (const a of answers.values()) postAnswer(workspaceId, linkKey, a);
     for (const text of why) tell(workspaceId, text);
   }
 
@@ -759,7 +780,7 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
               // workspace's next wait follows.
               if (r.outcome === 'answered' && fl.question) {
                 // #1232: the input noted when the question was asked — after a restart the session no longer knows it.
-                const prompt = fl.asked ?? deps.turnInput?.(fl.workspaceId);
+                const prompt = fl.asked ?? runningInput(fl.workspaceId);
                 pending.set(fl.workspaceId, [...(pending.get(fl.workspaceId) ?? []), { ts: c.ts, at: now(), key: c.key, ...(prompt ? { prompt: prompt.trim(), since: 0 } : {}) }]);
                 noteWaitAnsweredInSlack(fl.workspaceId, c.key);
               }
@@ -861,7 +882,7 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
       const had = ownerThreadKey(workspaceId, requestId);
       const where = had ? parseLinkedThreadKey(had) : null;
       if (had && where?.threadTs) return Promise.resolve({ key: had, channel: where.channel, ts: where.threadTs, text });
-      const asked = deps.turnInput?.(workspaceId); // read before the post: the turn that asks
+      const asked = runningInput(workspaceId); // read before the post: the turn that asks
       return postOwnerRoot(text).then((root) => {
         recordLinkedThread(root.key, workspaceId, { question: requestId, ...(asked ? { asked } : {}) });
         return { ...root, text };
