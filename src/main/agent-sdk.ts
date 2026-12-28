@@ -89,6 +89,7 @@ import { getEventsDir } from './events-spool';
 import {
   reconcileExited,
   settleInterruptedTurn,
+  markAutoUnread,
   settleErroredTurn,
   fireNeedsInput,
   resumeRunning,
@@ -116,6 +117,7 @@ import { DELIVERY_START_TIMEOUT_MS, registerSdkDelivery, type SdkFirstTurnOutcom
 import { owesOpeningTask, refusedResumeClearValue } from '../shared/opening-task.ts';
 import { classifyTurnMessage, isIntentionalEnd } from '../shared/first-turn.ts';
 import { interleaveStartErrors } from '../shared/start-errors.ts';
+import { interleaveSlackUnsent, slackUnsentRow, MAX_SLACK_UNSENT_NOTICES } from '../shared/slack-unsent.ts';
 import { interleaveMemNotices, makeMemNotice, type MemNoticeEntry } from '../shared/mem-notice.ts';
 import { readInbox, releaseInboxBlock } from './inbox-tray';
 import { clearHibernated } from './hibernation.ts';
@@ -2727,6 +2729,23 @@ function transcriptDir(ws: Workspace): string {
 /** #614 — the same directory for the host's `transcripts` op (the Boucle's cost per ticket). */
 export const transcriptDirOfWorkspace = transcriptDir;
 
+const TURN_RECORD_MAX_BYTES = 64 * 1024 * 1024;
+
+/** A transcript, or its last `max` bytes (the first, partial line of that window dropped). */
+async function readTranscriptTail(file: string, max = HISTORY_MAX_BYTES): Promise<{ text: string; truncated: boolean }> {
+  const stat = await fs.promises.stat(file);
+  if (stat.size <= max) return { text: await fs.promises.readFile(file, 'utf8'), truncated: false };
+  const fh = await fs.promises.open(file, 'r');
+  try {
+    const buf = Buffer.alloc(max);
+    await fh.read(buf, 0, max, stat.size - max);
+    const s = buf.toString('utf8');
+    return { text: s.slice(s.indexOf('\n') + 1), truncated: true };
+  } finally {
+    await fh.close();
+  }
+}
+
 /** Does the on-disk transcript `.jsonl` for `sessionId` exist under `ws`'s
  *  transcript dir? The PROACTIVE resume discriminator (#178): the exact test
  *  `sdkWake` uses to gate adoption (fs.existsSync of `<dir>/<id>.jsonl`), reused
@@ -2887,22 +2906,7 @@ export async function sdkHistory(wsId: string): Promise<AgentEvent[]> {
   let text: string;
   let truncated = false;
   try {
-    const stat = await fs.promises.stat(file);
-    if (stat.size > HISTORY_MAX_BYTES) {
-      const fh = await fs.promises.open(file, 'r');
-      try {
-        const buf = Buffer.alloc(HISTORY_MAX_BYTES);
-        await fh.read(buf, 0, HISTORY_MAX_BYTES, stat.size - HISTORY_MAX_BYTES);
-        // Drop the first (almost certainly partial) line of the tail window.
-        const s = buf.toString('utf8');
-        text = s.slice(s.indexOf('\n') + 1);
-        truncated = true;
-      } finally {
-        await fh.close();
-      }
-    } else {
-      text = await fs.promises.readFile(file, 'utf8');
-    }
+    ({ text, truncated } = await readTranscriptTail(file));
   } catch (err) {
     // Fail-open (a blank history, never an error) — but not SILENTLY: an
     // unreadable transcript used to vanish with no log at all (audit M5).
@@ -2940,7 +2944,7 @@ export async function sdkHistory(wsId: string): Promise<AgentEvent[]> {
   // keeps its exact relative order — a global sort would scramble same-`at`
   // block triplets and push the reload-stamped truncation banner to the end.
   const restarts = restartRecordsForBackfill(ws, file);
-  events.push(...interleaveRestartRows(transcriptEvents, restarts, ctx));
+  events.push(...interleaveSlackUnsent(interleaveRestartRows(transcriptEvents, restarts, ctx), ws.sdkSlackNotices ?? [], ctx));
   // #322: what the Plafond mémoire did to this member (a command killed / the warning level crossed) — the same shared builder as the live emit, so the reopened row == the live row.
   return interleaveMemNotices(interleaveStartErrors(events, ws.sdkStartErrors ?? [], ctx), ws.sdkMemNotices ?? [], ctx);
 }
@@ -4028,6 +4032,47 @@ async function takeBackFromRunningTurn(wsId: string, uuid: string): Promise<bool
 /** #1075: the text of the turn the live session last started — what a `turn-end` closes (read by the Slack host's reply rule). */
 export function sdkLastTurnInput(wsId: string): string | undefined {
   return sessions.get(wsId)?.lastTurnInput;
+}
+
+/** #1232: the messages of the held turn a person sent (desktop, phone, Slack) — a Slack reply is not posted over one typed here. */
+export function sdkTypedTurnInputs(wsId: string): string[] {
+  const s = sessions.get(wsId);
+  // '' = a picture or a PDF sent with no text: still something said.
+  return s ? [...s.gateTurnMessages.values()].filter((m) => m.byHuman && !m.awaiting).map((m) => m.input || '(attachment)') : [];
+}
+
+/** #1232: a session of this process holds a turn (one it started, or a running one it re-attached to): its turn end is still to come. */
+export function sdkHoldsTurn(wsId: string): boolean {
+  const s = sessions.get(wsId);
+  return !!s && !s.stopping && (s.turnGate !== null || s.mainTurnSeen === true); // not a background sub-agent's messages
+}
+
+/** #1232: for a turn end no host saw — whether the CLI still runs a turn (asked to its keeper) and its transcript from `since`.
+ *  `unlessStamp`: the caller read the transcript at that stamp: unchanged ⇒ not read again. */
+export async function sdkTurnRecord(wsId: string, opts: { since: number; unlessStamp?: string }): Promise<{ inFlight: boolean; transcript: string | null; stamp?: string } | null> {
+  const ws = store.getWorkspace(wsId);
+  if (!ws?.worktreePath || !ws.sdkSessionId) return null;
+  const probe = await probeKeeper(wsId);
+  const inFlight = !!probe?.running && probe.turnInFlight === true;
+  const file = path.join(transcriptDir(ws), `${ws.sdkSessionId}.jsonl`);
+  const stat = await fs.promises.stat(file).catch(() => null);
+  if (!stat) return { inFlight, transcript: null };
+  const stamp = `${stat.mtimeMs}:${stat.size}`;
+  if (stamp === opts.unlessStamp) return { inFlight, transcript: null, stamp };
+  // A long turn writes more than the history's window: widen it until it reaches back to `since`.
+  for (let max = HISTORY_MAX_BYTES; ; max *= 4) {
+    const { text, truncated } = await readTranscriptTail(file, max);
+    const first = /"timestamp":"([^"]+)"/.exec(text)?.[1];
+    if (!truncated || max >= TURN_RECORD_MAX_BYTES || (first !== undefined && Date.parse(first) < opts.since)) return { inFlight, transcript: text, stamp };
+  }
+}
+
+/** #1232: a Slack reply that was not posted — a line in the conversation, kept for a reopened pane, and the unread bell. */
+export async function sdkTellSlackUnsent(wsId: string, text: string): Promise<void> {
+  const entry = { at: Date.now(), text };
+  emit(wsId, slackUnsentRow(cursorFor(wsId), entry));
+  await persistWorkspacePatch(wsId, { sdkSlackNotices: [...(store.getWorkspace(wsId)?.sdkSlackNotices ?? []), entry].slice(-MAX_SLACK_UNSENT_NOTICES) });
+  await markAutoUnread(wsId, true);
 }
 
 /** #747 — the live session's own turn clock (epoch ms; null = no live session / none yet): what the Boucle reads beside the spool-fed `lastTurnStartAt` and idle clock (shared/turn-clock.ts). */

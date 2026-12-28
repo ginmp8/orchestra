@@ -94,6 +94,17 @@ const NOW_CLAUSES = {
   'escape-reads-waiting': ['esc', (r) => quiet(r) && r.interrupted && r.commandKilled && r.order && all(r.once, 1) && r.waitingAfter === 0],
   'escape-alone-stays': ['esc-alone', (r) => quiet(r) && r.requestsAfter === 0 && r.commandKilled && r.running === false],
 };
+/** #1232: a linked thread's reply — posted once (also after a restart mid-turn), never a turn that is not the request's own.
+ *  Their own arm, outside #1214's mutants (which change when a message is read). */
+const SLACK_CLAUSES = {
+  'slack-live': ['slack-live', (r) => r.posts === 1 && r.answer && r.told.length === 0],
+  'slack-first': ['slack-first', (r) => r.posts === 1 && r.answer && r.told.length === 0],
+  'slack-away': ['slack-away', (r) => r.whileRunning === 0 && r.posted === 1 && r.posts === 1 && r.answer && r.told.length === 0],
+  'slack-reattach': ['slack-reattach', (r) => r.posts === 1 && r.answer && r.told.length === 0],
+  'slack-mixed': ['slack-mixed', (r) => r.live.read && r.read && r.live.posts === 0 && r.live.told.length === 1 && r.posts === 0 && r.told.length === 2 && r.told.every((t) => t.includes('écrit dans Orchestra'))],
+  'slack-private-first': ['slack-private-first', (r) => r.posts === 1 && !r.private && r.answer && r.told.length === 0],
+};
+const SLACK_SCENARIOS = Object.keys(SLACK_CLAUSES);
 const scenariosOf = (clauses) => [...new Set(clauses.map((c) => (CLAUSES[c] ?? NOW_CLAUSES[c])[0]))];
 /** #1216's scenarios (messages nobody typed), in their own arms: every scenario in one arm would not fit its time limit. */
 const AUTO_MAIL_SCENARIOS = ['mail', 'wake', 'peer', 'order'];
@@ -101,7 +112,7 @@ const AUTO_PAUSE_SCENARIOS = ['pause-hard', 'pause-soft', 'pause-relaunch-hard',
 const AUTO_MUTANTS = ['if-auto-waits', 'if-wake-stacks', 'if-receipt-no-take-back', 'if-receipt-gives-up', 'if-restart-drops-peer', 'if-read-unstamped', 'if-pause-keeps-unread', 'if-pause-no-reattach'];
 const BEFORE_SCENARIOS = scenariosOf(Object.keys(CLAUSES)).filter((s) => !AUTO_MAIL_SCENARIOS.includes(s) && !AUTO_PAUSE_SCENARIOS.includes(s));
 const NOW_SCENARIOS = scenariosOf(Object.keys(NOW_CLAUSES));
-Object.assign(CLAUSES, NOW_CLAUSES);
+Object.assign(CLAUSES, NOW_CLAUSES, SLACK_CLAUSES);
 
 export function judge(res, scenarios) {
   return Object.fromEntries(
@@ -181,7 +192,7 @@ async function arm(label, mutant, wantFail, set) {
 const PARALLEL = 3;
 const pick = arg('--mutant');
 const jobs = [
-  ...(process.argv.includes('--mutants-only') ? [] : [['in-flight', null, [], BEFORE_SCENARIOS], ['in-flight-keys', null, [], NOW_SCENARIOS], ['in-flight-auto', null, [], AUTO_MAIL_SCENARIOS], ['in-flight-auto-pause', null, [], AUTO_PAUSE_SCENARIOS]]),
+  ...(process.argv.includes('--mutants-only') ? [] : [['in-flight', null, [], BEFORE_SCENARIOS], ['in-flight-keys', null, [], NOW_SCENARIOS], ['in-flight-auto', null, [], AUTO_MAIL_SCENARIOS], ['in-flight-auto-pause', null, [], AUTO_PAUSE_SCENARIOS], ['in-flight-slack', null, [], SLACK_SCENARIOS]]),
   ...(proof ? Object.entries(PROOF).filter(([m]) => !pick || pick === m).map(([m, want]) => [`mutant-${m}`, m, want, AUTO_MUTANTS.includes(m) ? scenariosOf(want) : BEFORE_SCENARIOS]) : []),
   ...(proof ? Object.entries(NOW_PROOF).filter(([m]) => !pick || pick === m).map(([m, want]) => [`mutant-${m}`, m, want, scenariosOf(want)]) : []),
 ];

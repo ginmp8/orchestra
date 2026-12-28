@@ -10,7 +10,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { serveRpc } from '../shared/acces-mobile-rpc.ts';
 import { createSlackRoutes, type SlackRoutes } from '../main/slack-routes.ts';
-import { configureLinkedThread, linkedThreadKeyOfWorkspace, resolveLinkedThread } from '../main/slack-linked-thread.ts';
+import { configureLinkedThread, linkedThreadKeyOfWorkspace, resolveLinkedThread, pendingSlackRequests } from '../main/slack-linked-thread.ts';
 import { slackThreadPrompt, threadMessagesFrom, type SlackContextDeps } from '../main/slack-request.ts';
 import { slackReadReply, type SlackReadDeps } from '../main/slack-read-host.ts';
 import { linkedThreadKeyOf } from '../shared/slack-core.ts';
@@ -60,6 +60,7 @@ async function harness(): Promise<H> {
     workspaceState: (id) => (live.has(id) ? 'live' : 'gone'), // #814's deps, met on integration
     unarchive: async () => {},
     mobileBase: () => 'https://box.tail-net.ts.net:8445',
+    turnInput: (id) => pendingSlackRequests(id)[0]?.prompt, // the ending turn is the oldest owed request's
     apiBase: () => fake.apiBase,
     setHealth: (x) => void health.push(x),
   });

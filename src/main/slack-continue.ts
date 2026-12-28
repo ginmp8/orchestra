@@ -25,7 +25,7 @@ export interface ContinuePorts {
   /** Settings' default repo, when still registered (the repo of a deleted workspace is gone with its record). */
   defaultRepo(): string | undefined;
   /** The demande `ts` of `id` is owed a reply (slack-fil-lie's pending table, one entry per turn) / is no longer; `isOwed`: a redelivered ts. */
-  owe(id: string, ts: string, key: string, prompt?: string): void;
+  owe(id: string, ts: string, key: string, prompt?: string, at?: number): void;
   unowe(id: string, ts: string): void;
   isOwed(id: string, ts: string): boolean;
   /** The thread's messages, read by the Slack process (`read-thread`). Absent or failing ⇒ the demande alone starts the new workspace. */
@@ -119,6 +119,7 @@ export function createContinueLinkedThread(ports: ContinuePorts): (key: string, 
       ports.info?.(`slack: thread read failed (${msg(e)}) — the demande alone starts the new workspace`);
     }
     let res: { ok: boolean; id?: string; error?: string; startError?: string; failed?: true };
+    const at = Date.now(); // the new workspace's first turn starts inside `create`
     try {
       res = await ports.create({ repoPath, task });
     } catch (e) {
@@ -128,7 +129,7 @@ export function createContinueLinkedThread(ports: ContinuePorts): (key: string, 
     if (!res.id) return { ok: false, error: err ?? 'could not create the workspace', ...(res.failed ? { failed: true as const } : {}) };
     ports.recordLinkedThread(key, res.id); // re-pointed even when the start reported an error: the workspace EXISTS (kept), every later demande must reach it
     if (!res.ok) return { ok: false, error: err ?? 'the workspace was created but its agent did not start', failed: true };
-    ports.owe(res.id, ts, key);
+    ports.owe(res.id, ts, key, task, at);
     ports.info?.(`slack: workspace ${link.workspaceId} was deleted — fil lié re-pointed at new workspace ${res.id}`);
     return { ok: true, workspaceId: res.id, how: 'recreated' };
   }

@@ -268,7 +268,7 @@ test('4. on upgrade the former single link of the conversation is dropped withou
   const state = JSON.parse(fs.readFileSync(file, 'utf8')) as { entries: Record<string, unknown>; pending: Record<string, unknown[]> };
   delete state.entries[`${TEAM}:${DM}:${old}`];
   state.entries[`${TEAM}:${DM}`] = { workspaceId: ws };
-  state.pending[ws] = [{ ts: owed, at: Date.now(), key: `${TEAM}:${DM}` }];
+  state.pending[ws] = [{ ts: owed, at: Date.now(), key: `${TEAM}:${DM}`, text: 'long job, continued' }];
   fs.writeFileSync(file, JSON.stringify(state));
   const record = JSON.stringify(store.getWorkspace(ws));
   host.startSlackBotHost(); // the upgraded app

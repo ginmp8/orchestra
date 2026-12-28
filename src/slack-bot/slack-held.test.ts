@@ -8,7 +8,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { serveRpc } from '../shared/acces-mobile-rpc.ts';
 import { createSlackRoutes } from '../main/slack-routes.ts';
-import { configureLinkedThread, recordLinkedThread } from '../main/slack-linked-thread.ts';
+import { configureLinkedThread, recordLinkedThread, pendingSlackRequests } from '../main/slack-linked-thread.ts';
 import { configureSlackHeld, continuedWaitThread, noteWaitAnsweredInSlack } from '../main/slack-held.ts';
 import { createSlackWaits, type SlackWaitPorts } from '../main/slack-wait.ts';
 import { configureSlackListenings } from '../main/slack-listening.ts';
@@ -61,6 +61,7 @@ async function harness() {
     sentWaits: () => world.waits,
     threadPrompt: (i) => slackThreadPrompt(i, { ownerId: () => OWNER, readThread: async () => [] }),
     mobileBase: () => '',
+    turnInput: (id) => pendingSlackRequests(id)[0]?.prompt, // the ending turn is the oldest owed request's
     apiBase: () => fake.apiBase,
     setHealth: (h) => void health.push(h),
     featureHome: () => testHome,

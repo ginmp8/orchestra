@@ -47,7 +47,7 @@ import { slackTokenVerdict } from '../shared/host-sidecars';
 import { dispatchSpawnRequest, unarchiveWorkspace } from './workspaces';
 import type { AgentEvent } from '../shared/types';
 import { noteClientsChanged } from './host-clients';
-import { sdkAnswerAskUserQuestion, sdkAnswerPermission, sdkLiveAnswerables, sdkParkedByWorkspace, sdkSend, sdkHistory, sdkCliTurn, sdkQueuedTexts, sdkLastTurnInput, sdkRunningTurn, sdkWakeUntilStarted, sdkReadsMidTurn } from './agent-sdk';
+import { sdkAnswerAskUserQuestion, sdkAnswerPermission, sdkLiveAnswerables, sdkParkedByWorkspace, sdkSend, sdkHistory, sdkCliTurn, sdkQueuedTexts, sdkLastTurnInput, sdkRunningTurn, sdkWakeUntilStarted, sdkReadsMidTurn, sdkTypedTurnInputs, sdkHoldsTurn, sdkTurnRecord, sdkTellSlackUnsent } from './agent-sdk';
 import {
   patchSlackBotSettings,
   redactSlackTokens,
@@ -423,6 +423,10 @@ function getRoutes(): SlackRoutes {
     sentWaits: sentSlackWaits,
     answerFromSlack: (i) => (answerPort ? answerPort(i) : getQuestions().answerFromSlack(i)),
     turnInput: sdkLastTurnInput, // #1075: read while the `turn-end` is broadcast, before the next queued turn starts
+    typedInputs: sdkTypedTurnInputs, // #1232: same moment
+    turnHeld: sdkHoldsTurn,
+    turnRecord: sdkTurnRecord,
+    tellOwner: (id, text) => void sdkTellSlackUnsent(id, text).catch((e) => log.warn('slack: the unsent reply was not said', e)),
     setDmCoverage: (c) => {
       dmReported = c;
       healthChanged();
@@ -587,6 +591,9 @@ async function reconcile(resetBackoff = true): Promise<void> {
   }
 }
 
+const OWED_SWEEP_MS = 5000;
+let owedSweep: NodeJS.Timeout | null = null;
+
 /** Boot: called once the store is loaded and the hooks socket is up. */
 export function startSlackBotHost(): void {
   registerSlackRead();
@@ -603,11 +610,15 @@ export function startSlackBotHost(): void {
     }
     sweepSlackWaits();
   });
+  owedSweep ??= setInterval(() => void (settings().enabled && child && getRoutes().settleAll()), OWED_SWEEP_MS); // #1232: a turn may end with no session attached
+  owedSweep.unref?.();
   void reconcile();
 }
 
 export function stopSlackBotHost(): void {
   quitting = true;
+  if (owedSweep) clearInterval(owedSweep);
+  owedSweep = null;
   stopWaitSender();
   stopChild();
   untap?.();

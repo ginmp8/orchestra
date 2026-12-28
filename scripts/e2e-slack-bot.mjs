@@ -11,12 +11,16 @@
 //   continue/*  (#814) a LATER mention in the fil lié: same workspace (no new one, prompt at the real CLI, one reply, ✅ on THAT mention); two
 //               in a row = two turns, two replies; archived ⇒ unarchived, same id; deleted ⇒ ONE new workspace whose first prompt carries the
 //               whole thread, fil lié re-pointed, its reply in the thread
+//   restart/*   (#1232) the app AND its daemon are killed mid-turn (the keeper and CLI live on), the turn ends with nobody attached: its reply
+//               is posted once after the restart, and a later message typed in Orchestra posts nothing
+//   private/*   (#1232) a message typed in Orchestra while a demande's turn runs ⇒ nothing is posted, the conversation says why
 //   supervise/* SIGKILL the Slack process ⇒ the app lives, a new process comes back (backoff) and answers the next mention
 //   leak/*      neither token is in ANY file of the scratch world (secrets.json included: sealed `enc:true`, #813 f1) nor in the app log; the
 //               rig runs its own PRIVATE session bus + unlocked gnome-keyring (scratch HOME + XDG_RUNTIME_DIR) — never the human's keyring
 //   off-again/* turning it off in Settings ⇒ the process is gone and Slack sees no connection
 // Usage: scripts/e2e-slack-bot.sh <app-dir> [--out <dir>]
 import './lib/rig-supervise.mjs';
+import { closeApp } from './lib/rig-app.mjs';
 import { execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -77,7 +81,20 @@ const TOKENS = { bot: 'xoxb-9999-rig-bot-token-SECRETAAAA', app: 'xapp-1-rig-app
 const SENTINEL = 'SLACK-DEMANDE-SENTINELLE-5c1e';
 const THREAD_SENTINEL = 'FIL-CONTEXTE-SENTINELLE-9d2f';
 const FAKE_REPLY = 'Réponse du faux modèle pour Slack';
-const fakeApi = await startFakeApi({ markers: { slack: SENTINEL, thread: THREAD_SENTINEL }, reply: () => ({ text: FAKE_REPLY }) });
+/** What the request adds since the model last spoke — which scripted turn it is. */
+const newInput = (msgs) => (msgs ?? []).slice((msgs ?? []).findLastIndex((m) => m.role === 'assistant') + 1).map((m) => JSON.stringify(m?.content ?? '')).join('\n');
+const fakeApi = await startFakeApi({ markers: { slack: SENTINEL, thread: THREAD_SENTINEL }, keepMessages: true, reply: (r) => {
+  if (!(r.tools > 0)) return { text: FAKE_REPLY };
+  const last = newInput(r.messages);
+  if (last.includes('tool_result')) {
+    const all = JSON.stringify(r.messages ?? []);
+    const [a, b] = [all.lastIndexOf('RIG-RESTART'), all.lastIndexOf('RIG-MIXED')];
+    return { text: a < 0 && b < 0 ? FAKE_REPLY : a > b ? 'RECAP-AFTER-RESTART' : 'ANSWER-WITH-SECRET' };
+  }
+  const slow = /RIG-(RESTART|MIXED)/.exec(last);
+  if (slow) return { toolUse: { name: 'Bash', input: { command: `sleep ${slow[1] === 'RESTART' ? 25 : 12}; echo done` } } };
+  return { text: last.includes('RIG-PRIVATE') ? 'PRIVATE-REPLY' : FAKE_REPLY };
+} });
 const fakeSlack = await startFakeSlack(TOKENS);
 const world = (() => {
   const d = path.join(RIG_DIR, 'world');
@@ -111,7 +128,8 @@ const env = { PATH: `${stubDir}:/usr/local/bin:/usr/bin:/bin`, HOME: world.fakeH
 for (const k of ['HOME', 'ORCHESTRA_HOME', 'CLAUDE_CONFIG_DIR']) mustBeScratch(`env.${k}`, env[k]);
 sh('swaymsg', ['output', 'HEADLESS-1', 'resolution', '1400x900']);
 const logFile = path.join(world.d, 'app.log'); const fd = fs.openSync(logFile, 'w');
-const app = spawn(path.join(APP_DIR, 'node_modules/electron/dist/electron'), [APP_DIR, '--ozone-platform=wayland'], { cwd: APP_DIR, env, stdio: ['ignore', fd, fd], detached: true });
+const launchApp = () => spawn(path.join(APP_DIR, 'node_modules/electron/dist/electron'), [APP_DIR, '--ozone-platform=wayland'], { cwd: APP_DIR, env, stdio: ['ignore', fd, fd], detached: true });
+let app = launchApp();
 console.log(`app pid ${app.pid}, cdp ${cdpPort}, log ${logFile}`);
 
 const BOT_JS = path.join(world.ohome, 'bin', 'slack-bot.js');
@@ -284,6 +302,52 @@ try {
   const carried = fakeApi.requests.some((r) => r.type === 'model' && r.marks?.includes('thread'));
   clause('continue/deleted-new-workspace-with-the-whole-thread', wsAfterD.length === wsBeforeD.length + 1 && newWs?.parentId === null && newWs?.repoPath === world.repo && carried && fakeSlack.reactionsOn(CHAN, TS_C5).join() === 'white_check_mark', `workspaces ${wsBeforeD.length} -> ${wsAfterD.length}; fil lié → ${newId} (was ${w.id}); a model request carries the thread's other message: ${carried}; ✅ ${fakeSlack.reactionsOn(CHAN, TS_C5).join()}`);
   clause('continue/deleted-reply-in-the-thread-with-the-new-link', onThread(TS1).at(-1)?.text.includes(`#w=${newId}`), `last reply in the thread ends ${JSON.stringify(onThread(TS1).at(-1)?.text.split('\n').pop())}`);
+
+  // #1232 — the app restarts in the middle of a demande's turn (the incident): the keeper and CLI live on, nobody is attached at the end
+  const rowOf = async (id) => (await cdp.eval(`window.orchestra.listWorkspaces().then((l) => l.find((x) => x.id === ${JSON.stringify(id)}) ?? null)`));
+  const openRow = async (id) => { const w_ = await rowOf(id); const names = [w_.spaceName, w_.name?.split(' · ').pop(), w_.branch].filter(Boolean); try { await waitFor(() => cdp.eval(`(() => { const e = [...document.querySelectorAll('.ws-item:not(.archived)')].find((x) => ${JSON.stringify(names)}.some((n) => x.textContent.includes(n))); if (!e) return false; e.click(); return true; })()`), 20000, 'the sidebar row'); } catch (e) { throw new Error(`${e.message}: names ${JSON.stringify(names)}; rows ${await cdp.eval(`JSON.stringify([...document.querySelectorAll('.ws-item')].map((x) => x.textContent.slice(0, 80)))`)}`); } };
+  const toolSleeping = (marker) => fakeApi.requests.some((r) => r.type === 'model' && r.tools > 0 && newInput(r.messages).includes(marker));
+  const postsBeforeR = onThread(TS1).length, TS_R = '1700000301.000100';
+  await mention(`${SENTINEL} RIG-RESTART`, TS_R, OWNER, TS1);
+  await waitFor(() => toolSleeping('RIG-RESTART'), 90000, 'the turn to start its command');
+  await sleep(3000);
+  const daemonPid = JSON.parse(fs.readFileSync(path.join(world.ohome, 'host.lock'), 'utf8')).pid;
+  const down = [daemonPid, ...slackPids()];
+  cdp.close();
+  await closeApp(app, { label: 'the app, mid-turn' });
+  await closeApp(daemonPid, { label: 'its daemon, mid-turn' });
+  await waitFor(() => !alive(app.pid) && down.every((p) => !alive(p)), 30000, 'the app, its daemon and the Slack process to stop');
+  const postsWhileDown = onThread(TS1).length;
+  app = launchApp();
+  const target2 = await waitFor(async () => (await (await fetch(`http://127.0.0.1:${cdpPort}/json`)).json()).find((x) => x.type === 'page' && x.url.includes('dist/index.html')) || null, 60000, 'the relaunched page');
+  cdp = await Cdp.connect(target2.webSocketDebuggerUrl); await cdp.send('Page.enable');
+  await waitFor(() => cdp.eval(`!!window.orchestra?.slackBot`), 60000, 'the IPC again');
+  await waitFor(() => onThread(TS1).length > postsBeforeR, 120000, 'the reply of the turn that outlived the restart');
+  await waitFor(() => fakeSlack.reactionsOn(CHAN, TS_R).join() === 'white_check_mark', 30000, '✅ on the demande');
+  await sleep(8000); // more than one sweep
+  clause('restart/the-lost-turn-reply-is-posted-once', postsWhileDown === postsBeforeR && onThread(TS1).length === postsBeforeR + 1 && onThread(TS1).at(-1).text.includes('RECAP-AFTER-RESTART'), `daemon pid ${daemonPid} stopped mid-turn; thread posts ${postsBeforeR} -> ${postsWhileDown} (down) -> ${onThread(TS1).length} (8 s after the reply); last ${JSON.stringify(onThread(TS1).at(-1)?.text.split('\n')[0])}`);
+  const modelP = modelReqs(), postsP = fakeSlack.posts().length;
+  await openRow(newId);
+  await cdp.eval(`window.orchestra.agentSdkSend(${JSON.stringify(newId)}, 'RIG-PRIVATE bah alors ?')`);
+  await waitFor(() => modelReqs() > modelP, 60000, 'the private turn at the model');
+  await sleep(12000);
+  clause('restart/a-later-private-turn-posts-nothing', fakeSlack.posts().length === postsP, `posts ${postsP} -> ${fakeSlack.posts().length} after a turn typed in Orchestra`);
+
+  // #1232 — a message typed in Orchestra while the demande's turn runs: that turn's answer is not the thread's to see
+  const TS_M = '1700000302.000100', postsM = fakeSlack.posts().length;
+  await mention(`${SENTINEL} RIG-MIXED`, TS_M, OWNER, TS1);
+  await waitFor(() => toolSleeping('RIG-MIXED'), 90000, 'the turn to start its command');
+  await sleep(2000);
+  await cdp.eval(`window.orchestra.agentSdkSend(${JSON.stringify(newId)}, 'mon salaire reste entre nous')`);
+  const noticeRow = () => cdp.eval(`(() => { const e = [...document.querySelectorAll('.av-view.active .av-notice-warning')].find((x) => x.textContent.includes('non postée')); if (!e) return null; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { text: e.textContent, inside: r.width > 0 && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight }; })()`);
+  await openRow(newId);
+  const before_ = await noticeRow();
+  const said = await waitFor(noticeRow, 90000, 'the line in the conversation');
+  await sleep(6000);
+  const shotSaid = await shotStrip('private-1-not-posted-line.png');
+  clause('private/nothing-posted-and-said-in-the-conversation', before_ === null && fakeSlack.posts().length === postsM && said.inside && /écrit dans Orchestra/.test(said.text), `posts ${postsM} -> ${fakeSlack.posts().length}; row ${before_} -> ${JSON.stringify(said)}; shot ${shotSaid}`);
+  const stored = (await cdp.eval(`window.orchestra.agentSdkHistory(${JSON.stringify(newId)}).then((l) => l.filter((e) => e.type === 'notice' && e.text.includes('non postée')).length)`));
+  clause('private/the-line-survives-a-reopened-pane', stored === 1, `history carries ${stored} such line(s)`);
 
   // leak scan: both tokens, EVERY file of the scratch world (secrets.json included)
   const secretsFile = path.join(storeDir, 'secrets.json');

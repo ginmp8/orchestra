@@ -335,6 +335,7 @@ test('criterion 5: the owner mentioning the bot in a listened thread — one lis
     await mention('1700001410.000100', '1700001400.000100', 'and here?');
     await h.fake.waitFor(() => h.sends.length === 2);
     assert.equal(h.sends[1].id, 'ws-new-1');
+    h.turnInput.set('ws-new-1', h.spawns[0]!.task);
     h.routes.onAgentEvent('ws-new-1', turnEnd(1, 'first demande')); // the workspace's opening turn
     h.turnInput.set('ws-new-1', h.sends[1].text);
     // several threads: a question goes to the running demande's thread, never to another audience's
