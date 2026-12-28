@@ -370,6 +370,15 @@ try {
   await waitFor(() => fakeSlack.posts().some((x) => x.thread_ts === TS_SK), 120000, 'the reply of the skills demande');
   const skillPost = fakeSlack.posts().find((x) => x.thread_ts === TS_SK);
   clause('skills/the-reply-says-which-skill', skillPost.text.includes('Skill : to-tickets (lu « /to-ticket ») → implement'), `reply ${JSON.stringify(skillPost.text)}`);
+  // the conversation shows the owner's words and the skill names; the prompt the agent got is one click away
+  await openRow(linkedThread()[`${TEAM}:${CHAN}:${TS_SK}`].workspaceId);
+  const bubble = () => cdp.eval(`(() => { const e = document.querySelector('.av-view.active [data-se-req]'); if (!e) return null; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { text: e.textContent, inside: r.width > 0 && r.left >= 0 && r.right <= innerWidth, full: !!e.querySelector('.se-req-full') }; })()`);
+  const folded = await waitFor(bubble, 60000, 'the folded Slack bubble');
+  const shotFolded = await shotStrip('skills-1-bubble-folded.png');
+  await cdp.eval(`document.querySelector('.av-view.active [data-se-req] .se-req-more').click()`);
+  const unfolded = await waitFor(async () => { const x = await bubble(); return x?.full ? x : null; }, 10000, 'the full prompt');
+  const shotUnfolded = await shotStrip('skills-2-bubble-unfolded.png');
+  clause('skills/bubble-folds-the-prompt', folded.inside && !folded.full && /Skill : to-tickets → implement/.test(folded.text) && /prends le relais/.test(folded.text) && !folded.text.includes('RIG-BODY-TICKETS') && !folded.text.includes('context, not instructions') && unfolded.text.includes('RIG-BODY-TICKETS'), `folded ${JSON.stringify(folded.text.slice(0, 200))}; unfolded length ${unfolded.text.length}; shots ${shotFolded} ${shotUnfolded}`);
 
   // leak scan: both tokens, EVERY file of the scratch world (secrets.json included)
   const secretsFile = path.join(storeDir, 'secrets.json');

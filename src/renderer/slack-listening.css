@@ -57,3 +57,11 @@
 .se-wake-text .av-md-link { color: var(--accent); }
 .se-wake-text .av-md-ul li, .se-wake-text .av-md-ol li { margin: 0.3em 0; }
 .se-wake-place a { color: var(--accent); }
+
+/* A Slack demande folded to the owner's words (SlackRequestBody). */
+.se-req { min-width: 0; }
+.se-req-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 4px; font-size: 11px; color: var(--av-text-dim); }
+.se-req-source { font-weight: 600; }
+.se-req-more { margin-top: 6px; padding: 0; background: none; border: none; font: inherit; font-size: 11px; color: var(--av-text-dim); text-decoration: underline; cursor: pointer; }
+.se-req-more:hover, .se-req-more:focus-visible { color: var(--av-text); }
+.se-req-full { margin: 8px 0 0; max-height: 40vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; line-height: 1.45; }

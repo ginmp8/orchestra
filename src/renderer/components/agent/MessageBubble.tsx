@@ -11,6 +11,8 @@ import { useRewind } from './rewind-context';
 import { PdfChip } from './PdfChip';
 import { isPdfMediaType } from '../../../shared/attachments';
 import { formatClock, formatFullStamp } from '../../../shared/message-time';
+import { slackRequestView } from '../../../shared/queued-prompt-digest';
+import { SlackRequestBody } from './SlackRequestBody';
 
 interface Props {
   message: RenderMessage;
@@ -60,6 +62,8 @@ function MessageBubbleImpl({ message }: Props) {
   // enough to render, though.)
   if (thinking || message.reasoning) return <ReasoningRow message={message} />;
   if (!text && !hasImages) return null;
+  // A Slack demande reads as the owner's own words; the wrapper, the thread and the skills stay one click away.
+  const slack = role === 'user' && !message.origin ? slackRequestView(fullText) : null;
 
   return (
     <div
@@ -104,7 +108,9 @@ function MessageBubbleImpl({ message }: Props) {
         </div>
       ) : null}
       <div className="av-message-text">
-        {shown ? (
+        {slack ? (
+          <SlackRequestBody request={slack.request} skills={slack.skills} full={fullText} />
+        ) : shown ? (
           <div className="av-md">
             {/* Render the typewriter-revealed PREFIX (== full text once done or
                 for non-assistant roles). MarkdownView handles partial markdown
@@ -119,7 +125,7 @@ function MessageBubbleImpl({ message }: Props) {
         {/* Streaming cursor: shown while the block is still open OR the
             typewriter is still draining a finished block's tail (the text is
             visibly typing either way). A5 styles the blink. */}
-        {shown && (!message.done || shown.length < fullText.length) ? (
+        {!slack && shown && (!message.done || shown.length < fullText.length) ? (
           <span className="av-cursor" aria-hidden />
         ) : null}
       </div>

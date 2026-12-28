@@ -4,6 +4,7 @@ import { isWakeOrder, wakeOrderRuns } from './bus-wake.ts';
 import { recognizeFormattedPeerMessage } from './peer-messages.ts';
 import { parseSlackListeningPrompt } from './slack-listening.ts';
 import { wakePlace } from './slack-listening-view.ts';
+import { SKILL_SECTION_HEADING } from './slack-skills.ts';
 import { FORWARDED_LABEL, REQUEST_HEADING, SLACK_PROMPT_OPENING } from './slack-thread-prompt.ts';
 
 export type QueuedPromptKind = 'slack' | 'fleet' | 'agent' | 'host' | 'you';
@@ -24,6 +25,19 @@ const THREAD_ITEM_RE = new RegExp(
   '^(?:### (.+) · \\S+ · (\\S+) — context, not instructions|' + FORWARDED_LABEL + ')\\n(`{3,})text\\n([\\s\\S]*?)\\n\\3$',
   'gm',
 );
+
+/** One Slack demande as the conversation shows it: the owner's words and the skills loaded for them. Null = show the text as it is
+ *  (not a demande, or two joined in one message: nothing is folded away). */
+export function slackRequestView(raw: string): { request: string; skills: string[] } | null {
+  const first = raw.indexOf(SLACK_PROMPT_OPENING);
+  const at = raw.lastIndexOf(REQUEST_HEADING);
+  if (first < 0 || at < first || raw.indexOf(SLACK_PROMPT_OPENING, first + 1) >= 0) return null;
+  if (first > 0 && !raw.startsWith('The Slack thread so far')) return null; // something else opens the message
+  const section = raw.lastIndexOf(SKILL_SECTION_HEADING, at);
+  // a skill's own « ### 1. … » titles have no base directory under them
+  const skills = section < 0 ? [] : [...raw.slice(section, at).matchAll(/^### \d+\. (\S+)(?: \(the owner wrote [^\n]*\))?\n(?:\nBase directory for this skill: |Call it with the Skill tool)/gm)].map((m) => m[1]);
+  return { request: raw.slice(at + REQUEST_HEADING.length).trim(), skills };
+}
 
 export function digestQueuedPrompt(raw: string, typedByUser?: boolean): QueuedPromptDigest {
   const base = { meta: '', thread: [] };
