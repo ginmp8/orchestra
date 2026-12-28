@@ -5,7 +5,6 @@ import type { AgentEvent } from './types.ts';
 import { stamp, type NormalizeContext } from './agent-events.ts';
 
 export const SLACK_UNSENT_PRIVATE = 'Slack : réponse non postée dans le fil — ce tour a aussi lu un message écrit dans Orchestra. Demande « poste la réponse dans le fil » pour l’envoyer.';
-export const SLACK_UNSENT_UNANSWERED = 'Slack : réponse non postée dans le fil — le tour de la demande s’est arrêté sans réponse.';
 export const SLACK_UNSENT_UNKNOWN = 'Slack : réponse non postée dans le fil — impossible de dire quel tour répond à une demande en attente.';
 export const SLACK_UNSENT_PENDING = 'Slack : une demande du fil attend toujours sa réponse — rien n’a été posté.';
 

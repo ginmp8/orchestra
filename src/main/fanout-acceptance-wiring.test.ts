@@ -70,7 +70,7 @@ test('#756 rule 1 wiring: the Reprise resume turn starts the member behind the S
 
 test('#747 agent-sdk: the session stamps the turn it hands to the CLI (the line before the yield) and the turn whose gate it releases — the host\'s own turn clock, independent of the hook spool', () => {
   const src = read('agent-sdk.ts');
-  assert.match(src, /session\.turnStartedAt = Date\.now\(\);[^\n]*\n\s*yield msg;/);
+  assert.match(src, /session\.turnStartedAt = Date\.now\(\);[^\n]*\n(\s*saveHeldTurn\(session\);[^\n]*\n)?\s*yield msg;/); // #1238 saves the turn in between
   assert.match(src, /function releaseTurnGate\(session: Session\): void \{\n\s*const openNext = session\.turnGate;\n\s*if \(session\.turnGate !== null\) session\.turnEndedAt = Date\.now\(\);/);
   assert.match(src, /export function sdkTurnClock\(wsId: string\)[\s\S]{0,300}startedAt: session\.turnStartedAt, endedAt: session\.turnEndedAt/);
 });

@@ -98,7 +98,7 @@ import {
   markStoppedOnUsageLimit,
   notifyTurnStart,
 } from './activity';
-import { makeKeeperSpawn, killKeeper, killKeeperIf, probeKeeper, readTrackedKeeperPid, keeperPidState } from './keeper-client';
+import { makeKeeperSpawn, killKeeper, killKeeperIf, probeKeeper, readTrackedKeeperPid, keeperPidState, isAppQuitting, __dropKeeperClientForTests } from './keeper-client';
 import { mintSessionKey } from './session-identity.ts';
 import { configureTurnErrorRetry, noteExternalSend, noteTurnError, noteTurnOk } from './turn-error-retry.ts';
 import { noteTurnOver, noteTurnResumed, noteTurnStarted, noteTurnStopped, syncHumanWaits } from './human-wait-sources.ts';
@@ -358,6 +358,8 @@ interface Session {
    *  generator gates the next turn on turn completion (spike h). Null between
    *  turns. */
   turnGate: (() => void) | null;
+  /** #1238: the gate of a turn taken back from the last host, awaited by the generator before its first yield. */
+  restoredTurn?: Promise<void>;
   /** Parked `canUseTool` calls keyed by requestId; the renderer resolves each
    *  via {@link permissionReply}. */
   pending: Map<string, (result: PermissionResult) => void>;
@@ -1289,7 +1291,7 @@ const waitingByUuid = (session: Session, uuid: string | undefined): WaitingEntry
 /** The CLI says it queues, names and takes back messages (2.1.355). Without it (older CLI, before the first init)
  *  nothing is handed mid-turn: a message waits for the turn's end and is read as it opens the next one. */
 const readsMidTurn = (session: Session): boolean =>
-  session.capabilities === undefined ? session.unexplainedTurnSeen === true : session.capabilities.includes('msg_lifecycle_v1');
+  session.capabilities === undefined ? session.unexplainedTurnSeen === true || session.restoredTurn !== undefined : session.capabilities.includes('msg_lifecycle_v1');
 // (unknown + a turn running = a keeper reattach: the CLI Orchestra launched supports it, and its init is a turn away)
 
 /** A message's attachments as files in the worktree's git-ignored `.orchestra/attachments/`, named by its uuid. */
@@ -1416,7 +1418,7 @@ function noteRead(session: Session, named: readonly string[]): void {
  *  The next iteration awaits it before yielding, keeping the subprocess warm and
  *  the turns strictly sequential. */
 async function* promptStream(session: Session): AsyncGenerator<SDKUserMessage> {
-  let turnInFlight: Promise<void> | null = null;
+  let turnInFlight: Promise<void> | null = session.restoredTurn ?? null; // #1238
 
   for (;;) {
     // Gate: don't yield the next turn until the previous one's result landed.
@@ -1510,6 +1512,7 @@ async function* promptStream(session: Session): AsyncGenerator<SDKUserMessage> {
       emitQueueUpdate(session);
     }
     session.turnStartedAt = Date.now(); // #747: the turn really starts here — read by the Boucle's turn reading (`sdkTurnClock`), whatever the spool says
+    saveHeldTurn(session);
     yield msg;
   }
 }
@@ -1541,7 +1544,49 @@ function releaseTurnGate(session: Session): void {
   session.gateTurnHuman = false;
   session.turnHasOpener = true;
   session.readNowInput = undefined;
+  session.restoredTurn = undefined;
+  saveHeldTurn(session);
   openNext?.();
+}
+
+/** #1238: write the held turn on the workspace (or clear it). A quit or a stop leaves it: it is the next host's. */
+function saveHeldTurn(session: Session): void {
+  if (isAppQuitting() || session.stopping) return;
+  const held = session.turnGate !== null && session.gateTurnMessages.size > 0
+    ? { messages: [...session.gateTurnMessages].map(([uuid, m]) => ({ uuid, ...m })), startedAt: session.turnStartedAt, cliNamesTurns: session.cliNamesTurns === true }
+    : undefined;
+  if (!held && !store.getWorkspace(session.wsId)?.sdkHeldTurn) return;
+  void persistWorkspacePatch(session.wsId, { sdkHeldTurn: held });
+}
+
+/** #1238: the keeper still runs, or kept the end of, the turn the last host held: this session holds it again, as if it had never
+ *  restarted — its end names what it answers, and the next message waits for it. */
+function restoreHeldTurn(session: Session, held: NonNullable<Workspace['sdkHeldTurn']>): void {
+  session.gateTurnMessages = new Map(held.messages.map(({ uuid, ...m }) => [uuid, m]));
+  session.restoredTurn = new Promise<void>((res) => {
+    session.turnGate = res;
+  });
+  session.gateTurnUuid = held.messages[0]!.uuid;
+  session.gateTurnHuman = turnIsHuman(session.gateTurnMessages);
+  for (const m of held.messages) if (m.byHuman) session.humanTurns.add(m.uuid);
+  session.cliNamesTurns = held.cliNamesTurns;
+  session.lastTurnInput = readInput(session.gateTurnMessages) || held.messages[0]!.input;
+  session.localTurn = isLocalCommand(session.lastTurnInput);
+  session.turnStartedAt = held.startedAt;
+  // The CLI is past its boot: nothing is owed to it, and its silence is not a wedged start.
+  session.firstMessageSeen = true;
+  session.firstOutputSeen = true;
+  session.owedBrief = undefined;
+  if (session.gateTurnHuman) markPauseHumanTurn(session.wsId);
+}
+
+/** #1238: at the host's start, attach every session whose CLI runs a turn or ended one unseen — without waiting for someone to
+ *  open the workspace. Attaching starts no turn. */
+export async function sdkAttachLiveTurn(wsId: string): Promise<boolean> {
+  const probe = await probeKeeper(wsId);
+  if (!probe?.running || probe.everStarted === false || probe.shuttingDown === true) return false;
+  if (probe.turnInFlight !== true && !probe.missedResults) return false;
+  return sdkAttachIfDetached(wsId);
 }
 
 /** #1212: the held turn is over or abandoned — a message it never read gets a 'dropped' receipt. */
@@ -1592,6 +1637,7 @@ function joinRunningTurn(session: Session, msg: SDKUserMessage, uuid: string): v
     session.gateTurnHuman = true;
     markPauseHumanTurn(session.wsId);
   }
+  saveHeldTurn(session);
   emitQueueUpdate(session);
 }
 
@@ -1604,6 +1650,7 @@ function markMessagesRead(session: Session, named: readonly string[], at: number
     settleDelivery(uuid, true);
     session.turnStartedAt = at; // the fanout loop reads "a turn took the order" off this stamp
     session.lastTurnInput = readInput(session.gateTurnMessages);
+    saveHeldTurn(session);
   }
 }
 
@@ -1625,6 +1672,7 @@ function carryUnreadMessages(session: Session, unread: TurnMessages): boolean {
     turnWatcher?.turnStarted(session.wsId);
   }
   session.turnStartedAt = Date.now();
+  saveHeldTurn(session);
   showHeldTurnRunning(session);
   return true;
 }
@@ -1897,7 +1945,10 @@ async function consume(session: Session): Promise<void> {
       }
       // #1078: read BEFORE emitting — the turn-end's subscribers ask `sdkCliTurn` synchronously.
       const named = namedTurnUuids(msg as Parameters<typeof namedTurnUuids>[0]);
-      if (named.length) session.cliNamesTurns = true;
+      if (named.length && !session.cliNamesTurns) {
+        session.cliNamesTurns = true;
+        saveHeldTurn(session);
+      }
       // #1212: a result naming ANY message of the held turn ends that turn.
       session.resultOfAnotherTurn = msg.type === 'result' && resultEndsAnotherTurn({ gateUuid: named.find((u) => session.gateTurnMessages.has(u)) ?? session.gateTurnUuid, named, cliNamesTurns: session.cliNamesTurns === true, originKind: (msg as { origin?: { kind?: string } }).origin?.kind });
       // #1215: a reply cut by Ctrl/Cmd+Enter is no failure. The turn goes on for the message it left unread (`carryUnreadMessages`).
@@ -2539,6 +2590,12 @@ async function ensureSessionInner(wsId: string): Promise<Session> {
   if (debugFile) sweepSessionDebugLogs(debugFile);
   // #741: a member of a run the LOOP leads sees only the skills whose text does not point at verified-fanout / a ledger / a raw send (content, not names: user skills ride the config dir)
   const loopSkills = remote || !isLoopRun(resolveWaveRunId(ws), (id) => store.getWorkspace(id)) ? null : await (async () => { const cfg = workspaceAccountConfigDir(ws, undefined) || path.join(os.homedir(), '.claude'); return loopMemberSkillsOf(ws.worktreePath, cfg, await pluginSkillDirs(cfg)); })();
+  if (!remote && ws.sdkHeldTurn) {
+    const probe = await probeKeeper(wsId);
+    if (probe?.running && probe.everStarted !== false && probe.shuttingDown !== true && (probe.turnInFlight === true || probe.missedResults)) restoreHeldTurn(session, ws.sdkHeldTurn);
+    else if (probe) void persistWorkspacePatch(wsId, { sdkHeldTurn: undefined }); // no answer is not « gone »: kept
+  }
+
   session.q = query({
     prompt: promptStream(session),
     options: {
@@ -2640,8 +2697,11 @@ async function ensureSessionInner(wsId: string): Promise<Session> {
                 // #252 D1b: a turn this app never yielded is RUNNING in the reattached CLI — the same "CLI-started turn" as consume()'s
                 // detector (no app turnGate), so the pause interrupt must not read it as idle, and the observer must see it.
                 if (turnInFlight) {
-                  live.unexplainedTurnSeen = true;
-                  live.mainTurnSeen = true; // the turn is the one running before: not a new start
+                  // #1238: a turn taken back is the app's own; only one the CLI started is unexplained.
+                  if (!live.restoredTurn) {
+                    live.unexplainedTurnSeen = true;
+                    live.mainTurnSeen = true; // the turn is the one running before: not a new start
+                  }
                   notifyTurnStart(wsId);
                   void restoreHanded(live); // #1214
                 }
@@ -2728,23 +2788,6 @@ function transcriptDir(ws: Workspace): string {
 }
 /** #614 — the same directory for the host's `transcripts` op (the Boucle's cost per ticket). */
 export const transcriptDirOfWorkspace = transcriptDir;
-
-const TURN_RECORD_MAX_BYTES = 64 * 1024 * 1024;
-
-/** A transcript, or its last `max` bytes (the first, partial line of that window dropped). */
-async function readTranscriptTail(file: string, max = HISTORY_MAX_BYTES): Promise<{ text: string; truncated: boolean }> {
-  const stat = await fs.promises.stat(file);
-  if (stat.size <= max) return { text: await fs.promises.readFile(file, 'utf8'), truncated: false };
-  const fh = await fs.promises.open(file, 'r');
-  try {
-    const buf = Buffer.alloc(max);
-    await fh.read(buf, 0, max, stat.size - max);
-    const s = buf.toString('utf8');
-    return { text: s.slice(s.indexOf('\n') + 1), truncated: true };
-  } finally {
-    await fh.close();
-  }
-}
 
 /** Does the on-disk transcript `.jsonl` for `sessionId` exist under `ws`'s
  *  transcript dir? The PROACTIVE resume discriminator (#178): the exact test
@@ -2906,7 +2949,22 @@ export async function sdkHistory(wsId: string): Promise<AgentEvent[]> {
   let text: string;
   let truncated = false;
   try {
-    ({ text, truncated } = await readTranscriptTail(file));
+    const stat = await fs.promises.stat(file);
+    if (stat.size > HISTORY_MAX_BYTES) {
+      const fh = await fs.promises.open(file, 'r');
+      try {
+        const buf = Buffer.alloc(HISTORY_MAX_BYTES);
+        await fh.read(buf, 0, HISTORY_MAX_BYTES, stat.size - HISTORY_MAX_BYTES);
+        // Drop the first (almost certainly partial) line of the tail window.
+        const s = buf.toString('utf8');
+        text = s.slice(s.indexOf('\n') + 1);
+        truncated = true;
+      } finally {
+        await fh.close();
+      }
+    } else {
+      text = await fs.promises.readFile(file, 'utf8');
+    }
   } catch (err) {
     // Fail-open (a blank history, never an error) — but not SILENTLY: an
     // unreadable transcript used to vanish with no log at all (audit M5).
@@ -3468,6 +3526,7 @@ export function __detachSessionForTests(wsId: string): void {
   session.stopping = true;
   session.cleared = true;
   session.detached = true;
+  __dropKeeperClientForTests(wsId);
   for (const w of session.waiting) sentThisRun.delete(w.uuid);
   sessions.delete(wsId);
 }
@@ -4041,32 +4100,6 @@ export function sdkTypedTurnInputs(wsId: string): string[] {
   return s ? [...s.gateTurnMessages.values()].filter((m) => m.byHuman && !m.awaiting).map((m) => m.input || '(attachment)') : [];
 }
 
-/** #1232: a session of this process holds a turn (one it started, or a running one it re-attached to): its turn end is still to come. */
-export function sdkHoldsTurn(wsId: string): boolean {
-  const s = sessions.get(wsId);
-  return !!s && !s.stopping && (s.turnGate !== null || s.mainTurnSeen === true); // not a background sub-agent's messages
-}
-
-/** #1232: for a turn end no host saw — whether the CLI still runs a turn (asked to its keeper) and its transcript from `since`.
- *  `unlessStamp`: the caller read the transcript at that stamp: unchanged ⇒ not read again. */
-export async function sdkTurnRecord(wsId: string, opts: { since: number; unlessStamp?: string }): Promise<{ inFlight: boolean; transcript: string | null; stamp?: string } | null> {
-  const ws = store.getWorkspace(wsId);
-  if (!ws?.worktreePath || !ws.sdkSessionId) return null;
-  const probe = await probeKeeper(wsId);
-  const inFlight = !!probe?.running && probe.turnInFlight === true;
-  const file = path.join(transcriptDir(ws), `${ws.sdkSessionId}.jsonl`);
-  const stat = await fs.promises.stat(file).catch(() => null);
-  if (!stat) return { inFlight, transcript: null };
-  const stamp = `${stat.mtimeMs}:${stat.size}`;
-  if (stamp === opts.unlessStamp) return { inFlight, transcript: null, stamp };
-  // A long turn writes more than the history's window: widen it until it reaches back to `since`.
-  for (let max = HISTORY_MAX_BYTES; ; max *= 4) {
-    const { text, truncated } = await readTranscriptTail(file, max);
-    const first = /"timestamp":"([^"]+)"/.exec(text)?.[1];
-    if (!truncated || max >= TURN_RECORD_MAX_BYTES || (first !== undefined && Date.parse(first) < opts.since)) return { inFlight, transcript: text, stamp };
-  }
-}
-
 /** #1232: a Slack reply that was not posted — a line in the conversation, kept for a reopened pane, and the unread bell. */
 export async function sdkTellSlackUnsent(wsId: string, text: string): Promise<void> {
   const entry = { at: Date.now(), text };
@@ -4198,6 +4231,7 @@ export function sdkReleaseStrandedGate(wsId: string, observedTurnUuid: string | 
   session.gateTurnHuman = false;
   session.turnHasOpener = true;
   session.readNowInput = undefined;
+  saveHeldTurn(session);
   openNext?.();
   return true;
 }
@@ -4707,6 +4741,7 @@ function releaseCancelledTurn(session: Session, receipt: unknown, resent = false
   const [head] = session.gateTurnMessages.keys();
   if (head) {
     session.gateTurnUuid = head;
+    saveHeldTurn(session);
     return;
   }
   session.lastTurnInput = undefined; // none of them ran: neither a Slack reply's input nor a retry's

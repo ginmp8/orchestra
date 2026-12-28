@@ -107,6 +107,9 @@ export type KeeperDaemonFrame =
        *  launch fresh, never attach. `undefined` = pre-field keeper daemon
        *  (legacy: absence means "not shutting down"). */
       shuttingDown?: boolean;
+      /** #1238: how many turn ends (`result` lines) the CLI wrote while no client was attached. A client that claims gets them as
+       *  `stdout` frames right after this ack, once; a probe only reads the count. Absent = none, or a keeper from before. */
+      missedResults?: number;
       /** #320: the Plafond mémoire as THIS keeper sees it — absent = launched without one (switch OFF, human session, pre-#320 keeper).
        *  `active` = in its scope with the limit applied and tools protected; `unprotected` = limit applied but the tools are NOT in the work leaf (wrapper missing / could not run / probe found it elsewhere, #332-fu; or the placement tripwire fired — it can flip AFTER start);
        *  `not-applied` = in the scope, limit NOT applied (controller not delegated); `no-scope` = launched plain (systemd-run unavailable). */
