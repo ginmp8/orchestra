@@ -105,6 +105,7 @@ const SLACK_CLAUSES = {
   'slack-away': ['slack-away', (r) => r.missed === 1 && r.posted === 1 && r.posts === 1 && r.answer && r.told.length === 0 && r.record === null],
   'slack-reattach': ['slack-reattach', (r) => r.running && r.posts === 1 && r.answer && r.told.length === 0],
   'slack-mixed': ['slack-mixed', (r) => r.live.read && r.read && r.live.posts === 0 && r.live.told.length === 1 && r.posts === 0 && r.told.length === 2 && r.told.every((t) => t.includes('écrit dans Orchestra'))],
+  'slack-early': ['slack-early', (r) => r.posts === 2 && !r.private && r.told.length === 0],
   'slack-private-first': ['slack-private-first', (r) => r.posts === 1 && !r.private && r.answer && r.told.length === 0],
 };
 const SLACK_SCENARIOS = Object.keys(SLACK_CLAUSES);

@@ -9,7 +9,7 @@ import { OWNER_POST_RETRY_MS, type OwnerThread } from './slack-question.ts';
 import type { SlackWaitReply } from './slack-wait.ts';
 import type { SlackBotHealth, SlackBotSettings, SlackDmCoverage } from '../shared/slack-bot.ts';
 import { checkSlackStartRepo, type SlackRepoRow } from '../shared/slack-repo.ts';
-import { findLinkedThreadByWorkspace, linkedThreadKeysOfWorkspace, questionKeysOfWorkspace, pendingSlackRequests, recordLinkedThread, resolveLinkedThread, setLinkedThreadReply, setPendingSlackRequests, recordAgentPostedTs, setStoredAgentPosts, storedAgentPosts, agentPostedKeys, type PendingSlackRequest } from './slack-linked-thread.ts';
+import { findLinkedThreadByWorkspace, linkedThreadKeysOfWorkspace, questionKeysOfWorkspace, pendingSlackRequests, recordLinkedThread, resolveLinkedThread, setLinkedThreadReply, setPendingSlackRequests, pendingSlackWorkspaces, recordAgentPostedTs, setStoredAgentPosts, storedAgentPosts, agentPostedKeys, type PendingSlackRequest } from './slack-linked-thread.ts';
 import { resolveSlackPlace, slackPlaceAllowed, type SlackPlace } from '../shared/slack-place.ts';
 import { cutBlock, typedBeside } from '../shared/slack-turn-input.ts';
 import { SLACK_LISTENING_OPENING } from '../shared/slack-listening.ts';
@@ -145,6 +145,8 @@ export interface SlackRoutes {
   editFromAgent(workspaceId: string, ts: string, text: string, to?: string): Promise<AgentEditResult>;
   /** Feed one `agent:event` of any workspace; only a `turn-end` of a fil lié workspace posts. */
   onAgentEvent(workspaceId: string, event: { type: string } & Partial<SlackTurnEnd>): void;
+  /** #1238: the host started — a demande still owed by a workspace whose turn it does not see again (`live`) is told to the owner. */
+  tellUnseen(live: ReadonlySet<string>): void;
   pendingReplies(): number;
 }
 
@@ -874,6 +876,16 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
       if (starting.size) {
         earlyTurnEnds.set(workspaceId, { at: now(), ev });
         for (const [id, e] of earlyTurnEnds) if (now() - e.at >= EARLY_TURN_END_MS) earlyTurnEnds.delete(id);
+      }
+    },
+    tellUnseen(live) {
+      for (const id of pendingSlackWorkspaces()) {
+        const owed = pending.get(id) ?? [];
+        const lost = live.has(id) ? [] : owed.filter((d) => !d.told);
+        if (!lost.length) continue;
+        for (const d of lost) d.told = true; // kept: a restarted session may send it again
+        pending.set(id, owed);
+        tell(id, SLACK_UNSENT_PENDING);
       }
     },
     pendingReplies: () => outbox.length,

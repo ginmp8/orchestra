@@ -1061,6 +1061,22 @@ Object.assign(scenarios, {
     await sleep(1500);
     return { live, posts: w.posts.length, told: w.told, read: requestsWith('SK-SECRET2').length > 0 };
   },
+  // #1238: the restart falls before the turn's first output — the keeper holds the turn open from the message itself.
+  async 'slack-early'() {
+    const { ws, w } = await linked('ws-if-slack-early');
+    await w.ask('SK-WARM hello');
+    await until('the warm-up reply', () => w.posts.length === 1, 45_000);
+    events.set(ws, []);
+    await send(ws, 'SK-OWN HOLD-REPLY private');
+    await until('the request at the model', () => requestsWith('SK-OWN').length > 0, 20_000);
+    sdk.__detachSessionForTests(ws);
+    w.boot();
+    await sdk.sdkAttachLiveTurn(ws);
+    await w.ask('SK-LATE question');
+    await waitTurns(ws, 2);
+    await sleep(1500);
+    return { posts: w.posts.length, private: w.posts.some((p) => p.includes('HELD-REPLY')), told: w.told };
+  },
   // A request still due when a private turn ends (the reply under way has no tool call, so the request opens the next turn).
   async 'slack-private-first'() {
     const { ws, w } = await linked('ws-if-slack-private');

@@ -235,3 +235,21 @@ test('a question asked by a CLI-started turn is never answered with the previous
     done();
   }
 });
+
+test('at a host start, a request still owed by a workspace whose turn is not seen again is told once', async () => {
+  const { w, boot, done } = world();
+  try {
+    recordLinkedThread(KEY, WS);
+    await ask(boot(), 'recap my config', '1700000001.000100');
+    boot().tellUnseen(new Set([WS])); // its turn still runs, or its end is kept: nothing to say
+    assert.equal(w.told.length, 0);
+    const after = boot();
+    after.tellUnseen(new Set());
+    after.tellUnseen(new Set());
+    assert.equal(w.told.length, 1);
+    assert.equal(w.posts.length, 0);
+    assert.equal(pendingSlackRequests(WS).length, 1);
+  } finally {
+    done();
+  }
+});

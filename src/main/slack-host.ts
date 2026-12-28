@@ -608,6 +608,11 @@ export function startSlackBotHost(): void {
   void reconcile();
 }
 
+/** #1238: called once at start with the workspaces whose turn this host sees again. */
+export function noteSlackTurnsUnseen(live: ReadonlySet<string>): void {
+  getRoutes().tellUnseen(live);
+}
+
 export function stopSlackBotHost(): void {
   quitting = true;
   stopWaitSender();

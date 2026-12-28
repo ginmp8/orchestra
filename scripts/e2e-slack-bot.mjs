@@ -186,8 +186,10 @@ try {
   await sleep(2000);
   clause('on/one-token-not-enough', withBot.tokens.bot === true && withBot.tokens.app === false && slackPids().length === 0 && fakeSlack.opens() === 0, `tokens ${JSON.stringify(withBot.tokens)}; processes ${slackPids().length}; opens ${fakeSlack.opens()}`);
   await cdp.eval(`window.orchestra.setSlackBotToken('app', ${JSON.stringify(TOKENS.app)})`);
-  const pids = await waitFor(() => { const p = slackPids(); return p.length ? p : null; }, 30000, 'the Slack process');
+  await waitFor(() => slackPids().length > 0, 30000, 'the Slack process');
   await waitFor(() => fakeSlack.connections() === 1, 30000, 'the Socket Mode connection');
+  // counted once connected: while the `bash -c` wrapper starts, its subshells carry the same argv
+  const pids = slackPids();
   const viewOn = await waitFor(async () => { const v = await view(); return v.health.state === 'connected' ? v : null; }, 20000, 'health connected');
   const procEnv = environOf(pids[0]).map((e) => e.split('=')[0]).sort();
   const procArgv = cmdlineOf(pids[0]).join(' ');

@@ -645,6 +645,8 @@ export interface KeeperProbe {
   memKills?: MemKillRecord[];
   /** #1238: turn ends it keeps for the next client. */
   missedResults?: number;
+  /** #1238: the messages its running turn holds (uuids); absent = a keeper from before. */
+  unanswered?: string[];
 }
 
 export async function probeKeeper(wsId: string): Promise<KeeperProbe | null> {
@@ -660,6 +662,7 @@ export async function probeKeeper(wsId: string): Promise<KeeperProbe | null> {
         ...(reply.cap ? { cap: reply.cap } : {}),
         ...(reply.memKills ? { memKills: reply.memKills } : {}),
         ...(reply.missedResults ? { missedResults: reply.missedResults } : {}),
+        ...(reply.unanswered ? { unanswered: reply.unanswered } : {}),
       };
     }
     return null;

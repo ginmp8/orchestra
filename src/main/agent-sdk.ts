@@ -2108,6 +2108,8 @@ async function consume(session: Session): Promise<void> {
           settleDelivery(u, true);
         }
         if (carryUnreadMessages(session, unread)) continue;
+        // #1238: a result read while quitting still ends the record — a later turn must not be taken for this one.
+        if (isAppQuitting() && store.getWorkspace(session.wsId)?.sdkHeldTurn) void persistWorkspacePatch(session.wsId, { sdkHeldTurn: undefined });
         releaseTurnGate(session);
         // #317: no getContextUsage() here — its count_tokens burst holds the NEXT prompt in the CLI
         // (rig: scripts/session-budget/turn-boundary.mjs). The gauge reads per-call usage; `/context` gives the breakdown.
@@ -2599,7 +2601,10 @@ async function ensureSessionInner(wsId: string): Promise<Session> {
   const loopSkills = remote || !isLoopRun(resolveWaveRunId(ws), (id) => store.getWorkspace(id)) ? null : await (async () => { const cfg = workspaceAccountConfigDir(ws, undefined) || path.join(os.homedir(), '.claude'); return loopMemberSkillsOf(ws.worktreePath, cfg, await pluginSkillDirs(cfg)); })();
   if (!remote && ws.sdkHeldTurn) {
     const probe = await probeKeeper(wsId);
-    if (probe?.running && probe.everStarted !== false && probe.shuttingDown !== true && (probe.turnInFlight === true || probe.missedResults)) restoreHeldTurn(session, ws.sdkHeldTurn);
+    // The turn in flight must be the recorded one (a CLI-started turn holds none of its messages); a kept end is replayed anyway.
+    const held = ws.sdkHeldTurn;
+    const mine = probe?.unanswered === undefined || held.messages.some((m) => probe.unanswered!.includes(m.uuid));
+    if (probe?.running && probe.everStarted !== false && probe.shuttingDown !== true && (probe.missedResults || (probe.turnInFlight === true && mine))) restoreHeldTurn(session, held);
     else if (probe) void persistWorkspacePatch(wsId, { sdkHeldTurn: undefined }); // no answer is not « gone »: kept
   }
 

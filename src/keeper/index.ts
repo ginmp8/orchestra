@@ -112,6 +112,9 @@ const MISSED_RESULTS_MAX = 16;
 const missedResults: string[] = [];
 let chunkUnseen = false;
 let lineUnseen = false;
+let lineOpen = false;
+/** #1238: the client's lines, watched for the messages that open a turn. */
+const splitStdin = createLineSplitter((line) => state.onStdinLine(line));
 const state = createKeeperState(policy, Date.now());
 
 function send(frame: KeeperDaemonFrame): void {
@@ -224,8 +227,10 @@ function startChild(command: string, args: string[], cwd: string, env: Record<st
 
   const splitStdout = createLineSplitter((line) => {
     state.onStdoutLine(line, Date.now());
-    // `lineUnseen`: some of this line went out with nobody attached — a client that came in the middle of it has only its tail.
-    if (lineUnseen && classifyStdoutLine(line) === 'result' && missedResults.push(line) > MISSED_RESULTS_MAX) missedResults.shift();
+    // `lineUnseen`: some of this line went out with nobody attached. A client that came in the middle of it gets it whole, here
+    // (its tail is dropped below); with nobody, a turn end is kept.
+    if (lineUnseen && !chunkUnseen) send({ t: 'stdout', b64: Buffer.from(`${line}\n`).toString('base64') });
+    else if (lineUnseen && classifyStdoutLine(line) === 'result' && missedResults.push(line) > MISSED_RESULTS_MAX) missedResults.shift();
     lineUnseen = chunkUnseen; // the next line starts in this chunk
     try {
       placementTripwire?.onLine(line);
@@ -237,10 +242,16 @@ function startChild(command: string, args: string[], cwd: string, env: Record<st
     // Always drain; forward only when attached. Line-split a copy for the
     // policy state machine regardless (turn detection must work detached).
     chunkUnseen = !client || client.destroyed;
+    const headless = lineUnseen && !chunkUnseen;
     lineUnseen = lineUnseen || chunkUnseen;
     splitStdout(d);
+    const nl = headless ? d.indexOf(0x0a) : -1;
+    const out = !headless ? d : nl < 0 ? Buffer.alloc(0) : d.subarray(nl + 1);
     if (d[d.length - 1] === 0x0a) lineUnseen = false;
-    send({ t: 'stdout', b64: d.toString('base64') });
+    else if (headless && nl < 0) lineUnseen = true;
+    else if (!chunkUnseen) lineUnseen = false;
+    lineOpen = d[d.length - 1] !== 0x0a;
+    if (out.length) send({ t: 'stdout', b64: out.toString('base64') });
   });
   child.stderr?.on('data', (d: Buffer) => {
     try {
@@ -673,7 +684,9 @@ function handleClientFrame(f: KeeperClientFrame): void {
       break;
     case 'stdin':
       if (child && !childExited && !shuttingDown) {
-        child.stdin?.write(Buffer.from(f.b64, 'base64'));
+        const bytes = Buffer.from(f.b64, 'base64');
+        child.stdin?.write(bytes);
+        splitStdin(bytes);
       } else if (shuttingDown) {
         // The CLI is dying; do NOT silently drop the frame (audit D1: a
         // client that attached to a shutting-down keeper would think its
@@ -710,6 +723,7 @@ const server = net.createServer((sock) => {
       pid: child?.pid,
       everStarted: snap.everStarted,
       turnInFlight: snap.everStarted && !snap.turnComplete,
+      unanswered: snap.unanswered,
       // A dying CLI (stdinEnd/kill/linger escalation in flight) still reports
       // `running:true` until its 'exit' lands — surface the shutdown so an
       // attaching client refuses it (audit D1); else it writes into a dropped
@@ -754,6 +768,7 @@ const server = net.createServer((sock) => {
             client.destroy();
           }
           client = sock;
+          if (lineOpen) lineUnseen = true; // its start went to an earlier client, or to none
           state.onAttach();
           klog('client attached');
           reply(ack());

@@ -262,6 +262,12 @@ export function pendingSlackRequests(workspaceId: string): PendingSlackRequest[]
   return (pendingTable.get(workspaceId) ?? []).map((d) => ({ ...d }));
 }
 
+/** The workspaces with a demande still owed a reply. */
+export function pendingSlackWorkspaces(): string[] {
+  load();
+  return [...pendingTable.keys()];
+}
+
 /** Replace a workspace's pending demandes (empty ⇒ none) and persist them beside the table. */
 export function setPendingSlackRequests(workspaceId: string, list: PendingSlackRequest[]): void {
   load();

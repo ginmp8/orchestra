@@ -83,6 +83,12 @@ completion, relaunch reattach + transcript, explicit-stop kill).
     `saveHeldTurn`: inputs, who typed them) and `ensureSessionInner` takes it
     back (`restoreHeldTurn`): gate held, next message handed to that turn, its
     end named. A quit or a stop leaves the record; a release clears it.
+  - the keeper holds a turn open from the `user` line it hands the CLI, before
+    any output, and names those uuids (`helloAck.unanswered`): the record is
+    taken back only for a turn that holds one of them. A client that claims in
+    the middle of a line gets that line whole.
+  - at start, a Slack request still owed by a workspace whose turn is not seen
+    again is told to the owner once (`noteSlackTurnsUnseen`).
   Limits: a keeper started before #1238 keeps nothing; a keeper exits 15 min
   after its turn ended with nobody attached, and takes what it kept with it.
 - **A slow control request holds the next prompt** (#317): see `structured-agent-view.md` § "Control requests
