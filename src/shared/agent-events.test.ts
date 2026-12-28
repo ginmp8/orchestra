@@ -683,6 +683,25 @@ test('fold: a summary lands in reasoning, timed from the previous step (the bloc
   assert.deepEqual([m.thinking, m.done, m.text, m.reasoning, m.reasoningMs], [false, true, undefined, 'Checking the fold.', 4_000]);
 });
 
+test('fold: a thinking block the CLI names as narration becomes assistant text; the reasoning before it stays', () => {
+  const ev = (event: object) => ({ type: 'stream_event', event });
+  const block = (index: number, thinking: string, extra: object = {}) => [
+    ev({ type: 'content_block_start', index, content_block: { type: 'thinking' } }),
+    ev({ type: 'content_block_delta', index, delta: { type: 'thinking_delta', thinking } }),
+    { type: 'assistant', parent_tool_use_id: null, message: { id: 'm1', content: [{ type: 'thinking', thinking }] }, ...extra },
+    ev({ type: 'content_block_stop', index }),
+  ];
+  const run = (extra: object) =>
+    foldEvents(emptySession('ws1'), normalizeAll([
+      ev({ type: 'message_start', message: { id: 'm1' } }),
+      ...block(0, 'Is it a real message?'),
+      ...block(1, 'Reçu, je teste.\n\n', extra),
+    ])).messages.map((m) => [m.text, m.reasoning, m.thinking, m.done, m.messageId]);
+  const reasoning = [undefined, 'Is it a real message?', false, true, 'm1'];
+  assert.deepEqual(run({ narration_block_indexes: [0] }), [reasoning, ['Reçu, je teste.', undefined, false, true, 'm1']]);
+  assert.deepEqual(run({}), [reasoning, [undefined, 'Reçu, je teste.\n\n', false, true, 'm1']]);
+});
+
 test('fold: no summary → no reasoning and no duration', () => {
   const m = foldEvents(emptySession('ws1'), thinkingBlock(5_000, 7_000, '')).messages.at(-1)!;
   assert.equal('reasoning' in m || 'reasoningMs' in m, false);

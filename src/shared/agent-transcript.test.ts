@@ -718,6 +718,14 @@ test('rewind history: a cut parked but not yet applied (no send since the rewind
   assert.deepEqual(transcriptToEvents(jsonl, ctx(), null, 'not-in-window').filter((e) => e.type === 'user-message').length, 3);
 });
 
+test('transcript: words said to the user in a thinking block are restored as text', () => {
+  const line = { type: 'assistant', uuid: 'a1', timestamp: '2026-01-01T00:00:01.000Z', message: { id: 'm1', role: 'assistant', content: [{ type: 'thinking', thinking: 'Reçu, je teste.\n\n', signature: 'x' }] } };
+  const read = (l: object) => foldEvents(emptySession('ws1'), transcriptToEvents(JSON.stringify(l), ctx())).messages.at(-1)!;
+  const said = read({ ...line, staysIfReplyIsCut: true });
+  assert.deepEqual([said.text, said.reasoning, said.messageId], ['Reçu, je teste.', undefined, 'm1']);
+  assert.equal(read(line).text, undefined);
+});
+
 test('transcript: a reasoning summary is restored with its duration; an empty thinking block shows nothing', () => {
   const at = (s: number) => new Date(Date.UTC(2026, 11, 22, 10, 0, s)).toISOString();
   const jsonl = lines([

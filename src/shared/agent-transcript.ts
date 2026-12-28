@@ -128,6 +128,9 @@ interface TranscriptEnvelope {
    *  from a previous conversation…") — CLI context plumbing, not a user turn.
    *  The SDK's own resume replay skips these lines wholesale. */
   isCompactSummary?: boolean;
+  /** An assistant line whose `thinking` block is words said to the user: the disk side of the wire's
+   *  `narration_block_indexes` (CLI 2.1.355). */
+  staysIfReplyIsCut?: boolean;
   /** Same shape the live wire carries on `msg.origin` — recovered so a
    *  reopened workspace keeps the origin badge (claude.ai / peer / task
    *  notification) its externally-originated turns had live. */
@@ -573,10 +576,12 @@ export function transcriptToEvents(
       if (!Array.isArray(content)) continue;
       const mid = typeof entry.message?.id === 'string' ? { messageId: entry.message.id } : {};
       for (const b of content as TranscriptBlock[]) {
-        if (b?.type === 'text' && typeof b.text === 'string' && b.text.trim()) {
+        // Words said to the user in a thinking block: `narration` live, this flag on the disk line.
+        const said = entry.staysIfReplyIsCut === true && b?.type === 'thinking' ? b.thinking?.trim() : b?.type === 'text' ? b.text : undefined;
+        if (typeof said === 'string' && said.trim()) {
           const index = blockIndex++;
           out.push(st(ctx, { type: 'block-start', index, kind: 'text', ...mid }));
-          out.push(st(ctx, { type: 'text-delta', index, text: b.text, ...mid }));
+          out.push(st(ctx, { type: 'text-delta', index, text: said, ...mid }));
           out.push(st(ctx, { type: 'block-stop', index }));
         } else if (b?.type === 'thinking' && typeof b.thinking === 'string' && b.thinking.trim()) {
           // Empty on disk when no summary was asked for: nothing to show.

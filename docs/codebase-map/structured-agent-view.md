@@ -1102,7 +1102,10 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   `ensureSession` passes `settings.showThinkingSummaries: true` (measured on CLI 2.1.355: 0 characters without it);
   that setting never turns thinking on, unlike `options.thinking`. It arrives in a burst at the END of the block, so
   an open block has nothing to show. The CLI writes it to the transcript, so `agent-transcript.ts` restores it;
-  `history-backfill.ts` `sameReasoning` keeps a block from showing twice. The phone shows it too (`acces-mobile.md`). **Background tasks:** an
+  `history-backfill.ts` `sameReasoning` keeps a block from showing twice. **Narration:** when reasoning comes before the
+  words said to the user ahead of a tool call (typically the answer to a `next` message), the API sends those words as a second `thinking`
+  block. The CLI names it: `narration_block_indexes` on the live `assistant` frame (before its block-stop; absent from
+  sdk.d.ts), `staysIfReplyIsCut` on the disk line. Both become assistant TEXT (`narration` event), on the phone too. The phone shows it too (`acces-mobile.md`). **Background tasks:** an
   `AgentTaskEvent` variant (`type:'task'`, `kind: started|progress|updated|
   notification|changed`) carries the SDK's Task-subagent lifecycle; the folded
   `BackgroundTask` (id, description, status, `AgentTaskUsage`, lastToolName,

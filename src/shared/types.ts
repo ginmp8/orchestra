@@ -1258,6 +1258,14 @@ export interface AgentThinkingDeltaEvent extends AgentEventBase {
   text: string;
 }
 
+/** The open `thinking` block holds words said TO THE USER, not reasoning: the CLI
+ *  names such a block in `narration_block_indexes`, just before it closes. The
+ *  fold turns the row into ordinary assistant text. */
+export interface AgentNarrationEvent extends AgentEventBase {
+  type: 'narration';
+  text: string;
+}
+
 /** One incremental chunk of a tool call's INPUT JSON (`input_json_delta`).
  *  Concatenated across all deltas at the same `index` this yields the full
  *  argument JSON string; `foldEvents` accumulates it against the matching
@@ -1862,6 +1870,7 @@ export type AgentEvent =
   | AgentTextDeltaEvent
   | AgentThinkingStartEvent
   | AgentThinkingDeltaEvent
+  | AgentNarrationEvent
   | AgentToolInputDeltaEvent
   | AgentBlockStartEvent
   | AgentBlockStopEvent

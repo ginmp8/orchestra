@@ -114,6 +114,7 @@ interface RawStreamEvent {
 
 interface RawContentBlock {
   type?: string; // text | thinking | tool_use | tool_result
+  thinking?: string;
   id?: string;
   name?: string;
   input?: unknown;
@@ -182,6 +183,9 @@ export interface SdkMessage {
    *  Measured at CLI 2.1.291 / SDK 0.3.241 (scripts/fixtures `local-command.capture.json`);
    *  no `system/local_command(_output)` message is emitted for these. */
   local_command_source?: string;
+  /** `assistant` only: indexes in `message.content` of the `thinking` blocks that are words said to the user
+   *  (absent from sdk.d.ts; measured on CLI 2.1.355). */
+  narration_block_indexes?: number[];
   /** Per-message identity. The CLI RE-EMITS the last local-command message (same
    *  `uuid`) after a `/compact` — {@link normalizeSdkMessage} dedupes on it. */
   uuid?: string;
@@ -640,8 +644,11 @@ export function normalizeSdkMessage(msg: SdkMessage, ctx: NormalizeContext): Age
         return out; // nothing else to lift: a local command has no tool_use blocks
       }
       if (!Array.isArray(content)) return out;
-      for (const b of content) {
-        if (b.type === 'tool_use' && typeof b.id === 'string') {
+      const narration = msg.parent_tool_use_id == null && Array.isArray(msg.narration_block_indexes) ? msg.narration_block_indexes : [];
+      for (const [i, b] of content.entries()) {
+        if (b.type === 'thinking' && narration.includes(i) && b.thinking?.trim()) {
+          out.push(stamp(ctx, { type: 'narration', text: b.thinking.trim() }));
+        } else if (b.type === 'tool_use' && typeof b.id === 'string') {
           out.push(
             stamp(ctx, {
               type: 'tool-use',
@@ -1538,6 +1545,17 @@ export function foldEvent(session: AgentSession, event: AgentEvent): AgentSessio
       const i = findByIndex(messages, event.index);
       if (i === -1) return next; // the window attached mid-block: the disk row has the whole summary
       messages[i] = { ...messages[i], reasoning: (messages[i].reasoning ?? '') + event.text };
+      return { ...next, messages };
+    }
+
+    case 'narration': {
+      // The frame names no stream index: it is the block still open, since it lands just before its block-stop.
+      let i = next.messages.length - 1;
+      while (i >= 0 && !(next.messages[i].thinking && next.messages[i].index !== undefined)) i--;
+      if (i === -1) return next;
+      const messages = [...next.messages];
+      const { reasoning: _summary, ...row } = messages[i];
+      messages[i] = { ...row, thinking: false, text: event.text };
       return { ...next, messages };
     }
 
