@@ -49,7 +49,7 @@ export function loginFailureHint(input: {
   if (!/not logged in|please run \/login/i.test(input.reason)) return '';
   const label = input.accountId ? input.accounts.find((a) => a.id === input.accountId)?.label ?? input.accountId : 'the default login';
   return (
-    ` The child runs on ${label}, which has no usable login: log that account in (Settings > Accounts) or move the child to a logged-in one with ` +
+    ` The child runs on ${label}, which has no usable login: log that account in (Settings > Claude accounts) or move the child to a logged-in one with ` +
     `\`orchestra account migrate ${input.workspaceId} <account>\` (\`orchestra account list\` lists them).`
   );
 }

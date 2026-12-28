@@ -73,7 +73,7 @@ export async function captureWithFallback(deps: CaptureDeps): Promise<CaptureRes
         timers.set(() => {
           if (done) return;
           if (!deps.fallback) {
-            return finish(() => reject(new Error(`Page.captureScreenshot produced no frame within ${deadlineMs} ms (the panel is probably not visible)`)));
+            return finish(() => reject(new Error(`Page.captureScreenshot produced no frame within ${deadlineMs} ms`)));
           }
           void runFallback(new Error(`Page.captureScreenshot produced no frame within ${deadlineMs} ms`));
         }, deadlineMs),

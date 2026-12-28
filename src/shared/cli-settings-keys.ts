@@ -82,7 +82,7 @@ export const SETTINGS_KEYS: readonly SettingsKey[] = [
   row({ key: 'linear.key', type: 'string', getMethod: 'getLinearKeySource', setMethod: 'saveLinearKey', secret: true, read: [], form: 'value', help: 'Linear API key (stdin only; get shows stored | env | none)' }),
   ...BUS_MECHANISMS.map((m) => row({ key: `bus.${m}`, type: 'bool', getMethod: 'busSwitches', setMethod: 'setBusSwitches', secret: false, read: [m], form: 'patch', field: m, help: `bus switch ${m} (the NEXT run freezes it)` })),
   // the window's own preferences (#1187): read and written in the attached app, which validates them
-  win('sound', 'string', ['sound'], 'the notification sound (an id of Settings > Sound; `none` = silent)'),
+  win('sound', 'string', ['sound'], 'the notification sound (an id of Settings > Notification sound; `none` = silent)'),
   win('sidebar.font', 'number', ['sidebar', 'font'], 'sidebar text size in px', { min: 10, max: 14 }),
   win('sidebar.row-height', 'int', ['sidebar', 'rowH'], 'sidebar row height in px', { min: 20, max: 36 }),
   win('sidebar.gap', 'int', ['sidebar', 'gap'], 'gap between sidebar rows in px', { min: 0, max: 8 }),

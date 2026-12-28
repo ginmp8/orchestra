@@ -61,3 +61,13 @@ test('the wake turn reads back: several messages, fences that cannot be closed f
   assert.equal(parseSlackListeningPrompt(`look at this:\n${turn}`), null);
   assert.equal(parseSlackListeningPrompt('hello'), null);
 });
+
+test('#1082: a direct message link gets the same refusal with and without --whole-channel, and it names the way that works', async () => {
+  const { parseSlackChannelLink, slackChannelLinkOf } = await import('./slack-listening-channel.ts');
+  const link = 'https://team.slack.com/archives/D0CEH0980NM/p1798463930688269';
+  const thread = parseSlackThreadLink(link);
+  const whole = parseSlackChannelLink(slackChannelLinkOf(link)!);
+  assert.ok(!thread.ok && whole && !whole.ok);
+  assert.equal(whole.error, thread.error);
+  assert.match(whole.error, /also hears the awaited people’s direct messages/);
+});

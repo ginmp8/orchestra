@@ -1,6 +1,8 @@
 // Écoute Slack of a whole channel (#1076): the pure half — the channel link, a heard message's own link, and why a place cannot be
 // heard. Electron-free, I/O-free.
 
+import { SLACK_DM_LINK_REFUSAL } from './slack-listening.ts';
+
 export const SLACK_INVITE_COMMAND = '/invite @Orchestra';
 
 const slackUrl = (link: string): URL | null => {
@@ -16,7 +18,7 @@ const slackUrl = (link: string): URL | null => {
 export function parseSlackChannelLink(link: string): { ok: true; channel: string } | { ok: false; error: string } | null {
   const channel = /^\/archives\/([A-Z0-9]{2,32})\/?$/.exec(slackUrl(link)?.pathname ?? '')?.[1];
   if (!channel) return null;
-  return channel.startsWith('D') ? { ok: false, error: 'a direct message cannot be listened to yet — pass the link of a channel' } : { ok: true, channel };
+  return channel.startsWith('D') ? { ok: false, error: SLACK_DM_LINK_REFUSAL } : { ok: true, channel };
 }
 
 /** The channel link of any channel or message link (`--whole-channel`), null when it is neither. */
@@ -41,7 +43,7 @@ export function slackPlaceRefusal(method: string, r: { error?: string; needed?: 
   }
   // A private channel the bot is not in is invisible to it (`channel_not_found`), and cannot be joined.
   if (code === 'channel_not_found' || code === 'method_not_supported_for_channel_type' || code === 'not_in_channel') {
-    return `the bot is not in that channel and cannot join it (a private channel needs an invitation) — ask the owner to type \`${SLACK_INVITE_COMMAND}\` in the channel, then run the command again`;
+    return `the bot is not in that channel and cannot join it (a private channel needs an invitation) — ask the owner to type \`${SLACK_INVITE_COMMAND}\` in the channel, then run the command again (a group direct message cannot be listened to: pass a channel)`;
   }
   if (code === 'thread_not_found' || code === 'message_not_found') return 'Slack has no such thread — check the link';
   if (code === 'is_archived') return 'that channel is archived: nothing can be heard there';

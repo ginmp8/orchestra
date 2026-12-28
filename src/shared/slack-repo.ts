@@ -101,6 +101,6 @@ export function formatRepoRefusal(d: SlackRepoDecision): string | null {
     case 'no-account':
       return `Le dépôt \`${d.repoName}\` n’a pas de Compte par défaut : choisis-en un dans Orchestra (réglages du dépôt). Rien n’a été lancé.`;
     case 'no-default-repo':
-      return (d.missing ? `Le dépôt par défaut (\`${d.missing}\`) n’est plus enregistré` : 'Aucun dépôt par défaut') + ` : choisis-en un dans Réglages › Slack, ou nomme-le (« in <dépôt>, … »). Dépôts enregistrés : ${listRepos(d.registered)}. Rien n’a été lancé.`;
+      return (d.missing ? `Le dépôt par défaut (\`${d.missing}\`) n’est plus enregistré` : 'Aucun dépôt par défaut') + ` : choisis-en un dans Settings > Bot Slack, ou nomme-le (« in <dépôt>, … »). Dépôts enregistrés : ${listRepos(d.registered)}. Rien n’a été lancé.`;
   }
 }

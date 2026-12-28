@@ -1305,7 +1305,7 @@ export function verbRunPause(
     case 'switch-off':
       ctx.fail(
         `orchestra run pause: the 'pause' switch is OFF for run ${JSON.stringify(runId)} (frozen at its wave start) — ` +
-          `nothing paused. Turn 'Pause' on in Settings → Fleet bus switches and start a new wave ` +
+          `nothing paused. Turn 'Pause' on in Settings > Fleet bus mechanisms and start a new wave ` +
           `(or \`orchestra run refreeze --run ${runId}\` for a mission run).`,
       );
     // eslint-disable-next-line no-fallthrough

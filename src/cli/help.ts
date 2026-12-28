@@ -109,8 +109,9 @@ Refs are per snapshot: after the page changes a stale ref fails with
 'browser_stale_ref' — snapshot again. Commands chain in one shell script.
 Refused: anything that re-points the client (--cdp, --session, --profile,
 --headed, …) or leaves the panel (connect, install, plugin, dashboard, batch…).
-A screenshot or click needs the Browser pane on screen; snapshot/eval/get/open
-work from a background workspace.`,
+Every command works on a page nobody is looking at, also from a background workspace;
+only a full-page screenshot (--full) or one under an emulated viewport needs its tab
+on screen ('tab <ref>' first).`,
   },
   // ── Slack ─────────────────────────────────────────────────────────────
   {
@@ -160,6 +161,9 @@ order). It stays open until you close it or the workspace is archived or deleted
 do not poll or wait. A message link hears that thread only; --whole-channel hears
 every message of the channel, top level and threads. The bot joins a public
 channel by itself; a private one needs the owner to type /invite @Orchestra.
+Waiting for an answer in a DIRECT MESSAGE to your owner: open any channel thread
+and --await that person — what they write your owner in a direct message wakes you
+too (open says so when it is not covered). A direct message's own link is refused.
 Name people or bots by Slack id (B… for a webhook bot) or exact name — an unknown
 or ambiguous name is refused with the candidates. add awaits more people on an
 open écoute. add, list and close act on YOUR écoutes only.`,

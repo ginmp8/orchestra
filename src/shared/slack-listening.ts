@@ -137,6 +137,10 @@ export const slackPrivatePlace = (channel: string, ecouteId: string): string => 
 
 export type SlackThreadLink = { channel: string; threadTs: string };
 
+/** #1082: the ONE refusal of a direct message's link, with or without `--whole-channel`. */
+export const SLACK_DM_LINK_REFUSAL =
+  'a direct message is not listened to by itself — pass the link of a thread in a channel: that écoute also hears the awaited people’s direct messages to the owner';
+
 /** `https://<ws>.slack.com/archives/<channel>/p<ts>[?thread_ts=<root>]` — a reply's link listens to its thread (`thread_ts`), else the message IS the root. */
 export function parseSlackThreadLink(link: string): { ok: true; place: SlackThreadLink } | { ok: false; error: string } {
   const bad = (why: string): { ok: false; error: string } => ({ ok: false, error: `${why} — pass the link of a message of the thread (Slack: « Copy link »), e.g. https://team.slack.com/archives/C0…/p1700000000000100` });
@@ -150,7 +154,7 @@ export function parseSlackThreadLink(link: string): { ok: true; place: SlackThre
   const m = /^\/archives\/([A-Z0-9]{2,32})\/p(\d{7,18})\/?$/.exec(url.pathname);
   if (!m) return bad('not a Slack message link');
   const [, channel, digits] = m;
-  if (channel.startsWith('D')) return { ok: false, error: 'a direct message is not listened to by itself — pass the link of a thread in a channel: that écoute also hears the awaited people’s direct messages to the owner' };
+  if (channel.startsWith('D')) return { ok: false, error: SLACK_DM_LINK_REFUSAL };
   const root = url.searchParams.get('thread_ts') ?? `${digits.slice(0, -6)}.${digits.slice(-6)}`;
   if (!/^\d{1,12}\.\d{6}$/.test(root)) return bad('bad thread timestamp');
   return { ok: true, place: { channel, threadTs: root } };
