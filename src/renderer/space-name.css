@@ -9,7 +9,7 @@
 .sn-explore { color: #6fd3dc; }
 .sn-autre { color: var(--o-muted); }
 .sn-ticket { flex: none; margin-left: auto; padding-left: 8px; color: var(--o-muted); font-size: calc(var(--sb-font) - 1px); font-variant-numeric: tabular-nums; }
-/* The row's right edge: scripts, then ticket. A row with no ticket keeps no room for one: its scripts sit at the edge. */
+/* The row's right edge: scripts, ticket, then the Slack mark. A row with no ticket keeps no room for one: its scripts sit at the edge. */
 .row-right { --ticket-w: 3.8em; display: flex; align-items: baseline; gap: 8px; flex: none; margin-left: auto; font-size: calc(var(--sb-font) - 1px); }
 .row-right:empty { display: none; }
 .row-right .sn-ticket { min-width: var(--ticket-w); margin-left: 0; padding-left: 0; text-align: right; }

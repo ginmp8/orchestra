@@ -330,7 +330,7 @@ Workspace list with coordinator nesting, drag-reorder, archive, delete.
   toolbar `PR #N` button (removed 2026-10-26, user ask: clutter) — with the
   whole PR / release / Linear-link pipeline behind them (no `gh` PR or release
   calls, no `orchestra link`). Rig: `scripts/e2e-sidebar-orca-drive.sh` (absorbed the declutter drive).
-- **The row's right edge is two columns (2026-12-23, user ask): running scripts `›_ N`, then the ticket** — `RowRight` (`SpaceName.tsx`,
+- **The row's right edge is two columns (2026-12-23, user ask): running scripts `›_ N`, then the ticket; the Slack mark, when there is one, is always the very last (2026-12-28, user ask)** — `RowRight` (`SpaceName.tsx`,
   CSS `.row-right` in `space-name.css`), the LAST item of the name row on both render paths. A row with no ticket keeps no room for
   one: its scripts sit at the edge. A row with neither gives the whole width to its name. No `+/−`, no unpushed `↑N`, no `CI ✗` (all removed the same day; prototype and the
   variants tried: branch `prototype/row-right`).

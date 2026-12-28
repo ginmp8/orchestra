@@ -15,14 +15,14 @@ export function SpaceName({ w, above }: { w: Workspace; /** the ticket's name wh
   );
 }
 
-/** The row's right edge: the two aligned columns (running scripts, then the ticket — once per ticket: its first row, or its merged header), the Slack écoute mark left of them. */
+/** The row's right edge: the two aligned columns (running scripts, then the ticket — once per ticket: its first row, or its merged header), then the Slack écoute mark, always last. */
 export function RowRight({ w, showTicket = true }: { w: Workspace; showTicket?: boolean }) {
   return (
     <span className="row-right">
       <AgentBrowsingMark w={w} />
-      <SlackListeningMark wsId={w.id} />
       <BackgroundScriptsCount wsId={w.id} />
       {w.ticket && showTicket && <span className="sn-ticket">{ticketText(w.ticket)}</span>}
+      <SlackListeningMark wsId={w.id} />
     </span>
   );
 }
