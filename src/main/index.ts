@@ -51,7 +51,10 @@ if (ORCHESTRA_CLI_MODE) {
   // Dynamic import so the GUI path never loads the CLI module. runCli() prints
   // and exits the process itself (0 on success, 1 via fail()).
   void import('../cli')
-    .then(({ runCli }) => runCli(argv.slice(start + 1)))
+    .then(({ runCli }) => {
+      restoreSessionBusForChildren(process.env); // every git / gh a verb spawns
+      return runCli(argv.slice(start + 1));
+    })
     .catch((err: unknown) => {
       // Flush before exiting, for the same reason as every exit inside the CLI
       // itself (issue #62): `process.exit()` in the same tick as a write to a
@@ -182,7 +185,7 @@ import type { BlocNavigationGate } from './bloc-html-guard';
 import { startChromeSync, stopChromeSync } from './chrome-sync-host';
 import { effectiveProfileId } from '../shared/browser-profile';
 import { createBrowserTabsStore } from './browser-tabs-store';
-import { selectLinuxPasswordStore } from './linux-keyring';
+import { restoreSessionBusForChildren, selectLinuxPasswordStore } from './linux-keyring';
 import { setKeyringSelectionReason } from './secrets';
 import { disposeAllEndpoints, initBrowserCliHost } from './browser-cdp-host';
 import { initVoice, disposeVoice } from './voice';

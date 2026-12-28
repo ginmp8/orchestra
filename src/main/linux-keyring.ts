@@ -211,6 +211,14 @@ export function probeEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return { ...env, DBUS_SESSION_BUS_ADDRESS: `unix:path=${path.join(env.XDG_RUNTIME_DIR as string, 'bus')}` };
 }
 
+/** The CLI's own children (git → the `gh` credential helper) must not inherit Electron's `disabled:`: `gh` then cannot read the keyring and a private HTTPS remote reads as « not pushed ».
+ *  The runtime-dir bus when there is one, else no variable at all (the caller exported none). Mutates `env`. */
+export function restoreSessionBusForChildren(env: NodeJS.ProcessEnv): void {
+  if (!env.DBUS_SESSION_BUS_ADDRESS?.startsWith('disabled:')) return;
+  if (sessionBusKind(env) === 'runtime-dir') env.DBUS_SESSION_BUS_ADDRESS = probeEnv(env).DBUS_SESSION_BUS_ADDRESS;
+  else delete env.DBUS_SESSION_BUS_ADDRESS;
+}
+
 export interface KeyringSelectionDeps {
   platform: NodeJS.Platform;
   env: NodeJS.ProcessEnv;

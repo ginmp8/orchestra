@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { mkHomeScratch } from '../shared/home-scratch.ts';
 import type { SecretServiceState } from '../shared/password-store.ts';
-import { DBUS_CALL_TIMEOUT_S, PROBE_WAIT_MS, WAIT_ONLY_SH, classifyProbeAttempt, cleanNote, makeProbeDir, probeEnv, probeSecretService, selectLinuxPasswordStore, sessionBusKind, sessionBusReachable, usableBusAddress } from './linux-keyring.ts';
+import { DBUS_CALL_TIMEOUT_S, PROBE_WAIT_MS, WAIT_ONLY_SH, classifyProbeAttempt, cleanNote, makeProbeDir, probeEnv, probeSecretService, restoreSessionBusForChildren, selectLinuxPasswordStore, sessionBusKind, sessionBusReachable, usableBusAddress } from './linux-keyring.ts';
 
 // #389 — the impure half of the keyring selection: the REAL probe code path (a real child process) against a
 // stub `gdbus`, and the switch application against a fake `app.commandLine`.
@@ -326,6 +326,15 @@ test('Electron sets DBUS_SESSION_BUS_ADDRESS="disabled:" when the launcher expor
     assert.equal(env.DBUS_SESSION_BUS_ADDRESS, 'disabled:', 'the process env itself is not touched by the probe');
     const real = { DBUS_SESSION_BUS_ADDRESS: 'unix:path=/elsewhere', XDG_RUNTIME_DIR: run } as NodeJS.ProcessEnv;
     assert.equal(probeEnv(real), real, 'a real address is passed through unchanged');
+    // the CLI's children (git → `gh` credential helper) must never inherit `disabled:`
+    restoreSessionBusForChildren(env);
+    assert.equal(env.DBUS_SESSION_BUS_ADDRESS, `unix:path=${run}/bus`);
+    const none = { DBUS_SESSION_BUS_ADDRESS: 'disabled:' } as NodeJS.ProcessEnv;
+    restoreSessionBusForChildren(none);
+    assert.equal('DBUS_SESSION_BUS_ADDRESS' in none, false, 'no bus to point at: the variable is removed');
+    const kept = { DBUS_SESSION_BUS_ADDRESS: 'unix:path=/elsewhere' } as NodeJS.ProcessEnv;
+    restoreSessionBusForChildren(kept);
+    assert.equal(kept.DBUS_SESSION_BUS_ADDRESS, 'unix:path=/elsewhere');
   } finally {
     await new Promise((r) => srv.close(r));
   }
