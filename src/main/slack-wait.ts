@@ -33,7 +33,7 @@ export interface SlackWaitPorts {
   workspace(id: string): { name: string; repo: RepoEntry | undefined; startedFromSlack: boolean } | undefined;
   /** The whole question of a gate's row (the row's line is cut). */
   gateQuestion?(waitId: string): string | undefined;
-  /** The agent's last message (its end is shown). */
+  /** The agent's last message (shown whole). */
   lastMessage(workspaceId: string): Promise<string | undefined>;
   mobileBase(): string;
   /** A new root in the owner's direct messages; rejects when Slack did not take it. */
@@ -118,11 +118,16 @@ export function createSlackWaits(ports: SlackWaitPorts): SlackWaits {
     }
   }
 
-  async function body(wait: HumanWait, changed: boolean): Promise<string> {
+  async function body(wait: HumanWait, changed: boolean): Promise<{ text: string; rest: string[] }> {
     // A gate opens mid-turn: the last message is the previous turn's, and the owner rules on the question itself.
     const question = wait.kind === 'gate' ? (ports.gateQuestion?.(wait.id) ?? wait.line) : undefined;
     const lastMessage = question === undefined ? await ports.lastMessage(wait.workspaceId).catch(() => undefined) : undefined;
     return formatSlackWait({ line: wait.line, question, lastMessage, workspaceId: wait.workspaceId, mobileBase: ports.mobileBase(), changed });
+  }
+
+  /** The end of a message too long for one, in its thread. Never rejects: trying the whole send again would say the request twice. */
+  async function postRest(threadTs: string, rest: string[]): Promise<void> {
+    for (const text of rest) if (!(await retried(async () => void (await ports.postInThread(threadTs, text))))) return;
   }
 
   /** #1140: the thread the owner last answered this workspace in, while it can take the next wait. */
@@ -146,7 +151,7 @@ export function createSlackWaits(ports: SlackWaitPorts): SlackWaits {
         const now = openWait(wait.workspaceId, wait.openedAt);
         if (!now || !eligible(now)) return;
         if (!mayPost(id)) return void (held = true);
-        const text = formatSlackOwnerThread(ports.workspace(now.workspaceId)?.name ?? now.workspaceId, said);
+        const text = formatSlackOwnerThread(ports.workspace(now.workspaceId)?.name ?? now.workspaceId, said.text);
         const kept = { id: now.id, openedAt: now.openedAt, text, line: now.line };
         // The ONE way out, a new thread or the continued one: whatever holds a post back (#1139) belongs above.
         const key = continuedThread(now.workspaceId);
@@ -155,9 +160,11 @@ export function createSlackWaits(ports: SlackWaitPorts): SlackWaits {
           const { ts } = await ports.postInThread(key.split(':')[2], text);
           setLinkedThreadWait(key, { ...kept, messageTs: ts, changedTs: ts });
           ports.reused?.(key);
+          void postRest(key.split(':')[2], said.rest);
         } else {
           const root = await ports.postRoot(text);
           recordLinkedThread(root.key, now.workspaceId, { wait: kept });
+          void postRest(root.ts, said.rest);
         }
         markEnded(); // it may have ended while Slack was answering
       }, tried);
@@ -188,8 +195,9 @@ export function createSlackWaits(ports: SlackWaitPorts): SlackWaits {
         for (let c = changed(key); c && eligibleForUpdate(c.wait); c = changed(key)) {
           const said = await body(c.wait, true);
           if (rule && !mayPost(updateId(key, c.wait.line))) return void (held = updateId(key, c.wait.line));
-          const { ts } = await ports.postInThread(threadTs, said);
+          const { ts } = await ports.postInThread(threadTs, said.text);
           setLinkedThreadWaitShown(key, c.wait.line, ts);
+          await postRest(threadTs, said.rest);
         }
       }, tried);
       const c = taken ? undefined : changed(key);

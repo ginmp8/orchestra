@@ -323,6 +323,18 @@ if (DAEMON) {
     await waitPost(unsure);
   });
 
+  test('31. a message too long for one is posted whole: its start in the root, the rest in the thread, in order', async () => {
+    const ws = await workspace('Longue liste');
+    const items = Array.from({ length: 140 }, (_, k) => `Point ${k} : une ligne de la liste.`);
+    await endsWaiting(ws, 'Valider la liste', { message: items.join('\n') });
+    const p = await waitPost(ws);
+    await until(() => notesIn(p).join('\n').includes('Point 139 :'), 'the end of the message in the thread');
+    const all = [p.text, ...notesIn(p)];
+    assert.deepEqual([...all.join('\n').matchAll(/Point (\d+) :/g)].map((m) => Number(m[1])), items.map((_, k) => k));
+    assert.ok(all.every((t) => t.length < 3900), 'each can still be edited');
+    await cliOk('wait', 'settle', waits.wordsWaitOf(ws.id)!.id);
+  });
+
   test('3. the owner’s reply in the thread reaches that agent, ends the wait and starts no workspace; another agent gets nothing', async () => {
     const a = await workspace('Agent alpha');
     const b = await workspace('Agent beta');

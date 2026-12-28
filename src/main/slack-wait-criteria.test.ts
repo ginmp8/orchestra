@@ -19,7 +19,7 @@ const passed = (n: string): void => {
 };
 
 for (const [n, subtests, what] of [
-  [1, ['2'], 'with the messages on, a sure wait posts one message with its five parts; an unsure one posts nothing'],
+  [1, ['2', '31'], 'with the messages on, a sure wait posts one message with its five parts; an unsure one posts nothing'],
   [2, ['3'], 'the owner’s reply in the thread reaches that agent as the human’s answer, ends the wait and starts no workspace'],
   [3, ['4'], 'a wait answered or settled in Orchestra marks its message « Répondu dans Orchestra »'],
   [4, ['5', '12'], 'in a settled thread a bare approval is not passed on and gets a note; any other text reaches the agent'],

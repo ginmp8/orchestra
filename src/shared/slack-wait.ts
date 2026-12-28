@@ -6,8 +6,8 @@ import { MISSED_WAIT_LINE } from './wait-figures.ts';
 import { escapeSlackText, mobileSlackLink, slackMrkdwnFrom } from './slack-core.ts';
 import type { RepoEntry } from './types.ts';
 
-/** How much of the end of the agent's message is shown. */
-export const SLACK_WAIT_TAIL = 700;
+/** How much of the agent's message one Slack message carries, converted: `chat.update` (the « Répondu » mark) refuses a text over 4,000. */
+export const SLACK_WAIT_PART = 3200;
 
 /** How much of a gate's question is shown: its reply rules on it. */
 export const SLACK_GATE_QUESTION_MAX = 3000;
@@ -36,27 +36,44 @@ export function shouldPostWait(i: {
   );
 }
 
-/** The last lines of the agent's message: at most {@link SLACK_WAIT_TAIL} characters, cut at a line or word boundary. */
-export function slackWaitTail(message: string): string {
-  const text = message.trim();
-  if (text.length <= SLACK_WAIT_TAIL) return text;
-  let tail = text.slice(-SLACK_WAIT_TAIL);
-  const cut = tail.search(/\n/) >= 0 && tail.search(/\n/) < 200 ? tail.search(/\n/) : tail.search(/\s/);
-  if (cut >= 0 && cut < 200) tail = tail.slice(cut + 1);
-  // A tail that starts inside a code block would read its closing fence as an opening one.
-  if ((tail.match(/^ {0,3}```/gm) ?? []).length % 2) tail = `\`\`\`\n${tail}`;
-  return `…\n${tail.replace(/^[\uDC00-\uDFFF]/, '')}`;
+const FENCE = /^ {0,3}```/;
+const fits = (md: string, max = SLACK_WAIT_PART): boolean => slackMrkdwnFrom(md).length <= max;
+
+/** The agent's whole message in parts of at most {@link SLACK_WAIT_PART} converted characters, cut between paragraphs, else lines, else
+ *  words. A code block cut in two is closed, then opened again. */
+export function slackWaitParts(message: string): string[] {
+  const parts: string[] = [];
+  let cur: string[] = [];
+  const open = (lines: string[]): boolean => lines.filter((l) => FENCE.test(l)).length % 2 === 1;
+  const close = (lines: string[]): string => [...lines, ...(open(lines) ? ['```'] : [])].join('\n');
+  const flush = (): void => {
+    const blank = cur.lastIndexOf('');
+    const paragraphs = cur.slice(0, Math.max(blank, 0));
+    const head = !open(cur) && !open(paragraphs) && paragraphs.join('\n').length > SLACK_WAIT_PART / 2 ? paragraphs : cur;
+    if (head.join('').trim()) parts.push(close(head).trim());
+    cur = [...(open(head) ? ['```'] : []), ...cur.slice(head.length)];
+  };
+  // A line too long for one message on its own: cut at a space, never inside a surrogate pair.
+  const pieces = (line: string): string[] => (fits(line, SLACK_WAIT_PART - 100) ? [line] : (line.match(/[^]{1,600}(?=\s|$)|[^]{1,600}/gu) ?? []));
+  for (const piece of message.replace(/\r\n?/g, '\n').trim().split('\n').flatMap(pieces)) {
+    // Twice: the first cut may leave the last paragraph behind.
+    for (let n = 0; n < 2 && cur.length && !fits(close([...cur, piece])); n++) flush();
+    cur.push(piece);
+  }
+  if (cur.join('').trim()) parts.push(close(cur).trim());
+  return parts;
 }
 
-/** The body of the message, after the workspace name (`formatSlackOwnerThread`): what is expected, the end of the agent's message, the
- *  link to Orchestra (when there is an https base to link to) and « Réponds dans ce fil ». */
-export function formatSlackWait(i: { line: string; question?: string; lastMessage: string | undefined; workspaceId: string; mobileBase: string; changed?: boolean }): string {
+/** The message, after the workspace name (`formatSlackOwnerThread`): what is expected, the agent's message, the link to Orchestra (when
+ *  there is an https base to link to) and « Réponds dans ce fil ». `rest` = what does not fit, to post in the thread, in order. */
+export function formatSlackWait(i: { line: string; question?: string; lastMessage: string | undefined; workspaceId: string; mobileBase: string; changed?: boolean }): { text: string; rest: string[] } {
   const asked = i.question?.trim();
   const line = asked ? 'Décision demandée' : escapeSlackText(i.line.replace(/\s+/g, ' ').trim());
   const whole = !asked ? [] : [escapeSlackText(asked.slice(0, SLACK_GATE_QUESTION_MAX)) + (asked.length > SLACK_GATE_QUESTION_MAX ? '…\n_Question coupée : la suite est dans Orchestra._' : '')];
-  const tail = slackWaitTail(i.lastMessage ?? '');
+  const [first, ...rest] = slackWaitParts(i.lastMessage ?? '').map(slackMrkdwnFrom);
   const link = mobileSlackLink(i.mobileBase, i.workspaceId);
-  return [`:hourglass_flowing_sand: ${i.changed ? 'La demande a changé : ' : ''}*${line}*`, ...whole, ...(tail ? [slackMrkdwnFrom(tail)] : []), `_Réponds dans ce fil._${link ? ` · ${link}` : ''}`].join('\n\n');
+  const text = [`:hourglass_flowing_sand: ${i.changed ? 'La demande a changé : ' : ''}*${line}*`, ...whole, ...(first ? [first] : []), `${rest.length ? '_La suite est dans ce fil._ · ' : ''}_Réponds dans ce fil._${link ? ` · ${link}` : ''}`].join('\n\n');
+  return { text, rest };
 }
 
 const APPROVAL_CORE = new Set(['ok', 'okay', 'okey', 'oki', 'k', 'oui', 'ouais', 'yes', 'yep', 'yeah', 'go', 'send', 'envoie', 'vasy', 'allez', 'approved', 'approve', 'lgtm', 'valide', 'valid', 'parfait', 'nickel', 'daccord', 'dac', 'cestbon', 'ship', 'sure', 'fonce', 'banco', 'approuve', 'proceed', '+1', 'confirme', 'confirmed', 'entendu', 'carrement', 'autorise', 'autoriser', 'allow']); // the last three: what `parseSlackPermission` takes as yes

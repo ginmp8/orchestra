@@ -39,7 +39,7 @@ import { createSlackWaits, type SlackWaits } from './slack-wait';
 import type { SentWait } from '../shared/slack-held';
 import { listHumanWaits, onHumanWaitsChange, settleHumanWait } from './human-waits';
 import { emptySession, foldEvents } from '../shared/agent-events';
-import { isBareApproval, shouldPostWait, SLACK_WAIT_TAIL } from '../shared/slack-wait';
+import { isBareApproval, shouldPostWait } from '../shared/slack-wait';
 import { askWaitId, gateWaitId } from '../shared/human-waits-projection';
 import { readHumanGatesOrNull, resolveHumanGate } from './human-gates';
 import { getSlackTokens, setSlackToken, slackTokensSet, type SlackTokenKind } from './secrets';
@@ -209,7 +209,7 @@ function settings(): SlackBotSettings {
   return store.getSlackBotSettings();
 }
 
-/** #1138: the end of each workspace's last turn message, as its `turn-end` said it (a wait opens right after). */
+/** #1138: each workspace's last turn message, as its `turn-end` said it (a wait opens right after). */
 const lastMessages = new Map<string, string>();
 /** Behind a restart: the transcript's last assistant text. */
 async function lastMessageOf(wsId: string): Promise<string | undefined> {
@@ -556,7 +556,7 @@ async function reconcile(resetBackoff = true): Promise<void> {
       getRoutes().onAgentEvent(String(args[0]), args[1] as { type: string });
       getQuestions().onAgentEvent(String(args[0]), args[1] as AgentEvent);
       const ev = args[1] as AgentEvent;
-      if (ev.type === 'turn-end' && ev.resultText?.trim()) lastMessages.set(String(args[0]), ev.resultText.slice(-4 * SLACK_WAIT_TAIL));
+      if (ev.type === 'turn-end' && ev.resultText?.trim()) lastMessages.set(String(args[0]), ev.resultText);
     });
     // #844: « stored » is not « usable » — under a locked keyring (a daemon started before any login) the ciphertext exists but does not decrypt.
     userTokenStored = (await slackTokensSet()).user; // #1082: said even when the process cannot start

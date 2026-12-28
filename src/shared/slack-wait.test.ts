@@ -1,7 +1,8 @@
 // #1138 — the pure rules of a wait in Slack. All names and messages are invented (public repo).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { formatSlackWait, isBareApproval, shouldPostWait, slackWaitTail, SLACK_WAIT_TAIL } from './slack-wait.ts';
+import { formatSlackWait, isBareApproval, shouldPostWait, slackWaitParts, SLACK_WAIT_PART } from './slack-wait.ts';
+import { slackMrkdwnFrom } from './slack-core.ts';
 import { MISSED_WAIT_LINE } from './wait-figures.ts';
 import { parseSlackPermission } from './slack-question.ts';
 
@@ -31,22 +32,32 @@ test('every word that allows a permission is a bare approval, so a settled permi
   for (const word of ['oui', 'yes', 'allow', 'autoriser', 'autorise']) assert.equal(parseSlackPermission(word), 'allow', word);
 });
 
-test('slackWaitTail: the end of a long message, at a boundary, code fences kept balanced', () => {
-  assert.equal(slackWaitTail('  short  '), 'short');
-  const long = `${'alpha beta gamma '.repeat(100)}\nShall I publish?`;
-  const tail = slackWaitTail(long);
-  assert.ok(tail.startsWith('…\n') && tail.endsWith('Shall I publish?'));
-  assert.ok(tail.length <= SLACK_WAIT_TAIL + 2);
-  const fenced = `\`\`\`\n${'x = 1\n'.repeat(200)}\`\`\`\nRun it?`;
-  assert.equal((slackWaitTail(fenced).match(/^```/gm) ?? []).length % 2, 0);
+test('slackWaitParts: nothing is lost, each part fits one message, code fences kept balanced', () => {
+  assert.deepEqual(slackWaitParts('  short  '), ['short']);
+  assert.deepEqual(slackWaitParts(' '), []);
+  const words = (s: string): string[] => s.replace(/```/g, '').split(/\s+/).filter(Boolean);
+  for (const long of [
+    Array.from({ length: 300 }, (_, k) => `**Q${k}** - a question & its <answer>?${k % 3 ? '' : '\n'}`).join('\n'),
+    Array.from({ length: 3000 }, (_, k) => `word${k}`).join(' '),
+    `Before\n\`\`\`\n${Array.from({ length: 900 }, (_, k) => `x${k} = 1`).join('\n')}\n\`\`\`\nRun it?`,
+  ]) {
+    const parts = slackWaitParts(long);
+    assert.ok(parts.length > 1);
+    assert.deepEqual(words(parts.join('\n')), words(long));
+    for (const p of parts) {
+      assert.ok(slackMrkdwnFrom(p).length <= SLACK_WAIT_PART, `${slackMrkdwnFrom(p).length}`);
+      assert.equal((p.match(/^```/gm) ?? []).length % 2, 0);
+    }
+  }
+  assert.equal(slackWaitParts('😀'.repeat(5000)).join('').replace(/\n/g, '').length, 10_000);
 });
 
 test('formatSlackWait: what is expected, the end of the message, the hint, the link only with an https base; nothing pings', () => {
-  const body = formatSlackWait({ line: 'Valider <!channel>\nle plan', lastMessage: 'Here is **the plan**. <!here> Go?', workspaceId: 'ws-1', mobileBase: 'https://box.tail0000.ts.net:8443' });
+  const body = formatSlackWait({ line: 'Valider <!channel>\nle plan', lastMessage: 'Here is **the plan**. <!here> Go?', workspaceId: 'ws-1', mobileBase: 'https://box.tail0000.ts.net:8443' }).text;
   assert.match(body, /Valider &lt;!channel&gt; le plan/);
   assert.match(body, /Here is \*the plan\*\. &lt;!here&gt; Go\?/);
   assert.match(body, /_Réponds dans ce fil\._ · <https:\/\/box\.tail0000\.ts\.net:8443\/#w=ws-1\|Ouvrir dans Orchestra>/);
-  const bare = formatSlackWait({ line: 'Valider', lastMessage: undefined, workspaceId: 'ws-1', mobileBase: '' });
+  const bare = formatSlackWait({ line: 'Valider', lastMessage: undefined, workspaceId: 'ws-1', mobileBase: '' }).text;
   assert.ok(bare.endsWith('_Réponds dans ce fil._'));
   assert.ok(!bare.includes('Ouvrir'));
 });
