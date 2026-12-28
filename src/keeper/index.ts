@@ -722,7 +722,8 @@ const server = net.createServer((sock) => {
       running: !!child && !childExited,
       pid: child?.pid,
       everStarted: snap.everStarted,
-      turnInFlight: snap.everStarted && !snap.turnComplete,
+      // #1238: a message still unanswered holds the turn open, also between a `result` and the output of the next one.
+      turnInFlight: snap.everStarted && (!snap.turnComplete || snap.unanswered.length > 0),
       unanswered: snap.unanswered,
       // A dying CLI (stdinEnd/kill/linger escalation in flight) still reports
       // `running:true` until its 'exit' lands — surface the shutdown so an

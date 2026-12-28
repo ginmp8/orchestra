@@ -1077,6 +1077,23 @@ Object.assign(scenarios, {
     await sleep(1500);
     return { posts: w.posts.length, private: w.posts.some((p) => p.includes('HELD-REPLY')), told: w.told };
   },
+  // #1238: a private message the CLI holds behind a turn opens the next one; the restart falls between the two, and the request
+  // sent then is read inside that private turn.
+  async 'slack-queued'() {
+    const { ws, w } = await linked('ws-if-slack-queued');
+    await send(ws, 'SK-P1 HOLD-REPLY one');
+    await until('the first message at the model', () => requestsWith('SK-P1').length > 0, 30_000);
+    await send(ws, 'SK-P2 RUN-TOOL6 private');
+    await waitTurns(ws, 1);
+    sdk.__detachSessionForTests(ws);
+    events.set(ws, []);
+    w.boot();
+    await sdk.sdkAttachLiveTurn(ws);
+    await w.ask('SK-LATE2 question');
+    await waitTurns(ws, 1);
+    await sleep(2000);
+    return { posts: w.posts.length, told: w.told.length, read: requestsWith('SK-LATE2').length > 0 };
+  },
   // A request still due when a private turn ends (the reply under way has no tool call, so the request opens the next turn).
   async 'slack-private-first'() {
     const { ws, w } = await linked('ws-if-slack-private');

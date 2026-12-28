@@ -89,7 +89,11 @@ completion, relaunch reattach + transcript, explicit-stop kill).
     the middle of a line gets that line whole.
   - at start, a Slack request still owed by a workspace whose turn is not seen
     again is told to the owner once (`noteSlackTurnsUnseen`).
-  Limits: a keeper started before #1238 keeps nothing; a keeper exits 15 min
+  - a message still unanswered keeps the turn in flight between a `result` and
+    the next output; a cancel, a lifecycle `completed` / `cancelled`, an
+    interrupt's receipt or a `conversation_reset` drops it.
+  Limits: the first turn of a new CLI before its first output is not kept (that
+  CLI is stopped, as before); a keeper started before #1238 keeps nothing; a keeper exits 15 min
   after its turn ended with nobody attached, and takes what it kept with it.
 - **A slow control request holds the next prompt** (#317): see `structured-agent-view.md` § "Control requests
   hold the next prompt" — never send one automatically.

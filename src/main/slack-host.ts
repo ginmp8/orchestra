@@ -610,7 +610,7 @@ export function startSlackBotHost(): void {
 
 /** #1238: called once at start with the workspaces whose turn this host sees again. */
 export function noteSlackTurnsUnseen(live: ReadonlySet<string>): void {
-  getRoutes().tellUnseen(live);
+  getRoutes().tellUnseen(live, Date.now() - process.uptime() * 1000);
 }
 
 export function stopSlackBotHost(): void {

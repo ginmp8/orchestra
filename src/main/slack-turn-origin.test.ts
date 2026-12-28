@@ -244,6 +244,8 @@ test('at a host start, a request still owed by a workspace whose turn is not see
     boot().tellUnseen(new Set([WS])); // its turn still runs, or its end is kept: nothing to say
     assert.equal(w.told.length, 0);
     const after = boot();
+    after.tellUnseen(new Set(), Date.now() - 10 * 60_000); // sent since that start: not lost
+    assert.equal(w.told.length, 0);
     after.tellUnseen(new Set());
     after.tellUnseen(new Set());
     assert.equal(w.told.length, 1);

@@ -255,13 +255,25 @@ export function createKeeperState(policy: KeeperPolicy, spawnedAt: number): Keep
   let detachedAt = spawnedAt;
   let latched = false;
   const unanswered = new Set<string>();
-  const answered = (line: string): void => {
-    let v: { user_message_uuid?: unknown; user_message_uuids?: unknown; origin?: { kind?: unknown } } = {};
+  interface Line {
+    type?: unknown;
+    uuid?: unknown;
+    state?: unknown;
+    command_uuid?: unknown;
+    user_message_uuid?: unknown;
+    user_message_uuids?: unknown;
+    origin?: { kind?: unknown };
+    request?: { subtype?: unknown; message_uuid?: unknown };
+    response?: { response?: { cancelled?: unknown } };
+  }
+  const read = (line: string): Line => {
     try {
-      v = JSON.parse(line) as typeof v;
+      return (JSON.parse(line) as Line | null) ?? {};
     } catch {
-      return;
+      return {};
     }
+  };
+  const answered = (v: Line): void => {
     const named = Array.isArray(v.user_message_uuids) ? v.user_message_uuids : v.user_message_uuid ? [v.user_message_uuid] : [];
     for (const u of named) if (typeof u === 'string') unanswered.delete(u);
     // A CLI that names none answered all of them; a task notification's own turn answered none.
@@ -285,23 +297,27 @@ export function createKeeperState(policy: KeeperPolicy, spawnedAt: number): Keep
       const kind = classifyStdoutLine(line);
       if (kind === 'result') {
         turnComplete = true;
-        answered(line);
-      } else if (line.includes('"conversation_reset"')) {
-        turnComplete = true; // the turn is abandoned: its `result` never comes (#90)
-        unanswered.clear();
+        answered(read(line));
       } else if (kind === 'activity') {
         turnComplete = false;
         everStarted = true;
+      } else if (line.includes('conversation_reset') || line.includes('cancelled') || line.includes('completed')) {
+        // Never by substring alone: a tool's input may hold any of these words.
+        const v = read(line);
+        if (v.type === 'conversation_reset') {
+          turnComplete = true; // the turn is abandoned: its `result` never comes (#90)
+          unanswered.clear();
+        } else if (v.type === 'command_lifecycle' && (v.state === 'cancelled' || v.state === 'completed')) {
+          if (typeof v.command_uuid === 'string') unanswered.delete(v.command_uuid);
+        } else if (v.type === 'control_response' && Array.isArray(v.response?.response?.cancelled)) {
+          for (const u of v.response.response.cancelled) if (typeof u === 'string') unanswered.delete(u); // an interrupt's receipt
+        }
       }
     },
     onStdinLine(line) {
-      if (!line.includes('"user"')) return; // cheap: the lines can carry whole pictures
-      let v: { type?: unknown; uuid?: unknown };
-      try {
-        v = JSON.parse(line) as typeof v;
-      } catch {
-        return;
-      }
+      if (!line.includes('"user"') && !line.includes('cancel_async_message')) return; // cheap: the lines can carry whole pictures
+      const v = read(line);
+      if (v.request?.subtype === 'cancel_async_message' && typeof v.request.message_uuid === 'string') unanswered.delete(v.request.message_uuid);
       if (v.type !== 'user') return;
       turnComplete = false;
       if (typeof v.uuid === 'string') unanswered.add(v.uuid);
@@ -310,7 +326,7 @@ export function createKeeperState(policy: KeeperPolicy, spawnedAt: number): Keep
       if (latched) return true;
       if (attached) return false;
       const idleSince = Math.max(detachedAt, lastStdoutAt);
-      const limit = !everStarted ? policy.initGraceMs : turnComplete ? policy.lingerMs : policy.wedgeMs;
+      const limit = !everStarted ? policy.initGraceMs : turnComplete && !unanswered.size ? policy.lingerMs : policy.wedgeMs;
       if (now - idleSince >= limit) latched = true;
       return latched;
     },

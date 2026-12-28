@@ -145,8 +145,8 @@ export interface SlackRoutes {
   editFromAgent(workspaceId: string, ts: string, text: string, to?: string): Promise<AgentEditResult>;
   /** Feed one `agent:event` of any workspace; only a `turn-end` of a fil lié workspace posts. */
   onAgentEvent(workspaceId: string, event: { type: string } & Partial<SlackTurnEnd>): void;
-  /** #1238: the host started — a demande still owed by a workspace whose turn it does not see again (`live`) is told to the owner. */
-  tellUnseen(live: ReadonlySet<string>): void;
+  /** #1238: the host started at `since` — a demande sent before it, owed by a workspace whose turn it does not see again (`live`), is told. */
+  tellUnseen(live: ReadonlySet<string>, since?: number): void;
   pendingReplies(): number;
 }
 
@@ -878,10 +878,10 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
         for (const [id, e] of earlyTurnEnds) if (now() - e.at >= EARLY_TURN_END_MS) earlyTurnEnds.delete(id);
       }
     },
-    tellUnseen(live) {
+    tellUnseen(live, since = now()) {
       for (const id of pendingSlackWorkspaces()) {
         const owed = pending.get(id) ?? [];
-        const lost = live.has(id) ? [] : owed.filter((d) => !d.told);
+        const lost = live.has(id) ? [] : owed.filter((d) => !d.told && d.at <= since); // one sent since is not lost
         if (!lost.length) continue;
         for (const d of lost) d.told = true; // kept: a restarted session may send it again
         pending.set(id, owed);
