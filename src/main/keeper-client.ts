@@ -99,6 +99,7 @@ let appQuitting = false;
 /** Called from the app's before-quit hook: from here on, an SDK-initiated
  *  `stdin.end()` (the win32 exit sweep) must NOT reach the keeper as a
  *  stdinEnd frame — quit means detach, not shutdown. */
+export const isAppQuitting = (): boolean => appQuitting;
 export function setAppQuitting(): void {
   appQuitting = true;
 }
@@ -642,6 +643,10 @@ export interface KeeperProbe {
   cap?: { unit: string; state: 'active' | 'unprotected' | 'not-applied' | 'no-scope'; hardBytes: number };
   /** #320: the kills it has recorded (last ≤ 20). */
   memKills?: MemKillRecord[];
+  /** #1238: turn ends it keeps for the next client. */
+  missedResults?: number;
+  /** #1238: the messages its running turn holds (uuids); absent = a keeper from before. */
+  unanswered?: string[];
 }
 
 export async function probeKeeper(wsId: string): Promise<KeeperProbe | null> {
@@ -656,6 +661,8 @@ export async function probeKeeper(wsId: string): Promise<KeeperProbe | null> {
         shuttingDown: reply.shuttingDown,
         ...(reply.cap ? { cap: reply.cap } : {}),
         ...(reply.memKills ? { memKills: reply.memKills } : {}),
+        ...(reply.missedResults ? { missedResults: reply.missedResults } : {}),
+        ...(reply.unanswered ? { unanswered: reply.unanswered } : {}),
       };
     }
     return null;
@@ -1160,6 +1167,12 @@ async function launchKeeperDaemon(wsId: string, cap?: MemoryCapLaunch): Promise<
  * attached to it instead of spawning — agent-sdk uses it for logging and to
  * skip fresh-session-only concerns.
  */
+/** Test/rig seam: a quit closes the app's end of the keeper socket — the keeper and its CLI go on, with nobody attached. */
+const clientDrops = new Map<string, () => void>();
+export function __dropKeeperClientForTests(wsId: string): void {
+  clientDrops.get(wsId)?.();
+}
+
 export function makeKeeperSpawn(
   wsId: string,
   onAttached?: (pid: number | undefined, turnInFlight: boolean) => void,
@@ -1178,6 +1191,13 @@ export function makeKeeperSpawn(
     let ready = false;
     let exited = false;
     const buffered: string[] = [];
+
+    clientDrops.set(wsId, () => {
+      const s = sock;
+      sock = null; // first: its close is then not the CLI's exit
+      ready = false;
+      s?.destroy();
+    });
 
     const push = (f: KeeperClientFrame): void => {
       const line = encodeKeeperFrame(f);

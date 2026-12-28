@@ -38,7 +38,9 @@ process.stdin.on('data', (d) => {
     if (!line.trim()) continue;
     let m; try { m = JSON.parse(line); } catch { continue; }
     if (m.echo !== undefined) process.stdout.write(JSON.stringify({ type: 'assistant', echo: m.echo }) + '\\n');
+    if (m.split) { process.stdout.write('{"type":"result","subtype":"split-'); setTimeout(() => process.stdout.write('line"}\\n'), m.split); }
     if (m.finish) process.stdout.write(JSON.stringify({ type: 'result', subtype: 'success' }) + '\\n');
+    if (m.finishLater) setTimeout(() => process.stdout.write(JSON.stringify({ type: 'result', subtype: 'late' }) + '\\n'), m.finishLater);
   }
 });
 process.stdin.on('end', () => {
@@ -290,6 +292,64 @@ test('bare socket drop = detach; CLI survives; reattach relays again', async () 
   b.send(stdinLine({ echo: 'two' }));
   await b.wait(stdoutContaining('"echo":"two"'));
   b.destroy();
+});
+
+test('#1238 — a turn end written with nobody attached is handed to the next client, once; a probe only counts it', async () => {
+  const ctx = makeCtx();
+  const claim = async () => {
+    const c = await connect(ctx);
+    c.send({ t: 'hello', wsId: ctx.wsId });
+    return { c, ack: await c.wait(isAck) };
+  };
+  const probed = async () => {
+    const c = await connect(ctx);
+    c.send({ t: 'probe', wsId: ctx.wsId });
+    const ack = await c.wait(isAck);
+    c.destroy();
+    return ack;
+  };
+  const a = await claim();
+  a.c.send(spawnFrame(ctx));
+  a.c.send(stdinLine({ finishLater: 500 })); // the CLI answers after this client is gone
+  await sleep(100);
+  a.c.destroy();
+  await sleep(1000);
+  assert.equal((await probed()).missedResults, 1);
+  const b = await claim();
+  assert.equal(b.ack.missedResults, 1);
+  await b.c.wait(stdoutContaining('"late"'));
+  assert.equal((await probed()).missedResults, undefined, 'handed over once');
+  b.c.send(stdinLine({ finish: 1 }));
+  await b.c.wait(stdoutContaining('"success"'));
+  b.c.destroy();
+  await sleep(100);
+  assert.equal((await probed()).missedResults, undefined, 'a result a client saw is not kept');
+});
+
+test('#1238 — a turn is in flight from the message handed to the CLI, and a client that attaches mid-line gets the whole line', async () => {
+  const ctx = makeCtx();
+  const claim = async () => {
+    const c = await connect(ctx);
+    c.send({ t: 'hello', wsId: ctx.wsId });
+    return { c, ack: await c.wait(isAck) };
+  };
+  const a = await claim();
+  a.c.send(spawnFrame(ctx));
+  a.c.send(stdinLine({ echo: 'warm' }));
+  await a.c.wait(stdoutContaining('warm'));
+  a.c.send(stdinLine({ finish: 1 }));
+  await a.c.wait(stdoutContaining('"success"'));
+  a.c.send(stdinLine({ type: 'user', uuid: 'u-1', split: 700 }));
+  await sleep(200);
+  a.c.destroy();
+  await sleep(100);
+  const b = await claim();
+  assert.equal(b.ack.turnInFlight, true, 'no output yet, and the turn is open');
+  assert.deepEqual(b.ack.unanswered, ['u-1']);
+  await b.c.wait(stdoutContaining('split-line'));
+  const text = b.c.frames.flatMap((f) => (f.t === 'stdout' ? [Buffer.from(f.b64, 'base64').toString('utf8')] : [])).join('');
+  assert.equal(text, '{"type":"result","subtype":"split-line"}\n', 'whole, once, with no headless tail');
+  b.c.destroy();
 });
 
 test('probe answers without preempting the attached client', async () => {

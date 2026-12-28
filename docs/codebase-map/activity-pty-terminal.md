@@ -311,7 +311,7 @@ silently and the human was the detector.
   `resumeRunning`): store.load() unconditionally floors persisted `running` →
   `idle` (its "no process survives a restart" comment predates the keeper), so
   a DETACHED keeper mid-turn showed a quiet row after relaunch until the user
-  opened it (lazy attach is the only other path that re-asserts `running`).
+  opened it. Since #1238 such a keeper is also attached at start (session-keeper.md § A restart mid-turn).
   `reconcileKeepersAtStartup` (index.ts, the renamed orphan-keeper reap) probes
   each live keeper read-only (`probeKeeper` — never claims/attaches) and lifts
   `idle` → `running` only when `turnInFlight` (a lingering post-turn keeper

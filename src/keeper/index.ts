@@ -16,7 +16,8 @@
 // - ONE client at a time; a new connection preempts the old (a stale client
 //   that never closed cleanly must not brick reattach).
 // - Child stdout is ALWAYS drained; discarded while detached (the CLI's own
-//   on-disk transcript is the catch-up story — no ring buffer).
+//   on-disk transcript is the catch-up story — no ring buffer), EXCEPT the turn ends (#1238): a `result` line written with no
+//   client is kept and handed to the next one, so a host restart never loses the end of a turn.
 // - Only `stdinEnd`/`kill` frames terminate the child. A bare socket drop is a
 //   detach. Termination escalates EOF → SIGTERM → SIGKILL on the keeper's own
 //   clock, which is what lets the app-side bridge no-op its `kill()`.
@@ -41,6 +42,7 @@ import {
   encodeKeeperFrame,
   parseKeeperFrame,
   createKeeperState,
+  classifyStdoutLine,
   decideHelloProtocol,
   DEFAULT_KEEPER_POLICY,
   type KeeperClientFrame,
@@ -105,6 +107,14 @@ let childExited = false;
 let loggedLegacyHello = false;
 let client: net.Socket | null = null;
 let shuttingDown = false;
+/** #1238: turn ends written while nobody was attached, oldest first — the next client to claim takes them. */
+const MISSED_RESULTS_MAX = 16;
+const missedResults: string[] = [];
+let chunkUnseen = false;
+let lineUnseen = false;
+let lineOpen = false;
+/** #1238: the client's lines, watched for the messages that open a turn. */
+const splitStdin = createLineSplitter((line) => state.onStdinLine(line));
 const state = createKeeperState(policy, Date.now());
 
 function send(frame: KeeperDaemonFrame): void {
@@ -217,6 +227,11 @@ function startChild(command: string, args: string[], cwd: string, env: Record<st
 
   const splitStdout = createLineSplitter((line) => {
     state.onStdoutLine(line, Date.now());
+    // `lineUnseen`: some of this line went out with nobody attached. A client that came in the middle of it gets it whole, here
+    // (its tail is dropped below); with nobody, a turn end is kept.
+    if (lineUnseen && !chunkUnseen) send({ t: 'stdout', b64: Buffer.from(`${line}\n`).toString('base64') });
+    else if (lineUnseen && classifyStdoutLine(line) === 'result' && missedResults.push(line) > MISSED_RESULTS_MAX) missedResults.shift();
+    lineUnseen = chunkUnseen; // the next line starts in this chunk
     try {
       placementTripwire?.onLine(line);
     } catch {
@@ -226,8 +241,17 @@ function startChild(command: string, args: string[], cwd: string, env: Record<st
   child.stdout?.on('data', (d: Buffer) => {
     // Always drain; forward only when attached. Line-split a copy for the
     // policy state machine regardless (turn detection must work detached).
+    chunkUnseen = !client || client.destroyed;
+    const headless = lineUnseen && !chunkUnseen;
+    lineUnseen = lineUnseen || chunkUnseen;
     splitStdout(d);
-    send({ t: 'stdout', b64: d.toString('base64') });
+    const nl = headless ? d.indexOf(0x0a) : -1;
+    const out = !headless ? d : nl < 0 ? Buffer.alloc(0) : d.subarray(nl + 1);
+    if (d[d.length - 1] === 0x0a) lineUnseen = false;
+    else if (headless && nl < 0) lineUnseen = true;
+    else if (!chunkUnseen) lineUnseen = false;
+    lineOpen = d[d.length - 1] !== 0x0a;
+    if (out.length) send({ t: 'stdout', b64: out.toString('base64') });
   });
   child.stderr?.on('data', (d: Buffer) => {
     try {
@@ -660,7 +684,9 @@ function handleClientFrame(f: KeeperClientFrame): void {
       break;
     case 'stdin':
       if (child && !childExited && !shuttingDown) {
-        child.stdin?.write(Buffer.from(f.b64, 'base64'));
+        const bytes = Buffer.from(f.b64, 'base64');
+        child.stdin?.write(bytes);
+        splitStdin(bytes);
       } else if (shuttingDown) {
         // The CLI is dying; do NOT silently drop the frame (audit D1: a
         // client that attached to a shutting-down keeper would think its
@@ -696,12 +722,15 @@ const server = net.createServer((sock) => {
       running: !!child && !childExited,
       pid: child?.pid,
       everStarted: snap.everStarted,
-      turnInFlight: snap.everStarted && !snap.turnComplete,
+      // #1238: a message still unanswered holds the turn open, also between a `result` and the output of the next one.
+      turnInFlight: snap.everStarted && (!snap.turnComplete || snap.unanswered.length > 0),
+      unanswered: snap.unanswered,
       // A dying CLI (stdinEnd/kill/linger escalation in flight) still reports
       // `running:true` until its 'exit' lands — surface the shutdown so an
       // attaching client refuses it (audit D1); else it writes into a dropped
       // `stdin` frame and the CLI exits 0 with the prompt lost.
       shuttingDown,
+      ...(missedResults.length ? { missedResults: missedResults.length } : {}),
       ...(capInfo ? { cap: capInfo } : {}),
       ...(memKills.length ? { memKills: memKills.slice() } : {}),
       ...(memSofts.length ? { memSofts: memSofts.slice() } : {}),
@@ -740,9 +769,12 @@ const server = net.createServer((sock) => {
             client.destroy();
           }
           client = sock;
+          if (lineOpen) lineUnseen = true; // its start went to an earlier client, or to none
           state.onAttach();
           klog('client attached');
           reply(ack());
+          // In the same tick as the ack: no live output can come in between.
+          for (const line of missedResults.splice(0)) reply({ t: 'stdout', b64: Buffer.from(`${line}\n`).toString('base64') });
           return;
         }
         default:

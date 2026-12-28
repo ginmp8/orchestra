@@ -25,7 +25,7 @@ import { startWorkerReleaseAuto, stopWorkerReleaseAuto } from './worker-release-
 import { pauseRefusal } from './pause-gate';
 import { ensureRoot, pruneOrphanedWorkspaces, resolveWaveRunId, startRunsForParentlessWorkspaces, startRunsForOwnerWorkspaces, reconcileRunClosureAtStart } from './workspaces';
 import { startHooksServer, stopHooksServer } from './hooks-server';
-import { slackBotView } from './slack-host';
+import { noteSlackTurnsUnseen, slackBotView } from './slack-host';
 import { configureHostClients } from './host-clients';
 import { linkedThreadKeyOfWorkspace } from './slack-linked-thread';
 import { listSlackListenings } from './slack-listening';
@@ -35,7 +35,7 @@ import { installCliShim, installAgentCliShim, installAgentGuiLaunchShims } from 
 import { installKeeper, listLiveKeepers, killKeeper, probeKeeper, onMemoryKill, onMemorySoft, drainAllMemNotices, sweepScopeNet, primeCapStates } from './keeper-client';
 import { startMemoryNotices } from './memory-notice';
 import { sendGated } from './memory-notice-bus';
-import { sdkAttachIfDetached, sdkEmitMemNotice, sdkHasSession, sdkParkedByWorkspace, sdkPatchWorkspace } from './agent-sdk';
+import { sdkAttachIfDetached, sdkAttachLiveTurn, sdkEmitMemNotice, sdkHasSession, sdkParkedByWorkspace, sdkPatchWorkspace } from './agent-sdk';
 import { restoreRunningFromKeeper, setTurnStartObserver } from './activity';
 import { startPauseTrap, stopPauseTrap } from './pause-trap';
 import { buildPauseTrapDeps, makeTurnStartObserver } from './pause-trap-host';
@@ -453,14 +453,15 @@ export function hostPostBoot(sealSecrets: boolean): void {
  *  - Reap keepers whose workspace no longer exists in the store (deleted while
  *    their turn outlived a previous app run) and duplicate keepers of a live
  *    workspace — `reapKeepersNow`, the same pass the 60 s monitor runs (#203).
- *  - For live keepers whose workspace DOES exist, probe (read-only — a probe
- *    frame never claims the client slot or attaches, so lazy reattach stays
- *    lazy) and, when a turn is genuinely in flight, restore the `running` dot
- *    that store.load() unconditionally floored to `idle`. Without this a
- *    working detached agent shows a quiet grey/green row until the user
- *    happens to open it. `turnInFlight` (not mere liveness) is the gate: a
- *    keeper LINGERING after its turn must stay `idle`. Best-effort throughout. */
+ *  - For live keepers whose workspace DOES exist, probe (read-only) and, when a
+ *    turn is in flight, restore the `running` dot that store.load()
+ *    unconditionally floored to `idle`.
+ *  - #1238: a keeper with a turn in flight, or keeping the end of one, is
+ *    ATTACHED now: its turn end reaches everyone who waits for it. A keeper
+ *    lingering after a turn that was seen stays unattached (lazy). */
 async function reconcileKeepersAtStartup(): Promise<void> {
+  /** Workspaces whose turn (running, or ended unseen) reaches this host. */
+  const seenAgain = new Set<string>();
   try {
     for (const wsId of listLiveKeepers()) {
       // Absent-from-store keepers are reaped below by reapKeepersNow (store-loaded guard, identity
@@ -473,12 +474,19 @@ async function reconcileKeepersAtStartup(): Promise<void> {
         if (probe?.running && probe.everStarted !== false && probe.turnInFlight) {
           restoreRunningFromKeeper(wsId);
         }
+        if (probe?.running && probe.everStarted !== false && (probe.turnInFlight || probe.missedResults)) seenAgain.add(wsId);
+        void sdkAttachLiveTurn(wsId).catch((e) => log.warn(`attach at start failed for ${wsId}`, e));
       } catch (e) {
         log.warn(`keeper status probe failed for ${wsId}`, e);
       }
     }
   } catch (e) {
     log.warn('startup keeper reconcile failed', e);
+  }
+  try {
+    noteSlackTurnsUnseen(seenAgain);
+  } catch (e) {
+    log.warn('slack: the replies owed by unseen turns were not told', e);
   }
   await reapKeepersNow().catch((e) => log.warn('startup keeper reap failed', e));
   const liveIds = new Set(store.workspaces.map((w) => w.id));

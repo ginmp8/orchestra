@@ -13,8 +13,6 @@ export interface LinkedThread {
   /** #1081: a thread the bot opened in the owner's direct messages to ask ONE question (the value: that request's id, so a question raised
    *  again after a restart finds its thread). Replies reach the workspace, but it is not ITS fil lié. */
   question?: string;
-  /** #1232: a question thread — the input of the turn that asked, kept for a restart (its answer is that turn's). */
-  asked?: string;
   /** #1138: a thread the bot opened for one wait of « T'attend ». Like a question thread, it is not the workspace's fil lié. */
   wait?: LinkedThreadWait;
 }
@@ -54,8 +52,6 @@ export interface PendingSlackRequest {
   prompt?: string;
   /** #1232: the owner was told in Orchestra that nothing was posted for it. */
   told?: true;
-  /** #1232: read the transcript from here rather than from `at` (a question thread's answer: the turn started earlier). */
-  since?: number;
 }
 
 /** #850: a message the fil lié agent asked to post (`orchestra slack reply`) and Slack has not confirmed — persisted so an app restart still delivers it (until `/slack/replied`). */
@@ -136,7 +132,7 @@ function load(): Map<string, LinkedThread> {
           // A question or wait thread is not a fil lié (#1081, #1138): no demande was ever owed there.
           if (!e.question && !wait && !firstKey.has(e.workspaceId)) firstKey.set(e.workspaceId, k);
           if (at.channel.startsWith('D') && !at.threadTs) continue;
-          m.set(k, { workspaceId: e.workspaceId, ...(typeof e.lastReplyTs === 'string' && e.lastReplyTs ? { lastReplyTs: e.lastReplyTs } : {}), ...(typeof e.question === 'string' && e.question ? { question: e.question } : {}), ...(typeof e.asked === 'string' && e.asked ? { asked: e.asked } : {}), ...(wait ? { wait } : {}) });
+          m.set(k, { workspaceId: e.workspaceId, ...(typeof e.lastReplyTs === 'string' && e.lastReplyTs ? { lastReplyTs: e.lastReplyTs } : {}), ...(typeof e.question === 'string' && e.question ? { question: e.question } : {}), ...(wait ? { wait } : {}) });
         }
       }
       if (parsed?.pending && typeof parsed.pending === 'object') {
@@ -147,7 +143,7 @@ function load(): Map<string, LinkedThread> {
           if (ok.length) pendingTable.set(ws, ok.map((d) => {
             const key = typeof d.key === 'string' && parseLinkedThreadKey(d.key) ? d.key : firstKey.get(ws);
             const prompt = d.prompt ?? (d as { text?: unknown }).text; // `text`: what 0.5.507 wrote for a follow-up demande
-            return { ts: d.ts, at: d.at, ...(key ? { key } : {}), ...(typeof prompt === 'string' && prompt ? { prompt } : {}), ...(d.told === true ? { told: true as const } : {}), ...(typeof d.since === 'number' ? { since: d.since } : {}) };
+            return { ts: d.ts, at: d.at, ...(key ? { key } : {}), ...(typeof prompt === 'string' && prompt ? { prompt } : {}), ...(d.told === true ? { told: true as const } : {}) };
           }));
         }
       }
@@ -191,9 +187,9 @@ export function resolveLinkedThread(key: string): LinkedThread | undefined {
 }
 
 /** Link a thread to a workspace (a fresh link has no reply yet). `question` (#1081) / `wait` (#1138): see {@link LinkedThread}. */
-export function recordLinkedThread(key: string, workspaceId: string, opts?: { question?: string; asked?: string; wait?: LinkedThreadWait }): void {
+export function recordLinkedThread(key: string, workspaceId: string, opts?: { question?: string; wait?: LinkedThreadWait }): void {
   if (!parseLinkedThreadKey(key)) throw new Error('bad fil lié key');
-  load().set(key, { workspaceId, ...(opts?.question ? { question: opts.question } : {}), ...(opts?.asked ? { asked: opts.asked } : {}), ...(opts?.wait ? { wait: { ...opts.wait } } : {}) });
+  load().set(key, { workspaceId, ...(opts?.question ? { question: opts.question } : {}), ...(opts?.wait ? { wait: { ...opts.wait } } : {}) });
   save();
 }
 

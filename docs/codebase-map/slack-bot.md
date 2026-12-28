@@ -69,11 +69,10 @@ The bot offers every owner message that would START a demande (direct, or a ment
 ## Which turn answers a demande (#1232)
 
 - **Rule, every workspace:** a turn's text is posted only for a demande whose `prompt` is in that turn's input (`turnEnded`, `cutBlock`): never a turn typed in Orchestra, CLI-started (`sdkCliTurn`), an écoute's or an auto-resume. A turn that ALSO read a message a person typed in Orchestra (`typedInputs` = `sdkTypedTurnInputs`, `typedBeside`; a picture alone counts; wake orders and agents' messages do not) or an écoute's message posts nothing. NOT covered: an answer to the agent's question card given in Orchestra is part of the demande's own turn, whose reply is posted. A demande stored with no prompt (older version; `text` of 0.5.507 is read as its prompt) is never posted.
-- **A turn end nobody saw** (the keeper drops the CLI's output while no client is attached — an app restart mid-turn) or could not attribute (a re-attached session does not know the turn's input): `routes.settle` reads it from the CLI's transcript (`readSlackRequestTurn`, `src/shared/slack-request-turn.ts`), only when no session holds a turn (`sdkHoldsTurn`) and the keeper says none runs (`sdkTurnRecord`). Run on: Slack connected, 1.5 s after a turn end that left a demande, every 5 s (`slack-host.ts`), and only while the Slack process is subscribed.
-- A turn a Stop cut drops the demandes it never ran (« (interrompu) ») only after the transcript shows none answered them (`postDropped`). A question thread keeps the asking turn's input (`LinkedThread.asked`) for an answer given after a restart.
+- **A restart mid-turn** changes nothing here: the re-attached session holds the turn again and its end is delivered (#1238, session-keeper.md § A restart mid-turn). A demande still due that no turn carried and none will (a turn end lost: a keeper from before #1238) is told once and kept.
 - A demande's reply stays on disk with its reaction until `/slack/replied` (`StoredAgentPost.reaction`), like an agent's post: a restart between the two offers it again.
 - **Nothing posted ⇒ said in Orchestra, never in Slack:** a warning line in the conversation + the unread bell (`sdkTellSlackUnsent`, `Workspace.sdkSlackNotices`, texts in `src/shared/slack-unsent.ts`).
-- Tests: `src/main/slack-turn-origin.test.ts`; real CLI + keeper: `slack-*` clauses of `pnpm run test:in-flight`; built app: `restart/*`, `private/*` of `pnpm run test:slack-bot`; mutants `M11`, `M26`, `M66`–`M68`.
+- Tests: `src/main/slack-turn-origin.test.ts`; real CLI + keeper (restart included): `slack-*` clauses of `pnpm run test:in-flight`; built app: `restart/*`, `private/*` of `pnpm run test:slack-bot`; mutants `M11`, `M26`, `M66`.
 
 ## Talking where an écoute listens (#1078)
 

@@ -107,6 +107,11 @@ export type KeeperDaemonFrame =
        *  launch fresh, never attach. `undefined` = pre-field keeper daemon
        *  (legacy: absence means "not shutting down"). */
       shuttingDown?: boolean;
+      /** #1238: how many turn ends (`result` lines) the CLI wrote while no client was attached. A client that claims gets them as
+       *  `stdout` frames right after this ack, once; a probe only reads the count. Absent = none, or a keeper from before. */
+      missedResults?: number;
+      /** #1238: {@link KeeperState.snapshot}'s `unanswered`. Absent = a keeper from before. */
+      unanswered?: string[];
       /** #320: the Plafond mémoire as THIS keeper sees it — absent = launched without one (switch OFF, human session, pre-#320 keeper).
        *  `active` = in its scope with the limit applied and tools protected; `unprotected` = limit applied but the tools are NOT in the work leaf (wrapper missing / could not run / probe found it elsewhere, #332-fu; or the placement tripwire fired — it can flip AFTER start);
        *  `not-applied` = in the scope, limit NOT applied (controller not delegated); `no-scope` = launched plain (systemd-run unavailable). */
@@ -218,6 +223,8 @@ export interface KeeperState {
   onDetach(now: number): void;
   onSpawn(now: number): void;
   onStdoutLine(line: string, now: number): void;
+  /** #1238: a line handed to the CLI. A `user` message opens a turn from now on — before its first output. */
+  onStdinLine(line: string): void;
   /** Poll: should the keeper begin graceful shutdown now? Latches once true. */
   shouldShutdown(now: number): boolean;
   /** Introspection for tests/logging + helloAck. */
@@ -227,6 +234,8 @@ export interface KeeperState {
     everStarted: boolean;
     lastStdoutAt: number;
     detachedAt: number;
+    /** #1238: uuids of the messages handed to the CLI that no `result` has answered — what the running turn holds. */
+    unanswered: string[];
   };
 }
 
@@ -245,6 +254,31 @@ export function createKeeperState(policy: KeeperPolicy, spawnedAt: number): Keep
   let lastStdoutAt = spawnedAt;
   let detachedAt = spawnedAt;
   let latched = false;
+  const unanswered = new Set<string>();
+  interface Line {
+    type?: unknown;
+    uuid?: unknown;
+    state?: unknown;
+    command_uuid?: unknown;
+    user_message_uuid?: unknown;
+    user_message_uuids?: unknown;
+    origin?: { kind?: unknown };
+    request?: { subtype?: unknown; message_uuid?: unknown };
+    response?: { response?: { cancelled?: unknown } };
+  }
+  const read = (line: string): Line => {
+    try {
+      return (JSON.parse(line) as Line | null) ?? {};
+    } catch {
+      return {};
+    }
+  };
+  const answered = (v: Line): void => {
+    const named = Array.isArray(v.user_message_uuids) ? v.user_message_uuids : v.user_message_uuid ? [v.user_message_uuid] : [];
+    for (const u of named) if (typeof u === 'string') unanswered.delete(u);
+    // A CLI that names none answered all of them; a task notification's own turn answered none.
+    if (!named.length && v.origin?.kind !== 'task-notification') unanswered.clear();
+  };
 
   return {
     onAttach() {
@@ -261,22 +295,43 @@ export function createKeeperState(policy: KeeperPolicy, spawnedAt: number): Keep
     onStdoutLine(line, now) {
       lastStdoutAt = now; // any line is a sign of life for the wedge clock
       const kind = classifyStdoutLine(line);
-      if (kind === 'result') turnComplete = true;
-      else if (kind === 'activity') {
+      if (kind === 'result') {
+        turnComplete = true;
+        answered(read(line));
+      } else if (kind === 'activity') {
         turnComplete = false;
         everStarted = true;
+      } else if (line.includes('conversation_reset') || line.includes('cancelled') || line.includes('completed')) {
+        // Never by substring alone: a tool's input may hold any of these words.
+        const v = read(line);
+        if (v.type === 'conversation_reset') {
+          turnComplete = true; // the turn is abandoned: its `result` never comes (#90)
+          unanswered.clear();
+        } else if (v.type === 'command_lifecycle' && (v.state === 'cancelled' || v.state === 'completed')) {
+          if (typeof v.command_uuid === 'string') unanswered.delete(v.command_uuid);
+        } else if (v.type === 'control_response' && Array.isArray(v.response?.response?.cancelled)) {
+          for (const u of v.response.response.cancelled) if (typeof u === 'string') unanswered.delete(u); // an interrupt's receipt
+        }
       }
+    },
+    onStdinLine(line) {
+      if (!line.includes('"user"') && !line.includes('cancel_async_message')) return; // cheap: the lines can carry whole pictures
+      const v = read(line);
+      if (v.request?.subtype === 'cancel_async_message' && typeof v.request.message_uuid === 'string') unanswered.delete(v.request.message_uuid);
+      if (v.type !== 'user') return;
+      turnComplete = false;
+      if (typeof v.uuid === 'string') unanswered.add(v.uuid);
     },
     shouldShutdown(now) {
       if (latched) return true;
       if (attached) return false;
       const idleSince = Math.max(detachedAt, lastStdoutAt);
-      const limit = !everStarted ? policy.initGraceMs : turnComplete ? policy.lingerMs : policy.wedgeMs;
+      const limit = !everStarted ? policy.initGraceMs : turnComplete && !unanswered.size ? policy.lingerMs : policy.wedgeMs;
       if (now - idleSince >= limit) latched = true;
       return latched;
     },
     snapshot() {
-      return { attached, turnComplete, everStarted, lastStdoutAt, detachedAt };
+      return { attached, turnComplete, everStarted, lastStdoutAt, detachedAt, unanswered: [...unanswered] };
     },
   };
 }

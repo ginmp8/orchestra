@@ -979,7 +979,7 @@ function slackWorld(ws, spawn) {
       tokens: async () => ({}), repos: () => [{ name: 'repo', path: repoDir, hasAccount: true }], spawn: spawn ?? (async () => ({ ok: false })),
       send: async (id, text) => void (await send(id, text)), workspaceState: () => 'live', unarchive: async () => {}, mobileBase: () => '', setHealth: () => {},
       featureHome: () => orchHome, ecoutes: () => [], cliTurn: sdk.sdkCliTurn, queuedInputs: sdk.sdkQueuedTexts, turnInput: sdk.sdkLastTurnInput,
-      typedInputs: sdk.sdkTypedTurnInputs, turnHeld: sdk.sdkHoldsTurn, turnRecord: sdk.sdkTurnRecord, tellOwner: (_id, text) => w.told.push(text), settleDelayMs: 500,
+      typedInputs: sdk.sdkTypedTurnInputs, tellOwner: (_id, text) => w.told.push(text),
     });
     // The Slack process confirms each post, as the real one does: an unconfirmed reply is offered again.
     routes.handlers.stream('/slack/events', (m) => { if (m.t !== 'reply') return; w.posts.push(m.item.text); void routes.handlers.call('/slack/replied', { id: m.item.id, ts: '1700000999.000100' }); });
@@ -1033,26 +1033,26 @@ Object.assign(scenarios, {
     await until('the reply', () => w.posts.length === 1, 45_000);
     return { posts: w.posts.length, answer: has(w, 0, 'DONE'), told: w.told };
   },
-  // The app restarts mid-turn and nothing is attached when it ends.
+  // #1238: the app restarts mid-turn and the turn ends with nothing attached; the next host attaches at its start.
   async 'slack-away'() {
     const { ws, w } = await linked('ws-if-slack-away');
     await w.ask('SK-AWAY RUN-TOOL5');
     await waitTool(ws);
     sdk.__detachSessionForTests(ws);
-    const routes = w.boot();
-    await routes.settleAll();
-    const whileRunning = w.posts.length;
     await cliTurnOver(ws);
     await sleep(500);
-    await routes.settleAll();
-    const posted = w.posts.length;
-    await w.boot().settleAll();
-    await send(ws, 'SK-PRIVATE after the restart');
-    await waitTurns(ws, 1);
+    const missed = (await keeper.probeKeeper(ws))?.missedResults ?? 0;
+    w.boot();
+    await sdk.sdkAttachLiveTurn(ws);
+    await until('the reply', () => w.posts.length === 1, 20_000);
     await sleep(1500);
-    return { whileRunning, posted, posts: w.posts.length, answer: has(w, 0, 'DONE'), told: w.told };
+    const posted = w.posts.length;
+    await send(ws, 'SK-PRIVATE after the restart');
+    await waitTurns(ws, 2);
+    await sleep(1500);
+    return { missed, posted, posts: w.posts.length, answer: has(w, 0, 'DONE'), told: w.told, record: store.getWorkspace(ws)?.sdkHeldTurn ?? null };
   },
-  // The app restarts mid-turn and the session is attached again before it ends.
+  // The app restarts mid-turn and attaches before the turn ends.
   async 'slack-reattach'() {
     const { ws, w } = await linked('ws-if-slack-reattach');
     await w.ask('SK-BACK RUN-TOOL8');
@@ -1060,13 +1060,14 @@ Object.assign(scenarios, {
     sdk.__detachSessionForTests(ws);
     events.set(ws, []);
     w.boot();
-    await sdk.sdkAttachIfDetached(ws);
+    await sdk.sdkAttachLiveTurn(ws);
+    const running = sdk.sdkRunningTurn(ws) !== null && !sdk.sdkCliTurn(ws);
     await waitTurns(ws, 1);
     await until('the reply', () => w.posts.length === 1, 20_000);
     await sleep(1500);
-    return { posts: w.posts.length, answer: has(w, 0, 'DONE'), told: w.told };
+    return { running, posts: w.posts.length, answer: has(w, 0, 'DONE'), told: w.told };
   },
-  // A message typed in Orchestra is read by the request's own turn: live, then from the transcript.
+  // A message typed in Orchestra is read by the request's own turn: without a restart, then after one.
   async 'slack-mixed'() {
     const { ws, w } = await linked('ws-if-slack-mixed');
     await w.ask('SK-MIX RUN-TOOL4');
@@ -1076,15 +1077,49 @@ Object.assign(scenarios, {
     await sleep(1500);
     const live = { posts: w.posts.length, told: [...w.told], read: requestsWith('SK-SECRET').length > 0 };
     events.set(ws, []);
-    await w.ask('SK-MIX2 RUN-TOOL6');
+    await w.ask('SK-MIX2 RUN-TOOL8');
     await waitTool(ws);
-    await send(ws, 'SK-SECRET2 typed during it');
-    await sleep(300);
     sdk.__detachSessionForTests(ws);
-    await cliTurnOver(ws);
-    await sleep(500);
-    await w.boot().settleAll();
+    events.set(ws, []);
+    w.boot();
+    await sdk.sdkAttachLiveTurn(ws);
+    await send(ws, 'SK-SECRET2 typed after the restart');
+    await waitTurns(ws, 1);
+    await sleep(1500);
     return { live, posts: w.posts.length, told: w.told, read: requestsWith('SK-SECRET2').length > 0 };
+  },
+  // #1238: the restart falls before the turn's first output — the keeper holds the turn open from the message itself.
+  async 'slack-early'() {
+    const { ws, w } = await linked('ws-if-slack-early');
+    await w.ask('SK-WARM hello');
+    await until('the warm-up reply', () => w.posts.length === 1, 45_000);
+    events.set(ws, []);
+    await send(ws, 'SK-OWN HOLD-REPLY private');
+    await until('the request at the model', () => requestsWith('SK-OWN').length > 0, 20_000);
+    sdk.__detachSessionForTests(ws);
+    w.boot();
+    await sdk.sdkAttachLiveTurn(ws);
+    await w.ask('SK-LATE question');
+    await waitTurns(ws, 2);
+    await sleep(1500);
+    return { posts: w.posts.length, private: w.posts.some((p) => p.includes('HELD-REPLY')), told: w.told };
+  },
+  // #1238: a private message the CLI holds behind a turn opens the next one; the restart falls between the two, and the request
+  // sent then is read inside that private turn.
+  async 'slack-queued'() {
+    const { ws, w } = await linked('ws-if-slack-queued');
+    await send(ws, 'SK-P1 HOLD-REPLY one');
+    await until('the first message at the model', () => requestsWith('SK-P1').length > 0, 30_000);
+    await send(ws, 'SK-P2 RUN-TOOL6 private');
+    await waitTurns(ws, 1);
+    sdk.__detachSessionForTests(ws);
+    events.set(ws, []);
+    w.boot();
+    await sdk.sdkAttachLiveTurn(ws);
+    await w.ask('SK-LATE2 question');
+    await waitTurns(ws, 1);
+    await sleep(2000);
+    return { posts: w.posts.length, told: w.told.length, read: requestsWith('SK-LATE2').length > 0 };
   },
   // A request still due when a private turn ends (the reply under way has no tool call, so the request opens the next turn).
   async 'slack-private-first'() {

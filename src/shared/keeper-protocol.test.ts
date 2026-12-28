@@ -184,3 +184,35 @@ test('default policy has sane magnitudes', () => {
   assert.ok(DEFAULT_KEEPER_POLICY.wedgeMs > DEFAULT_KEEPER_POLICY.lingerMs);
   assert.ok(DEFAULT_KEEPER_POLICY.lingerMs > DEFAULT_KEEPER_POLICY.initGraceMs);
 });
+
+test('#1238 a message handed to the CLI opens the turn before any output; its uuid stays until a result answers it', () => {
+  const st = createKeeperState(POLICY, 0);
+  const user = (uuid: string): string => JSON.stringify({ type: 'user', uuid, message: { role: 'user', content: 'hi' } });
+  st.onStdoutLine(JSON.stringify({ type: 'assistant' }), 1);
+  st.onStdoutLine(JSON.stringify({ type: 'result' }), 2);
+  st.onStdinLine(JSON.stringify({ type: 'control_request' }));
+  assert.equal(st.snapshot().turnComplete, true, 'a control request opens nothing');
+  st.onStdinLine(user('a'));
+  st.onStdinLine(user('b'));
+  assert.deepEqual([st.snapshot().turnComplete, st.snapshot().unanswered], [false, ['a', 'b']]);
+  st.onStdoutLine(JSON.stringify({ type: 'result', origin: { kind: 'task-notification' } }), 3);
+  assert.deepEqual(st.snapshot().unanswered, ['a', 'b'], "a notification's own turn answered none");
+  st.onStdoutLine(JSON.stringify({ type: 'result', user_message_uuids: ['a'] }), 4);
+  assert.deepEqual(st.snapshot().unanswered, ['b']);
+  st.onStdoutLine(JSON.stringify({ type: 'result' }), 5);
+  assert.deepEqual(st.snapshot().unanswered, [], 'a CLI that names none answered all');
+});
+
+test('#1238 a message the CLI cancels or completes no longer holds the turn; those words in a tool input change nothing', () => {
+  const st = createKeeperState(POLICY, 0);
+  const user = (uuid: string): string => JSON.stringify({ type: 'user', uuid, message: { role: 'user', content: 'hi' } });
+  for (const u of ['a', 'b', 'c', 'd']) st.onStdinLine(user(u));
+  st.onStdoutLine(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', input: { pattern: 'conversation_reset' } }] } }), 1);
+  assert.deepEqual([st.snapshot().turnComplete, st.snapshot().unanswered.length], [false, 4]);
+  st.onStdinLine(JSON.stringify({ type: 'control_request', request: { subtype: 'cancel_async_message', message_uuid: 'a' } }));
+  st.onStdoutLine(JSON.stringify({ type: 'command_lifecycle', state: 'cancelled', command_uuid: 'b' }), 2);
+  st.onStdoutLine(JSON.stringify({ type: 'control_response', response: { response: { cancelled: ['c'] } } }), 3);
+  assert.deepEqual(st.snapshot().unanswered, ['d']);
+  st.onStdoutLine(JSON.stringify({ type: 'conversation_reset' }), 4);
+  assert.deepEqual([st.snapshot().turnComplete, st.snapshot().unanswered], [true, []]);
+});
