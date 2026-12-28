@@ -74,9 +74,11 @@ export interface SlackRoutesDeps {
   /** Every registered repo with whether it has a default Compte (`projectSlackRepos`): the repo step (#816) and the re-check of `/slack/start`. */
   repos: () => readonly SlackRepoRow[];
   /** THE human-click spawn path (`dispatchSpawnRequest({…, origin:'human'})`): top-level, repo's Compte, default model + effort. */
-  spawn: (input: { repoPath: string; task: string }) => Promise<{ ok: boolean; id?: string; error?: string; startError?: string; failed?: true }>;
+  spawn: (input: { repoPath: string; task: string; prepare?: (workspaceId: string) => Promise<string> }) => Promise<{ ok: boolean; id?: string; error?: string; startError?: string; failed?: true }>;
   /** #815: the demande's prompt with its Slack thread as labelled context (first demande = whole thread, later = since the bot's last reply). Absent ⇒ the bare request. */
   threadPrompt?: (input: { key: string; ts: string; prompt: string; lastReplyTs?: string; shared?: string }) => Promise<string>;
+  /** `prompt` with the skills the owner's `request` names, resolved in that workspace, and what the reply says of them. */
+  skills?: (input: { workspaceId: string; request: string; prompt: string }) => Promise<{ prompt: string; footer?: string }>;
   /** The composer's send (`sdkSend(…, 'human')`). */
   send: (workspaceId: string, text: string) => Promise<void>;
   /** The fil lié workspace: live, archived (a later demande unarchives it, #814) or gone (deleted: a new workspace takes over). */
@@ -343,6 +345,7 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
       text: text ?? (ev.stopReason === 'interrupted' ? '(interrompu)' : null),
       outcome: ev.isError || ev.stopReason === 'interrupted' ? 'failed' : 'ok',
       durationMs: ev.durationMs ?? now() - target.at, // the SDK's own turn clock; else since the demande arrived
+      note: target.footer,
       workspaceId,
       mobileBase: deps.mobileBase(),
     });
@@ -410,7 +413,7 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
     if (recreating) starting.add(c.key); // a re-created workspace's first turn may end before the fil lié is re-pointed: keep it (earlyTurnEnds)
     let delivered = false;
     try {
-      const r = await continueLinkedThread(c.key, prompt, c.ts);
+      const r = await continueLinkedThread(c.key, prompt, c.ts, (id, p) => withSkills(id, c.prompt, p));
       if (!r.ok) return { ok: false, error: r.error, ...(r.failed ? { failed: true as const } : {}) };
       delivered = true;
       wait?.delivered();
@@ -423,6 +426,16 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
     } finally {
       if (!delivered) wait?.failed();
       if (recreating) starting.delete(c.key);
+    }
+  }
+
+  /** A skill that cannot be read never blocks a demande: the request goes as written. */
+  async function withSkills(workspaceId: string, request: string, prompt: string): Promise<{ prompt: string; footer?: string }> {
+    try {
+      return (await deps.skills?.({ workspaceId, request, prompt })) ?? { prompt };
+    } catch (e) {
+      info(`slack: the skills of a demande were not read (workspace ${workspaceId}): ${e instanceof Error ? e.message : String(e)}`);
+      return { prompt };
     }
   }
 
@@ -440,11 +453,22 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
     try {
       const task = deps.threadPrompt ? await deps.threadPrompt({ key: c.key, ts: c.ts, prompt: c.prompt }) : c.prompt;
       const at = now();
-      const res = await deps.spawn({ repoPath, task });
+      // Skills are read in the new worktree, once it exists and before the first message goes (`prepare`).
+      let sent = task;
+      let footer: string | undefined;
+      const res = await deps.spawn({
+        repoPath,
+        task,
+        prepare: async (id) => {
+          const step = await withSkills(id, c.prompt, task);
+          footer = step.footer;
+          return (sent = step.prompt);
+        },
+      });
       // A workspace that exists but did not start is a failure; nothing created is a refusal unless the spawn says it broke.
       if (!res.ok || !res.id) return { ok: false, error: res.startError ?? res.error ?? 'spawn failed', ...(res.id || res.failed ? { failed: true as const } : {}) };
       recordLinkedThread(c.key, res.id);
-      pending.set(res.id, [{ ts: c.ts, at, key: c.key, prompt: task.trim() }]);
+      pending.set(res.id, [{ ts: c.ts, at, key: c.key, prompt: sent.trim(), ...(footer ? { footer } : {}) }]);
       info(`demande slack: workspace ${res.id} started for thread ${c.key}`);
       const early = earlyTurnEnds.get(res.id);
       earlyTurnEnds.delete(res.id);
@@ -466,8 +490,8 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
       const d = deps.settings().defaultRepo;
       return d && deps.repos().some((r) => r.path === d) ? d : undefined;
     },
-    owe: (id, ts, key, prompt, at) => {
-      pending.set(id, [...(pending.get(id) ?? []), { ts, at: at ?? now(), key, ...(prompt ? { prompt: prompt.trim() } : {}) }]);
+    owe: (id, ts, key, prompt, at, footer) => {
+      pending.set(id, [...(pending.get(id) ?? []), { ts, at: at ?? now(), key, ...(prompt ? { prompt: prompt.trim() } : {}), ...(footer ? { footer } : {}) }]);
     },
     unowe: (id, ts) => {
       const rest = (pending.get(id) ?? []).filter((x) => x.ts !== ts); // by ts: the table hands back copies

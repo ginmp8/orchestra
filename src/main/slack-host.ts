@@ -5,6 +5,7 @@
 // never takes the app down.
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { store } from './store';
@@ -44,7 +45,9 @@ import { askWaitId, gateWaitId } from '../shared/human-waits-projection';
 import { readHumanGatesOrNull, resolveHumanGate } from './human-gates';
 import { getSlackTokens, setSlackToken, slackTokensSet, type SlackTokenKind } from './secrets';
 import { slackTokenVerdict } from '../shared/host-sidecars';
-import { dispatchSpawnRequest, unarchiveWorkspace } from './workspaces';
+import { dispatchSpawnRequest, unarchiveWorkspace, workspaceAccountConfigDir } from './workspaces';
+import { applySlackSkills } from './skill-catalog';
+import { rememberedBuiltinCommands } from './builtin-commands';
 import type { AgentEvent } from '../shared/types';
 import { noteClientsChanged } from './host-clients';
 import { sdkAnswerAskUserQuestion, sdkAnswerPermission, sdkLiveAnswerables, sdkParkedByWorkspace, sdkSend, sdkHistory, sdkCliTurn, sdkQueuedTexts, sdkLastTurnInput, sdkRunningTurn, sdkWakeUntilStarted, sdkReadsMidTurn, sdkTypedTurnInputs, sdkTellSlackUnsent } from './agent-sdk';
@@ -387,6 +390,15 @@ function registerSlackListening(): void {
   slackListeningViews(); // #1079: pushes on every store change from boot
 }
 
+/** The skills a demande names, from what THIS workspace has: its worktree, its account's config dir, the plugins on there. */
+async function slackSkills(i: { workspaceId: string; request: string; prompt: string }): Promise<{ prompt: string; footer?: string }> {
+  const ws = store.getWorkspace(i.workspaceId);
+  if (!ws || ws.host?.kind === 'sandbox') return { prompt: i.prompt };
+  const configDir = workspaceAccountConfigDir(ws, undefined) || path.join(os.homedir(), '.claude');
+  const builtins = rememberedBuiltinCommands(configDir).map((b) => b.name);
+  return applySlackSkills({ request: i.request, prompt: i.prompt, projectDir: ws.worktreePath || undefined, configDir, builtins });
+}
+
 /** The routes served to the Slack process. */
 function getRoutes(): SlackRoutes {
   routes ??= createSlackRoutes({
@@ -395,7 +407,8 @@ function getRoutes(): SlackRoutes {
     tokens: getSlackTokens,
     repos: () => projectSlackRepos(store.repos, store.accounts),
     // The phone launch's path: human defaults — the repo's Compte, default model + effort, top-level, bypassPermissions, generated branch.
-    spawn: ({ repoPath, task }) => dispatchSpawnRequest({ repoPath, task, detached: true, defaultKind: 'workspace', origin: 'human', slackFilLie: true }),
+    spawn: ({ repoPath, task, prepare }) => dispatchSpawnRequest({ repoPath, task, detached: true, defaultKind: 'workspace', origin: 'human', slackFilLie: true, prepareTask: prepare }),
+    skills: slackSkills,
     send: async (id, text) => {
       await sdkSend(id, text, undefined, undefined, undefined, false, false, 'human');
     },

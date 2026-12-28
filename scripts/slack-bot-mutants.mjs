@@ -16,6 +16,9 @@ const OWNER_QUESTION_RIG = ['--import', './scripts/.r2-register.mjs', '--test-fo
 /** #1138: as above, the waits' real-host rig alone. */
 const WAIT_RIG = ['--import', './scripts/.r2-register.mjs', '--test-force-exit', 'src/main/slack-wait.real-host.rig.ts'];
 
+/** Skills named in a request: their own two test files. */
+const SKILL_TESTS = ['src/shared/slack-skills.test.ts', 'src/main/slack-skills-criteria.test.ts'];
+
 /** id, file, [from, to], what the red test must be, the test args if not TESTS. A guard held in several layers: id, [[file, from, to]…], what, args. */
 const MUTANTS = [
   ['M1-owner-check-core', 'src/shared/slack-core.ts', [["if (event.user !== ownerUserId) return {", "if (false) return {"]], "the owner check in decideSlackEvent removed ⇒ a colleague's mention starts a workspace"],
@@ -45,12 +48,15 @@ const MUTANTS = [
   ['M25-nonfillie-caller-host', 'src/main/slack-reply-host.ts', [["if (!deps.linkedThreadKeyOf(id) && !deps.listens?.(id)) return", "if (false) return"]], 'the host does not refuse a caller without a fil lié or écoute (#850)'],
   ['M26-fleet-turn-autoposts', 'src/main/slack-routes.ts', [["lastTurn.set(workspaceId, stamp);", "lastTurn.set(workspaceId, stamp);\n    if (!owed.length) { push({ id: nextId++, key: linkKey!, channel: parseLinkedThreadKey(linkKey!)!.channel, text: ev.resultText ?? '', reaction: 'white_check_mark', reactionTs: '', note: true }); return; }"]], 'a turn nobody asked a reply for (a fleet wake, the owner typing) posts by itself (#850)'],
   ['M66-private-message-answered', 'src/main/slack-routes.ts', [[".some((t) => typedBeside(t, prompts) !== '')", ".some(() => false)"]], 'the reply of a turn that also read a message typed in Orchestra is posted (#1232)'],
+  ['M67-skills-from-thread', 'src/main/slack-routes.ts', [["withSkills(id, c.prompt, task)", "withSkills(id, task, task)"]], 'the skills are read from the whole prompt ⇒ a colleague\'s thread message runs a skill', SKILL_TESTS],
+  ['M68-skills-first-demande-only', 'src/main/slack-routes.ts', [["c.ts, (id, p) => withSkills(id, c.prompt, p));", "c.ts);"]], 'a later demande of a thread loads no skill', SKILL_TESTS],
+  ['M70-spoken-skill-launched', 'src/shared/slack-skills.ts', [["(spokenOf(toks, i, i) ? 'mention' : undefined)", "undefined"]], '« update the /x skill » launches the skill', SKILL_TESTS],
   ['M27-agent-post-double', 'src/main/slack-routes.ts', [["setStoredAgentPosts(stored.filter((p) => p.id !== id));", "void stored;"]], 'a confirmed agent post stays stored ⇒ replayed to the next process / app and posted twice (#850)'],
   ['M28-agent-post-not-persisted', 'src/main/slack-routes.ts', [["setStoredAgentPosts([...storedAgentPosts(), {", "void ([...storedAgentPosts(), {"]], 'an agent post is memory-only ⇒ lost with an app restart (#850)'],
   ['M29-agent-post-swaps-reaction', 'src/main/slack-routes.ts', [["text: posted, reaction: 'white_check_mark', reactionTs: '', note: true });", "text: posted, reaction: 'white_check_mark', reactionTs: key.split(':')[2] ?? '1.1', note: true });"]], 'an agent post swaps a 👀/✅ on the thread root (#850)'],
   ['M30-agent-post-is-last-reply', 'src/main/slack-routes.ts', [["text: posted, reaction: 'white_check_mark', reactionTs: '', note: true });", "text: posted, reaction: 'white_check_mark', reactionTs: '' });"]], 'an agent post becomes the bot\'s last reply (lastReplyTs) ⇒ the next demande\'s thread context skips what was said before it (#850)'],
   ['M32-notice-for-every-workspace', 'src/main/agent-sdk.ts', [["if (ws.slackFilLie || linkedThreadKeyOfWorkspace(ws.id)) env[SLACK_LINKED_THREAD_ENV] = '1';", "env[SLACK_LINKED_THREAD_ENV] = '1';"]], 'a workspace that is not a fil lié gets the `orchestra slack reply` session notice (#850)'],
-  ['M33-spawn-not-flagged', 'src/main/slack-host.ts', [["origin: 'human', slackFilLie: true })", "origin: 'human' })"]], 'the Slack demande\'s workspace is not flagged at creation ⇒ its first session starts without the notice (#850)'],
+  ['M33-spawn-not-flagged', 'src/main/slack-host.ts', [["origin: 'human', slackFilLie: true, prepareTask: prepare })", "origin: 'human', prepareTask: prepare })"]], 'the Slack demande\'s workspace is not flagged at creation ⇒ its first session starts without the notice (#850)'],
   ['M31-prompt-silent-about-reply', 'src/shared/slack-thread-prompt.ts', [["parts.push(REPLY_COMMAND_NOTE);", ""]], 'the demande prompt no longer tells the agent `orchestra slack reply` exists (#850)'],
   ['M34-edit-any-ts', 'src/main/slack-routes.ts', [["const posted = agentPostedKeys(workspaceId, ts);", "const posted = agentPostedKeys(workspaceId, ts).length ? agentPostedKeys(workspaceId, ts) : own;"]], 'an agent may edit a message it did not post (a human\'s, the turn reply, another workspace\'s) (#873)'],
   ['M35-edit-not-recorded', 'src/main/slack-routes.ts', [["if (owner && typeof body.ts === 'string' && SLACK_TS.test(body.ts)) recordAgentPostedTs(", "if (false) recordAgentPostedTs("]], 'a confirmed agent post is never recorded as the workspace\'s own ⇒ `slack edit` refuses every ts (#873)'],

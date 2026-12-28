@@ -21,11 +21,11 @@ export interface ContinuePorts {
   /** The human's send (origin 'human'): queued behind a running turn, wakes a Veille session. */
   send(id: string, prompt: string): Promise<void>;
   /** The human-click launch (top-level, repo's Compte, default model/effort): the SAME path as /slack/start. */
-  create(input: { repoPath: string; task: string }): Promise<{ ok: boolean; id?: string; error?: string; startError?: string }>;
+  create(input: { repoPath: string; task: string; prepare?: (workspaceId: string) => Promise<string> }): Promise<{ ok: boolean; id?: string; error?: string; startError?: string }>;
   /** Settings' default repo, when still registered (the repo of a deleted workspace is gone with its record). */
   defaultRepo(): string | undefined;
   /** The demande `ts` of `id` is owed a reply (slack-fil-lie's pending table, one entry per turn) / is no longer; `isOwed`: a redelivered ts. */
-  owe(id: string, ts: string, key: string, prompt?: string, at?: number): void;
+  owe(id: string, ts: string, key: string, prompt?: string, at?: number, footer?: string): void;
   unowe(id: string, ts: string): void;
   isOwed(id: string, ts: string): boolean;
   /** The thread's messages, read by the Slack process (`read-thread`). Absent or failing ⇒ the demande alone starts the new workspace. */
@@ -41,6 +41,9 @@ export interface ThreadItem {
   /** A forwarded message's words (`sharedTextOf`): they ride `attachments`, not `text`. */
   shared?: string;
 }
+
+/** The demande as that workspace must receive it (the skills it names are its own), and what the reply says of them. */
+export type PrepareSlackPrompt = (workspaceId: string, prompt: string) => Promise<{ prompt: string; footer?: string }>;
 
 export type ContinueResult = { ok: true; workspaceId: string; how: 'sent' | 'unarchived' | 'recreated' } | { ok: false; error: string; failed?: true };
 
@@ -76,11 +79,11 @@ export function wholeThreadPrompt(items: ThreadItem[], slackRequestTs: string, s
 
 const msg = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-export function createContinueLinkedThread(ports: ContinuePorts): (key: string, prompt: string, ts: string) => Promise<ContinueResult> {
+export function createContinueLinkedThread(ports: ContinuePorts): (key: string, prompt: string, ts: string, prepare?: PrepareSlackPrompt) => Promise<ContinueResult> {
   // Two demandes of one fil lié never decide at once: two on a DELETED workspace would each create one.
   const tails = new Map<string, Promise<unknown>>();
 
-  async function decide(key: string, prompt: string, ts: string): Promise<ContinueResult> {
+  async function decide(key: string, prompt: string, ts: string, prepare: PrepareSlackPrompt = async (_id, p) => ({ prompt: p })): Promise<ContinueResult> {
     if (!prompt.trim()) return { ok: false, error: 'empty demande' };
     const link = ports.resolveLinkedThread(key);
     if (!link) return { ok: false, error: 'no fil lié for this thread' };
@@ -98,9 +101,10 @@ export function createContinueLinkedThread(ports: ContinuePorts): (key: string, 
         }
         how = 'unarchived';
       }
-      ports.owe(id, ts, key, prompt); // before the send: the turn may end before it resolves
+      const step = await prepare(id, prompt); // after the unarchive: the skills are read in the worktree
+      ports.owe(id, ts, key, step.prompt, undefined, step.footer); // before the send: the turn may end before it resolves
       try {
-        await ports.send(id, prompt);
+        await ports.send(id, step.prompt);
       } catch (e) {
         ports.unowe(id, ts);
         return { ok: false, error: msg(e), ...brokeFlag(e) };
@@ -120,8 +124,18 @@ export function createContinueLinkedThread(ports: ContinuePorts): (key: string, 
     }
     let res: { ok: boolean; id?: string; error?: string; startError?: string; failed?: true };
     const at = Date.now(); // the new workspace's first turn starts inside `create`
+    let sent = task;
+    let footer: string | undefined;
     try {
-      res = await ports.create({ repoPath, task });
+      res = await ports.create({
+        repoPath,
+        task,
+        prepare: async (id) => {
+          const step = await prepare(id, task);
+          footer = step.footer;
+          return (sent = step.prompt);
+        },
+      });
     } catch (e) {
       return { ok: false, error: msg(e), ...brokeFlag(e) };
     }
@@ -129,13 +143,13 @@ export function createContinueLinkedThread(ports: ContinuePorts): (key: string, 
     if (!res.id) return { ok: false, error: err ?? 'could not create the workspace', ...(res.failed ? { failed: true as const } : {}) };
     ports.recordLinkedThread(key, res.id); // re-pointed even when the start reported an error: the workspace EXISTS (kept), every later demande must reach it
     if (!res.ok) return { ok: false, error: err ?? 'the workspace was created but its agent did not start', failed: true };
-    ports.owe(res.id, ts, key, task, at);
+    ports.owe(res.id, ts, key, sent, at, footer);
     ports.info?.(`slack: workspace ${link.workspaceId} was deleted — fil lié re-pointed at new workspace ${res.id}`);
     return { ok: true, workspaceId: res.id, how: 'recreated' };
   }
 
-  return (key, prompt, ts) => {
-    const run = (tails.get(key) ?? Promise.resolve()).then(() => decide(key, prompt, ts));
+  return (key, prompt, ts, prepare) => {
+    const run = (tails.get(key) ?? Promise.resolve()).then(() => decide(key, prompt, ts, prepare));
     const tail = run.catch(() => {});
     tails.set(key, tail);
     void tail.then(() => {
@@ -152,8 +166,8 @@ export function configureContinueLinkedThread(ports: ContinuePorts): void {
   configured = createContinueLinkedThread(ports);
 }
 
-/** FROZEN interface (v1): (key, prompt, ts) ⇒ {ok, workspaceId}. */
-export async function continueLinkedThread(key: string, prompt: string, ts: string): Promise<ContinueResult> {
+/** FROZEN interface (v1): (key, prompt, ts) ⇒ {ok, workspaceId}; `prepare` is optional. */
+export async function continueLinkedThread(key: string, prompt: string, ts: string, prepare?: PrepareSlackPrompt): Promise<ContinueResult> {
   if (!configured) return { ok: false, error: 'slack continue is not configured' };
-  return configured(key, prompt, ts);
+  return configured(key, prompt, ts, prepare);
 }

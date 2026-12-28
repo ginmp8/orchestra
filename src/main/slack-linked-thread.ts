@@ -52,6 +52,8 @@ export interface PendingSlackRequest {
   prompt?: string;
   /** #1232: the owner was told in Orchestra that nothing was posted for it. */
   told?: true;
+  /** What the reply says about the skills the demande named. */
+  footer?: string;
 }
 
 /** #850: a message the fil lié agent asked to post (`orchestra slack reply`) and Slack has not confirmed — persisted so an app restart still delivers it (until `/slack/replied`). */
@@ -143,7 +145,7 @@ function load(): Map<string, LinkedThread> {
           if (ok.length) pendingTable.set(ws, ok.map((d) => {
             const key = typeof d.key === 'string' && parseLinkedThreadKey(d.key) ? d.key : firstKey.get(ws);
             const prompt = d.prompt ?? (d as { text?: unknown }).text; // `text`: what 0.5.507 wrote for a follow-up demande
-            return { ts: d.ts, at: d.at, ...(key ? { key } : {}), ...(typeof prompt === 'string' && prompt ? { prompt } : {}), ...(d.told === true ? { told: true as const } : {}) };
+            return { ts: d.ts, at: d.at, ...(key ? { key } : {}), ...(typeof prompt === 'string' && prompt ? { prompt } : {}), ...(d.told === true ? { told: true as const } : {}), ...(typeof d.footer === 'string' && d.footer ? { footer: d.footer } : {}) };
           }));
         }
       }

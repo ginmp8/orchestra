@@ -100,6 +100,14 @@ const world = (() => {
   const d = path.join(RIG_DIR, 'world');
   const fakeHome = path.join(d, 'home'), ohome = path.join(d, 'oh'), cfg = path.join(d, 'cfg'), repo = path.join(d, 'repo');
   for (const x of [fakeHome, ohome, cfg, repo]) { fs.mkdirSync(x, { recursive: true }); mustBeScratch('seed', x); }
+  // Skills a Slack request names: one in a plugin of the account, one committed in the repo (read in the NEW worktree). Both reserved to the user.
+  const skill = (dir, name, marker) => { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'SKILL.md'), `---\nname: ${name}\ndescription: rig.\ndisable-model-invocation: true\n---\n\n${marker}\n`); };
+  const plugin = path.join(cfg, 'plugins', 'cache', 'rig', 'rigplug', '1.0.0');
+  skill(path.join(plugin, 'skills', 'to-tickets'), 'to-tickets', 'RIG-BODY-TICKETS');
+  fs.mkdirSync(path.join(plugin, '.claude-plugin'), { recursive: true }); fs.writeFileSync(path.join(plugin, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'rigplug', version: '1.0.0', skills: ['./skills/to-tickets'] }));
+  fs.writeFileSync(path.join(cfg, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'rigplug@rig': [{ scope: 'user', installPath: plugin, version: '1.0.0' }] } }));
+  fs.writeFileSync(path.join(cfg, 'settings.json'), JSON.stringify({ enabledPlugins: { 'rigplug@rig': true } }));
+  skill(path.join(repo, '.claude', 'skills', 'implement'), 'implement', 'RIG-BODY-IMPLEMENT');
   gitIn(repo, ['init', '-q', '-b', 'main'], fakeHome); fs.writeFileSync(path.join(repo, 'README.md'), '#\n'); gitIn(repo, ['add', '.'], fakeHome); gitIn(repo, ['commit', '-q', '-m', 'seed'], fakeHome);
   const fakeEnv = { ANTHROPIC_API_KEY: '${ANTHROPIC_API_KEY}', ANTHROPIC_BASE_URL: '${ANTHROPIC_BASE_URL}' };
   return { d, fakeHome, ohome, cfg, repo, accounts: [{ id: 'acc-slack', label: 'slack-rig', configDir: cfg, env: fakeEnv }], repos: [{ path: repo, name: 'slack-rig-repo', defaultBranch: 'main', accountId: 'acc-slack' }] };
@@ -350,6 +358,18 @@ try {
   clause('private/nothing-posted-and-said-in-the-conversation', before_ === null && fakeSlack.posts().length === postsM && said.inside && /écrit dans Orchestra/.test(said.text), `posts ${postsM} -> ${fakeSlack.posts().length}; row ${before_} -> ${JSON.stringify(said)}; shot ${shotSaid}`);
   const stored = (await cdp.eval(`window.orchestra.agentSdkHistory(${JSON.stringify(newId)}).then((l) => l.filter((e) => e.type === 'notice' && e.text.includes('non postée')).length)`));
   clause('private/the-line-survives-a-reopened-pane', stored === 1, `history carries ${stored} such line(s)`);
+
+  // skills named inexactly inside a sentence: the built app's real spawn reads them in the new worktree and the real CLI sends them
+  const TS_SK = '1700000901.000100';
+  await mention(`${SENTINEL} prends le relais, /to-ticket puis implem yolo ultracode`, TS_SK);
+  const withSkills = () => fakeApi.requests.find((r) => r.type === 'model' && r.tools > 0 && JSON.stringify(r.messages ?? []).includes('RIG-BODY-TICKETS'));
+  const skillReq = await waitFor(withSkills, 90000, 'the skill instructions in a model request');
+  const sentText = JSON.stringify(skillReq.messages);
+  const [atT, atI, atReq] = [sentText.indexOf('RIG-BODY-TICKETS'), sentText.indexOf('RIG-BODY-IMPLEMENT'), sentText.lastIndexOf('## Request (from the owner')];
+  clause('skills/both-locked-skills-reach-the-model-in-order', atT > 0 && atI > atT && atReq > atI, `offsets: to-tickets ${atT}, implement ${atI}, Request ${atReq}`);
+  await waitFor(() => fakeSlack.posts().some((x) => x.thread_ts === TS_SK), 120000, 'the reply of the skills demande');
+  const skillPost = fakeSlack.posts().find((x) => x.thread_ts === TS_SK);
+  clause('skills/the-reply-says-which-skill', skillPost.text.includes('Skill : to-tickets (lu « /to-ticket ») → implement'), `reply ${JSON.stringify(skillPost.text)}`);
 
   // leak scan: both tokens, EVERY file of the scratch world (secrets.json included)
   const secretsFile = path.join(storeDir, 'secrets.json');

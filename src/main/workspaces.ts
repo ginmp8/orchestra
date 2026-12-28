@@ -1604,9 +1604,11 @@ export async function dispatchSpawnRequest(
     noAgent?: { runCommand: string };
     /** #850: set ONLY by the Slack bot's spawn (`slack-host.ts`): the workspace is a fil lié, its sessions carry the `orchestra slack reply` notice. */
     slackFilLie?: boolean;
+    /** The task as it must be sent once the worktree exists (the skills a Slack request names are read there). Slack only. */
+    prepareTask?: (workspaceId: string) => Promise<string>;
   },
 ): Promise<SpawnResult> {
-  const task = input.task.trim();
+  let task = input.task.trim();
   if (input.noAgent) {
     const bad = runCommandRefusal(input.noAgent.runCommand); // a RUNNING app has a display (Electron cannot run without one): only the CLI preflight names a missing display, when the app does not answer
     if (bad) return { ok: false, error: bad };
@@ -1682,6 +1684,10 @@ export async function dispatchSpawnRequest(
       ...(input.from ? { accountFrom: input.from } : {}), // #480: also for --detached (it skips only the parent nesting)
     }, input.defaultKind, { namedBy: input.namedBy, exactName: input.exactName, ...(input.spaceName ? { spaceName: input.spaceName } : {}), ...(input.ticket ? { ticket: input.ticket } : {}), ...(input.noAgent ? { noAgent: { runCommand: input.noAgent.runCommand.trim() } } : {}), ...(input.reuseBranch ? { reuseBranch: true } : {}), ...(input.slackFilLie ? { slackFilLie: true } : {}) });
     created = { id: ws.id, branch: ws.branch };
+    if (input.prepareTask) {
+      task = (await input.prepareTask(ws.id)).trim();
+      await store.upsertWorkspace({ ...(store.getWorkspace(ws.id) ?? ws), lastTask: task });
+    }
     if (input.noAgent) {
       // #612: no agent, so no dispatch and no start funnel — the HOST starts the command (detached, vouched). A start that fails removes the workspace again: a refusal creates nothing.
       const run = await dispatchNoAgentStart({ id: ws.id });

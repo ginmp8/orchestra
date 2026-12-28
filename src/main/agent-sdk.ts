@@ -195,6 +195,7 @@ import { loopMemberSkillsOf } from './loop-member-skills-scan';
 import { closeMemberCommands, commandBatchOf, noteMemberCommand } from './member-commands.ts';
 import { pollMcpAuth } from './mcp-auth-poll.ts';
 import { rememberBuiltinCommands, rememberedBuiltinCommands } from './builtin-commands.ts';
+import { pluginSkillDirs } from './skill-catalog.ts';
 
 // ─── Structured-agent-view session manager ───────────────────────────────────
 //
@@ -3224,60 +3225,6 @@ async function readSkillDescription(skillDir: string): Promise<string | null> {
   } catch {
     return null;
   }
-}
-
-/** The skill dirs contributed by the config dir's ENABLED plugins, as
- *  `{dir, name}` pairs where `name` is the CLI's namespaced invocation form
- *  `<plugin>:<skill>`.
- *
- *  Why this exists: plugin skills live under
- *  `<configDir>/plugins/cache/<marketplace>/<plugin>/<version>/skills/...`,
- *  which is NEITHER of sdkListSkills' two plain roots — so before this they
- *  reached the composer ONLY via `session/init`'s `slash_commands`, which the
- *  SDK emits when the first request starts. That made every plugin skill
- *  invisible in the `/` menu until the user had already sent a message, even
- *  though the runtime could invoke it from the very first turn.
- *
- *  Enablement is read from settings.json's `enabledPlugins` (the same gate the
- *  CLI uses); a plugin present in installed_plugins.json but not enabled there
- *  is skipped, so the menu matches what the runtime will actually accept. */
-export async function pluginSkillDirs(configDir: string): Promise<{ dir: string; name: string }[]> {
-  const readJson = async <T>(...segments: string[]): Promise<T | null> => {
-    try {
-      return JSON.parse(await fs.promises.readFile(path.join(...segments), 'utf8')) as T;
-    } catch {
-      return null;
-    }
-  };
-
-  const settings = await readJson<PluginSettings>(configDir, 'settings.json');
-  const installed = await readJson<InstalledPlugins>(
-    configDir,
-    'plugins',
-    'installed_plugins.json',
-  );
-  const out: { dir: string; name: string }[] = [];
-  for (const { pluginName, installPath } of enabledPluginInstalls(settings, installed)) {
-    const manifest = await readJson<PluginManifest>(installPath, '.claude-plugin', 'plugin.json');
-    const source = pluginSkillRoots(installPath, manifest, path.join);
-    let dirs: string[];
-    if (source.mode === 'manifest') {
-      dirs = source.rels.map((rel) => path.resolve(installPath, rel));
-    } else {
-      // No `skills` key in the manifest (the slack plugin's shape) — fall back
-      // to the conventional dir. readdir failures mean "no skills here".
-      try {
-        const entries = await fs.promises.readdir(source.dir, { withFileTypes: true });
-        dirs = entries.filter((e) => e.isDirectory()).map((e) => path.join(source.dir, e.name));
-      } catch {
-        dirs = [];
-      }
-    }
-    for (const dir of dirs) {
-      out.push({ dir, name: pluginSkillName(pluginName, path.basename(dir)) });
-    }
-  }
-  return out;
 }
 
 /** List the skills (slash commands) available to a workspace: the worktree's

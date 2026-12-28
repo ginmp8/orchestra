@@ -66,6 +66,22 @@ The bot offers every owner message that would START a demande (direct, or a ment
 - **Which thread the next wait takes** (`slack-wait.ts`): an owner message delivered from a wait thread, or a question answered in its #1081 owner thread (the asking turn's reply is then owed there, `/slack/answer`), notes it (`noteWaitAnsweredInSlack`, in `held.json`); the next wait is posted THERE (`postOwnerRoot(text, threadTs)`, `setLinkedThreadWait`, `LinkedThread.wait.messageTs` = its own message, the one « Répondu dans Orchestra » is added under; `changedTs` = the same ts, so an « ok » written before it approves nothing). A wait of ANY kind that ends `answered` / `dismissed` anywhere but in Slack (`ended`: no thread marked `slack`, not a question the bridge `answeredHere`; not `termine`) forgets it (`noteWaitSettledElsewhere`): the next one opens a new thread.
 - Tests: `slack-held-criteria.test.ts` (subtests 21–30 of `slack-wait.real-host.rig.ts`, one per #1140 criterion), `src/slack-bot/slack-held.test.ts` (real Slack process + fake Slack + real routes).
 
+## Skills named in a request
+
+The CLI reads a slash command only when it OPENS a message (one per message), and its Skill tool refuses a `disable-model-invocation` skill (measured on CLI 2.1.355, fake API). So the HOST finds the names in the owner's request and puts the SKILL.md in the prompt, in a section before « ## Request » — the owner's explicit invocation. Slack only: a prompt typed in Orchestra is unchanged.
+
+| File | Role |
+|---|---|
+| `src/shared/slack-skills.ts` | PURE: `findSkillRequests` (matching), `renderSkillSection` / `insertSkillSection`, `skillFooter` |
+| `src/main/skill-catalog.ts` | what a workspace can run: project + account `skills/` and `commands/`, enabled plugins (account then project settings), CLI built-ins (`/` only, no file); `applySlackSkills` |
+| `slack-routes.ts` `withSkills` | the ONE call. Scans `c.prompt` — the owner's own message; never thread context, a forward, or the built prompt. A read failure sends the request as written |
+
+- **When:** first demande = `spawn({prepare})` → `dispatchSpawnRequest`'s `prepareTask`, after the worktree exists (the repo's skills are the BRANCH's, not the local checkout's). Later = `continueLinkedThread(…, prepare)`, after the unarchive.
+- **What names a skill:** `/x` (case, `-`/`_`, plural, typo, long prefix); `plugin:x`; a compound name where a command goes; « lance / utilise / skill x »; a message made only of names; a bare word tied to a named one by « , puis then et → ». `yolo` / `ultracode` / `ultrathink` chain only after « puis / then ».
+- **What does not:** a word of a sentence, quoted lines / code / links / quoted sentences, a negation, a question about it, a skill being talked about (« update the /ship skill »). User > project > plugin on a shared name; two plugins = asked; unknown `/x` = said.
+- **The answer says it:** `PendingSlackRequest.footer` → `formatSlackReply({note})`. **Not covered:** a reply that answers a parked question loads no skill; a skill's `!`command`` lines are not run by the host; `allowed-tools` / `model` frontmatter is ignored.
+- Tests: `slack-skills.test.ts`, `slack-skills-criteria.test.ts` (real routes + files on disk), `skills/*` clauses of `pnpm run test:slack-bot`, mutants M67, M68, M70.
+
 ## Which turn answers a demande (#1232)
 
 - **Rule, every workspace:** a turn's text is posted only for a demande whose `prompt` is in that turn's input (`turnEnded`, `cutBlock`): never a turn typed in Orchestra, CLI-started (`sdkCliTurn`), an écoute's or an auto-resume. A turn that ALSO read a message a person typed in Orchestra (`typedInputs` = `sdkTypedTurnInputs`, `typedBeside`; a picture alone counts; wake orders and agents' messages do not) or an écoute's message posts nothing. NOT covered: an answer to the agent's question card given in Orchestra is part of the demande's own turn, whose reply is posted. A demande stored with no prompt (older version; `text` of 0.5.507 is read as its prompt) is never posted.

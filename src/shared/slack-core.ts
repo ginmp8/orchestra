@@ -142,6 +142,8 @@ export interface SlackReplyInput {
   outcome: 'ok' | 'failed';
   durationMs: number | null | undefined;
   workspaceId: string;
+  /** Plain words of Orchestra's own under the answer (the skills used); never clipped. */
+  note?: string;
   /** The Accès mobile base URL (`https://<tailnet host>:<port>`), no token. Empty ⇒ no link (the feature is not paired). */
   mobileBase: string | null | undefined;
 }
@@ -464,7 +466,8 @@ export function formatSlackReply(input: SlackReplyInput): SlackReply {
   const body = raw ? replyBody(raw) : input.outcome === 'ok' ? '(aucun texte)' : '(le tour a échoué)';
   const link = mobileSlackLink(input.mobileBase, input.workspaceId);
   const meta = [`${input.outcome === 'ok' ? '✅' : '❌ échec'} · ${formatDuration(input.durationMs)}`, ...(link ? [link] : [])].join(' · ');
-  return { text: `${body}\n\n${meta}`, reaction: input.outcome === 'ok' ? 'white_check_mark' : 'x' };
+  const note = input.note ? `\n\n${escapeSlackText(input.note)}` : '';
+  return { text: `${body}${note}\n\n${meta}`, reaction: input.outcome === 'ok' ? 'white_check_mark' : 'x' };
 }
 
 /** #850: a message the fil lié agent posts itself (`orchestra slack reply`) — the same conversion + clip as a turn reply, then the workspace link; no duration, no reaction. */
