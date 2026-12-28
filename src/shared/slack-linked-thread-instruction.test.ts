@@ -14,7 +14,7 @@ test('#850 the SessionStart script prints the rule for a fil lié workspace and 
   assert.match(on.stdout, /unless you run `orchestra slack reply "<text>"`/);
   assert.match(on.stdout, /nothing you write reaches Slack/);
   for (const env of [{}, { [SLACK_LINKED_THREAD_ENV]: '' }, { [SLACK_LINKED_THREAD_ENV]: '0' }]) assert.equal(run(env).stdout, '', 'no notice outside a fil lié workspace');
-  assert.ok(SLACK_LINKED_THREAD_INSTRUCTION.length < 600, 'it is re-billed at every session start');
+  assert.ok(SLACK_LINKED_THREAD_INSTRUCTION.length < 950, 'it is re-billed at every session start');
   assert.ok(SLACK_LINKED_THREAD_INSTRUCTION.includes(REPLY_COMMAND_NOTE));
 });
 

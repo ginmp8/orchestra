@@ -148,6 +148,10 @@ dialect, a link to this workspace is appended, no reaction). Use it when work yo
 delegated has finished or you need the owner — not for progress chatter. Only a
 workspace with a Slack thread or an écoute may post; an agent it spawned is
 refused. It prints "posted <ts>", or "queued" when Slack is slow: then do NOT run it again.
+Format it on the first send: one point, one line; several, a bold heading per
+block, a blank line between blocks, one bullet per item; each ticket or PR a link
+with a few plain words; a long list grouped by theme; questions numbered, their
+options as bullets.
 
 edit replaces the text of a message YOU posted with reply (<ts> is what reply
 printed): same CommonMark conversion and workspace link, same thread, same bot.
