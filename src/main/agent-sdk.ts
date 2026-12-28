@@ -1100,6 +1100,8 @@ function makeCanUseTool(session: Session) {
     // The decision is the pure `shouldAutoApprovePermission` — unit-tested in
     // agent-events.test.ts as the regression guard for this auto-close bug.
     if (shouldAutoApprovePermission(session.permissionMode, toolName)) {
+      // The CLI's Notification hook may have set `waiting` while no host was attached: nobody is asked, so clear it.
+      if (session.liveAnswerables.size === 0) resumeRunning(session.wsId);
       return Promise.resolve({ behavior: 'allow', updatedInput: input });
     }
     const requestId = opts.requestId || randomUUID();

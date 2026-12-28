@@ -69,6 +69,7 @@ Event → status (`applyAgentEvent` `:471`):
   Managed Agents (typed `stop_reason` on `session.status_idle`) both model
   turn-end.
 - `notify` → `waiting` via `fireNeedsInput` `:109` ("needs input" toast).
+  A call bypass mode auto-approves (`makeCanUseTool`) puts it back to `running` when no question is open.
 
 **The stop reason is PERSISTED, not just toasted (issue #69).** Until v0.5.260
 the reason was computed and thrown away after wording one OS toast — and that

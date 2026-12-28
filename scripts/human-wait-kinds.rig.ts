@@ -443,3 +443,19 @@ test('12. an answer sent from the phone ends the wait in words, and its end is t
     off();
   }
 });
+
+test('13. a call the bypass mode approves by itself clears the « waiting » its notification left, unless a question is open', async () => {
+  const { fireNeedsInput } = await import('../src/main/activity.ts');
+  const ws = await workspace({ sdkPermissionMode: 'bypassPermissions' });
+  await turn(ws);
+  const approve = () => canUseTools.get(ws.id)!('Bash', { command: 'ls' }, { toolUseID: 'tu-auto', requestId: 'req-auto', signal: new AbortController().signal });
+  fireNeedsInput(ws.id);
+  await until(() => record(ws).status === 'waiting', 'the notification');
+  assert.equal((await approve()).behavior, 'allow');
+  await until(() => record(ws).status === 'running', 'the row runs again');
+  ask(ws);
+  await until(() => record(ws).status === 'waiting', 'the question');
+  assert.equal((await approve()).behavior, 'allow');
+  await sleep(150);
+  assert.equal(record(ws).status, 'waiting', 'a real question still waits');
+});
