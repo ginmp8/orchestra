@@ -90,12 +90,14 @@ fs.mkdirSync(path.join(orchHome, 'bin'), { recursive: true });
 fs.copyFileSync(keeperSrc, path.join(orchHome, 'bin', 'keeper.js'));
 
 const events = new Map(); // wsId -> agent events, in order
+let slackTap = null; // #1232: the Slack host's subscription to `agent:event`, called inside the emit as main does
 const { initPlatform } = await import(`${REPO}/src/main/platform/index.ts`);
 initPlatform({
   kind: 'headless-in-flight-rig',
   broadcast: (channel, wsId, ev) => {
     if (channel !== 'agent:event' || !ev) return;
     (events.get(wsId) ?? events.set(wsId, []).get(wsId)).push(ev);
+    slackTap?.(wsId, ev);
   },
   broadcastPtyData: () => {}, canBroadcast: () => true, isFocused: () => false, hasAttachedUi: () => false,
   notify: () => {}, openExternal: () => {}, showItemInFolder: () => {}, openPath: () => {},
@@ -923,6 +925,141 @@ const scenarios = {
     };
   },
 };
+
+// ── #1232: the linked thread's replies, over the REAL routes and the real session's turn input / transcript. ──
+const slackRoutes = await import(`${REPO}/src/main/slack-routes.ts`);
+const slackTable = await import(`${REPO}/src/main/slack-linked-thread.ts`);
+const OWNER = 'U0OWNER01';
+/** One linked thread of one workspace. `boot` = what an app start does: the table read again, new routes, a Slack process. */
+function slackWorld(ws, spawn) {
+  const key = `T0TEAM:C0CHANNEL1:1700000000.${String(used.length).padStart(6, '0')}`;
+  const w = { key, posts: [], told: [], routes: null, n: 0 };
+  slackTable.configureLinkedThread(path.join(orchHome, 'slack-rig', `${ws}.json`));
+  w.boot = () => {
+    slackTable.configureLinkedThread(path.join(orchHome, 'slack-rig', `${ws}.json`));
+    const routes = slackRoutes.createSlackRoutes({
+      settings: () => ({ enabled: true, slackUserId: OWNER, defaultRepo: repoDir }),
+      tokens: async () => ({}), repos: () => [{ name: 'repo', path: repoDir, hasAccount: true }], spawn: spawn ?? (async () => ({ ok: false })),
+      send: async (id, text) => void (await send(id, text)), workspaceState: () => 'live', unarchive: async () => {}, mobileBase: () => '', setHealth: () => {},
+      featureHome: () => orchHome, ecoutes: () => [], cliTurn: sdk.sdkCliTurn, queuedInputs: sdk.sdkQueuedTexts, turnInput: sdk.sdkLastTurnInput,
+      typedInputs: sdk.sdkTypedTurnInputs, turnHeld: sdk.sdkHoldsTurn, turnRecord: sdk.sdkTurnRecord, tellOwner: (_id, text) => w.told.push(text), settleDelayMs: 500,
+    });
+    // The Slack process confirms each post, as the real one does: an unconfirmed reply is offered again.
+    routes.handlers.stream('/slack/events', (m) => { if (m.t !== 'reply') return; w.posts.push(m.item.text); void routes.handlers.call('/slack/replied', { id: m.item.id, ts: '1700000999.000100' }); });
+    w.routes = routes;
+    slackTap = (id, ev) => routes.onAgentEvent(id, ev);
+    return routes;
+  };
+  w.ask = async (text) => {
+    const r = await w.routes.handlers.call('/slack/send', { user: OWNER, key, prompt: text, ts: `170000000${++w.n}.000100` });
+    if (!r.ok) throw new Error(`slack send: ${r.error}`);
+  };
+  return w;
+}
+async function linked(name) {
+  const ws = await workspace(name);
+  const w = slackWorld(ws);
+  slackTable.recordLinkedThread(w.key, ws);
+  w.boot();
+  return { ws, w };
+}
+const has = (w, i, text) => !!w.posts[i]?.includes(text);
+/** The turn has run to its end in the CLI: the keeper says none is in flight. */
+const cliTurnOver = async (ws) => {
+  for (let i = 0; i < 400; i++) {
+    if ((await keeper.probeKeeper(ws))?.turnInFlight === false) return;
+    await sleep(100);
+  }
+  throw new Error('timed out: the CLI turn to end');
+};
+Object.assign(scenarios, {
+  async 'slack-live'() {
+    const { ws, w } = await linked('ws-if-slack-live');
+    await w.ask('SK-LIVE RUN-TOOL2');
+    await until('the reply', () => w.posts.length === 1, 45_000);
+    await send(ws, 'SK-PRIVATE typed in Orchestra');
+    await waitTurns(ws, 2);
+    await sleep(1500);
+    return { posts: w.posts.length, answer: has(w, 0, 'DONE'), told: w.told };
+  },
+  async 'slack-first'() {
+    const ws = await workspace('ws-if-slack-first');
+    const w = slackWorld(ws, async ({ task }) => {
+      await store.upsertWorkspace({ ...store.getWorkspace(ws), lastTask: task });
+      const started = await delivery.sdkStartAndDeliverResult(ws, task, { openingBrief: true, origin: 'human' });
+      if (!started.ok) return { ok: false, error: started.error };
+      return { ok: true, id: ws };
+    });
+    w.boot();
+    const r = await w.routes.handlers.call('/slack/start', { user: OWNER, key: w.key, repoPath: repoDir, prompt: 'SK-FIRST RUN-TOOL2', ts: '1700000000.000100' });
+    if (!r.ok) throw new Error(`slack start: ${r.error}`);
+    await until('the reply', () => w.posts.length === 1, 45_000);
+    return { posts: w.posts.length, answer: has(w, 0, 'DONE'), told: w.told };
+  },
+  // The app restarts mid-turn and nothing is attached when it ends.
+  async 'slack-away'() {
+    const { ws, w } = await linked('ws-if-slack-away');
+    await w.ask('SK-AWAY RUN-TOOL5');
+    await waitTool(ws);
+    sdk.__detachSessionForTests(ws);
+    const routes = w.boot();
+    await routes.settleAll();
+    const whileRunning = w.posts.length;
+    await cliTurnOver(ws);
+    await sleep(500);
+    await routes.settleAll();
+    const posted = w.posts.length;
+    await w.boot().settleAll();
+    await send(ws, 'SK-PRIVATE after the restart');
+    await waitTurns(ws, 1);
+    await sleep(1500);
+    return { whileRunning, posted, posts: w.posts.length, answer: has(w, 0, 'DONE'), told: w.told };
+  },
+  // The app restarts mid-turn and the session is attached again before it ends.
+  async 'slack-reattach'() {
+    const { ws, w } = await linked('ws-if-slack-reattach');
+    await w.ask('SK-BACK RUN-TOOL8');
+    await waitTool(ws);
+    sdk.__detachSessionForTests(ws);
+    events.set(ws, []);
+    w.boot();
+    await sdk.sdkAttachIfDetached(ws);
+    await waitTurns(ws, 1);
+    await until('the reply', () => w.posts.length === 1, 20_000);
+    await sleep(1500);
+    return { posts: w.posts.length, answer: has(w, 0, 'DONE'), told: w.told };
+  },
+  // A message typed in Orchestra is read by the request's own turn: live, then from the transcript.
+  async 'slack-mixed'() {
+    const { ws, w } = await linked('ws-if-slack-mixed');
+    await w.ask('SK-MIX RUN-TOOL4');
+    await waitTool(ws);
+    await send(ws, 'SK-SECRET typed during it');
+    await waitTurns(ws, 1);
+    await sleep(1500);
+    const live = { posts: w.posts.length, told: [...w.told], read: requestsWith('SK-SECRET').length > 0 };
+    events.set(ws, []);
+    await w.ask('SK-MIX2 RUN-TOOL6');
+    await waitTool(ws);
+    await send(ws, 'SK-SECRET2 typed during it');
+    await sleep(300);
+    sdk.__detachSessionForTests(ws);
+    await cliTurnOver(ws);
+    await sleep(500);
+    await w.boot().settleAll();
+    return { live, posts: w.posts.length, told: w.told, read: requestsWith('SK-SECRET2').length > 0 };
+  },
+  // A request still due when a private turn ends (the reply under way has no tool call, so the request opens the next turn).
+  async 'slack-private-first'() {
+    const { ws, w } = await linked('ws-if-slack-private');
+    await send(ws, 'SK-OWN RUN-SLOW');
+    await sleep(800);
+    await w.ask('SK-LATER question');
+    await waitTurns(ws, 2);
+    await sleep(1500);
+    return { posts: w.posts.length, private: has(w, 0, 'SLOW-REPLY'), answer: has(w, 0, 'OK'), told: w.told };
+  },
+});
 
 const out = { arm, mutant, results: {}, errors: {} };
 // Each scenario's sessions (CLI + keeper each) are stopped as it ends: ten of them, in three arms at once, do not fit a runner.

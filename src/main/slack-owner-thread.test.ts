@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createSlackRoutes } from './slack-routes.ts';
-import { configureLinkedThread } from './slack-linked-thread.ts';
+import { configureLinkedThread, pendingSlackRequests } from './slack-linked-thread.ts';
 import { createSlackQuestionBridge } from './slack-question.ts';
 import type { SlackListening } from '../shared/slack-listening.ts';
 import type { AgentEvent } from '../shared/types.ts';
@@ -31,6 +31,7 @@ function life(file: string, updateFails = false, postFails = 0) {
     workspaceState: () => 'live',
     unarchive: async () => {},
     mobileBase: () => '',
+    turnInput: (id) => pendingSlackRequests(id)[0]?.prompt, // the ending turn is the oldest owed request's
     setHealth: () => {},
     featureHome: () => path.dirname(file),
     ecoutes: () => [ECOUTE],

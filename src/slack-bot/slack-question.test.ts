@@ -9,7 +9,7 @@ import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { serveRpc } from '../shared/acces-mobile-rpc.ts';
 import { createSlackRoutes, type SlackRoutes } from '../main/slack-routes.ts';
-import { configureLinkedThread, linkedThreadKey, linkedThreadKeyOfWorkspace, resolveLinkedThread } from '../main/slack-linked-thread.ts';
+import { configureLinkedThread, linkedThreadKey, linkedThreadKeyOfWorkspace, resolveLinkedThread, pendingSlackRequests } from '../main/slack-linked-thread.ts';
 import { createSlackQuestionBridge, type SlackQuestionBridge } from '../main/slack-question.ts';
 import { startFakeSlack, type FakeSlack } from './fake-slack.ts';
 import type { AgentEvent } from '../shared/types.ts';
@@ -76,6 +76,7 @@ async function harness(): Promise<H> {
     workspaceState: () => 'live',
     unarchive: async () => {},
     mobileBase: () => 'https://box.tail-net.ts.net:8445',
+    turnInput: (id) => pendingSlackRequests(id)[0]?.prompt, // the ending turn is the oldest owed request's
     apiBase: () => fake.apiBase,
     setHealth: (h) => void health.push(h.state),
     answerFromSlack: (i) => ({ handled: bridge.answerFromSlack(i).handled }),

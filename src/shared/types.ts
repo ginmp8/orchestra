@@ -209,6 +209,8 @@ export interface Workspace {
   /** #322 — what the Plafond mémoire did to this member (a command killed / the warning level crossed), persisted so a reopened pane or an app restart still shows the row (`sdkHistory`
    *  interleaves them by `at`). Identity = (unit, seq); capped, newest last. */
   sdkMemNotices?: Array<{ unit: string; seq: number; at: number; level: 'hard' | 'external' | 'soft' | 'net'; text: string; row?: MemCapRow }>;
+  /** #1232 — Slack replies that were NOT posted, said in the conversation and kept for a reopened pane. Capped, newest last. */
+  sdkSlackNotices?: Array<{ at: number; text: string }>;
   repoPath: string;
   /** DISPLAY-ONLY repo association for a repo-less delegating session
    * ({@link delegates}). Purely a sidebar-grouping preference: it files the

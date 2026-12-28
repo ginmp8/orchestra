@@ -10,7 +10,7 @@ import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { serveRpc } from '../shared/acces-mobile-rpc.ts';
 import { createSlackRoutes, type SlackRoutes } from '../main/slack-routes.ts';
-import { configureLinkedThread, linkedThreadKey, resolveLinkedThread } from '../main/slack-linked-thread.ts';
+import { configureLinkedThread, linkedThreadKey, resolveLinkedThread, pendingSlackRequests } from '../main/slack-linked-thread.ts';
 import { startFakeSlack, type FakeSlack } from './fake-slack.ts';
 import { createSlackApi } from './api.ts';
 import { configureSlackListenings, openSlackListening } from '../main/slack-listening.ts';
@@ -86,6 +86,7 @@ async function harness(opts: { ims?: { id: string; user: string }[]; settings?: 
       states.set(id, 'live');
     },
     mobileBase: () => 'https://box.tail-net.ts.net:8445',
+    turnInput: (id) => pendingSlackRequests(id)[0]?.prompt, // the ending turn is the oldest owed request's
     apiBase: () => fake.apiBase,
     setHealth: (h) => void health.push(h),
     onSlackRequest: () => void demandes.push(1),
@@ -368,7 +369,7 @@ test('#1080 upgrade: the former single link of the DM is dropped; the demande st
   try {
     await connected(h);
     const owed = '1700000230.000100';
-    fs.writeFileSync(path.join(h.dir, 'fil-lie.json'), JSON.stringify({ version: 1, entries: { [`T0TEAM:${DM}`]: { workspaceId: 'ws-old' } }, pending: { 'ws-old': [{ ts: owed, at: Date.now(), key: `T0TEAM:${DM}` }] } }));
+    fs.writeFileSync(path.join(h.dir, 'fil-lie.json'), JSON.stringify({ version: 1, entries: { [`T0TEAM:${DM}`]: { workspaceId: 'ws-old' } }, pending: { 'ws-old': [{ ts: owed, at: Date.now(), key: `T0TEAM:${DM}`, text: 'go' }] } }));
     configureLinkedThread(path.join(h.dir, 'fil-lie.json'));
     assert.equal(resolveLinkedThread(`T0TEAM:${DM}`), undefined);
     h.routes.onAgentEvent('ws-old', turnEnd());
@@ -639,6 +640,7 @@ test('#873 an edit asks the Slack process, so a Slack refusal (missing_scope, me
       workspaceState: () => 'live',
       unarchive: async () => {},
       mobileBase: () => '',
+      turnInput: (id) => pendingSlackRequests(id)[0]?.prompt, // the ending turn is the oldest owed request's
       setHealth: () => {},
     });
   };
@@ -681,6 +683,7 @@ test('#850 an agent post is queued until Slack confirms: replayed to the next Sl
       workspaceState: () => 'live',
       unarchive: async () => {},
       mobileBase: () => 'https://box.tail-net.ts.net:8445',
+      turnInput: (id) => pendingSlackRequests(id)[0]?.prompt, // the ending turn is the oldest owed request's
       setHealth: () => {},
     });
   };
@@ -746,6 +749,7 @@ test('an app restart between the mention and the turn end: the NEW main still ow
       workspaceState: () => 'live',
       unarchive: async () => {},
       mobileBase: () => 'https://box.tail-net.ts.net:8445',
+      turnInput: (id) => pendingSlackRequests(id)[0]?.prompt, // the ending turn is the oldest owed request's
       setHealth: () => {},
     });
   };
@@ -780,6 +784,7 @@ test('a FAILED send leaves no owed reply: a later turn end of that workspace (ty
       workspaceState: () => 'live',
       unarchive: async () => {},
       mobileBase: () => 'https://box.tail-net.ts.net:8445',
+      turnInput: (id) => pendingSlackRequests(id)[0]?.prompt, // the ending turn is the oldest owed request's
       setHealth: () => {},
     });
     const key = linkedThreadKey({ team: 'T0TEAM', channel: CHAN, threadTs: '1700000030.000100' });
