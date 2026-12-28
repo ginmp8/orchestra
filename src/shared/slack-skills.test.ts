@@ -12,6 +12,10 @@ const SKILLS: SkillRef[] = [
   { name: 'yolo', source: 'project' },
   { name: 'release-vecna', source: 'project' },
   { name: 'loop', source: 'builtin' },
+  { name: 'run', source: 'builtin' },
+  { name: 'code-review', source: 'builtin' },
+  { name: 'ship', source: 'project' },
+  { name: 'verify', source: 'project' },
 ];
 
 const run = (text: string, skills: SkillRef[] = SKILLS) => findSkillRequests(text, skills);
@@ -158,7 +162,7 @@ test('talking about a skill, or working on it, launches nothing', () => {
     assert.deepEqual(r.ignored.map((i) => i.why), ['mention'], text);
   }
   const route = run('the GET /diagnosis route answers 500, and dans /dev aussi');
-  assert.deepEqual([route.launch, route.unknown], [[], ['/diagnosis']]);
+  assert.deepEqual([route.launch, route.unknown], [[], []]);
   assert.deepEqual(launched('use the /triage skill on #12'), ['mp:triage']);
   assert.deepEqual(launched('re-run the triage skill with the live MCPs now'), ['mp:triage']);
 });
@@ -194,13 +198,75 @@ test('a workspace without the skill: said, nothing launched', () => {
   assert.deepEqual(run('implement the thing', []).launch, []);
 });
 
+// ---- the review of PR 1257 ----
+
+test('a route, a page or a near word is never taken for a skill', () => {
+  for (const text of ['la page /shop est lente', '/skip the tests', '/metro est fermé', 'la route /run renvoie une 404', 'le endpoint /verify renvoie 500', 'wait what?', 'j’ai un bug avec /ship', 'the problem is /ship.', 'le /ship a planté hier', 'the /ship script is broken']) {
+    assert.deepEqual(launched(text), [], text);
+  }
+});
+
+test('a question, a negation, a report or an edit about a skill launches nothing', () => {
+  for (const text of [
+    'pourquoi /ship a échoué ?',
+    'ton dernier /ship a cassé la prod',
+    'c’est /ship qui a cassé ça',
+    'est-ce que je dois lancer /ship',
+    'faut pas que tu fasses /ship',
+    'ne fais pas tout de suite /ship',
+    'ajoute une note sur /verify dans CLAUDE.md',
+    'Paul m’a demandé de run ship, réponds-lui non',
+  ]) assert.deepEqual(launched(text), [], text);
+});
+
+test('a noun beside a named skill stays a noun', () => {
+  assert.deepEqual(launched('suite à la retro, /to-tickets'), ['mp:to-tickets']);
+  assert.deepEqual(launched('on a parlé du triage, /to-tickets'), ['mp:to-tickets']);
+  assert.deepEqual(launched('c’est la suite du handoff, /implement'), ['mp:implement']);
+  assert.deepEqual(launched('regarde le bug dans la page research, et /implement'), ['mp:implement']);
+});
+
+test('the second step is not lost after « puis »', () => {
+  for (const tail of ['puis implémente', 'puis implem le tout', 'puis implem direct', 'puis tu implement', '. Puis implem', 'puis implémente en yolo']) {
+    assert.deepEqual(launched(`/to-tickets ${tail}`), ['mp:to-tickets', 'mp:implement'], tail);
+  }
+});
+
+test('a slash after an article or a verb is an order', () => {
+  assert.deepEqual(launched('fais un /to-tickets puis un /implement'), ['mp:to-tickets', 'mp:implement']);
+  assert.deepEqual(launched('puis le /implement'), ['mp:implement']);
+  assert.deepEqual(launched('maintenant le /to-tickets'), ['mp:to-tickets']);
+  assert.deepEqual(launched('the label is too big, when done /verify'), ['verify']);
+  assert.deepEqual(launched('fais-le avec /tdd'), ['mp:tdd']);
+});
+
+test('plain requests without a slash', () => {
+  assert.deepEqual(launched('to tickets puis implement'), ['mp:to-tickets', 'mp:implement']);
+  for (const text of ['fais un to-tickets', 'lance moi to-tickets', 'utilise le to-tickets', 'avec le skill to-tickets', 'applique le skill to-tickets']) {
+    assert.deepEqual(launched(text), ['mp:to-tickets'], text);
+  }
+  assert.deepEqual(launched('lance grill me'), ['mp:grill-me']);
+  assert.deepEqual(launched('lance la retro'), ['retro']);
+});
+
+test('a bare built-in name wins over a plugin skill, as in the CLI', () => {
+  assert.deepEqual(launched('/code-review'), ['code-review']);
+  assert.deepEqual(launched('/mattpocock-skills:code-review'), ['mp:code-review']);
+});
+
+test('a too long command file is pointed at by its real path', () => {
+  const r = run('/release-vecna');
+  const section = renderSkillSection(r, { 'release-vecna': { dir: '/w/.claude/commands', file: '/w/.claude/commands/release-vecna.md', body: 'x'.repeat(50_000) } }, '/release-vecna');
+  assert.ok(section.includes('read /w/.claude/commands/release-vecna.md'));
+});
+
 // ---- the section, the footer ----
 
 test('the section lists the skills in order, with their instructions, before the Request', () => {
   const r = run(FAILED);
   const section = renderSkillSection(r, {
-    'mattpocock-skills:to-tickets': { dir: '/p/to-tickets', body: '---\nname: to-tickets\ndisable-model-invocation: true\n---\n\nTICKETS-BODY $ARGUMENTS see ${CLAUDE_SKILL_DIR}/x\n' },
-    'mattpocock-skills:implement': { dir: '/p/implement', body: 'IMPLEMENT-BODY' },
+    'mattpocock-skills:to-tickets': { dir: '/p/to-tickets', file: '/p/to-tickets/SKILL.md', body: '---\nname: to-tickets\ndisable-model-invocation: true\n---\n\nTICKETS-BODY $ARGUMENTS see ${CLAUDE_SKILL_DIR}/x\n' },
+    'mattpocock-skills:implement': { dir: '/p/implement', file: '/p/implement/SKILL.md', body: 'IMPLEMENT-BODY' },
   }, FAILED);
   assert.ok(section.indexOf('TICKETS-BODY') < section.indexOf('IMPLEMENT-BODY'));
   assert.ok(section.includes('see /p/to-tickets/x'));

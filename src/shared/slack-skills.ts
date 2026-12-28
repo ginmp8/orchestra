@@ -15,6 +15,7 @@ export interface SkillRef {
 export interface SkillText {
   /** The skill's own directory (its « Base directory »). */
   dir: string;
+  file: string;
   /** The file as on disk, frontmatter included. */
   body: string;
   pluginRoot?: string;
@@ -35,22 +36,30 @@ export interface SkillRequests {
 // ---- words ----
 
 const CONNECTORS = new Set([',', ';', '+', '&', '→', '->', '=>', '\n', 'puis', 'then', 'et', 'and', 'ensuite', 'après', 'apres', 'ça', 'ca', 'enfin', 'finally']);
+/** These open a NEXT STEP: what follows one is meant, whatever comes after it. */
 const STRONG_CONNECTORS = new Set(['puis', 'then', 'ensuite', '→', '->', '=>']);
 const CLAUSE_END = new Set(['.', '!', '?', ':', ',', ';', '\n']);
 /** Words that mostly say HOW to work: a skill of that name needs `/`, « skill » or an explicit « puis ». */
 const MODE_WORDS = new Set(['yolo', 'ultracode', 'ultrathink']);
 const FILLERS = new Set(['stp', 'svp', 'please', 'merci', 'ok', 'go']);
-const INVOKE_VERBS = new Set(['lance', 'lancer', 'relance', 'utilise', 'utiliser', 'invoque', 'exécute', 'execute', 'run', 're-run', 'rerun', 'use', 'invoke']);
-/** A compound name (`to-tickets`) may also follow these. */
+const INVOKE_VERBS = new Set(['lance', 'lancer', 'relance', 'utilise', 'utiliser', 'invoque', 'exécute', 'execute', 'applique', 'appliquer', 'run', 're-run', 'rerun', 'use', 'invoke', 'apply']);
+/** `fais un to-tickets` : an order for a compound name or a `/x`, not for a lone common word (« fais un handoff à Paul »). */
 const DO_VERBS = new Set(['fais', 'faire', 'do']);
-const AFTER_PREPOSITIONS = new Set(['sur', 'pour', 'on', 'for', 'avec', 'with']);
-const NEGATIONS = new Set(['pas', 'sans', "don't", 'dont', 'not', 'no', 'never', 'jamais', 'without', 'avoid', 'évite', 'evite', 'skip']);
-const QUESTION_LEADS = ["c'est quoi", 'c’est quoi', 'what is', "what's", 'what does', 'comment marche', 'how does', 'que fait', 'à quoi sert'];
+/** What else may stand right before a `/x` that is an order. */
+const SLASH_LEADS = new Set(['peux', 'peut', 'veux', 'dois', 'faut', 'can', 'could', 'done', 'fini', 'terminé', 'maintenant', 'now', 'stp', 'svp', 'please', 'ok', 'go', 'merci']);
+/** Stepped over when looking for the word that leads a name. */
 const ARTICLES = new Set(['the', 'le', 'la', 'les', 'un', 'une', 'a', 'an']);
-/** Before a name, these make it a thing being talked about: « the /ship skill », « dans /tmp ». */
-const DETERMINERS = new Set([...ARTICLES, 'my', 'your', 'his', 'this', 'that', 'mon', 'ma', 'mes', 'ton', 'ta', 'tes', 'son', 'sa', 'ses', 'ce', 'cet', 'cette', 'of', 'de', 'du', 'des', 'from', 'in', 'into', 'dans']);
+const PRONOUNS = new Set(['moi', 'me', 'nous', 'tu', 'you', 'que', 'on']);
+/** Right before a name, these make it something talked about. */
+const ABOUT = new Set(['of', 'de', 'du', 'des', 'à', 'from', 'in', 'into', 'dans', 'sur', 'about', 'is', 'est', 'was', 'était', 'my', 'your', 'his', 'this', 'that', 'mon', 'ma', 'mes', 'ton', 'ta', 'tes', 'son', 'sa', 'ses', 'ce', 'cet', 'cette', 'dernier', 'last']);
 /** Just before a name (articles aside), these work ON the skill rather than with it. */
 const EDIT_VERBS = new Set(['update', 'edit', 'remove', 'delete', 'modify', 'fix', 'read', 'improve', 'change', 'modifie', 'modifier', 'corrige', 'corriger', 'supprime', 'lis', 'améliore', 'ameliore']);
+const REPORTED = new Set(['demandé', 'dit', 'écrit', 'répondu', 'asked', 'said', 'told', 'wrote']);
+const NEGATIONS = new Set(['pas', 'sans', "don't", 'dont', 'not', 'no', 'never', 'jamais', 'without', 'avoid', 'évite', 'evite', 'skip']);
+/** A clause opening on one of these asks ABOUT the skill (« peux-tu … ? » stays an order). */
+const ASKING = /^(pourquoi|why|comment|how|what|what's|quand est|qui a|c'est quoi|est-ce que je|should i|do i|did)\b/;
+const QUESTION_LEADS = ["c'est quoi", 'que fait', 'à quoi sert'];
+const AFTER_PREPOSITIONS = new Set(['sur', 'pour', 'on', 'for', 'avec', 'with']);
 
 interface Tok {
   t: string;
@@ -95,12 +104,17 @@ function tokenize(text: string): Tok[] {
 }
 
 const isRef = (w: string): boolean => /^#\d+$/.test(w) || /^[a-z]{2,6}-\d+$/.test(w);
+/** « fais-le », « lance-moi » : the verb. */
+const verbOf = (w: string): string => w.replace(/-(le|la|les|moi|nous|lui|leur|tu|vous)$/, '');
 
 // ---- names ----
 
 const baseOf = (name: string): string => name.slice(name.indexOf(':') + 1);
-/** Case, hyphens and plural `s` aside: `to-ticket` = `to_tickets` = `totickets`. */
-const keyOf = (s: string): string => s.toLowerCase().split(/[-_]/).map((p) => (p.length > 3 ? p.replace(/s$/, '') : p)).join('');
+const plain = (s: string): string => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+/** Case, accents, hyphens and plural `s` aside: `to-ticket` = `to_tickets` = `totickets`. */
+const keyOf = (s: string): string => plain(s).split(/[-_]/).map((p) => (p.length > 3 ? p.replace(/s$/, '') : p)).join('');
+/** As written, separators aside: what an abbreviation must be the start of (`diagnosis` is not one of `diagnosing-bugs`). */
+const joined = (s: string): string => plain(s).replace(/[-_]/g, '');
 
 function distance(a: string, b: string): number {
   const d: number[][] = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array<number>(b.length).fill(0)]);
@@ -114,9 +128,9 @@ function distance(a: string, b: string): number {
   return d[a.length][b.length];
 }
 
-const RANK: Record<SkillSource, number> = { user: 0, project: 1, plugin: 2, builtin: 3 };
+/** The CLI's own precedence on a name written without prefix: a plugin's skill is namespaced, so it comes last. */
+const RANK: Record<SkillSource, number> = { user: 0, project: 1, builtin: 2, plugin: 3 };
 
-/** The CLI's own precedence on one shared name; two plugins stay two. */
 function preferred(found: SkillRef[]): SkillRef[] {
   if (found.length < 2 || new Set(found.map((s) => baseOf(s.name).toLowerCase())).size > 1) return found;
   const best = Math.min(...found.map((s) => RANK[s.source]));
@@ -124,9 +138,6 @@ function preferred(found: SkillRef[]): SkillRef[] {
 }
 
 type Resolution = { kind: 'one'; skill: SkillRef; close: boolean } | { kind: 'many'; candidates: string[] } | null;
-/** As written, separators aside: what an abbreviation must be the start of (`diagnosis` is not one of `diagnosing-bugs`). */
-const joined = (s: string): string => s.toLowerCase().replace(/[-_]/g, '');
-
 /** How loose a spelling may be: a bare word never matches by typo. */
 type Looseness = 'exact' | 'abbrev' | 'typo';
 
@@ -135,26 +146,28 @@ function resolve(typed: string, skills: readonly SkillRef[], loose: Looseness): 
   const colon = lower.indexOf(':');
   const prefix = colon < 0 ? '' : lower.slice(0, colon);
   const word = lower.slice(colon + 1);
-  const pool = prefix ? skills.filter((s) => s.name.toLowerCase().startsWith(`${prefix}:`) || keyOf(s.name.split(':')[0]) === keyOf(prefix)) : skills;
-  const full = pool.filter((s) => s.name.toLowerCase() === lower);
+  const pool = prefix ? skills.filter((s) => s.name.includes(':') && keyOf(s.name.split(':')[0]) === keyOf(prefix)) : skills;
   const answer = (found: SkillRef[], close: boolean): Resolution => {
     const kept = preferred(found);
     return kept.length === 1 ? { kind: 'one', skill: kept[0], close } : { kind: 'many', candidates: kept.map((s) => s.name) };
   };
   const base = pool.filter((s) => baseOf(s.name).toLowerCase() === word);
   if (base.length) return answer(base, false);
-  if (full.length) return answer(full, false);
   const same = pool.filter((s) => keyOf(baseOf(s.name)) === keyOf(word));
   if (same.length) return answer(same, true);
   if (loose === 'exact') return null;
-  const key = keyOf(word);
   const written = joined(word);
+  // « implémente », « implementer » : the French verb of an English name
+  const inflected = pool.filter((s) => joined(baseOf(s.name)).length >= 6 && written.startsWith(joined(baseOf(s.name))) && /^(e|er|es|ez)$/.test(written.slice(joined(baseOf(s.name)).length)));
+  if (inflected.length) return answer(inflected, true);
   const starting = written.length >= 4 ? pool.filter((s) => joined(baseOf(s.name)).startsWith(written)) : [];
   const long = starting.filter((s) => written.length >= joined(baseOf(s.name)).length * 0.6);
   if (long.length) return answer(long, true);
   if (loose === 'abbrev') return null;
-  const max = key.length >= 8 ? 2 : key.length >= 4 ? 1 : 0;
-  const near = pool.map((s) => ({ s, d: distance(key, keyOf(baseOf(s.name))) })).filter((x) => x.d <= max);
+  // a typo is only forgiven on a long name: `/shop` is not `/ship`
+  const key = keyOf(word);
+  const max = key.length >= 8 ? 2 : key.length >= 6 ? 1 : 0;
+  const near = pool.map((s) => ({ s, d: distance(key, keyOf(baseOf(s.name))) })).filter((x) => x.d <= max && keyOf(baseOf(x.s.name)).length >= 6);
   if (near.length) {
     const best = Math.min(...near.map((x) => x.d));
     return answer(near.filter((x) => x.d === best).map((x) => x.s), true);
@@ -162,13 +175,44 @@ function resolve(typed: string, skills: readonly SkillRef[], loose: Looseness): 
   return starting.length > 1 ? answer(starting, true) : null;
 }
 
-// ---- finding ----
+// ---- where a name stands ----
 
-interface Hit {
-  at: number;
-  typed: string;
-  res: Resolution;
-  ignored?: IgnoredWhy;
+/** The word leading the name at `i`, articles and pronouns stepped over. */
+function leadOf(toks: Tok[], i: number): { word: string | undefined; article: boolean; index: number } {
+  let k = i - 1;
+  let article = false;
+  while (k >= 0 && (ARTICLES.has(toks[k].w) || PRONOUNS.has(toks[k].w))) {
+    article ||= ARTICLES.has(toks[k].w);
+    k--;
+  }
+  return { word: k < 0 ? undefined : verbOf(toks[k].w), article, index: k };
+}
+
+const opens = (word: string | undefined): boolean => word === undefined || CLAUSE_END.has(word) || CONNECTORS.has(word);
+
+/** The words of the clause before `i`. */
+function clauseBefore(toks: Tok[], i: number): string[] {
+  const out: string[] = [];
+  for (let k = i - 1; k >= 0 && !CLAUSE_END.has(toks[k].w); k--) out.unshift(toks[k].w);
+  return out;
+}
+
+const hasVerb = (words: string[]): boolean => words.some((w) => INVOKE_VERBS.has(verbOf(w)) || DO_VERBS.has(verbOf(w)));
+
+/** Why a name standing at `first`…`last` is NOT an order, if it is not. */
+function refused(toks: Tok[], first: number, last: number): IgnoredWhy | undefined {
+  const before = clauseBefore(toks, first);
+  const said = before.join(' ');
+  if (ASKING.test([...before, toks[first].w].join(' ')) || QUESTION_LEADS.some((q) => said.endsWith(q))) return 'question';
+  if (before.some((w) => NEGATIONS.has(w))) return 'negated';
+  if (before.some((w) => REPORTED.has(w))) return 'mention';
+  let k = first - 1;
+  while (ARTICLES.has(toks[k]?.w ?? '')) k--;
+  const near = toks[k]?.w ?? '';
+  if (EDIT_VERBS.has(near)) return 'mention';
+  if (hasVerb(before)) return undefined;
+  if (ABOUT.has(near) || ((near === 'avec' || near === 'with') && !opens(toks[k - 1]?.w))) return 'mention';
+  return toks[last + 1]?.w === 'skill' ? 'mention' : undefined;
 }
 
 /** What may follow a bare name for it to be an invocation and not a word of a sentence. */
@@ -178,25 +222,22 @@ function endsThere(toks: Tok[], i: number, skills: readonly SkillRef[]): boolean
   return isRef(next) || next.startsWith('/') || AFTER_PREPOSITIONS.has(next) || (next.includes('-') && resolve(next, skills, 'exact') !== null);
 }
 
-/** `not` / `sans` … or « what is » just before, in the same clause. */
-function framed(toks: Tok[], i: number): IgnoredWhy | undefined {
-  const before: string[] = [];
-  for (let k = i - 1; k >= 0 && before.length < 3 && !CLAUSE_END.has(toks[k].w); k--) before.unshift(toks[k].w);
-  const said = before.join(' ');
-  if (QUESTION_LEADS.some((q) => said.endsWith(q))) return 'question';
-  return before.some((w) => NEGATIONS.has(w)) ? 'negated' : undefined;
+/** A `/x` is an order when a command could start there, or when it closes its clause; `la page /shop est lente` is neither. */
+function slashOrder(toks: Tok[], i: number, skills: readonly SkillRef[]): boolean {
+  const { word, article } = leadOf(toks, i);
+  // « le /ship a planté » : an article opening a clause makes it the subject of a sentence
+  if (article && (word === undefined || CLAUSE_END.has(word))) return endsThere(toks, i, skills);
+  return opens(word) || INVOKE_VERBS.has(word!) || DO_VERBS.has(word!) || SLASH_LEADS.has(word!) || word === 'avec' || word === 'with' || endsThere(toks, i, skills);
 }
 
-/** « update the /ship skill », « I already have a /ship skill » : the name is the subject of the sentence, not an order. */
-function spokenOf(toks: Tok[], first: number, last: number): boolean {
-  let k = first - 1;
-  const determined = DETERMINERS.has(toks[k]?.w ?? '');
-  while (DETERMINERS.has(toks[k]?.w ?? '')) k--;
-  if (EDIT_VERBS.has(toks[k]?.w ?? '')) return true;
-  for (let j = first - 1; j >= 0 && j >= first - 3 && !CLAUSE_END.has(toks[j].w); j--) {
-    if (INVOKE_VERBS.has(toks[j].w) || DO_VERBS.has(toks[j].w)) return false;
-  }
-  return determined || toks[last + 1]?.w === 'skill';
+// ---- finding ----
+
+interface Hit {
+  typed: string;
+  res: Resolution;
+  ignored?: IgnoredWhy;
+  /** Tokens the name takes (« to tickets » = 2). */
+  size: number;
 }
 
 /** One entry per name: a skill installed twice is one skill. */
@@ -216,7 +257,8 @@ export function findSkillRequests(text: string, available: readonly SkillRef[]):
   const toks = tokenize(text);
   const hits = new Map<number, Hit>();
   const out: SkillRequests = { launch: [], ambiguous: [], unknown: [], ignored: [] };
-  const nameable = (w: string): boolean => /^[\p{L}][\p{L}\p{N}_:-]*$/u.test(w);
+  const nameable = (w: string | undefined): boolean => !!w && /^[\p{L}][\p{L}\p{N}_:-]*$/u.test(w);
+  const taken = (i: number): boolean => [...hits].some(([at, h]) => i >= at && i < at + h.size);
   /** The whole request is names, connectors and references: each name is meant. */
   const onlyNames = toks.every(({ w }) => CONNECTORS.has(w) || w === '.' || w === '!' || isRef(w) || FILLERS.has(w) || MODE_WORDS.has(w) || (nameable(w) && resolve(w, skills, 'abbrev') !== null));
 
@@ -226,66 +268,84 @@ export function findSkillRequests(text: string, available: readonly SkillRef[]):
     if (w.startsWith('/')) {
       if (!/^\/[\p{L}\p{N}][\p{L}\p{N}_:-]*$/u.test(w)) continue; // a path
       const res = resolve(t.slice(1), all, 'typo');
-      const ignored = framed(toks, i) ?? (spokenOf(toks, i, i) ? 'mention' : undefined);
-      if (!res) {
-        if (!MODE_WORDS.has(w.slice(1)) && !ignored) out.unknown.push(t);
-        continue;
-      }
-      hits.set(i, { at: i, typed: t, res, ignored });
+      const ignored = refused(toks, i, i) ?? (slashOrder(toks, i, skills) ? undefined : 'mention');
+      if (res) hits.set(i, { typed: t, res, ignored, size: 1 });
+      else if (!MODE_WORDS.has(w.slice(1)) && !ignored) out.unknown.push(t);
       continue;
     }
     if (!nameable(w)) continue;
-    const prev = toks[i - 1]?.w;
-    const next = toks[i + 1]?.w;
-    const skillWordBefore = prev === 'skill';
-    const skillWordAfter = next === 'skill';
     if (w.includes(':')) {
       const res = resolve(w, skills, 'exact');
-      if (res) hits.set(i, { at: i, typed: t, res, ignored: framed(toks, i) });
+      if (res) hits.set(i, { typed: t, res, ignored: refused(toks, i, i), size: 1 });
       continue;
     }
+    const lead = leadOf(toks, i);
+    const verb = !!lead.word && INVOKE_VERBS.has(lead.word);
+    const doing = !!lead.word && DO_VERBS.has(lead.word);
     const exact = resolve(w, skills, 'exact');
-    // « skill x » / « x skill » is an order only after a verb (« use the x skill »), or when the clause opens on it (« le skill x »)
-    const ordered = (first: number): boolean => {
-      let k = first - 1;
-      while (ARTICLES.has(toks[k]?.w ?? '')) k--;
-      const lead = toks[k]?.w;
-      return lead === undefined || CLAUSE_END.has(lead) || CONNECTORS.has(lead) || INVOKE_VERBS.has(lead) || DO_VERBS.has(lead);
-    };
     const compound = exact?.kind === 'one' ? baseOf(exact.skill.name).includes('-') : exact !== null && w.includes('-');
-    const commandPlace = prev === undefined || CONNECTORS.has(prev) || CLAUSE_END.has(prev) || INVOKE_VERBS.has(prev) || DO_VERBS.has(prev);
+    const skillWord = toks[i - 1]?.w === 'skill' ? i - 1 : toks[i + 1]?.w === 'skill' ? i : -1;
     let meant: Resolution = null;
-    if (skillWordBefore || skillWordAfter) {
-      if (ordered(skillWordBefore ? i - 1 : i) && endsThere(toks, skillWordAfter ? i + 1 : i, skills)) meant = resolve(w, skills, 'abbrev');
-    } else if (compound && commandPlace && endsThere(toks, i, skills)) meant = exact;
-    else if (prev !== undefined && INVOKE_VERBS.has(prev) && endsThere(toks, i, skills)) meant = resolve(w, skills, 'abbrev');
-    else if (onlyNames && !MODE_WORDS.has(w)) meant = resolve(w, skills, 'abbrev');
-    if (!meant) continue;
-    // « the x skill » : the article belongs to the sentence, the negation is before it
-    const from = skillWordBefore ? i - 1 : prev !== undefined && ARTICLES.has(prev) ? i - 1 : i;
-    hits.set(i, { at: i, typed: t, res: meant, ignored: framed(toks, from) });
+    let first = i;
+    if (skillWord >= 0) {
+      // « skill x » / « x skill » : after a verb, or opening its clause (« avec le skill x »)
+      const at = skillWord === i ? i : i - 1;
+      const l = leadOf(toks, at);
+      const withIt = (l.word === 'avec' || l.word === 'with') && (opens(leadOf(toks, l.index).word) || hasVerb(clauseBefore(toks, l.index)));
+      const ordered = opens(l.word) || INVOKE_VERBS.has(l.word!) || DO_VERBS.has(l.word!) || withIt;
+      if (ordered && endsThere(toks, skillWord === i ? i + 1 : i, skills)) meant = resolve(w, skills, 'abbrev');
+      first = at;
+    } else if (endsThere(toks, i, skills)) {
+      if (compound && (verb || doing || (!lead.article && opens(lead.word)))) meant = exact;
+      else if (verb) meant = resolve(w, skills, 'abbrev');
+      else if (onlyNames && !MODE_WORDS.has(w)) meant = resolve(w, skills, 'abbrev');
+    }
+    if (meant) {
+      hits.set(i, { typed: t, res: meant, ignored: refused(toks, first, skillWord === i ? i + 1 : i), size: 1 });
+      continue;
+    }
+    // « to tickets », « grill me » : two words for one compound name — only after a verb, or with a next step tied to it
+    const next = toks[i + 1]?.w;
+    if (nameable(w) && nameable(next)) {
+      const two = resolve(`${w}-${next}`, skills, 'exact');
+      const chained = opens(lead.word) && !lead.article && STRONG_CONNECTORS.has(toks[i + 2]?.w ?? '') && resolve(toks[i + 3]?.w?.replace(/^\//, '') ?? '', skills, 'abbrev') !== null;
+      if (two?.kind === 'one' && baseOf(two.skill.name).includes('-') && (chained || (verb && endsThere(toks, i + 1, skills)))) {
+        hits.set(i, { typed: `${t} ${toks[i + 1].t}`, res: two, ignored: refused(toks, i, i + 1), size: 2 });
+        i++;
+      }
+    }
   }
 
   // 2. a chain: « X puis y », « y, X » — a connector ties a bare word to a skill already named
-  const tied = (from: number, step: -1 | 1, strong: boolean): boolean => {
-    let joined = false;
+  const tie = (from: number, step: -1 | 1): 'strong' | 'weak' | null => {
+    let joinedBy: 'strong' | 'weak' | null = null;
+    let stop = false;
     for (let k = from + step; k >= 0 && k < toks.length; k += step) {
-      if (hits.has(k)) return joined && !hits.get(k)!.ignored;
-      if (!CONNECTORS.has(toks[k].w)) return false;
-      if (!strong || STRONG_CONNECTORS.has(toks[k].w)) joined = true;
+      const w = toks[k].w;
+      if (taken(k)) return joinedBy && (!stop || joinedBy === 'strong') && ![...hits].some(([at, h]) => k >= at && k < at + h.size && h.ignored) ? joinedBy : null;
+      if (STRONG_CONNECTORS.has(w)) joinedBy = 'strong';
+      else if (CONNECTORS.has(w)) joinedBy ??= 'weak';
+      else if (w === '.' || w === '!') stop = true; // « … . Puis y » : only a next-step word crosses it
+      else if (!(step === -1 && (w === 'tu' || w === 'you'))) return null;
     }
-    return false;
+    return null;
   };
   for (let changed = true; changed; ) {
     changed = false;
     for (let i = 0; i < toks.length; i++) {
       const { t, w } = toks[i];
-      if (hits.has(i) || !nameable(w) || toks[i - 1]?.w === 'skill' || toks[i + 1]?.w === 'skill') continue;
+      if (taken(i) || !nameable(w) || toks[i - 1]?.w === 'skill' || toks[i + 1]?.w === 'skill') continue;
       const res = resolve(w, skills, 'abbrev');
       if (!res) continue;
-      const strong = MODE_WORDS.has(w);
-      if ((tied(i, -1, strong) || tied(i, 1, strong)) && endsThere(toks, i, skills)) {
-        hits.set(i, { at: i, typed: t, res, ignored: framed(toks, i) });
+      // a noun with its article or a word before it is not a step (« la retro », « la page research »)
+      const prev = toks[i - 1]?.w;
+      if (!(opens(prev) || prev === '.' || prev === '!' || INVOKE_VERBS.has(prev!) || DO_VERBS.has(prev!) || prev === 'tu' || prev === 'you')) continue;
+      const before = tie(i, -1);
+      const after = tie(i, 1);
+      const nextStep = before === 'strong';
+      const strong = MODE_WORDS.has(w) ? before === 'strong' || after === 'strong' : !!(before || after);
+      if (strong && (nextStep || endsThere(toks, i, skills))) {
+        hits.set(i, { typed: t, res, ignored: refused(toks, i, i), size: 1 });
         changed = true;
       }
     }
@@ -294,15 +354,15 @@ export function findSkillRequests(text: string, available: readonly SkillRef[]):
   // 3. a name left beside a launched skill is said, never silently dropped
   for (let i = 0; i < toks.length; i++) {
     const { t, w } = toks[i];
-    if (hits.has(i) || !nameable(w)) continue;
+    if (taken(i) || !nameable(w) || ARTICLES.has(toks[i - 1]?.w ?? '') || ABOUT.has(toks[i - 1]?.w ?? '')) continue;
     const res = resolve(w, skills, 'exact');
     if (res?.kind !== 'one') continue;
     const near = [i - 1, i + 1, i - 2].some((k) => hits.has(k) && !hits.get(k)!.ignored);
-    if (near) hits.set(i, { at: i, typed: t, res, ignored: 'word' });
+    if (near) hits.set(i, { typed: t, res, ignored: 'word', size: 1 });
   }
 
   const seen = new Set<string>();
-  for (const h of [...hits.values()].sort((a, b) => a.at - b.at)) {
+  for (const [, h] of [...hits].sort((a, b) => a[0] - b[0])) {
     if (h.res!.kind === 'many') {
       if (!h.ignored) out.ambiguous.push({ typed: h.typed, candidates: h.res!.candidates });
       continue;
@@ -358,7 +418,7 @@ export function renderSkillSection(r: SkillRequests, texts: Readonly<Record<stri
     }
     const { text, notes } = instructionsOf(t, request);
     total += text.length;
-    const body = text.length > SKILL_MAX_CHARS || total > SKILLS_MAX_CHARS ? `Too long to show here: read ${t.dir}/SKILL.md in full before you start, and follow it.` : text;
+    const body = text.length > SKILL_MAX_CHARS || total > SKILLS_MAX_CHARS ? `Too long to show here: read ${t.file} in full before you start, and follow it.` : text;
     parts.push([head, `Base directory for this skill: ${t.dir}`, ...notes, body].join('\n\n'));
   });
   for (const a of r.ambiguous) parts.push(`The owner wrote « ${a.typed} », which may be ${a.candidates.join(' or ')}. Nothing was loaded for it: ask him which one before you do the work it would drive.`);

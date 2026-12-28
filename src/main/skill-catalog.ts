@@ -94,7 +94,7 @@ export async function applySlackSkills(p: { request: string; prompt: string; pro
   for (const l of found.launch) {
     const e = skills.find((s) => s.name === l.name);
     if (!e?.file) continue;
-    texts[l.name] = { dir: e.dir!, body: await fs.promises.readFile(e.file, 'utf8'), ...(e.pluginRoot ? { pluginRoot: e.pluginRoot } : {}) };
+    texts[l.name] = { dir: e.dir!, file: e.file, body: await fs.promises.readFile(e.file, 'utf8'), ...(e.pluginRoot ? { pluginRoot: e.pluginRoot } : {}) };
   }
   const footer = skillFooter(found, skills);
   return { prompt: insertSkillSection(p.prompt, renderSkillSection(found, texts, p.request)), ...(footer ? { footer } : {}) };
