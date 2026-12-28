@@ -260,6 +260,49 @@ test('a too long command file is pointed at by its real path', () => {
   assert.ok(section.includes('read /w/.claude/commands/release-vecna.md'));
 });
 
+test('a second step that is refused or conditional is not launched, and is said', () => {
+  for (const tail of ['puis ship pas avant que je valide', 'puis ship jamais sans moi', 'puis /ship pas tout de suite', 'puis ship only if I say so', 'puis release-vecna pas la prod', 'puis to-spec rien sans mon ok']) {
+    const r = run(`/implement, ${tail}`);
+    assert.deepEqual(r.launch.map((l) => l.name), ['mattpocock-skills:implement'], tail);
+    assert.deepEqual(r.ignored.map((i) => i.why), ['negated'], tail);
+  }
+  // said of the only skill he typed, what follows is how to do it
+  assert.deepEqual(launched('/to-tickets pas trop gros'), ['mp:to-tickets']);
+});
+
+test('more ways of talking about a skill', () => {
+  for (const text of [
+    'run the tests in /ship',
+    'fais un fix dans /implement',
+    'fais le point sur /ship',
+    'fais attention à /ship',
+    'lance les tests avant de toucher à /ship',
+    'regarde /ship',
+    'désactive /ship',
+    'on a un bug sur l’url /ship.',
+    'tu as utilisé /ship ?',
+    'la commande pour release c’est /ship, note le dans le README',
+    'Paul a dit: lance ship',
+    'message de Paul : /ship',
+    'Paul veut que je lance ship',
+  ]) assert.deepEqual(launched(text), [], text);
+});
+
+test('a next step said with a few words before it', () => {
+  for (const tail of ['puis fais le implement', 'puis lance implement dessus', 'puis go implement', 'puis tu peux implement', 'puis on implement', 'puis implement-les']) {
+    assert.deepEqual(launched(`/to-tickets ${tail}`), ['mp:to-tickets', 'mp:implement'], tail);
+  }
+  const r = run('/to-tickets puis, si ok, implement');
+  assert.deepEqual([r.launch.length, r.ignored.map((i) => i.typed)], [1, ['implement']]);
+});
+
+test('two words for one name, in common turns', () => {
+  for (const text of ['to tickets et implement', 'to tickets, implement', 'fais to tickets puis implement']) assert.deepEqual(launched(text), ['mp:to-tickets', 'mp:implement'], text);
+  assert.deepEqual(launched('prends le relais et fais les to tickets'), ['mp:to-tickets']);
+  assert.deepEqual(launched('wait what, implement it'), []);
+  assert.deepEqual(launched('add this to tickets'), []);
+});
+
 // ---- the section, the footer ----
 
 test('the section lists the skills in order, with their instructions, before the Request', () => {

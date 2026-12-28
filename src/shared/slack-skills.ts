@@ -50,14 +50,18 @@ const SLASH_LEADS = new Set(['peux', 'peut', 'veux', 'dois', 'faut', 'can', 'cou
 /** Stepped over when looking for the word that leads a name. */
 const ARTICLES = new Set(['the', 'le', 'la', 'les', 'un', 'une', 'a', 'an']);
 const PRONOUNS = new Set(['moi', 'me', 'nous', 'tu', 'you', 'que', 'on']);
-/** Right before a name, these make it something talked about. */
-const ABOUT = new Set(['of', 'de', 'du', 'des', 'à', 'from', 'in', 'into', 'dans', 'sur', 'about', 'is', 'est', 'was', 'était', 'my', 'your', 'his', 'this', 'that', 'mon', 'ma', 'mes', 'ton', 'ta', 'tes', 'son', 'sa', 'ses', 'ce', 'cet', 'cette', 'dernier', 'last']);
+/** Right before a name, these make it something talked about, whatever verb the clause has (« fais un fix dans /x »). */
+const ON_IT = new Set(['of', 'de', 'du', 'des', 'à', 'from', 'in', 'into', 'dans', 'sur', 'about', 'is', 'est', "c'est", "it's", 'was', 'était', 'url', "l'url", 'route', 'page', 'endpoint', 'path', 'dossier', 'fichier', 'file', 'script', 'commande', 'command']);
+/** Same, unless a verb of the clause orders it. */
+const ABOUT = new Set(['my', 'your', 'his', 'this', 'that', 'mon', 'ma', 'mes', 'ton', 'ta', 'tes', 'son', 'sa', 'ses', 'ce', 'cet', 'cette', 'dernier', 'last']);
 /** Just before a name (articles aside), these work ON the skill rather than with it. */
-const EDIT_VERBS = new Set(['update', 'edit', 'remove', 'delete', 'modify', 'fix', 'read', 'improve', 'change', 'modifie', 'modifier', 'corrige', 'corriger', 'supprime', 'lis', 'améliore', 'ameliore']);
-const REPORTED = new Set(['demandé', 'dit', 'écrit', 'répondu', 'asked', 'said', 'told', 'wrote']);
+const EDIT_VERBS = new Set(['update', 'edit', 'remove', 'delete', 'modify', 'fix', 'read', 'improve', 'change', 'disable', 'check', 'explain', 'modifie', 'modifier', 'corrige', 'corriger', 'supprime', 'lis', 'améliore', 'ameliore', 'regarde', 'désactive', 'desactive', 'vérifie', 'verifie', 'documente', 'explique']);
+const REPORTED = new Set(['demandé', 'dit', 'écrit', 'répondu', 'veut', 'asked', 'said', 'told', 'wrote', 'wants']);
 const NEGATIONS = new Set(['pas', 'sans', "don't", 'dont', 'not', 'no', 'never', 'jamais', 'without', 'avoid', 'évite', 'evite', 'skip']);
 /** A clause opening on one of these asks ABOUT the skill (« peux-tu … ? » stays an order). */
-const ASKING = /^(pourquoi|why|comment|how|what|what's|quand est|qui a|c'est quoi|est-ce que je|should i|do i|did)\b/;
+const ASKING = /^(pourquoi|why|comment|how|what|what's|quand est|qui a|c'est quoi|est-ce que je|est-ce que tu as|should i|do i|did|have you|tu as|as-tu)\b/;
+/** Right after a LATER step, these take it back (« puis ship pas avant que je valide »). */
+const HELD_BACK = new Set(['pas', 'jamais', 'rien', 'not', 'never', 'seulement', 'only', 'unless', 'sauf']);
 const QUESTION_LEADS = ["c'est quoi", 'que fait', 'à quoi sert'];
 const AFTER_PREPOSITIONS = new Set(['sur', 'pour', 'on', 'for', 'avec', 'with']);
 
@@ -205,11 +209,16 @@ function refused(toks: Tok[], first: number, last: number): IgnoredWhy | undefin
   const said = before.join(' ');
   if (ASKING.test([...before, toks[first].w].join(' ')) || QUESTION_LEADS.some((q) => said.endsWith(q))) return 'question';
   if (before.some((w) => NEGATIONS.has(w))) return 'negated';
-  if (before.some((w) => REPORTED.has(w))) return 'mention';
+  // « Paul a dit : lance x » — what follows a colon is still what Paul said
+  let from = first - 1;
+  while (from >= 0 && !['.', '!', '?', '\n'].includes(toks[from].w)) from--;
+  const sentence = toks.slice(from + 1, first).map((x) => x.w);
+  const colon = sentence.lastIndexOf(':');
+  if (before.some((w) => REPORTED.has(w)) || (colon >= 0 && sentence.slice(0, colon).some((w) => REPORTED.has(w) || w === 'message'))) return 'mention';
   let k = first - 1;
   while (ARTICLES.has(toks[k]?.w ?? '')) k--;
   const near = toks[k]?.w ?? '';
-  if (EDIT_VERBS.has(near)) return 'mention';
+  if (EDIT_VERBS.has(near) || ON_IT.has(near)) return 'mention';
   if (hasVerb(before)) return undefined;
   if (ABOUT.has(near) || ((near === 'avec' || near === 'with') && !opens(toks[k - 1]?.w))) return 'mention';
   return toks[last + 1]?.w === 'skill' ? 'mention' : undefined;
@@ -308,8 +317,10 @@ export function findSkillRequests(text: string, available: readonly SkillRef[]):
     const next = toks[i + 1]?.w;
     if (nameable(w) && nameable(next)) {
       const two = resolve(`${w}-${next}`, skills, 'exact');
-      const chained = opens(lead.word) && !lead.article && STRONG_CONNECTORS.has(toks[i + 2]?.w ?? '') && resolve(toks[i + 3]?.w?.replace(/^\//, '') ?? '', skills, 'abbrev') !== null;
-      if (two?.kind === 'one' && baseOf(two.skill.name).includes('-') && (chained || (verb && endsThere(toks, i + 1, skills)))) {
+      // « to tickets, implement » : another skill is the next thing said
+      const after = toks[i + 3]?.w?.replace(/^\//, '') ?? '';
+      const chained = opens(lead.word) && !lead.article && CONNECTORS.has(toks[i + 2]?.w ?? '') && resolve(after, skills, 'abbrev') !== null && endsThere(toks, i + 3, skills);
+      if (two?.kind === 'one' && baseOf(two.skill.name).includes('-') && (chained || ((verb || doing) && endsThere(toks, i + 1, skills)))) {
         hits.set(i, { typed: `${t} ${toks[i + 1].t}`, res: two, ignored: refused(toks, i, i + 1), size: 2 });
         i++;
       }
@@ -326,7 +337,7 @@ export function findSkillRequests(text: string, available: readonly SkillRef[]):
       if (STRONG_CONNECTORS.has(w)) joinedBy = 'strong';
       else if (CONNECTORS.has(w)) joinedBy ??= 'weak';
       else if (w === '.' || w === '!') stop = true; // « … . Puis y » : only a next-step word crosses it
-      else if (!(step === -1 && (w === 'tu' || w === 'you'))) return null;
+      else if (!(step === -1 && (PRONOUNS.has(w) || SLASH_LEADS.has(w) || INVOKE_VERBS.has(w) || DO_VERBS.has(w) || (ARTICLES.has(w) && hasVerb([toks[k - 1]?.w ?? '']))))) return null;
     }
     return null;
   };
@@ -335,11 +346,12 @@ export function findSkillRequests(text: string, available: readonly SkillRef[]):
     for (let i = 0; i < toks.length; i++) {
       const { t, w } = toks[i];
       if (taken(i) || !nameable(w) || toks[i - 1]?.w === 'skill' || toks[i + 1]?.w === 'skill') continue;
-      const res = resolve(w, skills, 'abbrev');
+      const res = resolve(verbOf(w), skills, 'abbrev');
       if (!res) continue;
       // a noun with its article or a word before it is not a step (« la retro », « la page research »)
       const prev = toks[i - 1]?.w;
-      if (!(opens(prev) || prev === '.' || prev === '!' || INVOKE_VERBS.has(prev!) || DO_VERBS.has(prev!) || prev === 'tu' || prev === 'you')) continue;
+      const verbed = ARTICLES.has(prev ?? '') && hasVerb([toks[i - 2]?.w ?? '']);
+      if (!(verbed || opens(prev) || prev === '.' || prev === '!' || INVOKE_VERBS.has(prev!) || DO_VERBS.has(prev!) || PRONOUNS.has(prev!) || SLASH_LEADS.has(prev!))) continue;
       const before = tie(i, -1);
       const after = tie(i, 1);
       const nextStep = before === 'strong';
@@ -351,13 +363,22 @@ export function findSkillRequests(text: string, available: readonly SkillRef[]):
     }
   }
 
-  // 3. a name left beside a launched skill is said, never silently dropped
+  // « /implement puis ship pas avant que je valide » : the words right after a later step take it back
+  let steps = 0;
+  for (const [at, h] of [...hits].sort((a, b) => a[0] - b[0])) {
+    if (h.ignored) continue;
+    if (steps++ > 0 && HELD_BACK.has(toks[at + h.size]?.w ?? '')) h.ignored = 'negated';
+  }
+
+  // 3. a name left beside a launched skill, or after a « puis » that follows one, is said, never silently dropped
   for (let i = 0; i < toks.length; i++) {
     const { t, w } = toks[i];
     if (taken(i) || !nameable(w) || ARTICLES.has(toks[i - 1]?.w ?? '') || ABOUT.has(toks[i - 1]?.w ?? '')) continue;
     const res = resolve(w, skills, 'exact');
     if (res?.kind !== 'one') continue;
-    const near = [i - 1, i + 1, i - 2].some((k) => hits.has(k) && !hits.get(k)!.ignored);
+    const launchedAt = [...hits].filter(([at, h]) => at < i && !h.ignored).map(([at]) => at);
+    const stepped = launchedAt.length > 0 && toks.slice(Math.min(...launchedAt), i).some((x) => STRONG_CONNECTORS.has(x.w));
+    const near = stepped || [i - 1, i + 1, i - 2].some((k) => hits.has(k) && !hits.get(k)!.ignored);
     if (near) hits.set(i, { typed: t, res, ignored: 'word', size: 1 });
   }
 
