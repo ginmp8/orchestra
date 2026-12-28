@@ -456,15 +456,12 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
       // Skills are read in the new worktree, once it exists and before the first message goes (`prepare`).
       let sent = task;
       let footer: string | undefined;
-      const res = await deps.spawn({
-        repoPath,
-        task,
-        prepare: async (id) => {
-          const step = await withSkills(id, c.prompt, task);
-          footer = step.footer;
-          return (sent = step.prompt);
-        },
-      });
+      const prepare = async (id: string): Promise<string> => {
+        const step = await withSkills(id, c.prompt, task);
+        footer = step.footer;
+        return (sent = step.prompt);
+      };
+      const res = await deps.spawn({ repoPath, task, ...(deps.skills ? { prepare } : {}) });
       // A workspace that exists but did not start is a failure; nothing created is a refusal unless the spawn says it broke.
       if (!res.ok || !res.id) return { ok: false, error: res.startError ?? res.error ?? 'spawn failed', ...(res.id || res.failed ? { failed: true as const } : {}) };
       recordLinkedThread(c.key, res.id);
