@@ -50,8 +50,8 @@ export const MUTANTS = [
   ['M43-audit-misses-the-reaped', AU, [["if (str(e.step) === 'reaper') c.reaped++;", 'void 0;']]],
   ['M44-audit-prints-no-line', AU, [['if (!ticketScope && s.closedPrs) L.push(', 'if (false as boolean && s.closedPrs) L.push(']]],
   // C6 — a rerun reopens what the loop closed
-  ['M50-reopen-counter-kept', CP, [['for (const c of out.closed) delete replaced[`reopen:${c.n}`];', 'void 0;']]],
-  ['M51-reopen-counters-all-cleared', CP, [['for (const c of out.closed) delete replaced[`reopen:${c.n}`];', 'for (const k of Object.keys(replaced)) delete replaced[k];']]],
+  ['M50-reopen-counter-kept', CP, [['for (const c of out.closed) delete replaced[reopenKey(cur!, c.ticket, c.n)];', 'void 0;']]],
+  ['M51-reopen-counters-all-cleared', CP, [['for (const c of out.closed) delete replaced[reopenKey(cur!, c.ticket, c.n)];', 'for (const k of Object.keys(replaced)) delete replaced[k];']]],
   // equivalent: the closing sentence of the comment
   ['E01-close-comment-closing-sentence', CP, [['; reopen this PR to continue.', '; reopen it to continue.']], 'equivalent'],
 ];

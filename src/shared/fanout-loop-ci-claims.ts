@@ -2,6 +2,7 @@
 // ON-1 (v0.5.408, NMC-6512): CI ran the implementer's tests green on head 3b1ecde3 while the reviewer, refused its own Postgres + Redis by the Docker relay, recorded `tests: null` ×4. The record checks the SHAPE (job, a line that names the test, the test is on the head);
 // the LOOP checks the CLAIM through the forge port: the job named is a check of the head the reviewer read, it concluded green and ran steps. A claim the forge does not bear out holds the approval and sends the reviewer ONE re-read of that head.
 // Pure judgement here; `gateCiClaims` is the step (called from `stepApprovals`).
+import { portsOf } from './fanout-repos.ts';
 import type { LoopCtx } from './fanout-loop.ts';
 import { head12 } from './fanout-loop-events.ts';
 import { rereadOpen, reviewOn } from './fanout-record.ts';
@@ -50,8 +51,9 @@ export async function gateCiClaims(ctx: LoopCtx, id: string): Promise<'ok' | 'ho
   if (!t.head || !criteriaTestsOn(s)) return 'ok';
   const rv = reviewOn(t, t.head, t.tree);
   if (!rv || rv.verdict !== 'approve') return 'ok';
+  const { forge } = portsOf(deps, s, id);
   const allClaims = ciClaimsOf(rv);
-  const rclaims = deps.forge.ciTestLog ? readClaimsOf(rv.tests) : []; // #794: a port that cannot read a log keeps the pre-#794 judgement
+  const rclaims = forge.ciTestLog ? readClaimsOf(rv.tests) : []; // #794: a port that cannot read a log keeps the pre-#794 judgement
   if (!allClaims.length && !rclaims.length) return 'ok';
   const ev = { ticket: id, head: head12(rv.head), review: rv.n, verdict: rv.verdict };
   const jobs = [...new Set(allClaims.map((c) => c.job))];
@@ -64,7 +66,7 @@ export async function gateCiClaims(ctx: LoopCtx, id: string): Promise<'ok' | 'ho
       const kept = s.loop.ciReads?.[id];
       const have = kept && kept.head === rv.head ? kept.reads : {};
       const want = [...new Set(rclaims.map((c) => c.file))].filter((f) => !have[f]);
-      const log = want.length ? await deps.forge.ciTestLog!(t.pr, rv.head, want) : { runs: 1, jobs: [], reports: [] };
+      const log = want.length ? await forge.ciTestLog!(t.pr, rv.head, want) : { runs: 1, jobs: [], reports: [] };
       if (log === null) throw new Error('the forge cannot read the JUnit reports of this head'); // unknown is never « nothing »: the approval waits
       const fresh: Record<string, CiReadItem> = Object.fromEntries(want.map((f) => [f, readTestFile(f, log)]));
       reads = { ...have, ...fresh };
@@ -73,7 +75,7 @@ export async function gateCiClaims(ctx: LoopCtx, id: string): Promise<'ok' | 'ho
       // #929: a claim that cites the JUnit report the loop itself read for that file (its artifact name) is judged by that read, not as a check name
       claims = allClaims.filter((c) => { const r = reads[parseTestRef(c.test)?.path ?? '']; return !(r && (((r.read === 'ci' || r.read === 'ci-red') && r.job === c.job) || r.read === 'pending' || r.read === 'no-run')); }); // a head whose CI is not read yet (a carried approval's new head): the read holds it, the name is judged once the read is conclusive
     }
-    if (claims.length) checks = await deps.forge.checks(t.pr, rv.head);
+    if (claims.length) checks = await forge.checks(t.pr, rv.head);
   } catch (e) {
     ctx.note(`${id}: the CI claim of review ${rv.n} cannot be checked now (${(e as Error).message.slice(0, 120)}) — the approval waits`, { kind: 'criteria-ci', ...ev, reason: 'unverifiable', jobs });
     return 'hold';
@@ -81,7 +83,7 @@ export async function gateCiClaims(ctx: LoopCtx, id: string): Promise<'ok' | 'ho
   const j = claims.length ? judgeCiClaims(claims, checks) : { verified: [], pending: [], refused: [] } as ClaimJudgement;
   if (rclaims.length) {
     const rec = s.loop.ciMissing?.[id];
-    const noRunSettled = !deps.forge.actionsRuns || !!(rec && rec.head === rv.head && rec.unrecovered); // R3: a head with no run is re-delivered first; a local run only when that gave up (or is not in force)
+    const noRunSettled = !forge.actionsRuns || !!(rec && rec.head === rv.head && rec.unrecovered); // R3: a head with no run is re-delivered first; a local run only when that gave up (or is not in force)
     verdicts = rclaims.map((c) => judgeRead(c, reads[c.file], { reviewAt: rv.at, noRunSettled }));
   }
   const disagree = verdicts.filter((x) => x.verdict === 'disagree');

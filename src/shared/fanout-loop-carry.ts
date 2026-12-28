@@ -2,6 +2,7 @@
 //  same patch → the approval is CARRIED to the new head (a recorded entry on it, journal `approval-carried`): no review order; delivery still waits for the head's green CI like any approval.
 //  different patch → the review order's brief carries ONLY the interdiff (the sidecar `interdiff`, rendered by `fanout review`), and the reviewer answers on it.
 // Anything git cannot read, any open finding, any hold that is not about the base: the full review of today.
+import { portsOf, targetOfTicket } from './fanout-repos.ts';
 import type { LoopCtx } from './fanout-loop.ts';
 import { withLoop, type LoopSide, type LoopState } from './fanout-loop-side.ts';
 import { head12 } from './fanout-loop-events.ts';
@@ -20,12 +21,13 @@ export const interdiffOf = (side: Pick<LoopSide, 'interdiff'>, ticket: string, h
 /** For every open ticket whose current head has no verdict yet and whose LAST review approved with nothing blocking open: carry the approval when git says the own patch is the same, else leave the interdiff for the review order. Runs before the review order of the pass. */
 export async function stepCarry(ctx: LoopCtx): Promise<void> {
   const { deps } = ctx;
-  const compare = deps.git.patchCompare?.bind(deps.git);
-  if (!compare) return;
   for (const id of (ctx.st().plan?.tickets ?? []).filter((x) => isOpen(ctx.st(), x))) await ctx.guard(`${id} carry`, async () => {
     const s = ctx.st();
     const t = s.tickets[id];
-    if (!t.head || !t.pr || reviewOn(t, t.head, t.tree)) return; // nothing to carry to, or a verdict on this content is recorded
+    if (!t.head || !t.pr || reviewOn(t, t.head, t.tree)) return;
+    const { git } = portsOf(deps, s, id);
+    const compare = git.patchCompare?.bind(git);
+    if (!compare) return; // nothing to carry to, or a verdict on this content is recorded
     if (interdiffOf(s.loop, id, t.head)) return; // the interdiff of THIS head is written: the review order is what is left (held or not), never read again
     const last = t.review?.briefs[t.review.briefs.length - 1];
     if (last && sameSha(last.head, t.head)) return; // a reviewer was already briefed on this head: the review is under way, never undone by a later reading
@@ -34,7 +36,7 @@ export async function stepCarry(ctx: LoopCtx): Promise<void> {
     const c = countsThrough(t, prev.n);
     if (c.blocking > 0 || c.major > 0 || blockingMinors(s, id).length) return; // the approval was held: what lifts it is a reviewer reading the fix
     let cmp: Awaited<ReturnType<typeof compare>> = null;
-    try { cmp = await compare(prev.head, t.head, s.target); } catch { cmp = null; } // git unreadable = unknown, never « same »
+    try { cmp = await compare(prev.head, t.head, targetOfTicket(s, id)); } catch { cmp = null; } // git unreadable = unknown, never « same »
     if (!cmp) { ctx.note(`${id}: head ${t.head.slice(0, 12)} moved from the approved ${prev.head.slice(0, 12)} and git could not compare the ticket's own patch — reviewed in full`, { kind: 'skip', ticket: id, reason: 'patch-unreadable', head: head12(t.head), from: head12(prev.head) }); return; }
     if (cmp.same) {
       ctx.update((x) => withLoop(carryApproval(x, id, { from: prev, head: t.head!, tree: t.tree ?? null, now: deps.now() }), x.loop));

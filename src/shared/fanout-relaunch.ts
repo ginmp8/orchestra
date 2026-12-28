@@ -4,6 +4,7 @@
 import { applyWriteBack, readState, reconcile, sameContent, stateFile, updateState, type Divergence, type FanoutState, type Reality, type TicketReality, type TicketState } from './fanout-state.ts';
 import { buildReport, collectCosts, isParked, parkedOf, reportExit, type ParkCauseView, type Report, type TokenCost } from './fanout-report.ts';
 import type { EventInput } from './fanout-loop-events.ts';
+import { targetOfTicket } from './fanout-repos.ts';
 
 // ── ports: the structural subset of the frozen GitPort / ForgePort this step reads (read-only: it never merges, opens or closes anything) ──
 export interface RelaunchGit { head(branch: string): Promise<string | null>; tree(sha: string): Promise<string | null>; isMerged(branch: string, base: string): Promise<boolean> }
@@ -22,33 +23,36 @@ export function fileStatePort(home: string, run: string): StatePort {
 }
 
 /** `log` = the prose line AND its typed event in the same call (fanout-loop-events.ts). */
-export interface RelaunchCtx { now: () => string; log: (line: string, ev: EventInput) => void; git: RelaunchGit; forge: RelaunchForge; state: StatePort; park: ParkFn }
+export interface RelaunchCtx { now: () => string; log: (line: string, ev: EventInput) => void; git: RelaunchGit; forge: RelaunchForge; state: StatePort; park: ParkFn; /** several repositories: each ticket is read in its own */ portsFor?: (ticket: string) => { git: RelaunchGit; forge: RelaunchForge } }
 
 const msg = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const short = (sha: string | null | undefined): string => (sha ?? '?').slice(0, 8);
 
 /** What git and the PR host say about every ticket that has a branch or a PR. A read that throws is `error` — UNKNOWN, never "gone" (reconcile concludes nothing from it). The loop merges into the run target, so a PR's base is the target. */
-export async function readReality(state: FanoutState, ctx: Pick<RelaunchCtx, 'git' | 'forge'>): Promise<Reality> {
+export async function readReality(state: FanoutState, ctx: Pick<RelaunchCtx, 'git' | 'forge' | 'portsFor'>): Promise<Reality> {
   const reality: Reality = {};
   for (const [id, t] of Object.entries(state.tickets)) {
     if (t.status === 'dropped' || (!t.branch && t.pr === null)) continue;
     const r: TicketReality = {};
     const errors: string[] = [];
+    if (state.repos && !t.repo) continue; // no repository recorded: nothing to read it in
+    const { git, forge } = ctx.portsFor?.(id) ?? ctx;
+    const target = targetOfTicket(state, id);
     if (t.branch) {
       try {
-        const head = await ctx.git.head(t.branch);
+        const head = await git.head(t.branch);
         r.branchHead = head;
         if (head) {
-          r.branchTree = await ctx.git.tree(head);
-          r.mergedIntoTarget = await ctx.git.isMerged(t.branch, state.target);
+          r.branchTree = await git.tree(head);
+          r.mergedIntoTarget = await git.isMerged(t.branch, target);
         }
       } catch (e) { errors.push(`git ${t.branch}: ${msg(e)}`); delete r.branchHead; delete r.branchTree; delete r.mergedIntoTarget; }
     }
     if (t.pr !== null) {
       try {
-        const p = await ctx.forge.prState(t.pr);
-        r.pr = { state: p.state === 'merged' ? 'MERGED' : p.state === 'closed' ? 'CLOSED' : 'OPEN', headRefOid: p.head || null, baseRefName: state.target };
-        r.prTree = p.head ? await ctx.git.tree(p.head).catch(() => undefined) : undefined; // unreadable tree = UNKNOWN: the sha comparison stands
+        const p = await forge.prState(t.pr);
+        r.pr = { state: p.state === 'merged' ? 'MERGED' : p.state === 'closed' ? 'CLOSED' : 'OPEN', headRefOid: p.head || null, baseRefName: target };
+        r.prTree = p.head ? await git.tree(p.head).catch(() => undefined) : undefined; // unreadable tree = UNKNOWN: the sha comparison stands
       } catch (e) { errors.push(`PR #${t.pr}: ${msg(e)}`); }
     }
     if (errors.length) r.error = errors.join('; ');
@@ -102,7 +106,7 @@ export function writeBackFor(state: FanoutState, reality: Reality, wb: ReturnTyp
   const kept = wb.filter((w) => !isParked(state.tickets[w.ticket]));
   for (const [id, t] of Object.entries(state.tickets)) {
     const pr = reality[id]?.pr;
-    if (!isParked(t) || !t.head || pr?.state !== 'MERGED' || pr.baseRefName !== state.target || !pr.headRefOid) continue;
+    if (!isParked(t) || !t.head || pr?.state !== 'MERGED' || pr.baseRefName !== targetOfTicket(state, id) || !pr.headRefOid) continue;
     if (sameContent(pr.headRefOid, reality[id]?.prTree, t.head, t.tree)) kept.push({ ticket: id, patch: { status: 'merged' }, seen: t.updatedAt, why: 'a parked ticket merged by hand at the head it was recorded on' });
   }
   return kept;

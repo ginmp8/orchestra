@@ -142,7 +142,7 @@ export function renderHold(state: FanoutState): string {
   const h = holdCloseout(state);
   if (holdEmpty(h)) return '';
   const out: string[] = [];
-  if (h.pause) out.push(`run PAUSED (#603): ${oneLine(h.pause.reason, 300)}${h.pause.check ? ` — check ${h.pause.check}` : ''}${h.pause.prs.length ? ` red on ${h.pause.prs.map((n) => `PR #${n}`).join(', ')}` : ''} (since ${h.pause.at}) — lift it: orchestra fanout state set --resume-run`);
+  if (h.pause) out.push(`run PAUSED (#603): ${oneLine(h.pause.reason, 300)}${h.pause.check ? ` — check ${h.pause.check}` : ''}${h.pause.prs.length ? ` red on ${h.pause.prs.map((n) => `PR ${h.pause!.repo ?? ''}#${n}`).join(', ')}` : ''} (since ${h.pause.at}) — lift it: orchestra fanout state set --resume-run`);
   if (h.parked.length) out.push(`parked (#603): ${h.parked.length} ticket(s) set aside, never counted merged`, ...h.parked.map((p) => `  ${p.ticket}  ${p.cause}${p.blockedBy ? ` ← ${p.blockedBy}` : ''}  ${oneLine(p.reason, 300)}  (since ${p.at})`));
   if (h.situations.length) out.push(`situations seen (#603): ${h.situations.map((s) => `${s.ticket} ${s.rounds} round(s)${s.repeated ? ' (SAME situation twice)' : ''}`).join(' · ')}`);
   if (h.choices.length) out.push(`choices taken by agents (#603): ${h.choices.length}`, ...h.choices.map((c) => `  ${c.n}. ${c.ticket}  ${c.rule}  Q: ${oneLine(c.question, 160)}  → ${oneLine(c.answer, 160)}  (${c.at})`));

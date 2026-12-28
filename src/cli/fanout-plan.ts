@@ -10,9 +10,10 @@ import { realExec, resolveRunTarget } from './fanout-run-live.ts';
 import { PLAN_CORRECTION_ROUNDS, acceptedNormalised, checkStoredPlan, normalisedText, submitPlan, submitText } from '../shared/fanout-plan-host.ts';
 import { resolveBase } from '../shared/fanout-plan-tree.ts';
 import { PLAN_REPO, renderPlanBrief } from '../shared/fanout-plan-brief.ts';
+import { resolveRunRepos, sameRepos } from './fanout-run-repos.ts';
 import { homeOf, parseArgs, runOf, type FanoutDeps, type RunResult } from './fanout-state.ts';
 
-export const PLAN_USAGE = `usage: orchestra fanout plan --tickets <id,id,…> [--run <id>] [--repo <owner/name>] [--also-repos <owner/name,…>] [--no-tree-check] [--print] [--timeout <min>]
+export const PLAN_USAGE = `usage: orchestra fanout plan --tickets <id,id,…> [--run <id>] [--repo <owner/name>] [--also-repos <owner/name,…>] [--repos <stack|owner/name[@branch],…>] [--no-tree-check] [--print] [--timeout <min>]
        orchestra fanout plan submit <file|-> --run <id>
        orchestra fanout plan check <file|run> --base <sha> [--dir <checkout>]
   check (#741): replay the two passes (shape, then meaning against the tree at --base) on a stored plan — a plan file, or a run id (its accepted plan, archived as plan-accepted.json next to state.json). Exit 0 = passes, 2 = refused (every reason listed, JSON path first), 1 = could not run. --dir = a checkout of the target repository (default: the current directory). Records nothing.
@@ -49,7 +50,7 @@ export async function runPlan(args: string[], deps: FanoutDeps, host: (body: Rec
     if (args.includes('--help') || args.includes('-h')) return { code: 0, stdout: `${PLAN_USAGE}\n`, stderr: '' };
     if (args[0] === 'submit') return submit(args.slice(1), deps);
     if (args[0] === 'check') return check(args.slice(1), deps);
-    const p = parseArgs(args, ['--run', '--tickets', '--timeout', '--repo', '--also-repos'], ['--print', '--no-tree-check']);
+    const p = parseArgs(args, ['--run', '--tickets', '--timeout', '--repo', '--also-repos', '--repos'], ['--print', '--no-tree-check']);
     if (p.pos.length) throw new FanoutStateError(`unexpected argument ${p.pos[0]} (fanout plan takes --tickets, --run, --repo, --also-repos, --print, --timeout; the plan agent uses \`plan submit\`)`);
     const tickets = [...new Set((p.vals['--tickets'] ?? '').split(',').map((t) => t.trim()).filter(Boolean))];
     if (!tickets.length) throw new FanoutStateError(`--tickets <id,id,…> is required\n${PLAN_USAGE}`);
@@ -59,15 +60,20 @@ export async function runPlan(args: string[], deps: FanoutDeps, host: (body: Rec
     const badRepo = alsoRepos.find((t) => !PLAN_REPO.test(t));
     if (badRepo !== undefined) throw new SeatRefusal('plan-bad-repo', `${JSON.stringify(badRepo.slice(0, 60))} is not a repository (owner/name)`);
     const r = runOf(p, deps, 'use');
+    const reposFlag = p.vals['--repos'];
+    if (reposFlag !== undefined && (p.vals['--repo'] !== undefined || alsoRepos.length)) throw new SeatRefusal('run-repos', '--repos names every repository of the run: not with --repo / --also-repos');
+    const repos = reposFlag !== undefined ? await resolveRunRepos(opts.exec ?? realExec, deps.cwd, reposFlag) : null;
+    if (repos && p.bools.has('--print')) return { code: 0, stdout: `${renderPlanBrief(tickets, { run: r.run, multiRepo: true, checkouts: Object.entries(repos).map(([repo, v]) => ({ repo, path: `<checkout of ${repo}, made when the agent is spawned>`, target: v.target, ...(v.name ? { name: v.name } : {}) })) })}\n`, stderr: r.note };
     if (p.bools.has('--print')) return { code: 0, stdout: `${renderPlanBrief(tickets, { run: r.run, checkouts: [...new Set([...(p.vals['--repo'] ? [p.vals['--repo']] : []), ...alsoRepos])].map((repo) => ({ repo, path: `<checkout of ${repo}, made when the agent is spawned>` })) })}\n`, stderr: r.note };
     const file = stateFile(homeOf(deps.env), r.run);
     let state = readState(file);
     let preNote = r.note;
+    if (state && repos && !(state.repos && sameRepos(repos, state.repos))) throw new SeatRefusal('run-repos', `run ${r.run} already ${state.repos ? `spans ${Object.keys(state.repos).join(', ')}` : 'targets one repository'}: --repos would change it (drop --repos, or use a fresh run)`);
     if (!state) { // #626: the state `fanout run` would init (seatRecords=on, minorPolicy=demonstrated, verifier=off) — the documented order plan → run starts from nothing
       const c0 = (deps.vouchedCaller ?? '').trim();
       if (!c0 || c0 !== r.run) throw new SeatRefusal('plan-caller', `only the run's coordinator (${r.run}) asks for its plan${c0 ? `, not ${c0}` : ' — the host could not vouch this session (is Orchestra running, and is this the live session of the workspace?)'}`);
-      const target = await resolveRunTarget(opts.exec ?? realExec, deps.cwd, p.vals['--repo'] ?? null);
-      updateState(file, (cur) => cur ?? newState(r.run, { target, repo: p.vals['--repo'] ?? null, switches: { seatRecords: 'on', minorPolicy: 'demonstrated', verifier: 'off' }, now: deps.now() }));
+      const target = repos ? 'each repository\'s own' : await resolveRunTarget(opts.exec ?? realExec, deps.cwd, p.vals['--repo'] ?? null);
+      updateState(file, (cur) => cur ?? newState(r.run, { ...(repos ? { repos } : { target, repo: p.vals['--repo'] ?? null }), switches: { seatRecords: 'on', minorPolicy: 'demonstrated', verifier: 'off' }, now: deps.now() }));
       state = readState(file)!;
       preNote += `state initialised for run ${r.run} (target ${target}, seatRecords=on, verifier=off)\n`;
     }

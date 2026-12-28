@@ -48,7 +48,7 @@ export const MUTANTS = [
   ['X27-timeline-loses-records', A, [["const QUIET = new Set(['skip', 'state', 'mail', 'pass', 'stall-wait-start', 'stall-wait-end']);", "const QUIET = new Set(['skip', 'state', 'mail', 'pass', 'stall-wait-start', 'stall-wait-end', 'record']);"]]],
   ['X28-timeline-takes-every-ticket', A, [["const mine = events.filter((e) => e.ticket === ticket && (all", "const mine = events.filter((e) => (all"]]],
   ['X29-waiting-lines-always-kept', A, [["(all || !QUIET.has(e.kind) || (e.kind === 'skip' && (e.reason === 'wait-expired' || e.reason === 'round-not-sent')))", "(true || all)"]]],
-  ['X30-title-not-printed', A, [["L.push(`TICKET ${id}${t?.title ? ` — ${t.title}` : ''}${t?.status ? ` [${t.status}]` : ''}`);", "L.push(`TICKET ${id}${t?.status ? ` [${t.status}]` : ''}`);"]]],
+  ['X30-title-not-printed', A, [["L.push(`TICKET ${id}${t?.title ? ` — ${t.title}` : ''}${t?.status ? ` [${t.status}]` : ''}${t?.repo ? ` · ${t.repo}` : ''}`);", "L.push(`TICKET ${id}${t?.status ? ` [${t.status}]` : ''}${t?.repo ? ` · ${t.repo}` : ''}`);"]]],
   ['X31-ticket-summary-over-the-whole-run', A, [["events: i.events.filter((e) => e.ticket === o.ticket), tickets: i.tickets.filter((t) => t.id === o.ticket) }), `TICKET SUMMARY", "events: i.events, tickets: i.tickets }), `TICKET SUMMARY"]]],
   ['X32-run-summary-follows-the-filter', A, [["  const s = summarize(i);\n  const known", "  const s = summarize(o.ticket ? { ...i, events: i.events.filter((e) => e.ticket === o.ticket) } : i);\n  const known"]]],
   ['X33-downgrade-not-shown-in-the-timeline', A, [["${e.downgraded ? ` | DOWNGRADED ${list(e.downgraded).join(' ')}` : ''}", ""]]],

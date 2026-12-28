@@ -90,7 +90,7 @@ export async function reapDeadLoops(deps: ReapDeps): Promise<Reaped[]> {
       const forge = deps.forgeOf?.(run, st.repo ?? null) ?? null; // #788 follow-up: the dead loop's unmerged PRs are closed too (comment names the run + `loop-dead`; branches stay)
       let prs: CloseResult | undefined;
       if (forge) {
-        prs = await closeRunPrs({ home: deps.home, run, at, forge, step: 'reaper' }, -1, `loop-dead: no beat for ${Math.round(silentMs / 60_000)} min`);
+        prs = await closeRunPrs({ home: deps.home, run, at, forge, ...(st.repos ? { repoPorts: (repo: string) => ({ forge: deps.forgeOf!(run, repo)! }) } : {}), step: 'reaper' }, -1, `loop-dead: no beat for ${Math.round(silentMs / 60_000)} min`);
         if (prs.closed.length || prs.failed.length) deps.log?.(`fanout run ${run}: ${prs.closed.length} open PR(s) closed, branches kept${prs.failed.length ? `; COULD NOT CLOSE ${prs.failed.map((f) => `#${f.n}`).join(', ')}` : ''}`);
       }
       out.push({ run, silentMs, ...r, ...(prs ? { prs } : {}) });

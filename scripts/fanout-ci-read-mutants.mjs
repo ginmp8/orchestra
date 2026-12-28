@@ -36,11 +36,11 @@ export const MUTANTS = [
   ['M14-local-run-judged-before-the-ci-ended', CR, [["return c.why === 'ci-pending' ? v('agree') : v('hold-pending');", "return v('agree');"]]],
   ['M15-gate-refuses-only-the-job-level-claims', CL, [["if (refusedTxt.length) {", "if (j.refused.length) {"]]],
   ['M16-gate-forgets-the-local-runs', CL, [["if (!allClaims.length && !rclaims.length) return 'ok';", "if (!allClaims.length) return 'ok';"]]],
-  ['M17-gate-reads-without-a-port-that-can', CL, [["const rclaims = deps.forge.ciTestLog ? readClaimsOf(rv.tests) : [];", "const rclaims = readClaimsOf(rv.tests);"]]],
+  ['M17-gate-reads-without-a-port-that-can', CL, [["const rclaims = forge.ciTestLog ? readClaimsOf(rv.tests) : [];", "const rclaims = readClaimsOf(rv.tests);"]]],
   ['M18-the-loop-keeps-no-read', CL, [["if (want.length && Object.keys(sure).length > Object.keys(have).length) ctx.update(", "if (false as boolean) ctx.update("]]],
   ['M19-a-pending-read-is-kept-for-good', CL, [["r.read !== 'pending' && r.read !== 'no-run'))", "true))"]]],
   // R3 — a head with no run: the re-delivery first
-  ['M20-no-run-is-always-settled', CL, [["const noRunSettled = !deps.forge.actionsRuns || !!(rec && rec.head === rv.head && rec.unrecovered);", "const noRunSettled = true;"]]],
+  ['M20-no-run-is-always-settled', CL, [["const noRunSettled = !forge.actionsRuns || !!(rec && rec.head === rv.head && rec.unrecovered);", "const noRunSettled = true;"]]],
   ['M21-no-run-does-not-hold', CL, [["if (noRun.length) {", "if (false as boolean) {"]]],
   // R4 — the journal and the audit
   ['M22-journal-omits-the-disagreements', CL, [["...(disagree.length ? { disagree: disagree.map((x) => `${x.k}=${x.claim}>${x.read}`) } : {})", "...{}"]]],
@@ -86,7 +86,7 @@ export const MUTANTS = [
   ['M57-cdata-read-as-markup', JU, [[".replace(/<!\\[CDATA\\[[\\s\\S]*?\\]\\]>/g, '')", ""]]],
   // R8 (#929) — the run-start probe and the closing report's head line
   ['M59-probe-says-itself-every-pass', PB, [["|| ctx.st().loop.ciProbe) return;", ") return;"]]],
-  ['M60-probe-never-warns', PB, [["if (reports === 0) ctx.note(", "if (false as boolean) ctx.note("]]],
+  ['M60-probe-never-warns', PB, [["if (n === 0) ctx.note(", "if (false as boolean) ctx.note("]]],
   ['M61-probe-runs-with-the-switch-off', PB, [["if (!criteriaTestsOn(ctx.st()) || ", "if ("]]],
   ['M62-probe-never-called-at-start', LL, [["  await stepCiReportProbe(ctx); // #929", "  void stepCiReportProbe; // #929"]]],
   ['M63-report-never-flagged', LL, [["const report = s.loop.ciNoReport ? {", "const report = false as boolean ? {"]]],

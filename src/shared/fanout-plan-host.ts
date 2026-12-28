@@ -7,6 +7,7 @@ import { TICKET_ID, applyPlan, parsePlan, planHash, validatePlan, PlanError, typ
 import { headShaOf, snapshotTree, type PlanBase } from './fanout-plan-tree.ts';
 import { journalFromVerb } from './fanout-loop-events.ts';
 import { PLAN_REPO, planAgentName, renderPlanBrief, type PlanCheckout } from './fanout-plan-brief.ts';
+import type { RunRepos } from './fanout-repos.ts';
 import { FanoutStateError, SeatRefusal, assertRunId, readState, seatRecordsOn, stampDefaults, stateFile, switchesLockedWhy, updateState, type FanoutState } from './fanout-state.ts';
 
 /** #720 — the correction rounds the plan agent gets after its first submission (it was 1: one missed line ended a run). A refusal AFTER the last round ends the run (`plan-refused-final`, #723: it was `plan-refused-twice`). */
@@ -92,6 +93,13 @@ export function acceptedNormalised(home: string, run: string): PlanNormalisation
 /** The prose line(s) of what was read tolerantly: the field, the value written, the value recorded. */
 export const normalisedText = (n: PlanNormalisation[]): string => (n.length ? `${n.length} value${n.length === 1 ? '' : 's'} read tolerantly and recorded in canonical form:\n${n.map((x) => `  ${x.field}: ${JSON.stringify(x.from)} -> ${JSON.stringify(x.to)}`).join('\n')}\n` : '');
 
+/** The repositories and base trees a plan is checked against: one repository = the union of the bases; several = each ticket's paths against its OWN repository's base. */
+function planRepoCtx(repos: RunRepos | null, bases: PlanBase[] | undefined): Pick<PlanCtx, 'tree' | 'repos' | 'repoTree'> {
+  if (!repos) return { tree: bases?.length ? snapshotTree(bases) : null, repos: null };
+  const trees = new Map((bases ?? []).map((b) => [b.repo, snapshotTree([b])]));
+  return { repos, repoTree: (repo) => trees.get(repo) ?? null };
+}
+
 /** `orchestra fanout plan submit`, store-side: ONE critical section under the state lock. `caller` = the workspace the HOST vouched (null = nobody). Refusals that are not about the plan throw a SeatRefusal:
  *  `[plan-not-requested]` · `[plan-closed]` (a plan was accepted) · `[plan-refused-final]` · `[plan-caller]` (not the recorded plan agent, or not vouched). A plan refused is a RESULT (the reasons), counted. */
 export function submitPlan(i: { home: string; run: string; text: string; caller: string | null; now: string }): SubmitResult {
@@ -108,7 +116,7 @@ export function submitPlan(i: { home: string; run: string; text: string; caller:
     if (!sc) throw new SeatRefusal('plan-not-requested', `run ${run} has no plan request (the coordinator asks for one with \`orchestra fanout plan --tickets <id,…>\`)`);
     if (!i.caller || !sc.agent?.id || i.caller !== sc.agent.id) throw new SeatRefusal('plan-caller', `only the plan agent of run ${run}${sc.agent?.id ? ` (${sc.agent.name})` : ' (not recorded yet — retry in a few seconds)'} submits its plan${i.caller ? `, not ${i.caller}` : ' — the host could not vouch this session'}`);
     if (!sc.bases?.length && sc.treeCheck !== 'off') throw new SeatRefusal('plan-tree-missing', `run ${run} has no base tree to check the plan's paths against (no checkout of the target repository was made) and the coordinator did not ask to go without one (\`fanout plan --no-tree-check\`) — nothing was counted; tell the coordinator`);
-    const ctx: PlanCtx = { tickets: sc.tickets, tree: sc.bases?.length ? snapshotTree(sc.bases) : null }; // #723: the base tree at the recorded shas
+    const ctx: PlanCtx = { tickets: sc.tickets, ...planRepoCtx(cur.repos ?? null, sc.bases) }; // #723: the base tree at the recorded shas
     const v = validatePlan(i.text, ctx);
     const n = sc.attempts.length + 1;
     if (v.ok && v.plan) {
@@ -155,7 +163,7 @@ export interface PlanHostDeps {
   isLive?: (id: string) => boolean;
   repoPath: (i: { run: string; ticket: string; from?: string; repo: string | null; implementer: string | null }) => string | undefined;
   /** #682 — a read-only checkout of each target repo at the run's target, made BEFORE the plan agent is spawned, so its brief names real paths and it can read the code the tickets name. Absent = the agent reads its working directory. A throw ends the call `[plan-checkout-failed]`. */
-  checkouts?: (i: { run: string; repos: string[]; target: string }) => Promise<PlanCheckout[]>;
+  checkouts?: (i: { run: string; repos: string[]; target: string; targets?: Record<string, string> }) => Promise<PlanCheckout[]>;
   /** The agent spawn route: the role table pins the explorer role from the `explo-` prefix. */
   spawn: (i: { from?: string; name: string; task: string; repoPath?: string; ticket?: string }) => Promise<{ ok: boolean; id?: string; error?: string }>;
   /** Did the host vouch `id` with this session key (the live session of that workspace)? Absent = nobody is vouched and the op is refused. */
@@ -210,6 +218,7 @@ export async function dispatchPlan(input: Record<string, unknown>, deps: PlanHos
     let task = '';
     let repo: string | null = null;
     let target = 'master';
+    let runRepos: RunRepos | null = null;
     const noTreeCheck = input.noTreeCheck === true;
     const alsoRepos = Array.isArray(input.repos) ? [...new Set((input.repos as unknown[]).filter((t): t is string => typeof t === 'string').map((t) => t.trim()).filter(Boolean))] : [];
     const badRepo = alsoRepos.find((t) => !PLAN_REPO.test(t));
@@ -222,8 +231,9 @@ export async function dispatchPlan(input: Record<string, unknown>, deps: PlanHos
       const locked = switchesLockedWhy(stampDefaults(cur));
       if (locked) { early = refusal('plan-after-spawn', `run ${run} already spawned (${locked}) — the plan of the loop is written before the first spawn`); return cur; }
       if (cur.decisions?.length) { early = refusal('plan-after-decision', `run ${run} already holds ${cur.decisions.length} run decision(s): they ride in every brief verbatim — no plan agent is spawned (start from a state with none)`); return cur; }
-      repo = cur.repo;
+      repo = cur.repos ? null : cur.repo;
       target = cur.target;
+      runRepos = cur.repos ?? null;
       const sc = readPlanSidecar(deps.home, run);
       const d = decidePlanAgent(sc, tickets, now, live);
       if (d.action === 'refuse') { early = refusal(d.refusal, d.detail); return cur; }
@@ -251,17 +261,21 @@ export async function dispatchPlan(input: Record<string, unknown>, deps: PlanHos
     let res: Awaited<ReturnType<PlanHostDeps['spawn']>>;
     let checkouts: PlanCheckout[] = [];
     let bases: PlanBase[] = []; // #723: the commit each checkout is at (the wiring's `sha`, else the checkout's HEAD): the plan's paths are checked against it
-    const repos = [...new Set([...(repo ? [repo as string] : []), ...alsoRepos])];
+    const many = runRepos as RunRepos | null;
+    const repos = many ? Object.keys(many) : [...new Set([...(repo ? [repo as string] : []), ...alsoRepos])];
     if (repos.length && deps.checkouts) { // #682: the code the tickets name is there to be read before the agent writes a name
-      try { checkouts = await deps.checkouts({ run, repos, target }); } catch (e) { settle(null); return refusal('plan-checkout-failed', `could not check out ${repos.join(', ')} for the plan agent: ${e instanceof Error ? e.message : String(e)}`); }
+      try { checkouts = await deps.checkouts({ run, repos, target, ...(many ? { targets: Object.fromEntries(Object.entries(many).map(([k, r]) => [k, r.target])) } : {}) }); } catch (e) { settle(null); return refusal('plan-checkout-failed', `could not check out ${repos.join(', ')} for the plan agent: ${e instanceof Error ? e.message : String(e)}`); }
+      if (many) checkouts = checkouts.map((c) => ({ ...c, ...(many[c.repo]?.name ? { name: many[c.repo].name } : {}), target: many[c.repo]?.target }));
       bases = checkouts.flatMap((c) => { const sha = c.sha ?? headShaOf(c.path); return sha ? [{ repo: c.repo, path: c.path, sha }] : []; });
     }
+    const unread = many && !noTreeCheck ? repos.filter((r) => !bases.some((b) => b.repo === r)) : [];
+    if (unread.length) { settle(null); return refusal('plan-tree-missing', `no base tree for ${unread.join(', ')}: the plan's paths of the tickets of that repository could not be checked`); }
     if (!bases.length && !noTreeCheck) { settle(null); return refusal('plan-tree-missing', `no base tree for the plan of run ${run}: ${repos.length ? `the checkout of ${repos.join(', ')} gave no commit` : 'the run names no target repository (state repo / --repo)'} — the plan's paths cannot be checked. Name the repository (\`fanout plan --repo <owner/name>\`), or go without a tree check on purpose with \`--no-tree-check\``); }
     if (!bases.length) journalFromVerb(deps.home, run, 'host:plan', { kind: 'plan', reason: 'plan-tree-unchecked', tickets }, now); // asked for by name: the journal says the paths of this plan are NOT checked
-    task = renderPlanBrief(tickets, { run, checkouts });
+    task = renderPlanBrief(tickets, { run, checkouts, ...(many ? { multiRepo: true } : {}) });
     try {
       const parent = deps.isWorkspace(run) ? run : caller;
-      res = await deps.spawn({ from: parent, name, task, repoPath: deps.repoPath({ run, ticket: '', from: caller, repo, implementer: null }) });
+      res = await deps.spawn({ from: parent, name, task, repoPath: deps.repoPath({ run, ticket: '', from: caller, repo, implementer: null }) }); // several repositories: the coordinator's checkout (the plan agent reads the checkouts)
     } catch (e) { res = { ok: false, error: e instanceof Error ? e.message : String(e) }; }
     if (!res.ok || !res.id) { const error = res.error ?? 'spawn failed'; settle(null); return { ok: false, error: `could not spawn the plan agent: ${error}` }; }
     if (!settle(res.id)) return refusal('plan-claim-lost', `${res.id} was spawned but another call took over the claim: it is not the recorded plan agent of run ${run}`);
@@ -301,7 +315,8 @@ export function applyPlanText(i: { home: string; run: string; text: string; tick
   if (!ids) {
     try { ids = parsePlan(i.text).tickets.map((t) => t.id); } catch (e) { if (e instanceof PlanError) return { ok: false, reasons: e.reasons }; throw e; }
   }
-  const v = validatePlan(i.text, { tickets: ids, tree: i.tree ?? null }); // #723: a plan a human hands over has no snapshot unless the caller gives one: the tree checks are not run
+  const state = readState(stateFile(i.home, run));
+  const v = validatePlan(i.text, { tickets: ids, tree: i.tree ?? null, ...(state ? { repos: state.repos ?? null } : {}) }); // #723: a plan a human hands over has no snapshot unless the caller gives one: the tree checks are not run
   if (!v.ok || !v.plan) return { ok: false, reasons: v.reasons };
   journalNormalised(i.home, run, 'cli:plan-file', v.normalised, 1, true, i.now);
   const plan = v.plan;

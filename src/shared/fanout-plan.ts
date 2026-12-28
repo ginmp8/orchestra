@@ -5,6 +5,7 @@
 import { SPACE_NAME_MAX } from './space-name.ts';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
+import { repoKeyOf, type RunRepos } from './fanout-repos.ts';
 import { CONTRACT_ID, CONTRACT_MUST_MAX, CONTRACT_SCOPE_MAX, SPEC_TEXT_MAX, SeatRefusal, applyTicketPatchCore, planMissing, setPlan, stampDefaults, switchesLockedWhy, type FanoutState } from './fanout-state.ts';
 import { ENTRIES_MAX, InterfaceEntrySchema, INTERFACE_KINDS, NAME_MAX, TriggerSchema, isExactName, shapeIssues, type ContractTrigger, type InterfaceEntry, type ShapeIssue } from './fanout-plan-schema.ts';
 
@@ -13,6 +14,7 @@ export const PLAN_VERSION = 1;
 export const PLAN_TITLE_MAX = 120;
 export const PLAN_SPEC_MAX = 500;
 export const NO_SHARED_MAX = 130;
+export const PLAN_REPO_MAX = 200;
 /** Same shape as the state's ticket id (fanout-state.ts SAFE_TICKET): what a plan may name a ticket. */
 export const TICKET_ID = /^[A-Za-z0-9][A-Za-z0-9._#:-]{0,63}$/;
 const PRINTABLE_LINE = /^[^\x00-\x1f\x7f]+$/;
@@ -28,6 +30,7 @@ export const PlanTicketSchema = z.strictObject({
   spec: oneLineOf(PLAN_SPEC_MAX).describe('where the ticket text is (file, URL, section)'),
   specText: z.string().min(1).max(SPEC_TEXT_MAX).regex(PRINTABLE_TEXT, { message: 'must be printable text' }).refine((s) => s.trim().length > 0, { message: 'must not be blank' }).describe("the ticket's FULL description, verbatim"),
   dependsOn: z.array(TicketIdSchema).max(200).describe('the tickets it depends on, as the tickets declare ([] = none)'),
+  repo: oneLineOf(PLAN_REPO_MAX).optional().describe('the repository the ticket is developed in (a run over several repositories: required)'),
 });
 export const PlanContractSchema = z.strictObject({
   id: z.string().trim().regex(CONTRACT_ID, { message: 'must be a short contract id (letters, digits, . _ # : -, at most 40)' }),
@@ -49,14 +52,18 @@ export type PlanTrigger = ContractTrigger;
 export type PlanContract = z.output<typeof PlanContractSchema>;
 export type Plan = z.output<typeof PlanSchema>;
 
-let jsonSchemaText: string | null = null;
-/** The JSON Schema of {@link PlanSchema}, generated from it (never written by hand): what the plan brief embeds, so the brief and the check cannot drift. Compact, no `$schema`. */
-export function planJsonSchemaText(): string {
-  if (jsonSchemaText === null) {
+const jsonSchemaTexts = new Map<boolean, string>();
+/** The JSON Schema of {@link PlanSchema}, generated from it (never written by hand): what the plan brief embeds, so the brief and the check cannot drift. Compact, no `$schema`. `multiRepo` = a run over several repositories: a ticket REQUIRES `repo`; else the key is not listed (and is refused). */
+export function planJsonSchemaText(multiRepo = false): string {
+  let text = jsonSchemaTexts.get(multiRepo);
+  if (text === undefined) {
     const { $schema: _s, ...rest } = z.toJSONSchema(PlanSchema) as Record<string, unknown>;
-    jsonSchemaText = JSON.stringify(rest);
+    const item = (rest as { properties: { tickets: { items: { properties: Record<string, unknown>; required: string[] } } } }).properties.tickets.items;
+    if (multiRepo) item.required = [...item.required, 'repo']; else delete item.properties.repo;
+    text = JSON.stringify(rest);
+    jsonSchemaTexts.set(multiRepo, text);
   }
-  return jsonSchemaText;
+  return text;
 }
 
 export const PLAN_REASON_CODES = [
@@ -68,6 +75,8 @@ export const PLAN_REASON_CODES = [
   'plan-where-missing', 'plan-where-exists', 'plan-where-no-dir', 'plan-where-conflict',
   'plan-contract-unknown-ticket', 'plan-contract-self', 'plan-contract-duplicate', 'plan-contract-consumer-upstream', 'plan-contract-no-read', 'plan-contract-emitter-missing', 'plan-contract-emitter-line',
   'plan-contract-missing', 'plan-no-shared-bad',
+  // a run over several repositories
+  'plan-repo-missing', 'plan-repo-unknown', 'plan-cross-repo-dependency',
 ] as const;
 export type PlanReasonCode = (typeof PLAN_REASON_CODES)[number];
 /** `path` = the JSON path of the field the reason is about (`interfaces.NMC-6146[0].where.path`), when it is about one. */
@@ -148,7 +157,46 @@ export function parsePlan(raw: unknown): Plan {
 /** A SNAPSHOT of the base tree: the files of `git ls-tree -r --name-only <base sha>` and, for the files an emitter cites, their line count (`git show <base>:<path>`; null = unreadable). */
 export interface PlanTree { has(path: string): boolean; hasDir(dir: string): boolean; lineCount(path: string): number | null }
 /** `tickets` = the run's tickets. `tree` absent = no snapshot (a plan a human hands over): the checks that read the tree are not run, the others are. */
-export interface PlanCtx { tickets: string[]; tree?: PlanTree | null }
+export interface PlanCtx {
+  tickets: string[]; tree?: PlanTree | null;
+  /** The run's repositories: a table = several (every ticket names one of them), null = one repository (`repo` is refused), absent = not known here (not checked). */
+  repos?: RunRepos | null;
+  /** Several repositories: the base tree of ONE of them (null = none) — a ticket's paths are checked against its own repository's. */
+  repoTree?: (repo: string) => PlanTree | null;
+}
+/** The repository each ticket of the plan names, as a key of the run's table (null = none / unknown). */
+const planRepoOf = (plan: Plan, ctx: PlanCtx): ((ticket: string) => string | null) => {
+  const named = new Map(plan.tickets.map((t) => [t.id, t.repo === undefined || !ctx.repos ? null : repoKeyOf(ctx.repos, t.repo)]));
+  return (ticket) => named.get(ticket) ?? null;
+};
+/** The tree the paths of `ticket` are read in (null = none to read). */
+const treeFor = (plan: Plan, ctx: PlanCtx): ((ticket: string) => PlanTree | null) => {
+  if (!ctx.repos) return () => ctx.tree ?? null;
+  const repoOf = planRepoOf(plan, ctx);
+  return (ticket) => { const r = repoOf(ticket); return r ? ctx.repoTree?.(r) ?? null : null; };
+};
+
+/** The repositories: several → every ticket names one of the run's, and no dependency crosses two (a dependent is built on its upstream's branch: two repositories share none); one → no ticket names any. */
+export function checkRepos(plan: Plan, ctx: PlanCtx): PlanReason[] {
+  const reasons: PlanReason[] = [];
+  if (ctx.repos === undefined) return reasons;
+  if (ctx.repos === null) {
+    plan.tickets.forEach((t, i) => { if (t.repo !== undefined) reasons.push({ code: 'plan-repo-unknown', path: `tickets[${i}].repo`, detail: `tickets[${i}].repo: this run has ONE repository: drop "repo" (received: ${JSON.stringify(short(t.repo))})` }); });
+    return reasons;
+  }
+  const known = Object.entries(ctx.repos).map(([k, r]) => (r.name ? `${k} (${r.name})` : k)).join(', ');
+  plan.tickets.forEach((t, i) => {
+    if (t.repo === undefined) reasons.push({ code: 'plan-repo-missing', path: `tickets[${i}].repo`, detail: `tickets[${i}].repo: ${t.id} names no repository — this run spans several: one of ${known}` });
+    else if (!repoKeyOf(ctx.repos!, t.repo)) reasons.push({ code: 'plan-repo-unknown', path: `tickets[${i}].repo`, detail: `tickets[${i}].repo: ${t.id}: ${JSON.stringify(short(t.repo))} is not a repository of this run (${known})` });
+  });
+  const repoOf = planRepoOf(plan, ctx);
+  plan.tickets.forEach((t, i) => t.dependsOn.forEach((d, j) => {
+    const a = repoOf(t.id), b = repoOf(d);
+    if (a && b && a !== b) reasons.push({ code: 'plan-cross-repo-dependency', path: `tickets[${i}].dependsOn[${j}]`, detail: `tickets[${i}].dependsOn[${j}]: ${t.id} (${a}) depends on ${d} (${b}) — a dependency between two repositories is not supported: run ${d} in its own run first, then ${t.id}. Do not drop an edge the tickets declare.` });
+  }));
+  return reasons;
+}
+
 /** A tree from its file list (a directory is every ancestor of a file) and a line counter. */
 export function planTreeOf(files: Iterable<string>, lineCount: (path: string) => number | null = () => null): PlanTree {
   const set = new Set<string>(), dirs = new Set<string>();
@@ -233,21 +281,24 @@ export function checkInterfaces(plan: Plan, ctx: PlanCtx, scope: PlanScope = WHO
 /** where: `new:false` → the path is in the tree; `new:true` → it is NOT, and some directory above it is in the tree (or created by another `new` entry of the plan); two tickets creating the same new path → conflict. Needs the tree for the first three (absent = not run). */
 export function checkWhere(plan: Plan, ctx: PlanCtx): PlanReason[] {
   const reasons: PlanReason[] = [];
-  const tree = ctx.tree ?? null;
+  const treeOf = treeFor(plan, ctx);
+  const repoOf = planRepoOf(plan, ctx);
   const news: Array<{ owner: string; i: number; path: string }> = [];
   for (const [owner, entries] of Object.entries(plan.interfaces)) entries.forEach((e, i) => { if (e.where.new) news.push({ owner, i, path: e.where.path }); });
   const createdDirs = (except: { owner: string; i: number }): Set<string> => {
     const dirs = new Set<string>();
-    for (const n of news) { if (n.owner === except.owner && n.i === except.i) continue; for (let k = n.path.indexOf('/'); k !== -1; k = n.path.indexOf('/', k + 1)) dirs.add(n.path.slice(0, k)); }
+    for (const n of news) { if ((n.owner === except.owner && n.i === except.i) || repoOf(n.owner) !== repoOf(except.owner)) continue; for (let k = n.path.indexOf('/'); k !== -1; k = n.path.indexOf('/', k + 1)) dirs.add(n.path.slice(0, k)); }
     return dirs;
   };
   const creator = new Map<string, { owner: string; i: number }>();
   for (const [owner, entries] of Object.entries(plan.interfaces)) entries.forEach((e, i) => {
     const w = `interfaces.${owner}[${i}].where.path`;
+    const tree = treeOf(owner);
+    const file = `${repoOf(owner) ?? ''}:${e.where.path}`; // the same path in two repositories is two files
     if (e.where.new) {
-      const c = creator.get(e.where.path);
+      const c = creator.get(file);
       if (c && c.owner !== owner) reasons.push({ code: 'plan-where-conflict', path: w, detail: `${w}: ${JSON.stringify(e.where.path)} is also created by interfaces.${c.owner}[${c.i}] (ticket ${c.owner}) — one new file is created by ONE ticket: put both names in the first ticket's file, or give this one its own path` });
-      else if (!c) creator.set(e.where.path, { owner, i });
+      else if (!c) creator.set(file, { owner, i });
       if (!tree) return;
       if (tree.has(e.where.path)) reasons.push({ code: 'plan-where-exists', path: w, detail: `${w}: new:true but ${JSON.stringify(e.where.path)} already exists in the base tree — set new:false, or give the path of the file this ticket creates` });
       else { // the nearest existing directory above the file is enough (a new folder under a real one is a new module); no ancestor at all = an invented path
@@ -278,7 +329,7 @@ export function resolveDependencyPair(entry: string, plan: Plan): [string, strin
 export function checkContracts(plan: Plan, ctx: PlanCtx, scope: PlanScope = WHOLE): PlanReason[] {
   const reasons: PlanReason[] = [];
   const known = knownIds(plan, ctx, scope);
-  const tree = ctx.tree ?? null;
+  const treeOf = treeFor(plan, ctx);
   const cids = new Map<string, number>();
   (plan.contracts ?? []).forEach((c, i) => {
     const at = `contracts[${i}]`;
@@ -291,6 +342,7 @@ export function checkContracts(plan: Plan, ctx: PlanCtx, scope: PlanScope = WHOL
       else if (scope.ticketsOk && known.has(c.owner) && !dependsTransitively(plan, d, c.owner)) reasons.push({ code: 'plan-contract-consumer-upstream', path: cp, detail: `${cp}: contract ${c.id}: consumer ${d} does not depend, directly or through other tickets, on the owner ${c.owner} — a consumer builds on the owner (add the dependency, or drop the consumer)` });
     });
     if (c.trigger.kind === 'state' && !c.trigger.read?.length) reasons.push({ code: 'plan-contract-no-read', path: `${at}.trigger.read`, detail: `${at}.trigger.read: contract ${c.id}: the state trigger ${JSON.stringify(c.trigger.name)} names nothing a consumer reads (received: (absent)) — add "read":["<symbol the consumer's code contains>"] (literal symbols, any one matches)` });
+    const tree = treeOf(c.owner);
     if (c.trigger.kind === 'event' && tree) c.trigger.emitters.forEach((em, j) => {
       const ep = `${at}.trigger.emitters[${j}]`;
       if (!tree.has(em.path)) { reasons.push({ code: 'plan-contract-emitter-missing', path: `${ep}.path`, detail: `${ep}.path: contract ${c.id}: emitter ${JSON.stringify(em.path)} is not in the base tree — read the repo for the file that emits ${c.trigger.name} today` }); return; }
@@ -323,7 +375,7 @@ export function checkPairs(plan: Plan): PlanReason[] {
 /** The meaning pass: tickets, interfaces, where, contracts, pairs — each reason with its code. `ok` = no reason. `scope` = what a plan that failed the shape pass still lets us read. */
 export function checkPlan(plan: Plan, ctx: PlanCtx, scope: PlanScope = WHOLE): { ok: boolean; reasons: PlanReason[] } {
   const reasons: PlanReason[] = [
-    ...(scope.ticketsOk ? checkTickets(plan, ctx) : []),
+    ...(scope.ticketsOk ? [...checkTickets(plan, ctx), ...checkRepos(plan, ctx)] : []),
     ...checkInterfaces(plan, ctx, scope),
     ...checkWhere(plan, ctx),
     ...checkContracts(plan, ctx, scope),
@@ -358,14 +410,16 @@ export function validatePlan(raw: unknown, ctx: PlanCtx): { ok: boolean; plan: P
   const shape = parseShape(input);
   const meaning = shape.plan ? checkPlan(shape.plan, ctx).reasons : shape.salvage ? checkPlan(shape.salvage.plan, ctx, shape.salvage).reasons : [];
   const all = [...shape.reasons, ...meaning];
-  return { ok: all.length === 0, plan: all.length === 0 ? shape.plan : null, reasons: all, normalised: pre };
+  let plan = all.length === 0 ? shape.plan : null;
+  if (plan && ctx.repos) plan = { ...plan, tickets: plan.tickets.map((t, i) => { const key = repoKeyOf(ctx.repos!, t.repo!)!; if (key !== t.repo) pre.push({ field: `tickets[${i}].repo`, from: t.repo!, to: key }); return { ...t, repo: key }; }) }; // a stack name / another case is recorded as the run's `owner/name`
+  return { ok: all.length === 0, plan, reasons: all, normalised: pre };
 }
 
 /** sha256 of the normalised plan (tickets in the plan's order, fixed key order): the `loopPlan.hash`. */
 export function planHash(plan: Plan): string {
   const entry = (e: InterfaceEntry) => ({ name: e.name, kind: e.kind, shape: e.shape, where: { path: e.where.path, new: e.where.new } });
   const trig = (t: ContractTrigger) => (t.kind === 'state' ? { kind: t.kind, name: t.name, ...(t.read ? { read: t.read } : {}) } : { kind: t.kind, name: t.name, emitters: t.emitters.map((x) => ({ path: x.path, line: x.line })), ...(t.read ? { read: t.read } : {}) });
-  const norm = { version: plan.version, tickets: plan.tickets.map((t) => ({ id: t.id, title: t.title, spec: t.spec, specText: t.specText, dependsOn: t.dependsOn, ...(t.name ? { name: t.name } : {}) })), interfaces: Object.fromEntries(Object.keys(plan.interfaces).sort().map((k) => [k, plan.interfaces[k].map(entry)])), ...(plan.contracts?.length ? { contracts: plan.contracts.map((c) => ({ id: c.id, owner: c.owner, must: c.must, consumers: c.consumers, trigger: trig(c.trigger), ...(c.scope !== undefined ? { scope: c.scope } : {}) })) } : {}), ...(plan.noSharedBehaviour?.length ? { noSharedBehaviour: plan.noSharedBehaviour } : {}) };
+  const norm = { version: plan.version, tickets: plan.tickets.map((t) => ({ id: t.id, title: t.title, spec: t.spec, specText: t.specText, dependsOn: t.dependsOn, ...(t.name ? { name: t.name } : {}), ...(t.repo ? { repo: t.repo } : {}) })), interfaces: Object.fromEntries(Object.keys(plan.interfaces).sort().map((k) => [k, plan.interfaces[k].map(entry)])), ...(plan.contracts?.length ? { contracts: plan.contracts.map((c) => ({ id: c.id, owner: c.owner, must: c.must, consumers: c.consumers, trigger: trig(c.trigger), ...(c.scope !== undefined ? { scope: c.scope } : {}) })) } : {}), ...(plan.noSharedBehaviour?.length ? { noSharedBehaviour: plan.noSharedBehaviour } : {}) };
   return createHash('sha256').update(JSON.stringify(norm)).digest('hex');
 }
 
@@ -382,11 +436,12 @@ export function applyPlan(state: FanoutState, plan: Plan, now: string, attempts 
   const locked = switchesLockedWhy(stampDefaults(state)); // the plan is declared BEFORE the first spawn: after it, the tickets' seats, dependencies and interfaces are in use
   if (locked) throw new SeatRefusal('plan-after-spawn', `run ${state.run} already spawned (${locked}) — the plan of the loop is written before the first spawn`);
   const ids = plan.tickets.map((t) => t.id);
-  const checked = checkPlan(plan, { tickets: ids });
+  const checked = checkPlan(plan, { tickets: ids, repos: state.repos ?? null });
   if (!checked.ok) throw new SeatRefusal('plan-invalid', checked.reasons.map((r) => `[${r.code}] ${r.detail}`).join('; '));
   let st = setPlan(state, ids, 'declare', now); // seat-records-off / plan-frozen
   for (const t of plan.tickets) st = applyTicketPatchCore(st, t.id, { dependsOn: [], spec: t.spec }, now, { specText: t.specText }); // #675: the full text rides with the reference, as `state set --spec-text` does by hand. pass 1: every ticket exists (a dependency may name a later one)
   for (const t of plan.tickets) st = applyTicketPatchCore(st, t.id, { dependsOn: t.dependsOn }, now);
+  if (state.repos) for (const t of plan.tickets) st = { ...st, tickets: { ...st.tickets, [t.id]: { ...st.tickets[t.id], repo: repoKeyOf(state.repos, t.repo!)! } } }; // checked above: every ticket names a repository of the run
   for (const [id, entries] of Object.entries(plan.interfaces)) st = applyTicketPatchCore(st, id, { interface: entries }, now);
   if (plan.contracts?.length) st = { ...st, contracts: plan.contracts.map((c) => ({ id: c.id, owner: c.owner, must: c.must, consumers: [...c.consumers], trigger: structuredClone(c.trigger), ...(c.scope !== undefined ? { scope: c.scope } : {}) })), updatedAt: now }; // #680: rendered in the briefs, answered in every approve
   if (plan.noSharedBehaviour?.length) st = { ...st, noSharedBehaviour: [...plan.noSharedBehaviour], updatedAt: now }; // #682: listed in the closing report

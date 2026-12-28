@@ -1,5 +1,6 @@
 // #564 (closes #562) — `orchestra fanout check <ticket> [--head <sha>] [--run <id>]`: run the target repo's pre-nomination checks (.orchestra/pre-nomination-checks.json, ledger #565 D2)
 // from a CLEAN worktree whose HEAD is the candidate head, and record the result in the state keyed by the git TREE of that head. `state set --status nominated` reads the record.
+import { ticketView } from '../shared/fanout-repos.ts';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -68,7 +69,7 @@ function check(args: string[], deps: FanoutDeps): RunResult {
   if (!ticket || extra.length) throw new FanoutStateError(CHECK_USAGE);
   const r = runOf(p, deps, 'write');
   const file = stateFile(homeOf(deps.env), r.run);
-  const state = loadOrFail(file);
+  const state = ticketView(loadOrFail(file), ticket); // several repositories: this ticket's repository and target
   const recorded = state.tickets[ticket]?.head ?? null;
   const want = p.vals['--head'] ?? recorded;
   if (!want) throw new FanoutStateError(`${ticket}: no candidate head — pass --head <sha> (or record one with state set ${ticket} --head <sha>)`);

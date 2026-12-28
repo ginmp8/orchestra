@@ -4,6 +4,7 @@
 //  • Any sign of life of the actor extends the deadline (a running / queued turn, a test process, a bus message, a CI check that moved, an Admission hold); only full silence past it fires.
 //  • The ladder, one rung per deadline of silence: ask (« where are you? » + what the state names, one message) → replace the actor → park with the state, the actor and its last statement. An actor that is the loop goes straight to the park; a CI NEVER does (#823: its moves are life, a red is the implementer's `ci-red`, a frozen one is re-delivered + a person told once);
 //    a wait on another ticket (an upstream, an open point) is delegated to that ticket's own clock. Every rung is a typed `ladder` event (field `act`: the journal's own `step` is the loop step) (`fanout audit` counts them). A state change starts the ladder again.
+import { portsOf } from './fanout-repos.ts';
 import type { LoopCtx } from './fanout-loop.ts';
 import type { LoopState } from './fanout-loop-side.ts';
 import { readLoopState, withLoop } from './fanout-loop-side.ts';
@@ -132,7 +133,7 @@ export function holdClocks(ctx: LoopCtx): void {
 export const ciSigOf = (checks: Array<{ name: string; status: string; jobId?: string }>): string => checks.map((c) => `${c.name}=${c.status}:${c.jobId ?? ''}`).sort().join(',');
 async function readCiLife(ctx: LoopCtx, id: string, pr: number, head: string): Promise<void> {
   let checks: Awaited<ReturnType<LoopCtx['deps']['forge']['checks']>>;
-  try { checks = await ctx.deps.forge.checks(pr, head); } catch { return; } // an unreadable forge is no sign either way (the outage rules own it)
+  try { checks = await portsOf(ctx.deps, ctx.st(), id).forge.checks(pr, head); } catch { return; } // an unreadable forge is no sign either way (the outage rules own it)
   const sig = ciSigOf(checks);
   const red = checks.filter((c) => c.status === 'red').map((c) => c.name).sort();
   const cur = ctx.st().loop.ciRead?.[id];
@@ -157,10 +158,11 @@ async function frozenCi(ctx: LoopCtx, id: string, rung: 'redeliver' | 'escalate'
   const put = (v: typeof cur & { escalated?: true; lastAt?: string }): void => { ctx.update((x) => withLoop(x, { ...x.loop, ciFrozen: { ...x.loop.ciFrozen, [id]: v } })); };
   let via: string | null = null, failed: string | null = null;
   if (rung === 'redeliver') {
-    if (!deps.forge.redeliver || !t.pr) failed = 'this forge cannot re-deliver';
+    const { forge } = portsOf(deps, s, id);
+    if (!forge.redeliver || !t.pr) failed = 'this forge cannot re-deliver';
     else {
       put({ ...cur, n: cur.n + 1, lastAt: deps.now() }); // recorded BEFORE the call: a crash never re-delivers twice in a window
-      try { via = (await deps.forge.redeliver(t.pr!, head)).via; } catch (e) { failed = e instanceof Error ? e.message : String(e); }
+      try { via = (await forge.redeliver(t.pr!, head)).via; } catch (e) { failed = e instanceof Error ? e.message : String(e); }
     }
     if (via) ctx.did(`${id}: CI on PR #${t.pr} head ${head12(head)} FROZE (no job started or finished for ${quietMin} min) — re-delivered by ${via} (attempt ${cur.n + 1}), no new sha`, { kind: 'ladder', act: 'redeliver', ...ids, via, n: cur.n + 1, pr: t.pr, head: head12(head) });
     else ctx.did(`${id}: CI on PR #${t.pr} head ${head12(head)} FROZE (${quietMin} min) — re-delivery failed (${failed}); next try after another deadline`, { kind: 'ladder', act: 'redeliver-failed', ...ids, n: cur.n + 1, pr: t.pr, head: head12(head), error: failed });

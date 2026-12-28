@@ -18,14 +18,15 @@ export function planSubmitCommand(run: string): string {
 
 /** The brief: the tickets, the schema, the rules, the one command. Deterministic; the same ids give the same text. */
 /** #682 — a target repository the host checked out for the plan agent to READ (absolute path, read-only by convention). */
-export interface PlanCheckout { repo: string; path: string; /** #723 — the commit the checkout is at (absent = the host reads the checkout's HEAD) */ sha?: string }
+export interface PlanCheckout { repo: string; path: string; /** #723 — the commit the checkout is at (absent = the host reads the checkout's HEAD) */ sha?: string; /** several repositories: the short name the run was given it by, and the branch its tickets merge into */ name?: string; target?: string }
 /** A repo slug the brief may name: `owner/name`, from what the host validated — never free text. */
 export const PLAN_REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 
-export function renderPlanBrief(tickets: string[], opts: { run?: string; checkouts?: PlanCheckout[] } = {}): string {
+export function renderPlanBrief(tickets: string[], opts: { run?: string; checkouts?: PlanCheckout[]; multiRepo?: boolean } = {}): string {
   const run = opts.run ?? '<run>';
+  const multi = opts.multiRepo === true;
   const code = opts.checkouts?.length
-    ? ['Code to READ (the target repositor' + (opts.checkouts.length > 1 ? 'ies' : 'y') + ', checked out for you, read-only):', ...opts.checkouts.map((c) => `- ${c.repo} → ${c.path}`)]
+    ? ['Code to READ (the target repositor' + (opts.checkouts.length > 1 ? 'ies' : 'y') + ', checked out for you, read-only):', ...opts.checkouts.map((c) => `- ${c.repo}${c.name ? ` (stack ${c.name})` : ''}${c.target ? `, branch ${c.target}` : ''} → ${c.path}`)]
     : ['Code to READ: the target repository is your working directory (read-only for you).'];
   return [
     `You write the PLAN of run ${run}: one JSON file, then you end. You change no repository file and write no code.`,
@@ -37,7 +38,7 @@ export function renderPlanBrief(tickets: string[], opts: { run?: string; checkou
     '',
     'Read each ticket (its text is where its id points: the issue, the ticket, the spec file). THEN READ THE CODE the tickets name — open those files and the ones they extend (Read, Grep) in the paths above — BEFORE you write any interface: a name, a payload or a file you did not find there or in a ticket is a guess, and a guess is refused. Then write the file. Its shape is this JSON Schema (strict: a key it does not list is refused; generated from the code that checks the file):',
     '```json',
-    planJsonSchemaText(),
+    planJsonSchemaText(multi),
     '```',
     'A filled interface (a LIST of entries per depended-on ticket; `shape` is free text for the reader, everything else is checked):',
     '```',
@@ -58,6 +59,7 @@ export function renderPlanBrief(tickets: string[], opts: { run?: string; checkou
     `   \`name\` = the ticket in a few words, ${SPACE_NAME_MAX} characters at most, in the language the human writes to his agents (no ticket id, no wave code): "Export comptable". It is what he reads in the sidebar.`,
     '5. `contracts`: write ONE contract for every sentence of a ticket that names ANOTHER ticket\'s behaviour ("a later manual trigger gets the same effect", "reacts to the state whatever its trigger", "the digest lists every parcel"): `owner` = the ticket that must provide that behaviour, `must` = the behaviour as one sentence (what every path does, not how), `consumers` = the tickets whose text relies on it — each depends, directly or through others, on the owner. Code renders each contract to the owner, the consumers and their reviewers, and no approve passes without answering it. EVERY contract names its `trigger`: what sets it off. PREFER a state (`{"kind":"state","name":"<the column / field value the owner writes>","read":["<symbol>",…]}`): it holds on every path; its `read` lists the LITERAL symbols a consumer\'s code contains where it uses the state (any one matches: write each spelling — `ReturnedToSender`, `returned_to_sender` — never a pattern), and give `scope` (the entities it covers, copied from the criteria): an evidence line (±3) that holds none of them is refused. An EVENT trigger (`{"kind":"event","name":…,"emitters":[{"path","line"}]}`) is allowed only if you grep the code and list every place that emits it TODAY: each `path` must exist in the tree and each `line` must be inside that file (an event other code already emits fires for cases the ticket never meant; an event the owner creates is no trigger of today: name the state it writes). EVERY dependency needs a contract: for each pair of tickets joined by a dependency (A depended on by B) some contract must name both, or the plan states `"noSharedBehaviour": ["A-B"]` (the pair share nothing: say so on purpose, the closing report lists it).',
     '6. Nothing else: any other key (decisions, notes, order…) is refused. No instruction to wait, to sequence or to hold.',
+    ...(multi ? ['7. THIS RUN SPANS SEVERAL REPOSITORIES (listed above). Every ticket states `repo` = the ONE repository its code change lives in, written exactly as listed (`owner/name`): decide it from the ticket\'s text AND the code you read, never from a guess. A ticket is developed, reviewed and merged in that repository only, so its paths (`where`, emitters) are paths of THAT repository. A dependency between tickets of two different repositories is not supported: if the tickets declare one, keep it (never drop it to pass the check) — the refusal tells the human to split the run.'] : []),
     '',
     'Write the file under $TMPDIR (scratch only: your role edits no repository file, and a run decision is blocked), or pipe the JSON to `submit -`.',
     `Submit: \`${planSubmitCommand(run)}\`. It answers at once. Accepted → you are done: end your session. Refused → it lists only what is still wrong (shape errors first, then meaning; each with its JSON path, the rule and the value received): fix it, submit again, up to 3 correction rounds. A refusal after the 3rd ends the run.`,

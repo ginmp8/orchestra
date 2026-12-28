@@ -7,6 +7,7 @@ import path from 'node:path';
 import { nominationRefusal, withRecord, type CheckRecord } from './fanout-checks.ts';
 import { InterfaceEntriesSchema, TRIGGER_NAME_MAX, triggerSchema, shapeIssues, type ContractTrigger, type InterfaceEntry } from './fanout-plan-schema.ts';
 import { migrateStateV1 } from './fanout-state-migrate.ts';
+import { PER_TICKET_REPO, PER_TICKET_TARGET, targetOfTicket, type RunRepos } from './fanout-repos.ts';
 import { DEMONSTRATION_FIELDS, DEMONSTRATION_LIMIT, DEMONSTRATION_TEXT_MAX, classifyDemonstration, demonstrationAccepted, type Demonstration, type FileOnHead } from './fanout-demonstration.ts';
 
 /** #723 — 2: a ticket's interface is a list of ENTRIES (objects), a contract trigger's `read` is a list of symbols and its `emitters` are `{path, line}`, the plan step's final refusal is `plan-refused-final`. A version-1 file is converted at load (fanout-state-migrate.ts) and rewritten. */
@@ -130,6 +131,8 @@ export interface CriterionTest { test: string | null; result?: 'green' | 'red';
   source?: 'ran' | 'ci' | 'not-runnable' | 'pending'; job?: string; line?: string }
 
 export interface TicketState {
+  /** A multi-repository run: the `owner/name` this ticket is developed, reviewed and merged in (a key of `state.repos`). Written by the plan; absent in a single-repository run. */
+  repo?: string;
   /** Work branch (the nominated ref NAME is frozen once nominated). */
   branch: string | null;
   /** Pull request number, when one exists. */
@@ -246,6 +249,7 @@ export interface ContractPointInfo { contract: string; /** the contract version 
   /** `amended`: the parties already MERGED — each got an open point (a follow-up ticket checks the merged code against the new sentence): never silence */ merged?: string[] }
 /** The ONLY pause of slice 1: `prs` = the pull requests red on the same `check` (null = no single check named). */
 export interface PauseRecord { at: string; reason: string; check: string | null; prs: number[];
+  /** several repositories: the ONE whose pull requests `prs` numbers */ repo?: string;
   /** #655 — set ONLY by the loop's environment pause: the loop stays alive, reruns the red checks (`tries` so far, next at `nextAt`) and lifts it by itself on the first green. A human `--pause` has none: exit 4. */
   auto?: { tries: number; nextAt: string } }
 /** #655 — an automatic pause that lifted itself: the report says how long the run waited. */
@@ -290,8 +294,10 @@ export interface FanoutState {
   run: string;
   /** Integration branch the tickets merge into (reality is read against `origin/<target>`). */
   target: string;
-  /** `owner/name` for `gh -R`; null = the checkout's own repo. */
+  /** `owner/name` for `gh -R`; null = the checkout's own repo. A multi-repository run holds a repository that does not exist (`PER_TICKET_REPO`): each ticket names its own. */
   repo: string | null;
+  /** A multi-repository run: its repositories and their target branches, chosen at the run's start. Absent = a single-repository run. */
+  repos?: RunRepos;
   /** #538 — the repo's own integration test entry, DECLARED by the coordinator (a path and/or the command that runs it; one line). Absent = not declared (the key is never written as null, so an older binary reads a state that declares nothing): the writer's brief falls back to discovery (shared/fanout-harness.ts). */
   harness?: string;
   /** #554 — the switches the run SET explicitly (see `switchesOf`; since #559 only the explicit ones — a V378 frozen state keeps its full set). Absent = every default of `switchDefaults` (never written as null). */
@@ -376,6 +382,8 @@ export function switchSourceOf(state: SwitchHolder, name: SwitchName): 'explicit
 const TOP_KEYS = new Set(['version', 'run', 'target', 'repo', 'harness', 'switches', 'switchDefaults', 'switchesFrozen', 'plan', 'decisions', 'loopPlan', 'planRefusal', 'tickets', 'updatedAt', 'reconciledAt']);
 const TICKET_KEYS = new Set(['branch', 'pr', 'head', 'verdict', 'dependsOn', 'builtOn', 'frozenInterface', 'mergedAccepted', 'status', 'acceptance', 'spec', 'specText', 'implementer', 'verifier', 'accept', 'tree', 'builtOnTree', 'checks', 'findings', 'followUpOf', 'mergedHead', 'mergedTree', 'forgottenMerges', 'fixes', 'depsDeclared', 'iface', 'follows', 'review', 'start', 'updatedAt']);
 TICKET_KEYS.add('reviews'); // #589 (I4)
+TICKET_KEYS.add('repo');
+TOP_KEYS.add('repos');
 TICKET_KEYS.add('parked'); // #603
 TICKET_KEYS.add('rounds'); // #603
 TOP_KEYS.add('choices'); // #603
@@ -433,8 +441,8 @@ export function stateFile(home: string, run: string): string {
   return path.join(home, 'fanout', assertRunId(run), 'state.json');
 }
 
-export function newState(run: string, opts: { target?: string; repo?: string | null; harness?: string | null; switches?: Partial<Switches>; now: string }): FanoutState {
-  const base: FanoutState = { version: STATE_VERSION, run: assertRunId(run), target: opts.target ?? 'master', repo: opts.repo ?? null, ...withHarness(harnessOf(opts.harness ?? null)), switchDefaults: 'v0.5.375', tickets: {}, updatedAt: opts.now, reconciledAt: null }; // #559: a new run is born on the new defaults
+export function newState(run: string, opts: { target?: string; repo?: string | null; repos?: RunRepos; harness?: string | null; switches?: Partial<Switches>; now: string }): FanoutState {
+  const base: FanoutState = { version: STATE_VERSION, run: assertRunId(run), ...(opts.repos ? { target: PER_TICKET_TARGET, repo: PER_TICKET_REPO, repos: reposOf(opts.repos) } : { target: opts.target ?? 'master', repo: opts.repo ?? null }), ...withHarness(harnessOf(opts.harness ?? null)), switchDefaults: 'v0.5.375', tickets: {}, updatedAt: opts.now, reconciledAt: null }; // #559: a new run is born on the new defaults
   return opts.switches && Object.keys(opts.switches).length ? setSwitches(base, opts.switches, opts.now) : base; // #554: `init --switch` is the earliest moment to choose
 }
 
@@ -446,6 +454,19 @@ export function harnessOf(v: unknown): string | null {
   if (s === '' || s === '-') return null;
   if (s.length > 300 || /[\x00-\x1f\x7f]/.test(s)) throw new FanoutStateError('harness must be a single printable line of at most 300 characters (the repo\'s integration test entry: a path and/or the command that runs it)');
   return s;
+}
+const REPO_SLUG = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+/** The repository table as stored: every key an `owner/name`, every target a branch name. */
+function reposOf(v: unknown): RunRepos {
+  if (!isObj(v) || !Object.keys(v).length) throw new FanoutStateError('repos must be a non-empty object {"owner/name": {"target": "<branch>"}}');
+  const out: RunRepos = {};
+  for (const [k, r] of Object.entries(v)) {
+    if (!REPO_SLUG.test(k)) throw new FanoutStateError(`repos: ${JSON.stringify(k.slice(0, 60))} is not owner/name`);
+    if (!isObj(r) || typeof r.target !== 'string' || !SAFE_BRANCH.test(r.target)) throw new FanoutStateError(`repos.${k}: target must be a branch name`);
+    for (const key of Object.keys(r)) if (!['target', 'path', 'name'].includes(key)) throw new FanoutStateError(`repos.${k}: unknown key ${key}`);
+    out[k] = { target: r.target, ...(typeof r.path === 'string' && r.path ? { path: r.path } : {}), ...(typeof r.name === 'string' && r.name ? { name: r.name } : {}) };
+  }
+  return out;
 }
 const withHarness = (h: string | null): { harness?: string } => (h === null ? {} : { harness: h });
 /** #538 — `state set --harness <ref|->`: declare (or clear) the harness; pure. */
@@ -1354,6 +1375,7 @@ export function parseState(input: unknown): FanoutState {
       ...(t.parked !== undefined ? { parked: parkOf(t.parked, `ticket ${id}`) } : {}), // #603
       ...(t.rounds !== undefined ? { rounds: roundsOf(t.rounds, `ticket ${id}`) } : {}), // #603
       ...(t.ci !== undefined ? { ci: ciRecordOf(t.ci, `ticket ${id}`) } : {}), // #607
+      ...(t.repo !== undefined ? { repo: checked(strOrNull(t.repo, 'repo'), REPO_SLUG, 'repo') ?? undefined } : {}),
       updatedAt: typeof t.updatedAt === 'string' ? t.updatedAt : String(raw.updatedAt),
     };
   }
@@ -1362,6 +1384,7 @@ export function parseState(input: unknown): FanoutState {
     run: assertRunId(raw.run),
     target: raw.target,
     repo: strOrNull(raw.repo, 'repo'),
+    ...(raw.repos !== undefined ? { repos: reposOf(raw.repos) } : {}),
     ...withHarness(harnessOf(raw.harness)),
     ...(raw.switches !== undefined ? { switches: switchesParse(raw.switches) } : {}),
     ...(raw.switchDefaults !== undefined ? { switchDefaults: switchDefaultsOf(raw.switchDefaults) } : {}),
@@ -1383,6 +1406,7 @@ export function parseState(input: unknown): FanoutState {
   };
   assertAcyclic(state);
   assertParkedCoherent(state); // #603
+  for (const [id, t] of Object.entries(state.tickets)) if (t.repo !== undefined && !state.repos?.[t.repo]) throw new FanoutStateError(`ticket ${id}: repo ${t.repo} is not one of the run's repositories (${Object.keys(state.repos ?? {}).join(', ') || 'none: a single-repository run'})`);
   return state;
 }
 
@@ -1542,6 +1566,7 @@ export function followUpRefusal(state: FanoutState, id: string, head?: string | 
     if (head) {
       for (const [mid, m] of Object.entries(state.tickets)) {
         const mh = m.mergedHead ?? (m.status === 'merged' ? m.head : null);
+        if ((m.repo ?? '') !== (t.repo ?? '')) continue; // another repository: its branch names and PR numbers are its own
         const shared = (m.branch && (m.branch === branch || m.branch === t.branch) ? `branch ${m.branch}` : null) ?? (m.pr && m.pr === t.pr ? `PR #${m.pr}` : null);
         if (mid !== id && mh && shared && !sameMerge(mh, m.mergedHead ? m.mergedTree : m.tree)) {
           return refuse('followup-undeclared', `it carries ${shared}, which ${mid} merged at ${mh.slice(0, 8)}, and ${head.slice(0, 8)} is a further candidate on it — a follow-up needs its declaration: state set ${id} --follow-up-of ${mid} --fixes <finding id>[,…]`);
@@ -1854,14 +1879,15 @@ function choicesOf(v: unknown): ChoiceRecord[] {
 }
 function pauseOf(v: unknown): PauseRecord {
   if (!isObj(v)) throw new FanoutStateError('pause must be {at, reason, check, prs}');
-  refuseUnknown(v, new Set(['at', 'reason', 'check', 'prs', 'auto']), 'pause');
+  refuseUnknown(v, new Set(['at', 'reason', 'check', 'prs', 'auto', 'repo']), 'pause');
+  if (v.repo !== undefined && typeof v.repo !== 'string') throw new FanoutStateError('pause.repo must be a repository');
   if (typeof v.reason !== 'string' || !v.reason.trim()) throw parkRefusal('pause-no-reason', 'pause has no reason — a paused run says why');
   const reason = lineOf(v.reason, 'pause.reason', PARK_REASON_MAX);
   if (v.check !== null && (typeof v.check !== 'string' || !v.check.trim() || v.check.length > PAUSE_CHECK_MAX || CTRL.test(v.check))) throw new FanoutStateError('pause.check must be a check name or null');
   if (!Array.isArray(v.prs) || v.prs.some((n) => !Number.isInteger(n) || (n as number) < 1)) throw new FanoutStateError('pause.prs must be a list of pull request numbers');
   const auto = v.auto === undefined ? null : v.auto;
   if (auto !== null && (!isObj(auto) || !Number.isInteger(auto.tries) || (auto.tries as number) < 0)) throw new FanoutStateError('pause.auto must be {tries, nextAt}');
-  return { at: isoOf(v.at, 'pause.at'), reason, check: v.check as string | null, prs: [...new Set(v.prs as number[])].sort((a, b) => a - b), ...(auto ? { auto: { tries: (auto as { tries: number }).tries, nextAt: isoOf((auto as { nextAt: unknown }).nextAt, 'pause.auto.nextAt') } } : {}) };
+  return { at: isoOf(v.at, 'pause.at'), reason, ...(typeof v.repo === 'string' ? { repo: v.repo } : {}), check: v.check as string | null, prs: [...new Set(v.prs as number[])].sort((a, b) => a - b), ...(auto ? { auto: { tries: (auto as { tries: number }).tries, nextAt: isoOf((auto as { nextAt: unknown }).nextAt, 'pause.auto.nextAt') } } : {}) };
 }
 function waitedOf(v: unknown): WaitRecord[] {
   if (!Array.isArray(v)) throw new FanoutStateError('waited must be a list of {at, until, ms, check, prs, reruns}');
@@ -2065,9 +2091,9 @@ export function recordChoice(state: FanoutState, entry: { ticket: string; questi
 }
 
 /** Pause the run: the same check is red on several pull requests, which is the environment, not a ticket. `[pause-no-reason]` without a reason. A second call while paused keeps the first record and adds the pull requests. */
-export function pauseRun(state: FanoutState, input: { reason: string; check: string | null; prs: number[]; auto?: { tries: number; nextAt: string } }, now: string): FanoutState {
+export function pauseRun(state: FanoutState, input: { reason: string; check: string | null; prs: number[]; repo?: string; auto?: { tries: number; nextAt: string } }, now: string): FanoutState {
   if (typeof input.reason !== 'string' || !input.reason.trim()) throw parkRefusal('pause-no-reason', 'a pause needs a reason (--pause <reason>): the report says why the run stopped');
-  const next = pauseOf({ at: now, reason: clip(input.reason.trim(), PARK_REASON_MAX), check: typeof input.check === 'string' ? clip(input.check, PAUSE_CHECK_MAX) : input.check ?? null, prs: input.prs ?? [], ...(input.auto ? { auto: input.auto } : {}) });
+  const next = pauseOf({ at: now, reason: clip(input.reason.trim(), PARK_REASON_MAX), check: typeof input.check === 'string' ? clip(input.check, PAUSE_CHECK_MAX) : input.check ?? null, prs: input.prs ?? [], ...(input.repo ? { repo: input.repo } : {}), ...(input.auto ? { auto: input.auto } : {}) });
   if (state.pause) return { ...state, pause: { ...state.pause, prs: [...new Set([...state.pause.prs, ...next.prs])].sort((a, b) => a - b) }, updatedAt: now };
   return { ...state, pause: next, updatedAt: now };
 }
@@ -2258,7 +2284,7 @@ export function reconcile(state: FanoutState, reality: Reality): ReconcilePlan {
   const effMerged = (id: string): boolean => {
     const t = state.tickets[id];
     if (!t) return false;
-    const rm = realityMerged(reality[id], t.status, state.target, !!t.followUpOf);
+    const rm = realityMerged(reality[id], t.status, targetOfTicket(state, id), !!t.followUpOf);
     if (ungatedMergeHead(t, reality[id], rm)) return false; // merged at a head no verdict covered: dependents wait for the re-gate
     if (t.status === 'merged' && t.mergedAccepted) return true; // explicit human override
     return rm === undefined ? t.status === 'merged' : rm;
@@ -2266,16 +2292,17 @@ export function reconcile(state: FanoutState, reality: Reality): ReconcilePlan {
 
   for (const [id, t] of Object.entries(state.tickets)) {
     const r = reality[id];
+    const target = targetOfTicket(state, id);
     const claimsWork = t.status !== 'todo' && t.status !== 'dropped' && t.status !== 'parked'; // #603: a parked ticket's branch / PR may be gone or closed on purpose
     if (r?.error) add({ ticket: id, kind: 'reality-unreadable', detail: `could not read git/gh (${r.error}); nothing concluded about this ticket` });
-    const rm = realityMerged(r, t.status, state.target, !!t.followUpOf);
+    const rm = realityMerged(r, t.status, target, !!t.followUpOf);
     const accepted = t.status === 'merged' && !!t.mergedAccepted;
     const ungated = ungatedMergeHead(t, r, rm);
     if (t.status === 'merged' && rm === false && !accepted) {
-      add({ ticket: id, kind: 'state-merged-reality-not', detail: `state says merged but ${r?.pr ? `PR #${t.pr} is ${r.pr.state}` : 'its branch tip is not in origin/' + state.target}${r?.branchHead === null ? ' and the branch is gone' : ''}` });
+      add({ ticket: id, kind: 'state-merged-reality-not', detail: `state says merged but ${r?.pr ? `PR #${t.pr} is ${r.pr.state}` : 'its branch tip is not in origin/' + target}${r?.branchHead === null ? ' and the branch is gone' : ''}` });
     }
     if (t.status !== 'merged' && t.status !== 'dropped' && rm === true) {
-      add({ ticket: id, kind: 'reality-merged-state-not', detail: `reality says merged (${r?.pr?.state === 'MERGED' ? `PR #${t.pr ?? '?'} MERGED` : `tip in origin/${state.target}`}) but state says ${t.status}` });
+      add({ ticket: id, kind: 'reality-merged-state-not', detail: `reality says merged (${r?.pr?.state === 'MERGED' ? `PR #${t.pr ?? '?'} MERGED` : `tip in origin/${target}`}) but state says ${t.status}` });
       // An ungated-head merge is NOT recorded: the divergence must persist across resumes until the merged tree is re-gated.
       if (!ungated) writeBack.push({ ticket: id, seen: t.updatedAt, patch: { status: 'merged' }, why: 'reality merged' });
       else if (t.status === 'parked') writeBack.push({ ticket: id, seen: t.updatedAt, patch: { status: 'merged', head: ungated, tree: (r?.pr?.state === 'MERGED' ? r.prTree : r?.branchTree) ?? null, verdict: 'none' }, why: `a parked ticket merged by hand at ${ungated.slice(0, 8)} (adopted at the head that really merged; the verdict was on another)` }); // #603 r1: the divergence below stays
@@ -2298,8 +2325,8 @@ export function reconcile(state: FanoutState, reality: Reality): ReconcilePlan {
     } else if (r?.pr && t.head && r.pr.headRefOid && !sameContent(r.pr.headRefOid, r.prTree, t.head, t.tree) && t.status !== 'merged' && t.status !== 'parked' && r.pr.state === 'OPEN') {
       add({ ticket: id, kind: 'pr-head-moved', detail: `PR #${t.pr} head ${r.pr.headRefOid.slice(0, 8)} != recorded ${t.head.slice(0, 8)}` });
     }
-    if (r?.pr?.state === 'MERGED' && r.pr.baseRefName !== state.target && rm !== true && t.status !== 'dropped' && !accepted) {
-      add({ ticket: id, kind: 'pr-merged-other-base', detail: `PR #${t.pr} is MERGED into ${r.pr.baseRefName ?? '(unknown base)'}, not origin/${state.target}: not merged on the target` });
+    if (r?.pr?.state === 'MERGED' && r.pr.baseRefName !== target && rm !== true && t.status !== 'dropped' && !accepted) {
+      add({ ticket: id, kind: 'pr-merged-other-base', detail: `PR #${t.pr} is MERGED into ${r.pr.baseRefName ?? '(unknown base)'}, not origin/${target}: not merged on the target` });
     }
     if (ungated) {
       add({ ticket: id, kind: 'merged-at-ungated-head', detail: `merged at ${ungated.slice(0, 8)} but the ${t.verdict} verdict was on ${t.head?.slice(0, 8)}: re-gate the merged tree, then \`state set ${id} --status merged --head ${ungated.slice(0, 12)} --forget-merge <reason>\`` });

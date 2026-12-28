@@ -1,6 +1,7 @@
 // #553 — `orchestra fanout closeout [--run <id>] [--json] [--file [--repo owner/name]]`: one ready-to-file ticket text per MEASURED, non-process MINOR of the vague.
 // READ-ONLY on the state. The default output is the list (for the ledger closing report) and NO tracker call; `--file` is the opt-in filing, best effort,
 // never changes the exit code and never gates anything (the run does not wait for it). The rule is `closeoutTexts` (src/shared/fanout-closeout.ts).
+import { repoOfTicket } from '../shared/fanout-repos.ts';
 import { FanoutStateError, seatRecordsOn, stateFile, switchesOf } from '../shared/fanout-state.ts';
 import { closeoutTexts, decidedCloseout, demonstratedCloseout, holdCloseout, holdEmpty, renderHold, renderCloseout, renderDecidedCloseout, renderDemonstratedCloseout, type TicketText } from '../shared/fanout-closeout.ts';
 import { homeOf, loadOrFail, parseArgs, runOf, type FanoutDeps, type RunResult } from './fanout-state.ts';
@@ -31,8 +32,7 @@ function closeout(args: string[], deps: FanoutDeps): RunResult {
   const hold = holdEmpty(holdAll) ? null : holdAll; // #603: parked / choices / pause — only when the run has any, every other close-out is byte-identical
   const out = p.bools.has('--json') ? `${JSON.stringify({ run: state.run, texts: res.texts, skipped: res.skipped, noEvidence: res.noEvidence, settledFixed: res.settledFixed, malformed: res.malformed, ...(dem ? { demonstrated: dem } : {}), ...(decided ? { decided } : {}), ...(hold ? { parked: hold.parked, situations: hold.situations, choices: hold.choices, pause: hold.pause } : {}) }, null, 2)}\n` : renderCloseout(res, state.run) + (dem ? `\n${renderDemonstratedCloseout(dem)}` : '') + (decided ? `\n${renderDecidedCloseout(decided)}` : '') + (hold ? `\n${renderHold(state)}` : '');
   if (!p.bools.has('--file')) return { code: 0, stdout: out, stderr: r.note };
-  const repo = p.vals['--repo'] ?? state.repo ?? null;
-  const lines = res.texts.map((t) => fileOne(t, repo, deps));
+  const lines = res.texts.map((t) => fileOne(t, p.vals['--repo'] ?? repoOfTicket(state, t.ticket), deps)); // several repositories: each ticket's issue is filed in its own
   return { code: 0, stdout: out, stderr: `${r.note}${lines.length ? `filing (best effort, exit code unaffected): \n${lines.join('\n')}\n` : 'filing: nothing to file\n'}` };
 }
 

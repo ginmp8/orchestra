@@ -1,6 +1,7 @@
 // #606 (spec #601 stories 12–15, decisions 6–7) — `stepCorrections` of the Boucle (`orchestra fanout run`): findings to the SAME author in ONE batch, the SAME reviewer on the new head,
 // a fresh author only when the author is dead, and the situation (open findings + candidate tree) seen twice parks the ticket. No counters, nothing in memory between passes: the state file is the memory.
 // Built on the FROZEN NAMES v1 of ledger #613 (LoopDeps / FleetPort / GitPort, #603's rounds + parkTicket): the narrow `CorrectionsDeps` below is a structural SUBSET of LoopDeps, so the real LoopCtx assigns to it.
+import { portsOf } from './fanout-repos.ts';
 import { countsThrough } from './fanout-record.ts';
 import { LoopKilled } from './fanout-loop-kill.ts';
 import { renderRunChoices } from './fanout-brief-common.ts';
@@ -32,6 +33,8 @@ export interface CorrectionsDeps {
     spawnReviewer(ticket: string, head: string): Promise<{ id: string }>;
   };
   git: { head(branch: string): Promise<string | null>; tree(sha: string): Promise<string | null> };
+  /** several repositories: each ticket's head is read in its own */
+  repoPorts?: (repo: string) => { git: { head(branch: string): Promise<string | null>; tree(sha: string): Promise<string | null> } };
 }
 /** Where the state lives: the file under `home` by default; a test hands an in-memory one. */
 export interface CorrectionsStore { read(): FanoutState | null; update(fn: (s: FanoutState) => FanoutState): FanoutState }
@@ -134,9 +137,10 @@ export async function runCorrections(ctx: CorrectionsCtx): Promise<CorrectionsOu
     const state = store.read()!;
     const t = state.tickets[id] as TicketState | undefined;
     if (!t || isDone(t) || !t.branch || !(t.reviews ?? []).length) return;
-    const head = await deps.git.head(t.branch);
+    const { git } = portsOf(deps, state, id);
+    const head = await git.head(t.branch);
     if (!head) return;
-    const tree = await deps.git.tree(head);
+    const tree = await git.tree(head);
     const changing = changingReviews(state, id);
     const fpOf = (x: (typeof changing)[number]): string => situationFingerprint({ openFindings: x.fix, tree: x.r.tree ?? x.r.head });
     // the round of review n is recorded under n = the review's number (n shared with #607's CI rounds: asked in the report); read from the CURRENT state each time

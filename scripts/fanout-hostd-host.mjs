@@ -33,12 +33,16 @@ if (store.loadedFromDisk) { await ws.startRunsForParentlessWorkspaces(); await w
 if (!String(busMod.busPath()).startsWith(path.dirname(home))) { console.error(`SAFETY: bus resolved outside the scratch: ${busMod.busPath()}`); process.exit(2); }
 
 const turn = (o) => fs.appendFileSync(TURNS, `${JSON.stringify({ t: Date.now(), ...o })}\n`);
+// HOSTD_KEYS=<file> (the multi-repo rig): a "started" session gets its session key registered as the real start does, and the rig reads it to act AS that member
+const sessionKeys = process.env.HOSTD_KEYS ? (await mod('src/main/session-identity-host.ts')).sessionKeys : null;
+const { mintSessionKey } = await mod('src/main/session-identity.ts');
+const keyFor = (wsId) => { if (!sessionKeys) return; const key = mintSessionKey(); sessionKeys().register(wsId, key); fs.appendFileSync(process.env.HOSTD_KEYS, `${JSON.stringify({ wsId, key })}\n`); };
 delivery.registerSdkDelivery({
   hasSession: () => true, hasBackgroundTask: () => false,
   awaitFirstTurn: async () => ({ state: 'ok' }),
   send: async (wsId, text) => { turn({ wsId, text, how: 'send' }); },
   sendAwaitingStart: async (wsId, text) => { turn({ wsId, text, how: 'awaiting' }); return 'started'; },
-  start: async (wsId, text) => { turn({ wsId, text, how: 'start' }); },
+  start: async (wsId, text) => { keyFor(wsId); turn({ wsId, text, how: 'start' }); },
   stop: async () => {},
 });
 

@@ -1,6 +1,7 @@
 // #676 — the loop's share of an OPEN POINT (`orchestra fanout open-point`): the point goes to the `about` ticket's implementer as an ORDER (like SYNC, #628); when `about` is already merged the loop opens a follow-up ticket
 // (`followUpOf` set) that carries it; a point nobody addresses is closed by the loop's FIXED RULE, recorded as a decision the report lists — the loop never waits for a person (decision 11).
 // Orders are spaced by `orderWaitMs`; the same head after 2 orders, or `MAX_POINT_ORDERS` orders over new heads that approve without addressing it, decides the point.
+import { targetOfTicket } from './fanout-repos.ts';
 import type { LoopCtx } from './fanout-loop.ts';
 import { withLoop, type LoopState } from './fanout-loop-side.ts';
 import type { OpenPoint } from './fanout-state.ts';
@@ -32,7 +33,7 @@ async function recheckGate(ctx: LoopCtx, p: OpenPoint, now: string): Promise<'go
   if (!rimpl || !deps.fleet.live(rimpl)) { ctx.waitOn(`point:${p.id}:recheck-start`, deps.options.stallMs); return 'wait'; }
   const merged = s.tickets[p.about]?.status === 'merged';
   const ask = async (n: number): Promise<'wait'> => {
-    await deps.fleet.wake(rimpl, renderRecheckOrder({ ...p, recheck: { head: stale.current, at: now, n } }, s.target, n, merged));
+    await deps.fleet.wake(rimpl, renderRecheckOrder({ ...p, recheck: { head: stale.current, at: now, n } }, targetOfTicket(s, p.about), n, merged));
     ctx.update((x) => withLoop(askRecheck(x, p.id, { head: stale.current, now }), x.loop));
     ctx.did(`open point ${p.id}: ${p.about} is at ${stale.current.slice(0, 12)}${merged ? ' (merged)' : ''}, ${p.from} tested ${stale.tested.slice(0, 12)} — ask ${n} sent to ${rimpl} to re-run on the current head before ${merged ? 'a follow-up opens' : 'the other ticket is ordered'}`, { kind: 'recheck', point: p.id, ticket: p.about, actor: rimpl, reason: 'asked', n, from: p.from, head: head12(stale.current), tested: head12(stale.tested) });
     return 'wait';

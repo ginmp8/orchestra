@@ -51,7 +51,7 @@ test('must-pass: a complete plan is ok, in both forms (object and JSON text), ag
 });
 
 // ── the SHAPE: one strict schema; the JSON path, the rule and the value received ────────────────────────────────────────────────────
-interface Fail { name: string; plan: () => unknown; code: PlanReasonCode; path?: string; has?: RegExp; tickets?: string[]; tree?: boolean }
+interface Fail { name: string; plan: () => unknown; code: PlanReasonCode; path?: string; has?: RegExp; tickets?: string[]; tree?: boolean; repos?: boolean }
 const mut = (f: (p: Plan) => void, base: () => Plan = good) => () => { const p = clone(base()); f(p); return p; };
 const SHAPE_FAILS: Fail[] = [
   { name: 'not JSON', plan: () => 'nope', code: 'plan-bad-json', has: /not JSON/ },
@@ -159,10 +159,16 @@ const MEANING_FAILS: Fail[] = [
   { name: 'pairs: a dependency with no contract and no declaration', plan: mut((p) => { delete p.noSharedBehaviour; }), code: 'plan-contract-missing', has: /^contracts: A-B: B depends on A[^]*"noSharedBehaviour": \["A-B"\]/ },
   { name: 'pairs: a declaration that is no dependency', plan: mut((p) => { p.noSharedBehaviour = ['A-B', 'A-C']; }), code: 'plan-no-shared-bad', path: 'noSharedBehaviour[1]' },
   { name: 'pairs: a declaration a contract contradicts', plan: () => { const p = withContract(); p.noSharedBehaviour = ['A-B']; return p; }, code: 'plan-no-shared-bad', has: /contradicts a contract/ },
+  // repositories (a run over several)
+  { name: 'repos: a ticket with no repo', plan: mut((p) => { p.tickets.forEach((t, i) => { if (i !== 1) t.repo = 'o/api'; }); }), code: 'plan-repo-missing', path: 'tickets[1].repo', repos: true, has: /B names no repository[^]*o\/api \(api\), o\/ui/ },
+  { name: 'repos: a repository the run does not have', plan: mut((p) => { p.tickets.forEach((t) => { t.repo = 'o/api'; }); p.tickets[2].repo = 'o/elsewhere'; }), code: 'plan-repo-unknown', path: 'tickets[2].repo', repos: true, has: /not a repository of this run/ },
+  { name: 'repos: a dependency between two repositories', plan: mut((p) => { p.tickets.forEach((t) => { t.repo = 'o/api'; }); p.tickets[1].repo = 'o/ui'; }), code: 'plan-cross-repo-dependency', path: 'tickets[1].dependsOn[0]', repos: true, has: /B \(o\/ui\) depends on A \(o\/api\)[^]*not supported/ },
 ];
+/** A run over two repositories: `api` is also asked by its stack name. */
+const TWO_REPOS = { 'o/api': { target: 'develop', name: 'api' }, 'o/ui': { target: 'main' } };
 for (const f of MEANING_FAILS) {
   test(`meaning must-fail: ${f.name} → ${f.code}`, () => {
-    const r = validatePlan(f.plan(), ctx({ ...(f.tickets ? { tickets: f.tickets } : {}) }));
+    const r = validatePlan(f.plan(), ctx({ ...(f.tickets ? { tickets: f.tickets } : {}), ...(f.repos ? { repos: TWO_REPOS } : {}) }));
     const hit = r.reasons.find((x) => x.code === f.code && (f.path === undefined || x.path === f.path));
     assert.ok(hit, `no ${f.code}${f.path ? ` at ${f.path}` : ''}: ${JSON.stringify(r.reasons.map((x) => [x.code, x.path]))}`);
     if (f.has) assert.match(hit.detail, f.has);
@@ -172,7 +178,7 @@ for (const f of MEANING_FAILS) {
 
 test('every reason code of the frozen list is reachable (no dead code), and each table row fails on exactly its own code', () => {
   const seen = new Set<PlanReasonCode>();
-  for (const f of [...SHAPE_FAILS, ...MEANING_FAILS]) for (const c of codes(validatePlan(f.plan(), ctx()))) seen.add(c);
+  for (const f of [...SHAPE_FAILS, ...MEANING_FAILS]) for (const c of codes(validatePlan(f.plan(), ctx((f as { repos?: boolean }).repos ? { repos: TWO_REPOS } : {})))) seen.add(c);
   assert.deepEqual([...PLAN_REASON_CODES].filter((c) => !seen.has(c)), []);
   assert.deepEqual([...seen].filter((c) => !(PLAN_REASON_CODES as readonly string[]).includes(c)), []);
 });

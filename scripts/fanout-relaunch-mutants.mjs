@@ -17,13 +17,13 @@ const RP = 'src/shared/fanout-report.ts';
 /** [id, file, [[from, to], …], 'equivalent'?] — `from` must occur exactly once in `file`. */
 const MUTANTS = [
   ['unreadable-read-is-gone', RL, [["errors.push(`git ${t.branch}: ${msg(e)}`); delete r.branchHead; delete r.branchTree; delete r.mergedIntoTarget;", "errors.push(`git ${t.branch}: ${msg(e)}`); r.branchHead = null;"], ["if (errors.length) r.error = errors.join('; ');", '']]],
-  ['pr-base-not-target', RL, [["baseRefName: state.target };", "baseRefName: 'elsewhere' };"]]],
+  ['pr-base-not-target', RL, [["baseRefName: target };", "baseRefName: 'elsewhere' };"]]],
   ['closed-pr-not-parked', RL, [["if (d.kind === 'pr-closed-unmerged') return", "if (false) return"]]],
   ['branch-gone-not-parked', RL, [["if (d.kind === 'branch-gone' && (t.pr !== null || t.head)) return", "if (false) return"]]],
   ['branch-gone-fresh-ticket-parked', RL, [["if (d.kind === 'branch-gone' && (t.pr !== null || t.head)) return", "if (d.kind === 'branch-gone') return"]]],
   ['parked-adopted-by-ancestry', RL, [["const kept = wb.filter((w) => !isParked(state.tickets[w.ticket]));", "const kept = wb.slice();"]]],
   ['parked-adopted-ungated', RL, [["if (sameContent(pr.headRefOid, reality[id]?.prTree, t.head, t.tree)) kept.push", "if (true) kept.push"]]],
-  ['parked-adopted-other-base', RL, [["pr?.state !== 'MERGED' || pr.baseRefName !== state.target || !pr.headRefOid) continue;", "pr?.state !== 'MERGED' || !pr.headRefOid) continue;"]]],
+  ['parked-adopted-other-base', RL, [["pr?.state !== 'MERGED' || pr.baseRefName !== targetOfTicket(state, id) || !pr.headRefOid) continue;", "pr?.state !== 'MERGED' || !pr.headRefOid) continue;"]]],
   ['release-behind-dropped', RL, [["state.tickets[p.blockedBy]?.status === 'merged' ? p.blockedBy : null; };", "state.tickets[p.blockedBy] ? p.blockedBy : null; };"]]],
   ['release-no-repoint', RL, [["    if (stillParked) { tickets[id]", "    if (false) { tickets[id]"]]],
   ['release-state-dropped-when-no-release', RL, [["freeing.size ? { ...state, tickets, updatedAt: now } : state", "released.length ? { ...state, tickets, updatedAt: now } : state"]]],

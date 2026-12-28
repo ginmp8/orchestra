@@ -48,7 +48,7 @@ export const MUTANTS = [
   ['W12-a-new-head-keeps-the-old-counters', LD, [["const mine = f && f.head === head ? f : null;", "const mine = f ?? null;"]]],
   ['W13-a-prless-ticket-is-re-delivered', LD, [["canRedeliver: !!s.tickets[id]?.pr,", "canRedeliver: true,"]]],
   ['W14-an-unreadable-forge-is-a-sign-of-life', LD, [["catch { return; } // an unreadable forge", "catch { noteLife(ctx, id, `x:${ctx.deps.now()}`); return; } // an unreadable forge"]]],
-  ['W15-a-no-redeliver-forge-is-not-said', LD, [["if (!deps.forge.redeliver || !t.pr) failed = 'this forge cannot re-deliver';", "if (!deps.forge.redeliver || !t.pr) failed = null;"]]],
+  ['W15-a-no-redeliver-forge-is-not-said', LD, [["if (!forge.redeliver || !t.pr) failed = 'this forge cannot re-deliver';", "if (!forge.redeliver || !t.pr) failed = null;"]]],
   ['L14-the-pause-does-not-stop-the-clocks', LP, [["        holdClocks(ctx); // #771:", "        void ctx; // #771:"]]],
   // rule 4 — one ladder: ask → replace → park, one rung per deadline, each a typed event
   ['L15-the-ask-repeats-every-pass', LD, [["to: b || reminder ? 'redispatch' : 'ask', waitedMin: mins(waited), state: cls.state });\n      climbed();", "to: b || reminder ? 'redispatch' : 'ask', waitedMin: mins(waited), state: cls.state });"]]],

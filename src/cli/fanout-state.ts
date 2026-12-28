@@ -1,5 +1,6 @@
 // #469 — `orchestra fanout state init|set|show` and `orchestra fanout resume`. Pure of process globals: argv + deps in, {code,stdout,stderr} out,
 // so index.ts only forwards and the tests drive it with a fake git/gh runner. Resume = 5 steps: load, reconcile, classify, next action, write back.
+import { prLabel, repoOfTicket, targetOfTicket } from '../shared/fanout-repos.ts';
 import { LOOP_USAGE } from './fanout-loop-help.ts';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -552,7 +553,7 @@ function runState(args: string[], deps: FanoutDeps): RunResult {
       const refused = callerRefusal('state', before, seatRecordsOn(before), resolveCaller(before, deps.env, deps.identity));
       if (refused) throw new SeatRefusal(refused.name, refused.detail);
     }
-    const repo = before?.repo ?? null;
+    const repo = before ? repoOfTicket(before, ticket) : null;
     if (before && seatRecordsOn(before) && p.vals['--depends-on'] !== undefined) { // #587: only an explicit `none` declares an empty list — an empty value declares nothing
       if (p.vals['--depends-on'].trim().toLowerCase() === 'none') patch.dependsOn = [];
       else if (!p.vals['--depends-on'].split(',').some((x) => x.trim())) throw new FanoutStateError('--depends-on needs ticket ids, or `none` for no dependencies (an empty value declares nothing)');
@@ -609,7 +610,7 @@ function runState(args: string[], deps: FanoutDeps): RunResult {
     const file = stateFile(homeOf(deps.env), r.run);
     const s = loadOrFail(file);
     if (p.bools.has('--json')) return { code: 0, stdout: `${JSON.stringify(s, null, 2)}\n`, stderr: r.note };
-    const rows = Object.entries(s.tickets).map(([id, t]) => [id, t.status, t.verdict, t.branch ?? '-', t.pr ? `#${t.pr}` : '-', t.head?.slice(0, 8) ?? '-', t.dependsOn.map((d) => (t.builtOn[d] ? `${d}@${t.builtOn[d].slice(0, 8)}` : d)).join(',') || '-', t.frozenInterface ?? '-']);
+    const rows = Object.entries(s.tickets).map(([id, t]) => [id, t.status, t.verdict, t.branch ?? '-', t.pr ? prLabel(s, id, t.pr) : '-', t.head?.slice(0, 8) ?? '-', t.dependsOn.map((d) => (t.builtOn[d] ? `${d}@${t.builtOn[d].slice(0, 8)}` : d)).join(',') || '-', t.frozenInterface ?? '-']);
     const head = ['ticket', 'status', 'verdict', 'branch', 'pr', 'head', 'dependsOn', 'frozen'];
     const widths = head.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i].length)));
     const fmt = (r: string[]): string => r.map((c, i) => c.padEnd(widths[i])).join('  ').trimEnd();
@@ -617,11 +618,13 @@ function runState(args: string[], deps: FanoutDeps): RunResult {
     const acc = acceptanceOn(s) ? Object.entries(s.tickets).map(([id, t]) => acceptanceLine(id, t)).filter((l): l is string => l !== null) : [];
     const chk = switchesOf(s).preNominationChecks === 'on' ? Object.entries(s.tickets).filter(([, t]) => t.status !== 'merged' && t.status !== 'dropped').map(([id, t]) => checksLine(id, t)) : [];
     const dem = switchesOf(s).minorPolicy === 'demonstrated' ? demonstratedShow(s) : '';
-    return { code: 0, stdout: `run ${s.run} → ${s.repo ? `${s.repo} ` : ''}origin/${s.target}  (updated ${s.updatedAt}${s.reconciledAt ? `, reconciled ${s.reconciledAt}` : ''})\n${switchesLine(s)}\n${harnessLine}${[fmt(head), ...rows.map(fmt)].join('\n')}\n${seatRecordsOn(s) ? seatShow(s) : ''}${dem}${chk.length ? `pre-nomination checks (#564):\n${chk.map((l) => `  ${l}`).join('\n')}\n` : ''}${acc.length ? `acceptance (#515):\n${acc.map((l) => `  ${l}`).join('\n')}\n` : ''}${recordsShow(s)}${renderHold(s)}`, stderr: r.note };
+    return { code: 0, stdout: `run ${s.run} → ${runHeadline(s)}  (updated ${s.updatedAt}${s.reconciledAt ? `, reconciled ${s.reconciledAt}` : ''})\n${switchesLine(s)}\n${harnessLine}${[fmt(head), ...rows.map(fmt)].join('\n')}\n${seatRecordsOn(s) ? seatShow(s) : ''}${dem}${chk.length ? `pre-nomination checks (#564):\n${chk.map((l) => `  ${l}`).join('\n')}\n` : ''}${acc.length ? `acceptance (#515):\n${acc.map((l) => `  ${l}`).join('\n')}\n` : ''}${recordsShow(s)}${renderHold(s)}`, stderr: r.note };
   }
   throw new FanoutStateError(`usage: orchestra fanout state init|set|show\n${FANOUT_USAGE}`);
 }
 
+/** `owner/name origin/target` of the run; a run over several repositories lists each with the branch its tickets merge into. */
+const runHeadline = (s: FanoutState): string => (s.repos ? `${Object.entries(s.repos).map(([repo, r]) => `${repo} origin/${r.target}`).join(' + ')}` : `${s.repo ? `${s.repo} ` : ''}origin/${s.target}`);
 /** `--follows up=2,other=1` → {up: 2, other: 1}. */
 function followsArg(v: string): Record<string, number> {
   const out: Record<string, number> = {};
@@ -701,31 +704,40 @@ export function acceptanceLine(id: string, t: TicketState): string | null {
 export function gatherReality(state: FanoutState, runner: Runner, cwd: string, opts: { fetch: boolean }): Reality {
   const reality: Reality = {};
   let fetchError: string | undefined;
-  if (opts.fetch) {
+  if (opts.fetch && !state.repos) {
     const f = runner('git', ['fetch', '--quiet', 'origin'], cwd);
     if (f.code !== 0) fetchError = `git fetch origin: exit ${f.code}`;
   }
-  const ancestor = (sha: string): boolean | string => {
-    const r = runner('git', ['merge-base', '--is-ancestor', sha, `origin/${state.target}`], cwd);
-    if (r.code === 0) return true;
-    if (r.code === 1) return !fetchError ? false : `${fetchError} (ancestry of ${sha.slice(0, 8)} unverified)`;
-    return `git merge-base --is-ancestor ${sha.slice(0, 8)} origin/${state.target}: exit ${r.code}`;
-  };
+  const fetched = new Map<string, string | undefined>(); // several repositories: one fetch per checkout
   for (const [id, t] of Object.entries(state.tickets)) {
     if (t.status === 'todo' || t.status === 'dropped') continue;
     const r: TicketReality = {};
     const errs: string[] = [];
+    // several repositories: the ticket is read in ITS checkout, against ITS target
+    const repo = repoOfTicket(state, id), target = targetOfTicket(state, id);
+    const at = state.repos ? state.repos[repo ?? '']?.path : cwd;
+    if (!at) { r.error = `no checkout of the repository ${repo ?? '(none)'} of ${id}`; reality[id] = r; continue; }
+    if (opts.fetch && state.repos) {
+      if (!fetched.has(at)) { const f = runner('git', ['fetch', '--quiet', 'origin'], at); fetched.set(at, f.code !== 0 ? `git fetch origin (${repo}): exit ${f.code}` : undefined); }
+      fetchError = fetched.get(at);
+    }
+    const ancestor = (sha: string): boolean | string => {
+      const a = runner('git', ['merge-base', '--is-ancestor', sha, `origin/${target}`], at);
+      if (a.code === 0) return true;
+      if (a.code === 1) return !fetchError ? false : `${fetchError} (ancestry of ${sha.slice(0, 8)} unverified)`;
+      return `git merge-base --is-ancestor ${sha.slice(0, 8)} origin/${target}: exit ${a.code}`;
+    };
     if (!t.branch && !t.pr) {
       if (t.status === 'merged') errs.push('merged with no branch or PR recorded: nothing to verify');
       if (errs.length) { r.error = errs.join('; '); reality[id] = r; }
       continue;
     }
     if (t.branch) {
-      const l = runner('git', ['ls-remote', '--heads', 'origin', `refs/heads/${t.branch}`], cwd);
+      const l = runner('git', ['ls-remote', '--heads', 'origin', `refs/heads/${t.branch}`], at);
       if (l.code !== 0) errs.push(`git ls-remote ${t.branch}: exit ${l.code}`);
       else {
         r.branchHead = l.stdout.trim() ? l.stdout.trim().split(/\s+/)[0] : null;
-        if (r.branchHead) r.branchTree = r.branchHead === t.head ? t.tree : treeOfSha(runner, r.branchHead, cwd, state.repo); // #512: only a moved tip needs its content read
+        if (r.branchHead) r.branchTree = r.branchHead === t.head ? t.tree : treeOfSha(runner, r.branchHead, at, repo); // #512: only a moved tip needs its content read
       }
     }
     const probe = r.branchHead ?? t.head;
@@ -736,7 +748,7 @@ export function gatherReality(state: FanoutState, runner: Runner, cwd: string, o
       else r.mergedIntoTarget = a;
     }
     if (t.pr) {
-      const g = runner('gh', ['pr', 'view', String(t.pr), ...(state.repo ? ['-R', state.repo] : []), '--json', 'state,headRefOid,baseRefName'], cwd);
+      const g = runner('gh', ['pr', 'view', String(t.pr), ...(repo ? ['-R', repo] : []), '--json', 'state,headRefOid,baseRefName'], at);
       if (g.code !== 0) errs.push(`gh pr view ${t.pr}: exit ${g.code}`);
       else {
         try {
@@ -745,7 +757,7 @@ export function gatherReality(state: FanoutState, runner: Runner, cwd: string, o
           else if (typeof j.baseRefName !== 'string' || !j.baseRefName) errs.push(`gh pr view ${t.pr}: no baseRefName (cannot tell which branch it merged into)`);
           else {
             r.pr = { state: j.state, headRefOid: j.headRefOid ?? null, baseRefName: j.baseRefName };
-            if (j.headRefOid) r.prTree = j.headRefOid === t.head ? t.tree : treeOfSha(runner, j.headRefOid, cwd, state.repo);
+            if (j.headRefOid) r.prTree = j.headRefOid === t.head ? t.tree : treeOfSha(runner, j.headRefOid, at, repo);
           }
         } catch { errs.push(`gh pr view ${t.pr}: unparseable output`); }
       }
@@ -764,7 +776,7 @@ function runResume(args: string[], deps: FanoutDeps): RunResult {
   const out: string[] = [];
   // 1/5 load
   const state = loadOrFail(file);
-  out.push(`resume ${state.run} → ${state.repo ? `${state.repo} ` : ''}origin/${state.target}`, `1/5 load        ${file}: ${Object.keys(state.tickets).length} ticket(s)`);
+  out.push(`resume ${state.run} → ${runHeadline(state)}`, `1/5 load        ${file}: ${Object.keys(state.tickets).length} ticket(s)`);
   // 2/5 reconcile
   const cwd = p.vals['--cwd'] ? path.resolve(deps.cwd, p.vals['--cwd']) : deps.cwd;
   const reality = gatherReality(state, deps.runner, cwd, { fetch: !p.bools.has('--no-fetch') });

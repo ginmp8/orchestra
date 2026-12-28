@@ -9,7 +9,10 @@ import { createLiveGit, type Exec, type ExecResult } from '../shared/fanout-loop
 import { createGithubStatus } from '../shared/fanout-loop-live-status.ts';
 import { DEFAULT_OPTIONS, runLoop, type LoopDeps, type LoopOptions, type LoopResult } from '../shared/fanout-loop.ts';
 import { tokensOfFiles, transcriptFilesIn, workspacesOfTicket } from '../shared/fanout-report.ts';
-import { FanoutStateError, SeatRefusal, readState, stateFile, type FanoutState } from '../shared/fanout-state.ts';
+import { FanoutStateError, SeatRefusal, readState, stateFile, updateState, type FanoutState } from '../shared/fanout-state.ts';
+import { PER_TICKET_TARGET, repoOfTicket, targetOfTicket, type RunRepos } from '../shared/fanout-repos.ts';
+import type { ForgePort, GitPort } from '../shared/fanout-loop-ports.ts';
+import { resolveRunRepos, sameRepos } from './fanout-run-repos.ts';
 import { deliver, realDeps, recordedStateFor, upstreamsFromState, verifierSwitchFromState, type DeliverDeps } from './fanout-deliver.ts';
 import { meterExec } from '../shared/fanout-loop-meter.ts';
 import { createLoopSignal } from '../shared/fanout-loop-signal.ts';
@@ -65,6 +68,8 @@ export interface LiveRunInput {
   env: NodeJS.ProcessEnv;
   cwd: string;
   options: Partial<LoopOptions>;
+  /** `--repos`: the run's tickets live in several repositories (stacks or owner/name). */
+  reposFlag?: string;
   host: Host;
   log: (line: string) => void;
   /** The bundle to re-execute for the shipped verbs (default: this process's own script). */
@@ -87,19 +92,20 @@ export function deliverDepsFor(home: string): DeliverDeps {
 }
 
 /** The merge, through the shipped `deliver`: its verdict (recorded approval, CI, upstream order, acceptance, follow-up) is the loop's — nothing here merges around it. */
-export function mergeThroughDeliver(i: { home: string; run: string; log: (l: string) => void; deps?: Partial<DeliverDeps> }): (x: { n: number; head: string; method: 'merge' | 'squash' | 'rebase' }) => Promise<MergeAnswer> {
+export function mergeThroughDeliver(i: { home: string; run: string; /** several repositories: the one this merge is in (a pull request number repeats across repositories) */ repo?: string; log: (l: string) => void; deps?: Partial<DeliverDeps> }): (x: { n: number; head: string; method: 'merge' | 'squash' | 'rebase' }) => Promise<MergeAnswer> {
   return async ({ n, head, method }) => {
     const s = readState(stateFile(i.home, i.run));
-    const entry = Object.entries(s?.tickets ?? {}).find(([, t]) => t.pr === n);
-    if (!s || !entry || !entry[1].branch) return { ok: false, reason: 'no-ticket', detail: `no ticket of run ${i.run} has pull request #${n}` };
+    const entry = Object.entries(s?.tickets ?? {}).find(([, t]) => t.pr === n && (!s!.repos || t.repo === i.repo));
+    if (!s || !entry || !entry[1].branch) return { ok: false, reason: 'no-ticket', detail: `no ticket of run ${i.run} has pull request ${i.repo ?? ''}#${n}` };
     const [ticket, t] = entry;
+    const repo = repoOfTicket(s, ticket);
     const d = { ...deliverDepsFor(i.home), ...i.deps, log: i.log };
     // deliver finds its pull request by BRANCH: refuse before it can merge a different one than the loop tracks (a closed #n and a second open PR on the branch)
-    const seen = await d.gh(['pr', 'view', String(n), '--json', 'state', ...(s.repo ? ['--repo', s.repo] : [])]);
+    const seen = await d.gh(['pr', 'view', String(n), '--json', 'state', ...(repo ? ['--repo', repo] : [])]);
     let state = '';
     try { state = String((JSON.parse(seen.stdout) as { state?: unknown }).state ?? ''); } catch { /* unreadable */ }
     if (seen.code !== 0 || state !== 'OPEN') return { ok: false, reason: 'pr-not-open', detail: `pull request #${n} is ${state || 'unreadable'} (${seen.stderr.trim().slice(0, 160)}): deliver would pick another pull request of ${t.branch}` };
-    const out = await deliver({ branch: t.branch!, into: s.target, ticket, strategy: method, timeoutMs: 15 * 60_000, intervalMs: 20_000, noChecksGraceMs: 120_000, requireChecks: [], run: i.run, ...(s.repo ? { repo: s.repo } : {}), verifiedHead: head }, d);
+    const out = await deliver({ branch: t.branch!, into: targetOfTicket(s, ticket), ticket, strategy: method, timeoutMs: 15 * 60_000, intervalMs: 20_000, noChecksGraceMs: 120_000, requireChecks: [], run: i.run, ...(repo ? { repo } : {}), verifiedHead: head }, d);
     const r = out.result;
     if (r.pr !== undefined && r.pr !== n) return { ok: false, reason: 'pr-mismatch', detail: `deliver acted on pull request #${r.pr} for branch ${t.branch}, the loop tracks #${n}` }; // deliver finds its PR by branch: never report another PR's merge as this one's
     if (out.exit === 0 && (r.verdict === 'merged' || r.verdict === 'already-merged')) return { ok: true };
@@ -149,29 +155,81 @@ export function liveContractPlanner(i: { cli: Cli; run: string; log: (l: string)
   };
 }
 
+/** The host registers (or clones) each repository and brings its target up to date: the run's table with every checkout path. */
+async function prepareRepos(i: { host: Host; run: string; caller: string; key?: string; repos: RunRepos }): Promise<RunRepos> {
+  const r = await i.host({ op: 'repos', run: i.run, from: i.caller, key: i.key, repos: Object.entries(i.repos).map(([repo, v]) => ({ repo, target: v.target })) });
+  const paths = (r.ok && typeof r.paths === 'object' && r.paths !== null ? r.paths : {}) as Record<string, unknown>;
+  if (!r.ok || Object.keys(i.repos).some((k) => typeof paths[k] !== 'string')) {
+    const m = /\[([a-z0-9-]+)\]\s*([\s\S]*)/.exec(String(r.error ?? ''));
+    if (m) throw new SeatRefusal(m[1], m[2].trim());
+    throw new FanoutStateError(`the host could not prepare the run's repositories: ${String(r.error ?? 'no answer')}`);
+  }
+  return Object.fromEntries(Object.entries(i.repos).map(([k, v]) => [k, { ...v, path: paths[k] as string }]));
+}
+
+/** A run over several repositories has no repository of its own: any step that forgets its ticket's fails loudly, never on the coordinator's. */
+function noPorts(): { forge: ForgePort; git: GitPort } {
+  const no = (what: string) => async (): Promise<never> => { throw new FanoutStateError(`${what}: a run over several repositories acts only through a ticket's repository`); };
+  return {
+    forge: { openPr: no('openPr'), prState: no('prState'), checks: no('checks'), rerun: no('rerun'), merge: no('merge'), close: no('close') },
+    git: { head: no('git head'), tree: no('git tree'), isMerged: no('git isMerged'), emptyBranch: no('git emptyBranch'), deleteBranch: no('git deleteBranch') },
+  };
+}
+
 export async function runLive(i: LiveRunInput): Promise<LoopResult> {
   const metered = meterExec(i.exec ?? realExec); // #823: every gh / git process of a pass is counted and timed (the end line, the `pass` event)
   const exec = metered.exec;
   const self = i.cliJs ? [i.cliJs] : selfCliPrefix(process.argv);
   const cli: Cli = (args) => exec(process.execPath, [...self, ...args], { cwd: i.cwd });
-  const git = createLiveGit({ git: (args) => exec('git', args, { cwd: i.cwd }) });
   const existing = readState(stateFile(i.home, i.run));
-  if (existing?.repo && i.options.repo && existing.repo !== i.options.repo) throw new SeatRefusal('run-repo', `run ${i.run} already targets ${existing.repo}: --repo ${i.options.repo} would name another (drop --repo, or use a fresh run)`);
-  const repo = existing?.repo ?? await resolveRunRepo(exec, i.cwd, i.options.repo ?? null); // #821: before any verb, host call or state write — nothing is spawned without a repository
-  const target = existing?.target ?? i.options.target ?? await resolveRunTarget(exec, i.cwd, repo);
   const readNow = () => readState(stateFile(i.home, i.run));
-  const forge = createLiveForge({ gh: (args) => exec('gh', args, { cwd: i.cwd }), branchHead: (b) => git.head(b), repo, deliver: mergeThroughDeliver({ home: i.home, run: i.run, log: i.log }) });
   const key = i.env.ORCHESTRA_SESSION_KEY?.trim() || undefined;
+  const multi = i.reposFlag !== undefined || !!existing?.repos;
+  let repos: RunRepos | undefined, repo: string | null, target: string, forge: ForgePort, git: GitPort;
+  let repoPorts: LoopDeps['repoPorts'];
+  if (multi) {
+    if (existing && !existing.repos) throw new SeatRefusal('run-repos', `run ${i.run} already targets the one repository ${existing.repo ?? '(its origin)'}: drop --repos, or use a fresh run`);
+    if (i.options.repo) throw new SeatRefusal('run-repos', `pass --repo (one repository) OR --repos (several), not both`);
+    if (i.options.afterClosed?.length) throw new SeatRefusal('run-after-closed', '--after-closed reads the issues of the run\'s ONE repository: not with --repos (use --not-before)');
+    const asked = i.reposFlag !== undefined ? await resolveRunRepos(exec, i.cwd, i.reposFlag) : null;
+    if (asked && existing?.repos && !sameRepos(asked, existing.repos)) throw new SeatRefusal('run-repos', `run ${i.run} already spans ${Object.entries(existing.repos).map(([k, r]) => `${k}@${r.target}`).join(', ')}: --repos would change it (drop --repos, or use a fresh run)`);
+    const table = await prepareRepos({ host: i.host, run: i.run, caller: i.caller, key, repos: existing?.repos ?? asked! }); // before any spawn: every repository has a registered checkout and its target branch
+    if (existing?.repos) updateState(stateFile(i.home, i.run), (cur) => ({ ...cur!, repos: table }));
+    repos = table;
+    repo = null;
+    target = PER_TICKET_TARGET;
+    ({ forge, git } = noPorts());
+    const made = new Map<string, { forge: ForgePort; git: GitPort }>();
+    repoPorts = (name) => {
+      let p = made.get(name);
+      if (!p) {
+        const dir = table[name]?.path;
+        if (!dir) throw new FanoutStateError(`no checkout of ${name} in run ${i.run}`);
+        const g = createLiveGit({ git: (args) => exec('git', args, { cwd: dir }) });
+        p = { git: g, forge: createLiveForge({ gh: (args) => exec('gh', args, { cwd: dir }), branchHead: (b) => g.head(b), repo: name, deliver: mergeThroughDeliver({ home: i.home, run: i.run, repo: name, log: i.log }) }) };
+        made.set(name, p);
+      }
+      return p;
+    };
+  } else {
+    const g = createLiveGit({ git: (args) => exec('git', args, { cwd: i.cwd }) });
+    if (existing?.repo && i.options.repo && existing.repo !== i.options.repo) throw new SeatRefusal('run-repo', `run ${i.run} already targets ${existing.repo}: --repo ${i.options.repo} would name another (drop --repo, or use a fresh run)`);
+    const one = existing?.repo ?? await resolveRunRepo(exec, i.cwd, i.options.repo ?? null); // #821: before any verb, host call or state write — nothing is spawned without a repository
+    repo = one;
+    target = existing?.target ?? i.options.target ?? await resolveRunTarget(exec, i.cwd, one);
+    git = g;
+    forge = createLiveForge({ gh: (args) => exec('gh', args, { cwd: i.cwd }), branchHead: (b) => g.head(b), repo: one, deliver: mergeThroughDeliver({ home: i.home, run: i.run, log: i.log }) });
+  }
   const fleet = await createLiveFleet({
     run: i.run, caller: i.caller, cli, host: i.host, readState: readNow, key, promptOrders: i.options.promptOrders === true, // #774 rule 5: the prompt path is a switch, default OFF
     costOf: liveCostOf({ run: i.run, caller: i.caller, key, host: i.host, readState: readNow }),
   });
   const result = await runLoop({
-    home: i.home, run: i.run, caller: i.caller, fleet, forge, git,
+    home: i.home, run: i.run, caller: i.caller, fleet, forge, git, ...(repoPorts ? { repoPorts } : {}),
     now: () => new Date().toISOString(),
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     log: i.log,
-    options: { ...DEFAULT_OPTIONS, ...i.options, target, repo }, // #821: the state the loop creates carries the repository
+    options: { ...DEFAULT_OPTIONS, ...i.options, target, repo, ...(repos ? { repos } : {}) }, // #821: the state the loop creates carries the repository
     planner: livePlanner({ cli, run: i.run, log: i.log, noTreeCheck: i.options.noTreeCheck, repo }),
     contractPlanner: liveContractPlanner({ cli, run: i.run, log: i.log }),
     calls: metered.meter,

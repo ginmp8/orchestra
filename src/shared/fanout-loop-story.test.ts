@@ -69,3 +69,8 @@ test('waitTree: who holds the others up first, every open ticket once, circles i
   assert.deepEqual(shape([r('x', ['m']), r('m', [], 'merged')]), ['0:x']);
   assert.deepEqual(shape([r('p', ['q']), r('q', ['p'])]), ['0:p', '1:q']);
 });
+
+test('a run over several repositories: a pull request is named with its repository (numbers repeat), one repository reads as before', () => {
+  const s = fold([0, { kind: 'pr-open', pr: 1, repo: 'o/api', ...A }], [40, { kind: 'merge', pr: 1, repo: 'o/ui', ticket: '2' }], [80, { kind: 'pr-open', pr: 7, ticket: '3' }]);
+  assert.deepEqual(said(s), [['1', 'pull request o/api#1 opened'], ['2', 'merged (PR o/ui#1)'], ['3', 'pull request #7 opened']]);
+});

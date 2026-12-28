@@ -20,7 +20,7 @@ export const MUTANTS = [
   ['M01-no-order-on-a-sibling-conflict', LP, [["await orderConflicting(ctx, s0, id); // #856", "void orderConflicting; // #856"]]],
   ['M02-one-reading-is-enough', LP, [["  if (n < 2) return;\n  const o = ctx.st().loop.orders[id];", "  const o = ctx.st().loop.orders[id];"]]],
   ['M03-count-carried-to-the-next-head', LP, [["(rec && loopSameSha(rec.head, head) ? Math.min(rec.n + 1, 2) : 1);", "(rec ? Math.min(rec.n + 1, 2) : 1);"]]],
-  ['M04-reason-is-the-deliverys', LP, [["await orderImplementer(ctx, id, 'conflicting', `the PR conflicts with ${s0.target}`);", "await orderImplementer(ctx, id, 'merge-conflict', `the PR conflicts with ${s0.target}`);"]]],
+  ['M04-reason-is-the-deliverys', LP, [["await orderImplementer(ctx, id, 'conflicting', `the PR conflicts with ${targetOfTicket(s0, id)}`);", "await orderImplementer(ctx, id, 'merge-conflict', `the PR conflicts with ${targetOfTicket(s0, id)}`);"]]],
   ['M05-conflicting-order-is-not-a-sync', LP, [["export const isSyncReason = (r: string): boolean => r === 'merge-conflict' || r === 'conflicting';", "export const isSyncReason = (r: string): boolean => r === 'merge-conflict';"]]],
   // R2 — UNKNOWN is not a reading; a MERGEABLE read clears the count
   ['M06-unknown-read-as-conflicting', LP, [["  if (pr.mergeable !== 'CONFLICTING') return; // UNKNOWN", "  // UNKNOWN"]]],
@@ -33,7 +33,7 @@ export const MUTANTS = [
   ['M11-audit-counts-the-deliverys-too', AU, [["if (e.order === 'sync' && e.reason === 'conflicting')", "if (e.order === 'sync' && (e.reason === 'conflicting' || e.reason === 'merge-conflict'))"]]],
   ['M12-audit-prints-no-line', AU, [["if (s.orders.conflicting) L.push(", "if (false as boolean && s.orders.conflicting) L.push("]]],
   // equivalent: the detail the order quotes (the typed event carries the reason that is read)
-  ['E01-order-detail-wording', LP, [["`the PR conflicts with ${s0.target}`", "`this PR conflicts with ${s0.target}`"]], 'equivalent'],
+  ['E01-order-detail-wording', LP, [["`the PR conflicts with ${targetOfTicket(s0, id)}`", "`this PR conflicts with ${s0.target}`"]], 'equivalent'],
 ];
 
 function copyTree(from, to) {

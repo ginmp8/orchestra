@@ -135,7 +135,7 @@ export function walkTicket(events: readonly LoopEvent[], ticket: string, now?: s
       pending = pending.map((p) => (!e.check || p.checks.includes(s(e.check)) ? { ...p, lifted: true } : p));
       if (pending.every((p) => p.lifted)) rerunning = false;
     }
-    if (e.kind === 'pause' && e.by === 'ci') toRed((p) => list(e.prs).map(Number).includes(p.pr) && p.checks.includes(s(e.check)), e.ts);
+    if (e.kind === 'pause' && e.by === 'ci' && (!e.repo || evs.some((x) => x.ticket === ticket && x.repo === e.repo))) toRed((p) => list(e.prs).map(Number).includes(p.pr) && p.checks.includes(s(e.check)), e.ts);
 
     if (own) {
       const h = e.head ? s(e.head) : '';

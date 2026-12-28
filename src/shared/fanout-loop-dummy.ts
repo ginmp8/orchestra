@@ -902,16 +902,25 @@ export function dummySignal(w: DummyWorld): LoopSignal {
 }
 export interface DummyRun { result: LoopResult; violations: Violation[]; world: DummyWorld; log: string[] }
 /** The whole seam in one call: seed, run the loop on the dummy fleet, judge the event log, dump it. The CLI (`fanout run --scenario`) and the tests both go through here. */
-export async function runDummyLoop(i: { home: string; run?: string; scenario: Scenario; options?: Partial<LoopOptions>; wrap?: (d: Dummy) => Dummy; /** #823: the loop's poll sleep ends when new mail reaches the (fake) bus — off by default, so every scenario keeps its cadence; `onPass` reads each pass's clock */ wake?: boolean; onPass?: LoopDeps['onPass']; /** #823: a call meter (the live loop wires `meterExec`) */ calls?: LoopDeps['calls'] }): Promise<DummyRun> {
+export async function runDummyLoop(i: { home: string; run?: string; scenario: Scenario; options?: Partial<LoopOptions>; wrap?: (d: Dummy) => Dummy; /** #823: the loop's poll sleep ends when new mail reaches the (fake) bus — off by default, so every scenario keeps its cadence; `onPass` reads each pass's clock */ wake?: boolean; onPass?: LoopDeps['onPass']; /** #823: a call meter (the live loop wires `meterExec`) */ calls?: LoopDeps['calls']; /** the same scenario as a run over several repositories: each ticket's repository; the run's own ports then THROW (`missed` lists each call that used them) */ repos?: { of: (ticket: string) => string; missed: string[] } }): Promise<DummyRun> {
   const run = i.run ?? i.scenario.run ?? 'dummy-run';
   let d = buildDummy({ home: i.home, run, scenario: i.scenario });
   if (i.wrap) d = i.wrap(d);
+  let repoTable: Record<string, { target: string; path: string }> | null = null;
+  let ports: Pick<LoopDeps, 'forge' | 'git' | 'repoPorts'> = { forge: d.forge, git: d.git };
+  if (i.repos) {
+    const of = i.repos.of, missed = i.repos.missed;
+    repoTable = Object.fromEntries([...new Set(i.scenario.repo.tickets.map((t) => of(t.id)))].map((r) => [r, { target: 'main', path: `/dummy/${r}` }]));
+    d.plan = { ...d.plan, tickets: d.plan.tickets.map((t) => ({ ...t, repo: of(t.id) })) };
+    const trap = <T extends object>(kind: string, port: T): T => Object.fromEntries(Object.keys(port).map((k) => [k, async () => { missed.push(`${kind}.${k}`); throw new Error(`${kind}.${k}: the run's own port in a run over several repositories`); }])) as T;
+    ports = { forge: trap('forge', d.forge), git: trap('git', d.git), repoPorts: () => ({ forge: d.forge, git: d.git }) };
+  }
   if (i.scenario.prePlanned) { // a plan written by hand (#587 `state set`), not by #604: complete, with NO `loopPlan` marker
-    updateLoopState(i.home, run, () => { const { loopPlan: _m, ...hand } = applyPlan(newState(run, { target: 'main', switches: { seatRecords: 'on', minorPolicy: 'demonstrated', verifier: 'off' }, now: d.now() }), d.plan, d.now()); return withLoop(hand); });
+    updateLoopState(i.home, run, () => { const { loopPlan: _m, ...hand } = applyPlan(newState(run, { target: 'main', ...(repoTable ? { repos: repoTable } : {}), switches: { seatRecords: 'on', minorPolicy: 'demonstrated', verifier: 'off' }, now: d.now() }), d.plan, d.now()); return withLoop(hand); });
   }
   const log: string[] = [];
   const viaPlanner = !!i.scenario.faults?.viaPlanner;
-  const options: LoopOptions = { ...DEFAULT_OPTIONS, maxPasses: 2500, plan: viaPlanner ? null : d.plan, tickets: i.scenario.repo.tickets.map((t) => t.id), ...(i.options ?? {}) };
+  const options: LoopOptions = { ...DEFAULT_OPTIONS, maxPasses: 2500, ...(repoTable ? { repos: repoTable } : {}), plan: viaPlanner ? null : d.plan, tickets: i.scenario.repo.tickets.map((t) => t.id), ...(i.options ?? {}) };
   // #625: what `orchestra fanout plan` does for the loop — the plan agent writes the plan (virtual time passes), the state records it, the agent is released (#629)
   const planner = viaPlanner ? async (tickets: string[]): Promise<void> => {
     d.world.ev('plan-agent-spawn', undefined, { tickets });
@@ -931,7 +940,7 @@ export async function runDummyLoop(i: { home: string; run?: string; scenario: Sc
       ? { decision: 'amend', reason: a.reason ?? 'the consumer meets the intent another way; the sentence fixed an order the intent does not need', contract: { must: a.must ?? `${req.contract.must}, in whatever order`, trigger: req.contract.trigger ?? { kind: 'state', name: `${req.owner}.${req.contract.id}`, read: [`${req.owner}.${req.contract.id}`] } } }
       : { decision: 'confirm', reason: a.reason ?? 'the sentence states behaviour the consumer lacks' };
   } : undefined;
-  const result = await runLoop({ home: i.home, run, caller: run, fleet: d.fleet, forge: d.forge, git: d.git, now: d.now, sleep: d.sleep, log: (l) => log.push(l), options, ...(i.wake ? { signal: dummySignal(d.world) } : {}), ...(i.onPass ? { onPass: i.onPass } : {}), ...(i.calls ? { calls: i.calls } : {}), ...(d.githubStatus ? { githubStatus: d.githubStatus } : {}), ...(planner ? { planner } : {}), ...(contractPlanner ? { contractPlanner } : {}) });
+  const result = await runLoop({ home: i.home, run, caller: run, fleet: d.fleet, ...ports, now: d.now, sleep: d.sleep, log: (l) => log.push(l), options, ...(i.wake ? { signal: dummySignal(d.world) } : {}), ...(i.onPass ? { onPass: i.onPass } : {}), ...(i.calls ? { calls: i.calls } : {}), ...(d.githubStatus ? { githubStatus: d.githubStatus } : {}), ...(planner ? { planner } : {}), ...(contractPlanner ? { contractPlanner } : {}) });
   { // #788: what is still alive when the loop is gone, and what the host (v413) then does to it
     const alive = [...d.world.impls.entries()].map(([ws, a]) => ({ ws, ticket: a.ticket })).concat([...d.world.revs.entries()].map(([ws, r]) => ({ ws, ticket: r.ticket })));
     d.world.ev('loop-exit', undefined, { live: alive.length, ended: d.world.ended });

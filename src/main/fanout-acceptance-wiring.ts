@@ -11,7 +11,8 @@ import { endNoticeDeps, launcherOf, postEndNotice } from './fanout-end-notice-ho
 import { noticeOf } from '../shared/fanout-acceptance-host.ts';
 import { orchestraHome } from './platform/index.ts';
 import { store } from './store';
-import { detectRemoteUrl, refResolves } from './git';
+import { detectRemoteUrl, refResolves, syncBaseBranch } from './git';
+import { repoSlugOf } from '../shared/fanout-start.ts';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -23,6 +24,7 @@ import { planArchiveFile } from '../shared/fanout-plan-host.ts';
 import { parsePlanNames } from '../shared/noagent-pane.ts';
 import { stateFile } from '../shared/fanout-state.ts';
 import { followUpNames, followUpRoot, shortenTitle } from '../shared/space-name.ts';
+import { addRepoByPath } from './workspaces';
 import { archiveWorkspace, dispatchAgentSpawnRequest, installOrchestraHooks, resolveWaveRunId, unarchiveWorkspace } from './workspaces';
 import { sdkGateProbe, sdkTurnClock, transcriptDirOfWorkspace } from './agent-sdk';
 import { sdkHasBackgroundTasks, sdkStartAndDeliver } from './sdk-delivery';
@@ -125,8 +127,29 @@ const productionDeps: AcceptanceHostDeps = {
     const w = store.workspaces.find((x) => x.parentId === run && !x.archived && !recorded.includes(x.id) && named(x.branch) && !others.includes(x.branch));
     return w ? { id: w.id, branch: w.branch } : null;
   },
+  // a run over several repositories: the implementers' worktrees are cut from a registered checkout of each
+  ensureRepos: async ({ repos }) => {
+    const out: Record<string, string> = {};
+    for (const { repo, target } of repos) {
+      let found: string | undefined;
+      for (const r of store.repos) { if (fs.existsSync(r.path) && repoSlugOf(r.remoteUrl ?? (await detectRemoteUrl(r.path).catch(() => undefined))) === repo.toLowerCase()) { found = r.path; break; } }
+      if (!found) { // unknown to Orchestra: cloned under its home and registered (no hand-run `repo add`)
+        const dir = path.join(orchestraHome(), 'repos', ...repo.split('/'));
+        if (!fs.existsSync(path.join(dir, '.git'))) {
+          fs.mkdirSync(path.dirname(dir), { recursive: true });
+          await new Promise<void>((resolve, reject) => execFile('gh', ['repo', 'clone', repo, dir], { timeout: 480_000, maxBuffer: 1 << 20 }, (err, _o, stderr) => (err ? reject(new Error(`[run-repo-clone] gh repo clone ${repo}: ${String(stderr).trim().slice(0, 300) || err.message}`)) : resolve())));
+        }
+        found = (await addRepoByPath(dir)).path;
+      }
+      await syncBaseBranch(found, target).catch((e) => log.warn(`fanout: could not sync ${target} of ${repo} (${found})`, e)); // the implementer's branch is cut from the local target
+      if (!(await refResolves(found, `origin/${target}`))) throw new Error(`[run-repo-target] ${repo} has no branch ${target} on origin (checkout ${found})`);
+      if (!(await refResolves(found, `refs/heads/${target}`))) await new Promise<void>((resolve, reject) => execFile('git', ['-C', found!, 'branch', target, `origin/${target}`], (err, _o, stderr) => (err ? reject(new Error(`[run-repo-target] ${repo}: ${String(stderr).trim().slice(0, 200)}`)) : resolve())));
+      out[repo] = found;
+    }
+    return out;
+  },
   // #682: a shallow read-only checkout of each target repo at the run target (host-owned dir, reused), so the plan agent READS the code the tickets name; the brief renders these paths
-  checkouts: async ({ run, repos, target }) => {
+  checkouts: async ({ run, repos, target, targets }) => {
     const run1 = (cmd: string, args: string[]) => new Promise<void>((resolve, reject) => execFile(cmd, args, { timeout: 300_000, maxBuffer: 1 << 20 }, (err, _o, stderr) => (err ? reject(new Error(`${cmd} ${args[0]}: ${String(stderr).trim().slice(0, 200) || err.message}`)) : resolve())));
     const out: Array<{ repo: string; path: string }> = [];
     for (const repo of repos) {
@@ -134,7 +157,7 @@ const productionDeps: AcceptanceHostDeps = {
       if (!fs.existsSync(path.join(dir, '.git'))) {
         fs.mkdirSync(path.dirname(dir), { recursive: true });
         await run1('gh', ['repo', 'clone', repo, dir, '--', '--depth', '1', '--no-single-branch']);
-        await run1('git', ['-C', dir, 'checkout', '--detach', `origin/${target}`]).catch(() => undefined); // a target that is not a branch of it: the default branch stays
+        await run1('git', ['-C', dir, 'checkout', '--detach', `origin/${targets?.[repo] ?? target}`]).catch(() => undefined); // a target that is not a branch of it: the default branch stays
       }
       out.push({ repo, path: dir });
     }

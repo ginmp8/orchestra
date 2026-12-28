@@ -1,6 +1,7 @@
 // #676 — an OPEN POINT is run state: `orchestra fanout open-point <ticket> --about <other> --text "<t>"` writes `openPoints[]` instead of a prose line nobody reads. It blocks BOTH tickets
 // (`gate`, `deliver`, the loop's approvals: `[open-point-unsettled]`) until it settles — a new head of the `about` ticket that ITS reviewer approves with the point listed as `addressed`, or a recorded
 // decision (the loop's fixed rule, or the coordinator's). When `about` is already merged the loop opens a follow-up ticket (`followUpOf` set) that carries it. Pure; the verb is src/cli/fanout-open-point.ts.
+import { targetOfTicket } from './fanout-repos.ts';
 import { effectiveSpec, OPEN_POINTS_MAX, OPEN_POINT_TEXT_MAX, SeatRefusal, applyTicketPatchCore, sameContent, seatRecordsOn, setPlan, type FanoutState, type FollowUpRefusal, type OpenPoint, type TicketState } from './fanout-state.ts';
 
 const OP_CTRL = /[\x00-\x08\x0b-\x1f\x7f]/;
@@ -208,10 +209,11 @@ export function openFollowUp(state: FanoutState, n: number, now: string): Fanout
       '',
       p.text,
       '',
-      `Address it in code on this branch (cut from ${s.target}); ${p.from} stays blocked until your reviewer approves with the point listed as addressed.`,
+      `Address it in code on this branch (cut from ${targetOfTicket(s, p.about)}); ${p.from} stays blocked until your reviewer approves with the point listed as addressed.`,
       ...(base?.specText ? ['', `The text of ${p.about}, for context:`, base.specText.trim()] : base?.spec ? ['', `Spec of ${p.about}: ${base.spec}`] : []),
     ].join('\n');
     s = applyTicketPatchCore(s, id, { spec: `open point ${n} of ${p.from} about ${p.about}`.slice(0, 200), status: 'todo', dependsOn: [], followUpOf: p.about, fixes: [openPointRef(n)] }, now, { specText: text.slice(0, 20_000) });
+    if (base?.repo) s = { ...s, tickets: { ...s.tickets, [id]: { ...s.tickets[id], repo: base.repo } } }; // the follow-up is developed where the ticket it corrects was
   }
   if (s.plan && !s.plan.tickets.includes(id)) s = setPlan(s, [id], 'add', now);
   return { ...s, openPoints: openPointsOf(s).map((x) => (x.id === n ? { ...x, followUp: id } : x)), updatedAt: now };
@@ -273,7 +275,7 @@ export function renderPointsForReviewer(state: FanoutState, ticket: string): str
   const ps = addressablePoints(state, ticket);
   if (!ps.length) return '';
   const claim = emptyClaimPoints(state, ticket);
-  return [...(claim.length ? [`## Claim to verify — NOTHING TO CHANGE`, `The implementer of this follow-up pushed NO commit: its branch holds nothing beyond ${state.target}, so there is no diff and no PR. It says the point(s) below need no change (already fixed on the current head, or not reproducible). Verify it yourself, never on its word: re-run what the point names on the CURRENT head (a fresh database where the point says so), find the commit that already fixes it and cite its sha. Proven → record approve with "addressed":[${claim.map((p) => p.id).join(',')}] (the point settles "verified, nothing to change" and this follow-up leaves the run, never as merged). Not proven → record changes-requested with the finding that says what the fix must be; the implementer is sent back.`, ''] : []),`## Open points about this ticket (raised by other tickets — they block them until you settle them)`,
+  return [...(claim.length ? [`## Claim to verify — NOTHING TO CHANGE`, `The implementer of this follow-up pushed NO commit: its branch holds nothing beyond ${targetOfTicket(state, ticket)}, so there is no diff and no PR. It says the point(s) below need no change (already fixed on the current head, or not reproducible). Verify it yourself, never on its word: re-run what the point names on the CURRENT head (a fresh database where the point says so), find the commit that already fixes it and cite its sha. Proven → record approve with "addressed":[${claim.map((p) => p.id).join(',')}] (the point settles "verified, nothing to change" and this follow-up leaves the run, never as merged). Not proven → record changes-requested with the finding that says what the fix must be; the implementer is sent back.`, ''] : []),`## Open points about this ticket (raised by other tickets — they block them until you settle them)`,
     ...ps.map((p) => `- point ${p.id}, from ${p.from}: ${p.text.replace(/\s+/g, ' ')}`),
     'When you APPROVE a head that addresses one of them (a NEW head: not the one the point was raised on), list its number in the record\'s "addressed":[n,…]; a point the code still does not address is a finding.'].join('\n');
 }

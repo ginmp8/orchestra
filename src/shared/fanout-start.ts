@@ -3,6 +3,7 @@
 import { briefHash } from './fanout-brief-common.ts';
 import { renderImplementerBrief } from './fanout-implementer-brief.ts';
 import { roleOfName } from './fleet-roles.ts';
+import { repoOfTicket, targetOfTicket, ticketView } from './fanout-repos.ts';
 import { applyTicketPatch, planMissing, readState, seatRecordsOn, stateFile, updateState, SeatRefusal, type FanoutState } from './fanout-state.ts';
 
 export interface StartDeps {
@@ -102,15 +103,27 @@ export function startRun(run: string, caller: string | undefined, deps: StartDep
     const refusal = startRefusal(state0, run, caller);
     if (refusal) throw refusal;
     const out: StartResult = { started: [], respawned: [], waiting: [], skipped: [], failed: [] };
-    let baseOf: StartBase | null = null; // #599: ONE decision per call, taken before the first spawn (a missing same-repo target is refused once, not once per ticket)
-    const resolveBase = async (ticket: string, repo: string | null, target: string): Promise<StartBase> => {
-      if (baseOf) return baseOf;
-      const repoPath = deps.repoPath({ run, ticket, repo });
+    // several repositories: a ticket's worktree is cut in ITS repository's checkout, never the coordinator's
+    const repoPathOf = (s: FanoutState, ticket: string): string | undefined => (s.repos ? s.repos[s.tickets[ticket]?.repo ?? '']?.path : deps.repoPath({ run, ticket, repo: s.repo }));
+    if (state0.repos) { // every ticket that may start has a repository of the run with a checkout: refused BEFORE the first spawn, never half a run
+      const lost = state0.plan!.tickets.filter((id) => { const t = state0.tickets[id]; return !!t && (t.status === 'todo' || t.status === 'started') && !repoPathOf(state0, id); });
+      if (lost.length) throw new SeatRefusal('start-repo-missing', `run ${run} spans several repositories and ${lost.map((id) => `${id} (${state0.tickets[id].repo ?? 'none recorded'})`).join(', ')} names none with a checkout (${Object.keys(state0.repos).join(', ')}) — nothing was started`);
+    }
+    const bases = new Map<string, StartBase>(); // #599: ONE decision per repository, taken before the first spawn (a missing same-repo target is refused once, not once per ticket)
+    const resolveBase = async (s: FanoutState, ticket: string): Promise<StartBase> => {
+      const repo = repoOfTicket(s, ticket), target = targetOfTicket(s, ticket);
+      const key = s.repos ? repo! : '';
+      const have = bases.get(key);
+      if (have) return have;
+      const repoPath = repoPathOf(s, ticket);
       const wr = await deps.worktreeRepo?.({ run, repoPath });
       const b = startBase({ stateRepo: repo, target, worktreeRemote: wr?.remote ?? null, defaultBranch: wr?.defaultBranch ?? null });
+      if (s.repos && b.kind !== 'same') throw new SeatRefusal('start-repo-missing', `the checkout ${repoPath} recorded for ${repo} is a clone of ${wr?.remote ?? 'another repository'} — nothing was started`);
       if (b.kind === 'same' && deps.refExists && !(await deps.refExists({ run, repoPath, ref: b.base }))) throw new SeatRefusal('start-base-missing', `the run's target branch ${b.base} does not exist in the repository the implementers work in${repoPath ? ` (${repoPath})` : ''} — create it there or fix the run's target (state init --target); nothing was started`);
-      return (baseOf = b);
+      bases.set(key, b);
+      return b;
     };
+    if (state0.repos) for (const id of state0.plan!.tickets) { const t = state0.tickets[id]; if (t && (t.status === 'todo' || t.status === 'started')) await resolveBase(state0, id); } // every repository's target checked before the first spawn
     for (const ticket of state0.plan!.tickets) {
       const cur = readState(file)!; // each ticket sees the writes of the one before
       const t = cur.tickets[ticket];
@@ -124,16 +137,16 @@ export function startRun(run: string, caller: string | undefined, deps: StartDep
       }
       const kind: 'spawn' | 'respawn' = t.implementer ? 'respawn' : 'spawn'; // a dead recorded implementer is replaced; a ticket set `started` by hand with none is a first spawn
       const onBranch = kind === 'respawn' && !!t.branch; // the dead agent's branch: same name, same PR / head, the new worktree is put ON it
-      const base = await resolveBase(ticket, cur.repo, cur.target); // may throw start-base-missing: before this ticket's spawn, so before ANY spawn of the call
+      const base = await resolveBase(cur, ticket); // may throw start-base-missing: before this ticket's spawn, so before ANY spawn of the call
       const ticketBranch = onBranch ? t.branch! : implementerName(ticket);
       const prepared = base.kind === 'cross' && !!deps.prepareTicketBranch && !!cur.repo;
       if (prepared) { // #683: the loop owns the branch name — it exists before the implementer is told about it
         try { await deps.prepareTicketBranch!({ run, ticket, repo: cur.repo!, target: cur.target, branch: ticketBranch }); } catch (e) { out.failed.push({ ticket, error: `could not create the ticket branch ${ticketBranch} on ${cur.repo}: ${e instanceof Error ? e.message : String(e)}` }); continue; }
       }
-      const task = renderImplementerBrief({ state: cur, ticket, ...(prepared ? { ticketBranch } : {}), ...(deps.loop !== undefined ? { loop: deps.loop } : {}), ...(onBranch ? { continueFrom: { branch: t.branch!, head: t.head } } : {}), ...(base.kind === 'cross' ? { crossRepo: { targetRepo: base.targetRepo, defaultBranch: base.defaultBranch } } : {}) });
+      const task = renderImplementerBrief({ state: ticketView(cur, ticket), ticket, ...(prepared ? { ticketBranch } : {}), ...(deps.loop !== undefined ? { loop: deps.loop } : {}), ...(onBranch ? { continueFrom: { branch: t.branch!, head: t.head } } : {}), ...(base.kind === 'cross' ? { crossRepo: { targetRepo: base.targetRepo, defaultBranch: base.defaultBranch } } : {}) });
       let res: Awaited<ReturnType<StartDeps['spawn']>>;
       try {
-        res = await deps.spawn({ from: run, name: onBranch ? t.branch! : implementerName(ticket), ticket, task, repoPath: deps.repoPath({ run, ticket, repo: cur.repo }), baseBranch: base.base, ...(onBranch ? { reuseBranch: true } : {}) }); // same repo: the worktree is cut from the run target; another repo (#599): from the worktree repo's default branch, the brief names the target
+        res = await deps.spawn({ from: run, name: onBranch ? t.branch! : implementerName(ticket), ticket, task, repoPath: repoPathOf(cur, ticket), baseBranch: base.base, ...(onBranch ? { reuseBranch: true } : {}) }); // same repo: the worktree is cut from the run target; another repo (#599): from the worktree repo's default branch, the brief names the target
       } catch (e) { res = { ok: false, error: e instanceof Error ? e.message : String(e) }; }
       if (!res.id || !res.branch) { out.failed.push({ ticket, error: res.error ?? 'spawn failed' }); continue; } // no workspace: nothing to record, a second call retries
       const id = res.id, branch = onBranch ? t.branch! : prepared ? ticketBranch : res.branch, // #683: the name the loop tracks is the one it created in the target repo

@@ -12,7 +12,7 @@ import { reportPointLine } from './fanout-open-point.ts';
 export type ParkCauseView = 'question' | 'situation' | 'ci' | 'upstream';
 export interface ParkedView { cause: ParkCauseView; reason: string; at?: string; blockedBy?: string }
 export interface ChoiceView { n: number; ticket: string; question: string; rule: 'reversible-default' | 'no-safe-option'; answer: string; at: string }
-export interface PauseInfo { at: string; reason: string; check: string | null; prs: number[]; /** #655: the loop's own pause — it waits and lifts it by itself */ auto?: { tries: number; nextAt: string } }
+export interface PauseInfo { at: string; reason: string; check: string | null; prs: number[]; /** several repositories: the one `prs` numbers */ repo?: string; /** #655: the loop's own pause — it waits and lifts it by itself */ auto?: { tries: number; nextAt: string } }
 /** #655: an automatic pause that lifted itself. */
 export interface WaitedInfo { at: string; until: string; ms: number; check: string | null; prs: number[]; reruns: number }
 
@@ -40,6 +40,8 @@ export interface ReportContract { id: string; owner: string; must: string; owned
 export interface Report {
   run: string;
   merged: string[];
+  /** several repositories: every ticket's repository and pull request (`owner/name#n`), numbers repeat across repositories. Absent = one repository. */
+  repos?: Record<string, { repo: string | null; pr: number | null }>;
   parked: ReportParked[];
   dropped: string[];
   /** neither merged, parked nor dropped: only non-empty when the run stopped early (a pause, or `fanout run` killed). */
@@ -116,6 +118,7 @@ export function buildReport(state: FanoutState, costs: Record<string, TokenCost 
   const irreversible = all.filter(isIrreversibleChoice);
   const choices = [...irreversible, ...all.filter((c) => !isIrreversibleChoice(c))];
   return {
+    ...(state.repos ? { repos: Object.fromEntries(ids.map((id) => [id, { repo: state.tickets[id].repo ?? null, pr: state.tickets[id].pr }])) } : {}),
     run: state.run, irreversible, merged, parked, dropped, unfinished, choices,
     findingsLeft: ids.flatMap((id) => findingsLeftOf(id, state.tickets[id])),
     openPointCount: openPointCountOf(state),
@@ -148,21 +151,22 @@ export function renderReport(r: Report): string {
   const L: string[] = r.ciNoReport ? [`WARNING: ${NO_REPORT_LINE}`] : [];
   const total = Object.values(r.costPerTicket).reduce((n, c) => n + (c?.tokens ?? 0), 0);
   L.push(`fanout run ${r.run}: ${r.merged.length} merged, ${r.parked.length} parked${r.dropped.length ? `, ${r.dropped.length} dropped` : ''}${r.unfinished.length ? `, ${r.unfinished.length} unfinished` : ''}${r.paused ? ' — PAUSED' : ''}`);
-  if (r.paused?.auto) L.push(`WAITING since ${r.paused.at} (${r.paused.auto.tries} re-run${r.paused.auto.tries === 1 ? '' : 's'} so far): ${oneLine(r.paused.reason)}${r.paused.check ? ` — check ${r.paused.check}` : ''}${r.paused.prs.length ? ` — red on PR ${r.paused.prs.map((n) => `#${n}`).join(', ')}` : ''} — the loop re-runs the red checks (2, 5, 10, 20 min, then every 20) and lifts the pause by itself on the first green`);
-  else if (r.paused) L.push(`PAUSED (${r.paused.at}): ${oneLine(r.paused.reason)}${r.paused.check ? ` — check ${r.paused.check}` : ''}${r.paused.prs.length ? ` — red on PR ${r.paused.prs.map((n) => `#${n}`).join(', ')}` : ''} — lift the pause with \`orchestra fanout state set --run ${r.run} --resume-run\`, then run \`orchestra fanout run --run ${r.run}\` again`);
+  if (r.paused?.auto) L.push(`WAITING since ${r.paused.at} (${r.paused.auto.tries} re-run${r.paused.auto.tries === 1 ? '' : 's'} so far): ${oneLine(r.paused.reason)}${r.paused.check ? ` — check ${r.paused.check}` : ''}${r.paused.prs.length ? ` — red on PR ${r.paused.prs.map((n) => `${r.paused!.repo ?? ''}#${n}`).join(', ')}` : ''} — the loop re-runs the red checks (2, 5, 10, 20 min, then every 20) and lifts the pause by itself on the first green`);
+  else if (r.paused) L.push(`PAUSED (${r.paused.at}): ${oneLine(r.paused.reason)}${r.paused.check ? ` — check ${r.paused.check}` : ''}${r.paused.prs.length ? ` — red on PR ${r.paused.prs.map((n) => `${r.paused!.repo ?? ''}#${n}`).join(', ')}` : ''} — lift the pause with \`orchestra fanout state set --run ${r.run} --resume-run\`, then run \`orchestra fanout run --run ${r.run}\` again`);
   for (const w of r.waited) L.push(`waited ${fmtWait(w.ms)} on the environment (check ${w.check ?? '(any)'}${w.prs.length ? `, red on PR ${w.prs.map((n) => `#${n}`).join(', ')}` : ''}), ${w.reruns} re-run${w.reruns === 1 ? '' : 's'}, lifted by itself at ${w.until}`);
   if (r.irreversible.length) {
     L.push(`IRREVERSIBLE — the PR carries a script nobody has run; run it by hand (${r.irreversible.length}):`);
-    for (const c of r.irreversible) L.push(`  #${c.n} ${c.ticket} ${oneLine(c.question, 200)} → ${oneLine(c.answer, 300)}${c.pr ? ` → PR #${c.pr}` : c.branch ? ` → branch ${c.branch}` : ''}`);
+    for (const c of r.irreversible) L.push(`  #${c.n} ${c.ticket} ${oneLine(c.question, 200)} → ${oneLine(c.answer, 300)}${c.pr ? ` → PR ${r.repos?.[c.ticket]?.repo ?? ''}#${c.pr}` : c.branch ? ` → branch ${c.branch}` : ''}`);
   }
-  L.push(`merged: ${r.merged.length ? r.merged.join(', ') : '(none)'}`);
-  if (r.parked.length) { L.push('parked:'); for (const p of r.parked) L.push(`  ${p.ticket}  [${p.cause}]  ${oneLine(p.reason)}`); }
+  const named = (id: string): string => { const x = r.repos?.[id]; return x?.repo ? `${id} (${x.repo}${x.pr ? `#${x.pr}` : ''})` : id; };
+  L.push(`merged: ${r.merged.length ? r.merged.map(named).join(', ') : '(none)'}`);
+  if (r.parked.length) { L.push('parked:'); for (const p of r.parked) L.push(`  ${named(p.ticket)}  [${p.cause}]  ${oneLine(p.reason)}`); }
   if (r.unfinished.length) L.push(`unfinished: ${r.unfinished.join(', ')}`);
   if (r.dropped.length) L.push(`dropped: ${r.dropped.join(', ')}`);
   const plain = r.choices.filter((c) => !isIrreversibleChoice(c));
   if (plain.length) {
     L.push(`choices taken by the agents (${plain.length}) — each the reversible option the implementer recorded (\`orchestra fanout choice\`):`);
-    for (const c of plain) L.push(`  #${c.n} ${c.ticket} [${c.rule}] ${oneLine(c.question, 200)} → TAKEN: ${oneLine(c.answer, 200)}${c.pr ? ` → PR #${c.pr}` : c.branch ? ` → branch ${c.branch}` : ''}`);
+    for (const c of plain) L.push(`  #${c.n} ${c.ticket} [${c.rule}] ${oneLine(c.question, 200)} → TAKEN: ${oneLine(c.answer, 200)}${c.pr ? ` → PR ${r.repos?.[c.ticket]?.repo ?? ''}#${c.pr}` : c.branch ? ` → branch ${c.branch}` : ''}`);
   }
   if (r.contracts?.length) {
     L.push(`contracts of the plan (${r.contracts.length}) — each a behaviour one ticket owns and others rely on, with the last verdict recorded for each party:`);

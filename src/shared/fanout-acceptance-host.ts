@@ -1,5 +1,8 @@
 // #515 — the HOST half of the forced acceptance flow (the `/fanoutAcceptance` socket route): spawn the ticket's `accept-` writer, post the freeze status. Pure of Electron: the app's spawn
 // and bus come in as `deps` (src/main/fanout-acceptance-wiring.ts), so the rig and the tests drive this very function. Decisions on the state: src/shared/fanout-acceptance.ts.
+import { isRepoSlug } from './fanout-repos.ts';
+import { SAFE_BRANCH } from './fanout-state.ts';
+import { ticketView } from './fanout-repos.ts';
 import {
   FanoutStateError, assertRunId, readState, stateFile, updateState, type FanoutState,
 } from './fanout-state.ts';
@@ -19,6 +22,8 @@ export const ORDER_PROMPT_HEADER = '[loop order — delivered in this prompt, no
 export const ORDER_TEXT_MAX = 20_000;
 
 export interface AcceptanceHostDeps {
+  /** a run over several repositories — a registered checkout of each repository (the one Orchestra already knows, else a clone it makes and registers), its target branch fetched; a repository or target that cannot be prepared throws `[name]`. Absent = `op: repos` is refused. */
+  ensureRepos?: (i: { repos: Array<{ repo: string; target: string }> }) => Promise<Record<string, string>>;
   home: string;
   now: () => string;
   /** Does `id` name a live workspace? (the run's coordinator owns the writer; an unknown run id falls back to the caller.) */
@@ -101,6 +106,7 @@ export type AcceptanceHostResult =
   | { ok: true; op: 'notice'; outcome: NoticeOutcome } // #1014: the Avis de fin de boucle of a `fanout run` refused before any loop existed
   | { ok: true; op: 'begin'; reopened: boolean; restored?: string[] } // #788: the run is led again; #1179: the members taken back
   | { ok: true; op: 'release'; released: string[] } // #628: the implementers archived (the Boucle replaces them)
+  | { ok: true; op: 'repos'; paths: Record<string, string> } // a run over several repositories: one registered checkout per repository
   | Extract<PlanHostResult, { ok: true }> // #604: `fanout plan`
   | { ok: true; op: 'frozen' | 'amended'; notified: string[]; failed: Array<{ id: string; error: string }>; note?: string }
   | { ok: false; error: string };
@@ -145,6 +151,14 @@ export async function dispatchFanoutAcceptance(input: Record<string, unknown>, d
       const vouched = !!caller && !!deps.vouches && deps.vouches(caller, str(input.key)); // the caller is the coordinator only on the HOST's word, not on an env id
       const result = await startRun(run, vouched ? caller : undefined, { orphanImplementer: deps.orphanImplementer, prepareTicketBranch: deps.prepareTicketBranch, worktreeRepo: deps.worktreeRepo, refExists: deps.refExists, home: deps.home, now: deps.now, implementerLive: deps.implementerLive, repoPath: ({ run: r, ticket: tk, repo }) => deps.repoPath({ run: r, ticket: tk, from: str(input.from), repo, implementer: null }), spawn: spawnImplementer });
       return { ok: true, op: 'start', result };
+    }
+    if (input.op === 'repos') { // a run over several repositories: a registered checkout of each, its target branch up to date — before any spawn
+      const caller = str(input.from);
+      if (!caller || caller !== run || !deps.vouches || !deps.vouches(caller, str(input.key))) return { ok: false, error: `[repos-caller] the host could not vouch that the caller is the run's coordinator (${run})` };
+      if (!deps.ensureRepos) return { ok: false, error: 'this host does not prepare repositories (fanout run --repos is not wired)' };
+      const repos = (Array.isArray(input.repos) ? (input.repos as unknown[]) : []).map((r) => (typeof r === 'object' && r !== null ? (r as Record<string, unknown>) : {}));
+      if (!repos.length || repos.some((r) => typeof r.repo !== 'string' || !isRepoSlug(r.repo) || typeof r.target !== 'string' || !SAFE_BRANCH.test(r.target))) return { ok: false, error: '[run-repos] name the repositories as {repo: "owner/name", target: "<branch>"}' };
+      return { ok: true, op: 'repos', paths: await deps.ensureRepos({ repos: repos.map((r) => ({ repo: r.repo as string, target: r.target as string })) }) };
     }
     if (input.op === 'notice') { // #1014: the command was refused before any loop existed (no state, no run to end): it tells its launcher itself, with the refusal's reason — the run's coordinator's call, vouched like `end`
       const caller = str(input.from);
@@ -236,8 +250,9 @@ export async function dispatchFanoutAcceptance(input: Record<string, unknown>, d
       };
       let res: Awaited<ReturnType<AcceptanceHostDeps['spawn']>>;
       try {
-        const repoPath = deps.repoPath({ run, ticket, from, repo: claimed.repo, implementer: t.implementer });
-        const task = acceptorBrief({ run, ticket, spec, repo: claimed.repo, target: claimed.target, harness: harnessFor(claimed, repoPath, deps) });
+        const view = ticketView(claimed, ticket); // several repositories: the ticket's own repository, target and checkout
+        const repoPath = claimed.repos ? claimed.repos[claimed.tickets[ticket]?.repo ?? '']?.path : deps.repoPath({ run, ticket, from, repo: claimed.repo, implementer: t.implementer });
+        const task = acceptorBrief({ run, ticket, spec, repo: view.repo, target: view.target, harness: harnessFor(view, repoPath, deps) });
         res = await deps.spawn({ ...(parent ? { from: parent } : {}), name, ticket, task, repoPath });
       } catch (e) {
         res = { ok: false, error: e instanceof Error ? e.message : String(e) };

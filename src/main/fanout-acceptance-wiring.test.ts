@@ -34,10 +34,10 @@ test('#629 / #628 wiring: the host archives through the app\'s own archiveWorksp
 
 test('#682 wiring: the plan agent\'s target repos are checked out by `gh repo clone` under <home>/fanout/<run>/plan-src, shallow, at the run target — before the spawn', () => {
   const src = read('fanout-acceptance-wiring.ts');
-  assert.match(src, /checkouts: async \(\{ run, repos, target \}\)/);
+  assert.match(src, /checkouts: async \(\{ run, repos, target, targets \}\)/);
   assert.match(src, /'fanout', run, 'plan-src'/);
   assert.match(src, /'gh', \['repo', 'clone', repo, dir, '--', '--depth', '1'/);
-  assert.match(src, /`origin\/\$\{target\}`/);
+  assert.match(src, /`origin\/\$\{targets\?\.\[repo\] \?\? target\}`/);
 });
 
 test('#747 wiring: the loop\'s order is a TURN of the member (the Réveil\'s own delivery behind Admission), the host reads the SDK session\'s own turn clock beside the spool\'s, and a member with a live JOB is reported working — a container is NOT work (#756 rule 2)', () => {

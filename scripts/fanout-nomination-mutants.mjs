@@ -13,8 +13,8 @@ const args = process.argv.slice(2);
 const only = args.includes('--only') ? new Set(args[args.indexOf('--only') + 1].split(',')) : null;
 const TESTS = ['src/shared/fanout-loop-nomination.test.ts'];
 const LP = 'src/shared/fanout-loop.ts', NM = 'src/shared/fanout-loop-nomination.ts', EM = 'src/shared/fanout-loop-empty.ts', LG = 'src/shared/fanout-loop-live-git.ts';
-const REMOTE_READ = "deps.git.remoteHead ? await deps.git.remoteHead(t.branch) : await deps.git.head(t.branch); // #1004: the REMOTE's head (what the forge shows), never an unpushed local one";
-const ORDER_READ = "deps.git.remoteHead ? await deps.git.remoteHead(t.branch) : await deps.git.head(t.branch); // #1004: « pushed » is the remote's word";
+const REMOTE_READ = "git.remoteHead ? await git.remoteHead(t.branch) : await git.head(t.branch); // #1004: the REMOTE's head (what the forge shows), never an unpushed local one";
+const ORDER_READ = "git.remoteHead ? await git.remoteHead(t.branch) : await git.head(t.branch); // #1004: « pushed » is the remote's word";
 
 /** [id, file, [[from, to], …], note?] — `from` must occur exactly once in `file`; note 'equivalent' = must SURVIVE. */
 export const MUTANTS = [
@@ -24,15 +24,15 @@ export const MUTANTS = [
   ['M03-a-named-nomination-is-no-signal', NM, [["return /\\bnominated\\b/i.test(m.body);", "return false;"]]],
   ['M04-a-known-head-reads-nothing', NM, [["if (s.tickets[ticket].head || s.loop.emptyHeads?.[ticket] || s.loop.nominated?.[ticket]) return true;", "if (s.loop.nominated?.[ticket]) return true;"]]],
   // R2 — the head is the REMOTE's: a branch not pushed there is never nominated
-  ['M05-nominations-read-the-local-head', LP, [["const h = " + REMOTE_READ, "const h = await deps.git.head(t.branch);"]]],
+  ['M05-nominations-read-the-local-head', LP, [["const h = " + REMOTE_READ, "const h = await git.head(t.branch);"]]],
   ['M06-unpushed-signal-never-spent', LP, [["read = true; spend(); // the branch is not on the remote", "read = false; // the branch is not on the remote"]]],
-  ['M07-nominate-order-reads-the-local-head', LP, [["const head = " + ORDER_READ, "const head = await deps.git.head(t.branch);"]]],
+  ['M07-nominate-order-reads-the-local-head', LP, [["const head = " + ORDER_READ, "const head = await git.head(t.branch);"]]],
   ['M08-live-remote-head-is-the-local-one', LG, [["      if (!sha) return null;\n      await refresh(branch);", "      if (!sha) return resolve(branch);\n      await refresh(branch);"]]],
   ['M09-live-remote-head-unreadable-is-not-pushed', LG, [["if (!known) throw new FanoutStateError(`git ls-remote ${remote} failed: the remote head of ${branch} is unknown`);", "if (!known) return null;"]]],
   // R3 — a head whose own patch over the target is empty is an EMPTY head
   ['M10-own-patch-never-empty', EM, [["return (await deps.git.ownPatchEmpty?.(head, target)) === true;", "return false;"]]],
-  ['M11-empty-record-forgotten-for-a-merge-only-head', EM, [["if (!head || !(await headHoldsNothing(deps, head, s.target))) { ctx.update(forget); return; }", "if (!head || !(await deps.git.isMerged(head, s.target))) { ctx.update(forget); return; }"]]],
-  ['M12-nominate-order-for-a-merge-only-head', LP, [["if (!head || !base || (await headHoldsNothing(deps, head, s.target))) return;", "if (!head || !base || (await deps.git.isMerged(head, s.target))) return;"]]],
+  ['M11-empty-record-forgotten-for-a-merge-only-head', EM, [["if (!head || !(await headHoldsNothing({ git }, head, target))) { ctx.update(forget); return; }", "if (!head || !(await git.isMerged(head, target))) { ctx.update(forget); return; }"]]],
+  ['M12-nominate-order-for-a-merge-only-head', LP, [["if (!head || !base || (await headHoldsNothing({ git }, head, targetOfTicket(s, id)))) return;", "if (!head || !base || (await git.isMerged(head, targetOfTicket(s, id)))) return;"]]],
   ['M13-live-own-patch-inverted', LG, [["return a && b && SHA.test(a) && SHA.test(b) ? a === b : null;", "return a && b && SHA.test(a) && SHA.test(b) ? a !== b : null;"]]],
   ['M14-live-own-patch-unreadable-is-empty', LG, [["const [c, t] = [await resolve(head), await resolve(target)];\n      if (!c || !t) return null;\n      const mb", "const [c, t] = [await resolve(head), await resolve(target)];\n      if (!c || !t) return true;\n      const mb"]]],
   // R4 — a non-transient `gh pr create` refusal is the implementer's ONE order; a transient one is retried; a process death is no refusal

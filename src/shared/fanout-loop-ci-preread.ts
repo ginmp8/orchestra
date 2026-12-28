@@ -4,6 +4,7 @@
 // · CI not finished (a job running, or no run yet: the #775 ci-missing rule re-delivers it) → the brief says so: a defect is recorded at once (`"source":"pending"` for what CI has not proven), an approval waits — the loop keeps reading and sends the reviewer ONE `CI READING` message
 //   when the CI ends, or, after `ciWaitMs` (default 20 min, `wait-expired`, journaled), tells it to run what is left.
 // Nothing here runs without the switch, a forge that reads a log + a PR body, or `ciWaitMs` > 0. Called by `stepReview` (before the review order of the same pass).
+import { portsOf } from './fanout-repos.ts';
 import type { LoopCtx } from './fanout-loop.ts';
 import { head12 } from './fanout-loop-events.ts';
 import { withLoop } from './fanout-loop-side.ts';
@@ -30,12 +31,14 @@ export const ciAwaited = (s: Pick<LoopState, 'loop' | 'tickets'>, id: string, he
 export async function stepCiPreRead(ctx: LoopCtx, active: string[]): Promise<void> {
   const { deps } = ctx;
   const waitMs = deps.options.ciWaitMs ?? DEFAULT_CI_WAIT_MS;
-  if (!criteriaTestsOn(ctx.st()) || !deps.forge.ciTestLog || !deps.forge.prBody) return;
+  if (!criteriaTestsOn(ctx.st())) return;
   const set = (id: string, rec: CiPre): void => { ctx.update((x) => withLoop(x, { ...x.loop, ciPre: { ...x.loop.ciPre, [id]: rec } })); };
   for (const id of active) await ctx.guard(`${id} ci-preread`, async () => {
     const s = ctx.st();
     const t = s.tickets[id];
     if (!t.head || !t.pr) return;
+    const { forge } = portsOf(deps, s, id);
+    if (!forge.ciTestLog || !forge.prBody) return;
     const recorded = reviewOn(t, t.head, t.tree);
     const head = t.head, pr = t.pr;
     const cur = s.loop.ciPre?.[id];
@@ -46,12 +49,12 @@ export async function stepCiPreRead(ctx: LoopCtx, active: string[]): Promise<voi
     if (recorded?.verdict === 'approve' && !rereadOpen(t, head)) return; // else the read goes on: a re-read (of an approve too) or a replacement of this head still needs it
     const now = deps.now();
     const since = mine?.since ?? now;
-    const criteria = mine?.criteria ?? criteriaTestsOfBody(await deps.forge.prBody!(pr));
+    const criteria = mine?.criteria ?? criteriaTestsOfBody(await forge.prBody!(pr));
     const files = [...new Set(Object.values(criteria).map((r) => parseTestRef(r)?.path ?? '').filter(Boolean))];
     const ev = { ticket: id, head: head12(head), review: (t.reviews ?? []).length + 1 };
     if (!files.length) { set(id, { head, since, state: 'ready', criteria: {} }); return; } // the PR names no test: nothing to read, the reviewer finds them as before
-    let log: Awaited<ReturnType<NonNullable<typeof deps.forge.ciTestLog>>>;
-    try { log = await deps.forge.ciTestLog!(pr, head, files); } catch (e) {
+    let log: Awaited<ReturnType<NonNullable<typeof forge.ciTestLog>>>;
+    try { log = await forge.ciTestLog!(pr, head, files); } catch (e) {
       if (!mine || Date.parse(now) - Date.parse(since) < waitMs) throw e;
       log = null; // the bound holds even when the log cannot be read
     }

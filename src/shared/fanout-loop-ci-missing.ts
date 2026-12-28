@@ -5,6 +5,7 @@
 // never an empty commit), once per head per window, at most `CI_REDELIVER_MAX` times, then says `unrecovered` (then the ladder's `ci` state tells a person once and NEVER parks, #823; a declared outage freezes every ladder clock, #771). A CONFLICTING head gets no merge ref, so no run can start on it:
 // that is the SYNC order of the delivery, never a re-delivery. A declared Actions outage (`LoopDeps.githubStatus`, read by the host) is an EXTERNAL pause in the journal (`pause`/`lift` by `external`): the clocks stop, the run is not stalled, no agent is counted.
 // Unknown (`actionsRuns` null / absent, status unreadable) is never « missing » and never « outage ».
+import { portsOf } from './fanout-repos.ts';
 import type { LoopCtx } from './fanout-loop.ts';
 import { head12 } from './fanout-loop-events.ts';
 import { withLoop } from './fanout-loop-side.ts';
@@ -20,9 +21,8 @@ type Rec = NonNullable<LoopSide['ciMissing']>[string];
 /** The pass: read the Actions runs of every open head, the forge's own status when a head waits on CI, and act. Called by the `ci` step (never a step of its own: LOOP_STEPS is pinned). */
 export async function stepCiMissing(ctx: LoopCtx): Promise<void> {
   const { deps } = ctx;
-  const forge = deps.forge;
   const thresholdMs = deps.options.ciMissingMs ?? DEFAULT_CI_MISSING_MS;
-  if (!forge.actionsRuns || thresholdMs <= 0) return; // a port that cannot count runs (or the rule switched off): not in force, never a guess
+  if (thresholdMs <= 0) return; // a port that cannot count runs (or the rule switched off): not in force, never a guess
   const set = (id: string, rec: Rec | null): void => { ctx.update((x) => { const { [id]: _o, ...rest } = x.loop.ciMissing ?? {}; return withLoop(x, { ...x.loop, ciMissing: rec ? { ...rest, [id]: rec } : rest }); }); };
 
   // 1. the facts: which open heads have no Actions run at all
@@ -32,6 +32,8 @@ export async function stepCiMissing(ctx: LoopCtx): Promise<void> {
     const t = s.tickets[id];
     const rec = s.loop.ciMissing?.[id];
     if (!t || t.pr === null || t.head === null || !OPEN_STATUSES.has(t.status) || t.parked) { if (rec) set(id, null); return; }
+    const { forge } = portsOf(deps, s, id);
+    if (!forge.actionsRuns) return; // a port that cannot count runs: not in force, never a guess
     const pr = await forge.prState(t.pr);
     if (pr.state !== 'open' || pr.mergeable === 'CONFLICTING') { if (rec) set(id, null); return; } // CONFLICTING: no merge ref, so no run can start — the SYNC order is the move (#856: the loop's own `orderConflicting`, approved or not), not a re-delivery
     if (pr.mergeable === 'UNKNOWN') return; // GitHub is still computing it: not a reading
@@ -74,6 +76,7 @@ export async function stepCiMissing(ctx: LoopCtx): Promise<void> {
 
   // 3. each head without a run: the clock, then the re-delivery
   for (const z of zero) await ctx.guard(`${z.id} ci-missing`, async () => {
+    const { forge } = portsOf(deps, ctx.st(), z.id);
     const rec = ctx.st().loop.ciMissing?.[z.id];
     if (!rec || rec.head !== z.head) { set(z.id, { head: z.head, since: now, attempts: 0 }); return; } // first seen so (or a new head): the clock starts
     const waitedMs = Date.parse(now) - Date.parse(rec.since);

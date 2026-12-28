@@ -25,7 +25,7 @@ Done when: every ticket id is listed, the spec itself is not among them, and no 
 ## 2. Preconditions
 
 - Every file the spec and its tickets cite (research note, ADR, glossary section) is on the target branch: \`git ls-tree origin/<target> -- <path>\`. The implementers branch from the target; a file only on your branch is invisible to them.
-- \`orchestra fanout plan --tickets <ids> --print\` exits 0. It renders the plan agent's brief and spawns nothing.
+- \`orchestra fanout plan --tickets <ids> --print\` exits 0 (with several repositories add the same \`--repos …\`). It renders the plan agent's brief and spawns nothing.
 
 Done when: both hold — or you stopped and told the user which one failed and what is missing.
 
@@ -36,6 +36,7 @@ orchestra workspace spawn --no-agent --name boucle-<object> --repo <repo path> -
 \`\`\`
 
 - Nothing to set up first: the loop creates the run's state itself, with its own switches and the workspace's GitHub repository (its \`origin\`). \`--repo <owner/name>\` only to target another repository; with none resolvable the run is refused before anything is spawned (\`[run-repo]\`).
+- **Tickets in SEVERAL repositories** (from a metarepo workspace): add \`--repos <stack|owner/name[@branch],…>\` in the \`--run-command\` — every repository a ticket may need, e.g. \`--repos risk,design-system\` (stack names of \`stacks.config\`; its branches are the targets). The plan picks one per ticket; nothing is registered by hand. A dependency between tickets of two repositories is refused: run the upstream first.
 - \`<ids>\`: comma-separated, no spaces (\`813,814,815\`).
 - \`<object>\`: the spec in human words plus its number (\`boucle-slack-bot-812\`). Always \`boucle-\`, never \`ops-\`: a Boucle is not an agent, and an OPS is (the spawn refuses \`ops-\` with \`--no-agent\`).
 - Add \`--space-name "<the spec in a few words, in the human's language, 40 characters max>"\` to the spawn: it is the name he reads in the sidebar.

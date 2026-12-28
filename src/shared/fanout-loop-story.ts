@@ -88,7 +88,7 @@ export function foldStory(s: Story, e: Ev): void {
       return;
     }
     case 'head': if (reason === 'new-head' && newHead()) say('new version pushed'); return;
-    case 'pr-open': say(`pull request #${num(e.pr)} opened`); return;
+    case 'pr-open': say(`pull request ${e.repo ?? ''}#${num(e.pr)} opened`); return;
     case 'review-brief': newHead(); say(reason === 'first-brief' ? 'review started' : 'review started on the new version'); return;
     case 'record':
       if (e.verdict === 'approve') say('approved by the reviewer', 'ok');
@@ -105,7 +105,7 @@ export function foldStory(s: Story, e: Ev): void {
     case 'ci-rerun': say('tests failed once and run again'); return;
     case 'replace': say(e.role === 'reviewer' ? 'its reviewer stopped answering and was replaced' : 'its agent stopped answering and was replaced', 'warn'); return;
     case 'escalate': say('no progress: a person was told', 'warn'); return;
-    case 'merge': say(num(e.pr) ? `merged (PR #${num(e.pr)})` : 'merged', 'ok'); return;
+    case 'merge': say(num(e.pr) ? `merged (PR ${e.repo ?? ''}#${num(e.pr)})` : 'merged', 'ok'); return;
     case 'adopt': if (reason === 'merged-on-forge' || reason === 'merged-outside-the-loop' || reason === 'reconcile-verb') say(num(e.pr) ? `merged (PR #${num(e.pr)})` : 'merged', 'ok'); return;
     case 'park': say('parked: a person must decide', 'bad', PARK_WHY[reason] ?? firstSentence(txt(e.detail) || reason)); return;
     case 'unpark': case 'reopen': if (reason !== 'refused') say('taken up again'); return;

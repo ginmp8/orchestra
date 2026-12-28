@@ -1,6 +1,7 @@
 // #510 — `orchestra fanout acceptance freeze|amend|show` (coordinator writes; the role guard denies freeze|amend elsewhere) + the I/O the gate and
 // deliver clauses share: hashing the frozen files in a checkout (gate), re-reading them at a head through gh (deliver), the state reader.
 // Pure decisions: src/shared/fanout-acceptance.ts. Schema + the one writer: src/shared/fanout-state.ts.
+import { ticketView } from '../shared/fanout-repos.ts';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -224,7 +225,7 @@ function runAcceptanceInner(args: string[], deps: FanoutDeps, io: FreezeIo): Run
     const paths = parseFileList(p.vals['--files']);
     const r = runOf(p, deps, 'write');
     const file = stateFile(homeOf(deps.env), r.run);
-    const st0 = loadOrFail(file);
+    const st0 = ticketView(loadOrFail(file), ticket);
     assertAcceptanceOn(st0, 'run an acceptance verb'); // #554: refused up front (before any git / test work) when the run has the feature off
     const had = st0.tickets[ticket];
     const caller = (deps.env.ORCHESTRA_WS_ID || deps.env.ORCHESTRA_WS_ID_IDENTITY || '').trim();
@@ -275,7 +276,7 @@ function runAcceptanceInner(args: string[], deps: FanoutDeps, io: FreezeIo): Run
     if (!api) throw new FanoutStateError(`--decision must be a GitHub ledger comment URL (https://github.com/<o>/<r>/issues/<n>#issuecomment-<id>), got ${JSON.stringify(decision)}`);
     const r = runOf(p, deps, 'write');
     const file = stateFile(homeOf(deps.env), r.run);
-    const st0 = loadOrFail(file);
+    const st0 = ticketView(loadOrFail(file), ticket);
     assertAcceptanceOn(st0, 'run an acceptance verb'); // #554: refused up front (before any git / test work) when the run has the feature off
     if (!st0.tickets[ticket]) throw new FanoutStateError(`ticket ${ticket} is not in the fanout state of run ${r.run}`);
     const decisionRepo = /^repos\/([^/]+\/[^/]+)\//.exec(api)?.[1] ?? '';
@@ -324,7 +325,7 @@ function runAcceptanceInner(args: string[], deps: FanoutDeps, io: FreezeIo): Run
     const paths = parseFileList(p.vals['--files']);
     const r = runOf(p, deps, 'write');
     const file = stateFile(homeOf(deps.env), r.run);
-    const st0 = loadOrFail(file);
+    const st0 = ticketView(loadOrFail(file), ticket);
     assertAcceptanceOn(st0, 'run an acceptance verb'); // #554: refused up front (before any git / test work) when the run has the feature off
     const cur = st0.tickets[ticket];
     const decisionRepo = /^repos\/([^/]+\/[^/]+)\//.exec(api)?.[1] ?? '';

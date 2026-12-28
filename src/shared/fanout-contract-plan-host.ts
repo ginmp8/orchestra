@@ -1,5 +1,6 @@
 // #733 — the plan step re-run for ONE contract, live: the HOST op that spawns the single-use agent (`dispatchContractPlan`, op `contract-plan` of the `/fanoutAcceptance` route) and the SUBMIT the agent's CLI runs (`submitContractAnswer`).
 // Same shape as the plan step (fanout-plan-host.ts) but smaller: the slot (`agent`) lives on the contract point in state.json, the answer is checked and recorded on the point under the state lock, the loop reads it from there.
+import { repoOfTicket, targetOfTicket } from './fanout-repos.ts';
 import { PLAN_REPO, type PlanCheckout } from './fanout-plan-brief.ts';
 import { contractPlanRequest, parseContractAnswer, recordContractAnswer, renderContractPlanBrief, type ContractAnswerReason } from './fanout-contract-point.ts';
 import { FanoutStateError, SeatRefusal, assertRunId, readState, stateFile, updateState, type FanoutState } from './fanout-state.ts';
@@ -48,7 +49,7 @@ export async function dispatchContractPlan(input: Record<string, unknown>, deps:
       if (a?.id && live(a.id)) { adopted = { action: 'adopt', id: a.id }; return cur; }
       if (a && !a.id && Date.parse(now) - Date.parse(a.at) < 240_000) { adopted = { action: 'in-flight', id: null }; return cur; }
       action = a ? 'respawn' : 'spawn';
-      repo = cur.repo; target = cur.target;
+      repo = repoOfTicket(cur, p.from); target = targetOfTicket(cur, p.from); // a contract's owner and consumer are in one repository (no dependency crosses two)
       task = renderContractPlanBrief(contractPlanRequest(cur, n), {});
       return { ...cur, openPoints: openPointsOf(cur).map((x) => (x.id === n ? { ...x, contract: { ...x.contract!, agent: { id: null, name, at: now } } } : x)), updatedAt: now };
     });

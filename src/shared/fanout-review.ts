@@ -1,5 +1,6 @@
 // #588 (I3) — `orchestra fanout review`: the pure decisions on the STATE (refusals, spawn/wake/replace/noop, the brief input, the claim/settle of the reviewer slot).
 // The CLI half is src/cli/fanout-review.ts; the host half (spawn / wake) is src/shared/fanout-review-host.ts. Every refusal message STARTS with its bracketed name.
+import { targetOfTicket } from './fanout-repos.ts';
 import { FANOUT_REVIEWER_SKILL_PATH } from './fanout-reviewer-skill.ts';
 import { briefHash, renderReviewerBrief, type BriefFinding, type BriefInput, type BriefKind } from './fanout-review-brief.ts';
 import { renderPointsForReviewer } from './fanout-open-point.ts';
@@ -89,7 +90,7 @@ export function briefInputOf(state: FanoutState, ticket: string, o: { kind: Brie
   const follows = t.follows ?? {};
   return {
     run: state.run, coordinator: state.run, ticket, kind: o.kind, ...((o.loop ?? !!state.loopPlan) ? { loop: true } : {}),
-    ticketText: t.specText, ticketRef: t.spec, target: state.target, head: o.head, base: o.base,
+    ticketText: t.specText, ticketRef: t.spec, target: targetOfTicket(state, ticket), head: o.head, base: o.base,
     prevHead: o.kind === 'wake' ? t.review?.head ?? null : null, branch: t.branch, pr: t.pr,
     interfacesText: renderInterfaces(state, [...(own ? [ticket] : []), ...t.dependsOn]),
     decisionsText: renderDecisions(state),

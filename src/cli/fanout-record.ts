@@ -1,5 +1,6 @@
 // #589 (I4, switch seatRecords=on) — `orchestra fanout record <ticket> --head <sha> --verdict approve|changes-requested --json <file|->`: the ticket's RECORDED REVIEWER records the verdict
 // and each finding of the exact head it read; counts are derived. `gate` / `deliver` read nothing else. Rule = `recordReview` (src/shared/fanout-record.ts); the caller = `resolveCaller` (#588).
+import { repoOfTicket } from '../shared/fanout-repos.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { FanoutStateError, SeatRefusal, readState, resolveFanoutRun, seatRecordsOn, stateFile, updateState, type FanoutState } from '../shared/fanout-state.ts';
@@ -54,7 +55,7 @@ function record(args: string[], deps: FanoutDeps): RunResult {
   }
   const input = parseRecordJson(text);
   const head = p.vals['--head'];
-  const repo = cur.repo ?? null;
+  const repo = repoOfTicket(cur, ticket);
   // git / gh reads happen HERE, before the state lock (a slow gh inside it lets a second writer break the lock)
   ensureHeadFetched(deps.runner, head, cur.tickets[ticket]?.branch ?? null, deps.cwd); // #676: a head nobody fetched reads as "<file> does not exist on head" (4/4 demonstrations refused) — fetch it before the tree and the demonstration files are read
   const tree = /^[0-9a-f]{7,40}$/.test(head) ? treeOfSha(deps.runner, head, deps.cwd, repo) : null;

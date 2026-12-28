@@ -104,7 +104,9 @@ export async function dispatchReview(input: Record<string, unknown>, deps: Revie
     };
     let res: Awaited<ReturnType<ReviewHostDeps['spawn']>>;
     try {
-      const repoPath = deps.repoPath({ run, ticket, from, repo: claimed.repo, implementer: claimed.tickets[ticket].implementer });
+      // several repositories: the reviewer's worktree is cut in the TICKET's repository checkout, never the coordinator's
+      const repoPath = claimed.repos ? claimed.repos[claimed.tickets[ticket].repo ?? '']?.path : deps.repoPath({ run, ticket, from, repo: claimed.repo, implementer: claimed.tickets[ticket].implementer });
+      if (claimed.repos && !repoPath) throw new Error(`${ticket}: no checkout of its repository ${claimed.tickets[ticket].repo ?? '(none)'}`);
       res = await deps.spawn({ ...(parent ? { from: parent } : {}), name, ticket, task, repoPath });
     } catch (e) {
       res = { ok: false, error: e instanceof Error ? e.message : String(e) };

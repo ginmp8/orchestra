@@ -32,6 +32,7 @@ import { renderNominateOrder } from './fanout-nominate.ts';
 import { hostPauseGate, resetAfterPause } from './fanout-loop-pause.ts';
 import { ownerCriteriaOf } from './fanout-contracts.ts';
 import { emptyClaimPoints, openPointBlocked, openPointHolds, openPointsOpen, pointReleases } from './fanout-open-point.ts';
+import { portsOf, prLabel, reopenKey, runReposOf, targetOfTicket, type RunRepos } from './fanout-repos.ts';
 import { fileStatePort, stepEnd as runEnd, stepReconcile as runReconcile, type StatePort } from './fanout-relaunch.ts';
 import { cascadeEvents } from './fanout-cascade-events.ts';
 import { decideDelivery, decideUpstreams, type DeliverCheck, type UpstreamFacts } from './fanout-deliver.ts';
@@ -53,6 +54,8 @@ export interface LoopOptions {
   tickets: string[] | null;
   target: string;
   repo: string | null;
+  /** A run over several repositories: the run's table (target and checkout of each). `repo` / `target` are then unused. */
+  repos?: RunRepos;
   startCheck: boolean;
   /** #723 — `--no-tree-check`: the plan is checked WITHOUT a base tree, on purpose (said in the log and the journal). A plan file (`--plan`) has no tree: it needs this flag. */
   noTreeCheck?: boolean;
@@ -111,6 +114,8 @@ export interface LoopDeps {
   fleet: FleetPort;
   forge: ForgePort;
   git: GitPort;
+  /** A run over several repositories: the ports of ONE of them. `forge` / `git` above are then never used by a ticket's step (`portsOf`). */
+  repoPorts?: (repo: string) => { forge: ForgePort; git: GitPort };
   now(): string;
   sleep(loopMs: number): Promise<void>;
   log(line: string): void;
@@ -180,6 +185,11 @@ export const DEFAULT_STATE_EVERY = 10;
 
 export const ticketMerged = (s: LoopState, id: string): boolean => s.tickets[id]?.status === 'merged';
 export const ticketParked = (s: LoopState, id: string): boolean => s.tickets[id]?.status === 'parked'; // #603: parked is a STATUS (startRun skips it)
+/** Every port the run reads through: its own, or one pair per repository. */
+const allPorts = (deps: LoopDeps): Array<{ forge: ForgePort; git: GitPort }> => {
+  const s = deps.repoPorts ? readLoopState(deps.home, deps.run) : null;
+  return s?.repos ? Object.keys(s.repos).map((r) => deps.repoPorts!(r)) : [{ forge: deps.forge, git: deps.git }];
+};
 /** Plan tickets still to deliver: not merged, not dropped, not parked. */
 export const activeTickets = (s: LoopState): string[] => (s.plan?.tickets ?? []).filter((id) => { const t = s.tickets[id]; return !!t && t.status !== 'merged' && t.status !== 'dropped' && t.status !== 'parked'; });
 const implementerTicket = (s: LoopState, ws: string): string | null => Object.entries(s.tickets).find(([, t]) => t.implementer === ws)?.[0] ?? null;
@@ -189,12 +199,13 @@ export async function upstreamHeadsOf(ctx: LoopCtx, s: LoopState, id: string): P
   const t = s.tickets[id];
   const lines: string[] = [];
   const list: string[] = [];
+  const git = portsOf(ctx.deps, s, id).git; // an upstream is in its dependent's repository
   for (const up of t?.dependsOn ?? []) {
     const u = s.tickets[up];
     if (!u) continue;
     const merged = u.status === 'merged';
     let tip: string | null = null;
-    try { tip = u.branch ? await ctx.deps.git.head(u.branch) : null; } catch { tip = null; } // git's word first; an unreadable ref falls back to what the loop recorded
+    try { tip = u.branch ? await git.head(u.branch) : null; } catch { tip = null; } // git's word first; an unreadable ref falls back to what the loop recorded
     const cur = merged ? u.mergedHead ?? u.head ?? tip : tip ?? u.head;
     if (!cur) continue;
     const built = t.builtOn[up];
@@ -237,34 +248,37 @@ export async function stepReconcile(ctx: LoopCtx): Promise<void> {
   // `readReality` turns a failed read into "unknown" (never "gone"); a process death (LoopKilled, the tests' seam) must still end the pass
   let killed: LoopKilled | null = null;
   const trap = <A extends unknown[], R>(f: (...a: A) => Promise<R>) => async (...a: A): Promise<R> => { try { return await f(...a); } catch (e) { if (e instanceof LoopKilled) killed = e; throw e; } };
-  const o = await runReconcile({ now: deps.now, log: (l, ev) => ctx.note(l, ev), git: { head: trap((b) => deps.git.head(b)), tree: trap((x) => deps.git.tree(x)), isMerged: trap((b, base) => deps.git.isMerged(b, base)) }, forge: { prState: trap((n) => reopenClosed(ctx, n)) }, state: journaledPort(ctx), park: parkTicket });
+  const gitOf = (git: GitPort) => ({ head: trap((b: string) => git.head(b)), tree: trap((x: string) => git.tree(x)), isMerged: trap((b: string, base: string) => git.isMerged(b, base)) });
+  const o = await runReconcile({ now: deps.now, log: (l, ev) => ctx.note(l, ev), git: gitOf(deps.git), forge: { prState: trap((n) => reopenClosed(ctx, n)) }, state: journaledPort(ctx), park: parkTicket, ...(deps.repoPorts ? { portsFor: (id: string) => ({ git: gitOf(portsOf(deps, ctx.st(), id).git), forge: { prState: trap((n: number) => reopenClosed(ctx, n, id)) } }) } : {}) });
   if (killed) throw killed;
   for (const id of o.adopted) ctx.did(`adopted ${id}: merged outside the loop`, DUP); // journaled by runReconcile (adopt)
   for (const id of o.released) ctx.did(`released ${id}: its parked upstream was merged`, DUP); // journaled by runReconcile (unpark)
   for (const p of o.parked) ctx.did(`parked ${p.ticket} [${p.cause}]: ${p.reason}`, DUP); // journaled by runReconcile (park)
 }
 /** #715 — a ticket's PR found CLOSED without a merge is reopened in the same pass (once per PR: a second close is a person's decision) — reconcile then reads it OPEN. Refused / already tried / no `reopen` on the port ⇒ read as closed: reconcile parks the ticket with the reason. */
-async function reopenClosed(ctx: LoopCtx, n: number): Promise<{ state: 'open' | 'merged' | 'closed'; head: string }> {
+async function reopenClosed(ctx: LoopCtx, n: number, ticket?: string): Promise<{ state: 'open' | 'merged' | 'closed'; head: string }> {
   const { deps } = ctx;
-  const p = await deps.forge.prState(n);
-  const id = p.state === 'closed' && deps.forge.reopen ? activeTickets(ctx.st()).find((x) => ctx.st().tickets[x].pr === n) : undefined;
-  const key = `reopen:${n}`;
+  const forge = ticket ? portsOf(deps, ctx.st(), ticket).forge : deps.forge;
+  const p = await forge.prState(n);
+  const id = p.state === 'closed' && forge.reopen ? activeTickets(ctx.st()).find((x) => ctx.st().tickets[x].pr === n && (!ticket || x === ticket)) : undefined;
+  const key = id ? reopenKey(ctx.st(), id, n) : `reopen:${n}`;
   if (!id || (ctx.st().loop.replaced[key] ?? 0) >= 1) return p;
   ctx.update((x) => ({ ...x, loop: { ...x.loop, replaced: { ...x.loop.replaced, [key]: 1 } } })); // counted BEFORE the call: a refused reopen is not retried every pass
-  try { await deps.forge.reopen!(n); } catch (e) { ctx.note(`${id}: PR #${n} was closed without merging — reopen refused (${e instanceof Error ? e.message : String(e)}); parked for a person`, { kind: 'reopen', ticket: id, reason: 'refused', pr: n, actor: 'a person', error: e instanceof Error ? e.message : String(e) }); return p; }
-  const q = await deps.forge.prState(n);
+  try { await forge.reopen!(n); } catch (e) { ctx.note(`${id}: PR #${n} was closed without merging — reopen refused (${e instanceof Error ? e.message : String(e)}); parked for a person`, { kind: 'reopen', ticket: id, reason: 'refused', pr: n, actor: 'a person', error: e instanceof Error ? e.message : String(e) }); return p; }
+  const q = await forge.prState(n);
   if (q.state === 'open') ctx.did(`${id}: PR #${n} was closed without merging — reopened (its branch is still there)`, { kind: 'reopen', ticket: id, reason: 'reopened', pr: n });
   return q;
 }
 /** #683 — a started ticket whose tracked branch is not on the remote but whose separator twin is (`impl/X` pushed for `impl-X`): the ticket follows the twin (head, PR as if tracked), said in the log. Unreadable remote ⇒ nothing adopted. */
 export async function adoptBranchTwins(ctx: LoopCtx): Promise<void> {
   const { deps } = ctx;
-  if (!deps.git.twin) return;
   for (const id of activeTickets(ctx.st())) {
     const t = ctx.st().tickets[id];
     if (!t?.branch || t.status === 'todo') continue;
-    if (await deps.git.head(t.branch)) continue;
-    const tw = await deps.git.twin(t.branch);
+    const git = portsOf(deps, ctx.st(), id).git;
+    if (!git.twin) continue;
+    if (await git.head(t.branch)) continue;
+    const tw = await git.twin(t.branch);
     if (!tw || tw === t.branch) continue;
     ctx.update((x) => withLoop(applyTicketPatch(x, id, { branch: tw }, deps.now()), x.loop));
     ctx.did(`adopted ${tw} as the branch of ${id}: ${t.branch} is not on the remote, ${tw} is (same name apart from its separators)`, { kind: 'adopt', ticket: id, reason: 'branch-twin', branch: tw, was: t.branch });
@@ -272,20 +286,26 @@ export async function adoptBranchTwins(ctx: LoopCtx): Promise<void> {
 }
 /** #607 — what a CI step reads from the loop: the deps, the state (read now) and the atomic write (the loop's own side file rides along untouched). */
 const ciCtxOf = (ctx: LoopCtx): Parameters<typeof runCi>[0] => ({
-  deps: { run: ctx.deps.run, now: ctx.deps.now, sleep: ctx.deps.sleep, log: (l, ev) => ctx.note(l, ev), fleet: ctx.deps.fleet, forge: ctx.deps.forge, git: ctx.deps.git, options: ctx.deps.options },
+  deps: { run: ctx.deps.run, now: ctx.deps.now, sleep: ctx.deps.sleep, log: (l, ev) => ctx.note(l, ev), fleet: ctx.deps.fleet, forge: ctx.deps.forge, git: ctx.deps.git, ...(ctx.deps.repoPorts ? { repoPorts: ctx.deps.repoPorts } : {}), options: ctx.deps.options },
   state: ctx.st(),
   update: (m) => ctx.update((x) => m(x)),
 });
 /** #607 (decision 9) — the optional start check: an empty PR into the target, its checks awaited, closed. A red or missing check refuses the start (`[run-start-check-<red|missing|timeout|unsupported|identity>]`, exit 2): nothing was launched. */
 export async function stepStartCheck(ctx: LoopCtx): Promise<void> {
-  const r = await runStartCheck(ciCtxOf(ctx));
-  if (!r.ok) throw new LoopRefusal(`run-${r.code}`, r.detail);
-  if (r.ok && r.flaky?.length) { // #654: red, then green on the one re-run — listed for the report
-    const names = r.flaky;
-    ctx.update((x) => ({ ...x, startFlaky: [...new Set([...(x.startFlaky ?? []), ...names])], updatedAt: ctx.deps.now() }));
-    for (const n of names) ctx.did(`flaky: start-check/${n}`, { kind: 'flaky', reason: 'start-check-green-on-rerun', check: n });
+  const s = ctx.st();
+  // several repositories: one empty pull request per repository, into ITS target
+  for (const { repo, target } of s.repos ? runReposOf(s) : [{ repo: null, target: s.target }]) {
+    const base = ciCtxOf(ctx);
+    const where = s.repos ? ` of ${repo}` : '';
+    const r = await runStartCheck(s.repos && repo ? { ...base, state: { ...base.state, target }, deps: { ...base.deps, ...ctx.deps.repoPorts!(repo) } } : base);
+    if (!r.ok) throw new LoopRefusal(`run-${r.code}`, `${r.detail}${where}`);
+    if (r.ok && r.flaky?.length) { // #654: red, then green on the one re-run — listed for the report
+      const names = r.flaky.map((n) => (s.repos ? `${repo}:${n}` : n));
+      ctx.update((x) => ({ ...x, startFlaky: [...new Set([...(x.startFlaky ?? []), ...names])], updatedAt: ctx.deps.now() }));
+      for (const n of names) ctx.did(`flaky: start-check/${n}`, { kind: 'flaky', reason: 'start-check-green-on-rerun', check: n });
+    }
+    if (!r.skipped) ctx.did(`start check${where} passed (an empty pull request, its checks green, closed)`, { kind: 'start-check', reason: 'passed' });
   }
-  if (!r.skipped) ctx.did('start check passed (an empty pull request, its checks green, closed)', { kind: 'start-check', reason: 'passed' });
 }
 /** #607 (decision 8) — red CI: one re-run of the red jobs, then the author gets the check name and the log extract, the same failure after its fix parks the ticket; the same check red on several PRs pauses the run (the loop stops after this step). */
 export async function stepCi(ctx: LoopCtx): Promise<void> {
@@ -324,7 +344,7 @@ export async function stepPlan(ctx: LoopCtx): Promise<void> {
   const o = deps.options;
   let s = readLoopState(deps.home, deps.run);
   if (!s) {
-    s = updateLoopState(deps.home, deps.run, (cur) => cur ?? withLoop(newState(deps.run, { target: o.target, repo: o.repo, switches: { seatRecords: 'on', minorPolicy: o.minorPolicy, verifier: 'off', ...(o.criteriaTests ? { criteriaTests: 'on' as const } : {}) }, now: deps.now() })));
+    s = updateLoopState(deps.home, deps.run, (cur) => cur ?? withLoop(newState(deps.run, { target: o.target, repo: o.repo, ...(o.repos ? { repos: o.repos } : {}), switches: { seatRecords: 'on', minorPolicy: o.minorPolicy, verifier: 'off', ...(o.criteriaTests ? { criteriaTests: 'on' as const } : {}) }, now: deps.now() })));
     ctx.did('state initialised (seatRecords=on)', { kind: 'plan', reason: 'state-initialised' });
   }
   if (s.plan && planMissing(s).length === 0) return;
@@ -446,13 +466,15 @@ export async function stepNominations(ctx: LoopCtx): Promise<void> {
     const s = ctx.st();
     const t = s.tickets[id];
     if (!t.branch) return;
+    const { git, forge } = portsOf(deps, s, id);
+    const target = targetOfTicket(s, id);
     let head = t.head;
     let read = false; // a signalled ticket whose head git showed: its signal is spent when this iteration ends
     const nom = s.loop.nominated?.[id]; // #724: `fanout nominate` wrote its record: a signal whether or not its ping reached the mail
     const spend = (): void => { if (read) ctx.update((x) => { const { [id]: _g, ...rest } = x.loop.signalled; return { ...x, loop: { ...x.loop, signalled: rest } }; }); };
     if (ctx.signals.has(id) || s.loop.signalled[id] || (nom && (!t.head || !loopSameSha(nom.head, t.head)))) {
-      const h = deps.git.remoteHead ? await deps.git.remoteHead(t.branch) : await deps.git.head(t.branch); // #1004: the REMOTE's head (what the forge shows), never an unpushed local one
-      if (h) { head = h; read = true; } else if (deps.git.remoteHead && (await deps.git.head(t.branch))) {
+      const h = git.remoteHead ? await git.remoteHead(t.branch) : await git.head(t.branch); // #1004: the REMOTE's head (what the forge shows), never an unpushed local one
+      if (h) { head = h; read = true; } else if (git.remoteHead && (await git.head(t.branch))) {
         read = true; spend(); // the branch is not on the remote: nothing to nominate, the signal is spent (a pushed head comes with `fanout nominate`, which reads the remote itself)
         ctx.note(`${id}: its branch ${t.branch} is not on the remote — nothing to nominate yet`, { kind: 'skip', ticket: id, reason: 'not-pushed' });
         return;
@@ -464,19 +486,19 @@ export async function stepNominations(ctx: LoopCtx): Promise<void> {
     let connected = false;
     for (const [up, asked] of Object.entries(s.loop.asked[id] ?? {})) {
       if (builtOn[up] && loopSameSha(builtOn[up], asked)) continue;
-      if (!(await deps.git.isMerged(asked, head))) continue;
+      if (!(await git.isMerged(asked, head))) continue;
       builtOn[up] = asked;
-      const tr = await deps.git.tree(asked);
+      const tr = await git.tree(asked);
       if (tr) builtOnTree[up] = tr; else delete builtOnTree[up];
       connected = true;
     }
     const headChanged = !t.head || !loopSameSha(head, t.head);
     if (!headChanged && s.loop.emptyHeads?.[id]?.claim) { spend(); return; } // #744: the recorded head is the empty one its reviewer is verifying — never nominated
-    if (headChanged && (await headHoldsNothing(deps, head, s.target))) { // #744: a head already in the target holds no commit of its own (#1004: nor one that is only the target merged in) — never nominated (no PR can open on it, reconcile must not read it as merged): the implementer is ordered to push work (`stepEmptyHeads`)
+    if (headChanged && (await headHoldsNothing({ git }, head, target))) { // #744: a head already in the target holds no commit of its own (#1004: nor one that is only the target merged in) — never nominated (no PR can open on it, reconcile must not read it as merged): the implementer is ordered to push work (`stepEmptyHeads`)
       const carries = !!t.followUpOf && t.status === 'started' && openPointsOpen(s).some((p) => p.followUp === id); // a follow-up that carries an open point and pushed nothing is CLAIMING « nothing to change »: its head is recorded (no PR can open on it) and a REVIEWER verifies the claim (`stepReview`)
-      ctx.note(`${id}: ${head.slice(0, 12)} is already in ${s.target} — ${carries ? 'no commit of its own: the claim « nothing to change » goes to a reviewer' : 'nothing to nominate (no commit of its own)'}`, { kind: 'skip', ticket: id, reason: carries ? 'empty-head-claim' : 'empty-head', head: head12(head) });
+      ctx.note(`${id}: ${head.slice(0, 12)} is already in ${target} — ${carries ? 'no commit of its own: the claim « nothing to change » goes to a reviewer' : 'nothing to nominate (no commit of its own)'}`, { kind: 'skip', ticket: id, reason: carries ? 'empty-head-claim' : 'empty-head', head: head12(head) });
       if (!s.loop.emptyHeads?.[id] || !loopSameSha(s.loop.emptyHeads[id].head, head)) {
-        const tree = carries ? await deps.git.tree(head) : null;
+        const tree = carries ? await git.tree(head) : null;
         ctx.update((x) => withLoop(carries ? applyTicketPatch(x, id, { head }, deps.now(), { tree }) : x, { ...x.loop, emptyHeads: { ...x.loop.emptyHeads, [id]: { head, n: 0, at: deps.now(), ...(carries ? { claim: true as const } : {}) } } }));
       }
       spend();
@@ -490,11 +512,11 @@ export async function stepNominations(ctx: LoopCtx): Promise<void> {
       for (const up of t.dependsOn) {
         const u = s.tickets[up];
         if (!u?.pr || u.mergedAccepted || !ticketMerged(s, up) || !builtOn[up]) continue;
-        const mh = (await deps.forge.prState(u.pr)).head;
+        const mh = (await forge.prState(u.pr)).head;
         if (loopSameSha(builtOn[up], mh)) continue;
-        if (!(await deps.git.isMerged(mh, head))) { stale = true; continue; }
+        if (!(await git.isMerged(mh, head))) { stale = true; continue; }
         builtOn[up] = mh;
-        const tr = await deps.git.tree(mh);
+        const tr = await git.tree(mh);
         if (tr) builtOnTree[up] = tr; else delete builtOnTree[up];
         connected = true;
       }
@@ -509,7 +531,7 @@ export async function stepNominations(ctx: LoopCtx): Promise<void> {
     const clear = unmergedUpstreams(s, id).every((u) => upstreamBlocker(view, view.tickets[id], u) === null);
     const want = clear ? (t.status === 'started' || t.status === 'nominated' ? 'nominated' : t.status) : (t.status === 'nominated' || t.status === 'gated' ? 'started' : t.status); // an upstream that moved under a nominated dependent: back to started until it is connected again
     if (!headChanged && !connected && !followed && want === t.status) { spend(); return; }
-    const tree = headChanged ? await deps.git.tree(head) : t.tree;
+    const tree = headChanged ? await git.tree(head) : t.tree;
     const patch = (status: string): Record<string, unknown> => ({ head, ...(connected ? { builtOn } : {}), ...(followed ? { follows: { ...t.follows, ...followsNew } } : {}), status });
     const derived = { tree, ...(connected ? { builtOnTree } : {}) };
     let written: string = want; // what the state HOLDS afterwards: the log says this, never what was wanted
@@ -541,9 +563,10 @@ export async function stepNominateOrders(ctx: LoopCtx): Promise<void> {
     const ws = t.implementer;
     if (!ws || !t.branch || t.pr || t.status !== 'started' || !deps.fleet.live(ws)) return;
     if (Object.keys(s.loop.asked[id] ?? {}).length || ctx.signals.has(id) || s.loop.signalled[id]) return;
-    const head = deps.git.remoteHead ? await deps.git.remoteHead(t.branch) : await deps.git.head(t.branch); // #1004: « pushed » is the remote's word
-    const base = await deps.git.head(s.target);
-    if (!head || !base || (await headHoldsNothing(deps, head, s.target))) return; // nothing pushed beyond the target (or only the target merged in)
+    const { git } = portsOf(deps, s, id);
+    const head = git.remoteHead ? await git.remoteHead(t.branch) : await git.head(t.branch); // #1004: « pushed » is the remote's word
+    const base = await git.head(targetOfTicket(s, id));
+    if (!head || !base || (await headHoldsNothing({ git }, head, targetOfTicket(s, id)))) return; // nothing pushed beyond the target (or only the target merged in)
     if (t.head && loopSameSha(t.head, head)) return; // the loop already holds this head
     if (s.loop.nominated?.[id] && loopSameSha(s.loop.nominated[id].head, head)) return;
     const upstreams = t.dependsOn.filter((u) => !ticketMerged(s, u));
@@ -594,7 +617,7 @@ export async function stepOpen(ctx: LoopCtx): Promise<void> {
     const t = ctx.st().tickets[id];
     if ((t.status !== 'nominated' && t.status !== 'gated') || !t.head || !t.branch || t.pr) return;
     let n: number;
-    try { ({ n } = await deps.forge.openPr({ branch: t.branch, base: ctx.st().target, title: `${id}${t.spec ? `: ${t.spec}` : ''}`.slice(0, 120) })); } catch (e) {
+    try { ({ n } = await portsOf(deps, ctx.st(), id).forge.openPr({ branch: t.branch, base: targetOfTicket(ctx.st(), id), title: `${id}${t.spec ? `: ${t.spec}` : ''}`.slice(0, 120) })); } catch (e) {
       if (e instanceof SeatRefusal || e instanceof LoopKilled) throw e; // a process death / a refusal is never a forge answer
       const why = e instanceof Error ? e.message : String(e);
       if (isTransientOpenFailure(why)) throw e; // network / 5xx / rate limit: retried next pass (the guard says so)
@@ -603,7 +626,7 @@ export async function stepOpen(ctx: LoopCtx): Promise<void> {
     }
     if (ctx.st().loop.openRefused?.[id]) ctx.update((x) => { const { [id]: _r, ...rest } = x.loop.openRefused ?? {}; return withLoop(x, { ...x.loop, openRefused: rest }); });
     ctx.update((x) => withLoop(applyTicketPatch(x, id, { pr: n }, deps.now()), x.loop));
-    ctx.did(`opened PR #${n} for ${id}`, { kind: 'pr-open', ticket: id, reason: 'nominated', pr: n, head: head12(t.head) });
+    ctx.did(`opened PR ${prLabel(ctx.st(), id, n)} for ${id}`, { kind: 'pr-open', ticket: id, reason: 'nominated', pr: n, head: head12(t.head) });
   });
 }
 
@@ -772,7 +795,7 @@ async function orderImplementer(ctx: LoopCtx, id: string, reason: string, detail
   const sameHead = !!o && loopSameSha(o.head, t.head);
   const send = async (n: number, preface?: string): Promise<void> => { // `preface` = the ONE explicit re-order (#731): the same order behind what is missing and the last answer; journaled as a `reorder`, not a second `order`
     const heads = await upstreamHeadsOf(ctx, ctx.st(), id);
-    await deps.fleet.wake(t.implementer!, withPreface(preface, renderSyncOrder({ ticket: id, target: ctx.st().target, pr: t.pr!, reason, detail, heads: heads.text })));
+    await deps.fleet.wake(t.implementer!, withPreface(preface, renderSyncOrder({ ticket: id, target: targetOfTicket(ctx.st(), id), pr: t.pr!, reason, detail, heads: heads.text })));
     ctx.update((x) => ({ ...x, loop: { ...x.loop, orders: { ...x.loop.orders, [id]: { head: t.head!, n, at: now, reason } } } }));
     ctx.did(`${id}: ${reason} — ${preface ? 're-order' : 'order'} ${n} sent to ${t.implementer}`, { kind: preface ? 'reorder' : 'order', role: 'implementer', ...(preface ? { what: `the ${isSyncReason(reason) || reason === 'upstream-changed' ? 'SYNC' : 'FIX'} order's new head` } : {}), order: isSyncReason(reason) ? 'sync' : reason === 'upstream-changed' ? 'rebase' : 'fix', ticket: id, actor: t.implementer!, reason, n, pr: t.pr!, head: head12(t.head), ...(heads.list.length ? { upstreamHeads: heads.list } : {}) });
   };
@@ -835,15 +858,18 @@ export const sortReady = <T extends { dependents: number; readyAt: number; order
 async function upstreamFactsOf(ctx: LoopCtx, s0: LoopState, t: LoopState['tickets'][string]): Promise<UpstreamFacts[]> {
   const { deps } = ctx;
   const facts: UpstreamFacts[] = [];
+  const id = Object.keys(s0.tickets).find((x) => s0.tickets[x] === t) ?? t.dependsOn[0]; // an upstream is in its dependent's repository
+  const { git, forge } = t.dependsOn.length ? portsOf(deps, s0, id) : deps;
+  const target = targetOfTicket(s0, id);
   for (const up of t.dependsOn) {
     const u = s0.tickets[up];
-    const upPr = u.pr ? await deps.forge.prState(u.pr) : null;
+    const upPr = u.pr ? await forge.prState(u.pr) : null;
     const builtOn = t.builtOn[up] ?? null;
     facts.push({
       id: up, accepted: !!u.mergedAccepted, builtOn,
-      pr: upPr ? { state: upPr.state === 'merged' ? 'MERGED' : upPr.state === 'closed' ? 'CLOSED' : 'OPEN', baseRefName: s0.target, headRefOid: upPr.head, mergeCommit: null } : null,
+      pr: upPr ? { state: upPr.state === 'merged' ? 'MERGED' : upPr.state === 'closed' ? 'CLOSED' : 'OPEN', baseRefName: target, headRefOid: upPr.head, mergeCommit: null } : null,
       sameTree: null,
-      dependentOnBuiltOn: builtOn ? await deps.git.isMerged(builtOn, t.head!) : upPr ? await deps.git.isMerged(upPr.head, t.head!) : null,
+      dependentOnBuiltOn: builtOn ? await git.isMerged(builtOn, t.head!) : upPr ? await git.isMerged(upPr.head, t.head!) : null,
       dependentOnMerge: null,
     });
   }
@@ -855,8 +881,8 @@ async function orderUpstreamChanged(ctx: LoopCtx, s0: LoopState, id: string): Pr
   const t = s0.tickets[id];
   if (!t.head || !t.pr || !t.dependsOn.length || t.dependsOn.some((u) => !ticketMerged(s0, u))) return;
   if (t.dependsOn.some((u) => s0.loop.asked[id]?.[u] && !t.builtOn[u])) return; // a CONNECT is in flight (asked, not yet recorded): the head it pushes holds the upstream — no second order on the same move
-  if ((await deps.forge.prState(t.pr)).state !== 'open') return;
-  const dec = decideUpstreams(await upstreamFactsOf(ctx, s0, t), s0.target);
+  if ((await portsOf(deps, s0, id).forge.prState(t.pr)).state !== 'open') return;
+  const dec = decideUpstreams(await upstreamFactsOf(ctx, s0, t), targetOfTicket(s0, id));
   if (dec.ok || dec.reason !== 'upstream-changed') return;
   ctx.note(`${id}: not deliverable — ${dec.reason}: ${dec.detail}`, { kind: 'deliver-refused', ticket: id, reason: dec.reason, by: 'upstreams', head: head12(t.head) });
   await orderImplementer(ctx, id, dec.reason, dec.detail);
@@ -872,7 +898,7 @@ async function orderConflicting(ctx: LoopCtx, s0: LoopState, id: string): Promis
   const rec = s0.loop.conflicting?.[id];
   const put = (v: { head: string; n: number } | null): void => { ctx.update((x) => { const { [id]: _o, ...rest } = x.loop.conflicting ?? {}; return withLoop(x, { ...x.loop, conflicting: v ? { ...rest, [id]: v } : rest }); }); };
   if (t.dependsOn.some((u) => !t.builtOn[u] && s0.loop.asked[id]?.[u])) return; // a CONNECT is in flight: the head it pushes is the move
-  const pr = await ctx.deps.forge.prState(t.pr);
+  const pr = await portsOf(ctx.deps, s0, id).forge.prState(t.pr);
   if (pr.state !== 'open' || pr.mergeable === 'MERGEABLE') { if (rec) put(null); return; }
   if (pr.mergeable !== 'CONFLICTING') return; // UNKNOWN (GitHub is computing it) or a port that cannot tell: not a reading
   if (!loopSameSha(pr.head, t.head)) return; // the PR moved off the recorded head: another step's
@@ -881,7 +907,7 @@ async function orderConflicting(ctx: LoopCtx, s0: LoopState, id: string): Promis
   if (n < 2) return;
   const o = ctx.st().loop.orders[id];
   if (o && loopSameSha(o.head, t.head) && o.reason === 'upstream-changed') return; // its SYNC order (merge the target in) already asks for this head
-  await orderImplementer(ctx, id, 'conflicting', `the PR conflicts with ${s0.target}`);
+  await orderImplementer(ctx, id, 'conflicting', `the PR conflicts with ${targetOfTicket(s0, id)}`);
 }
 
 /** Decision 10 + #649: recorded approval on the head + green CI on the head + upstreams merged — merged most-depended-on first, then in READINESS order (the moment the last condition held), never declaration order. */
@@ -904,7 +930,9 @@ export async function stepDeliver(ctx: LoopCtx): Promise<void> {
     }
     const unmerged = t.dependsOn.filter((u) => !ticketMerged(s0, u));
     if (unmerged.length) { ctx.note(`${id}: not delivered — waits for upstream ${unmerged.join(', ')} to merge first`, { kind: 'skip', ticket: id, reason: 'upstream-unmerged', upstream: unmerged.join(',') }); return; } // an unmerged upstream: never first
-    const pr = await deps.forge.prState(t.pr);
+    const { git, forge } = portsOf(deps, s0, id);
+    const target = targetOfTicket(s0, id);
+    const pr = await forge.prState(t.pr);
     if (pr.state === 'closed') { ctx.note(`${id}: not delivered — PR #${t.pr} is closed; the next pass's reconcile reopens it (once) or parks the ticket for a person`, { kind: 'skip', ticket: id, reason: 'pr-closed', pr: t.pr }); return; }
     if (pr.state === 'merged') { // merged by hand: git and the forge overrule the state (#608 does the general case)
       ctx.update((x) => withLoop(applyTicketPatch(flakyAtMerge(x, id, deps.now()), id, { status: 'merged' }, deps.now()), x.loop));
@@ -913,9 +941,9 @@ export async function stepDeliver(ctx: LoopCtx): Promise<void> {
     }
     // upstreams: merged on the forge at the head this ticket was built on, and this head sits on it
     const facts = await upstreamFactsOf(ctx, s0, t);
-    const upDecision = decideUpstreams(facts, s0.target);
+    const upDecision = decideUpstreams(facts, target);
     if (!upDecision.ok) { ctx.note(`${id}: not deliverable — ${upDecision.reason}: ${upDecision.detail}`, { kind: 'deliver-refused', ticket: id, reason: upDecision.reason, by: 'upstreams', head: head12(t.head) }); if (upDecision.reason === 'upstream-changed') await orderImplementer(ctx, id, upDecision.reason, upDecision.detail); return; } // #715: the verdict is void and only the implementer can bring the merged upstream in: ONE order, counted like the others
-    const checks = await deps.forge.checks(t.pr, t.head);
+    const checks = await forge.checks(t.pr, t.head);
     // `decideDelivery`'s own guards, fed with what the forge says: the check set must be IDENTICAL on two polls of this head (kept in the sidecar) and a green check must have run ≥1 step
     const names = checks.map((c) => c.name).sort().join(',');
     const stable = s0.loop.checksSeen[t.head] === names;
@@ -927,10 +955,10 @@ export async function stepDeliver(ctx: LoopCtx): Promise<void> {
     // #637 (#512's content key, as `fanout deliver` reads it): a head with another sha and the SAME git tree is covered by the verdict (`reviewOn` matched it), and so is a PR head that differs from the state's
     const covering = reviewOn(t, t.head, t.tree); // matched by sha or by tree: a different sha here IS the same tree
     const verdictSameTree = !!covering && !loopSameSha(covering.head, t.head);
-    const prTree = loopSameSha(pr.head, t.head) ? null : await deps.git.tree(pr.head);
+    const prTree = loopSameSha(pr.head, t.head) ? null : await git.tree(pr.head);
     const headSameTree = !!prTree && !!t.tree && prTree === t.tree;
     const dec = decideDelivery({
-      pr: { state: 'OPEN', baseRefName: s0.target, headRefOid: pr.head, mergeable: pr.mergeable ?? 'MERGEABLE' }, checks: dc, into: s0.target, verifiedHead: t.head,
+      pr: { state: 'OPEN', baseRefName: target, headRefOid: pr.head, mergeable: pr.mergeable ?? 'MERGEABLE' }, checks: dc, into: target, verifiedHead: t.head,
       verdict: { round: rec.round, blocking: rec.blocking, major: rec.major, minor: rec.minor, head: rec.head },
       waitedMs: 0, noChecksGraceMs: Number.MAX_SAFE_INTEGER, stable, requiredChecks: deps.options.requiredChecks ?? [], verdictSameTree, headSameTree, treesDiffer: !loopSameSha(pr.head, t.head) && !!prTree && !headSameTree,
     });
@@ -941,10 +969,10 @@ export async function stepDeliver(ctx: LoopCtx): Promise<void> {
     ready.push({ id, readyAt: Math.max(loopMs(a.at), checkAt, upMergedAt), order: plan.indexOf(id), head: dec.head, pr: t.pr, dependents: dependents[id] ?? 0 });
   });
   for (const r of sortReady(ready)) await ctx.guard(`${r.id} merge`, async () => {
-    const res = await deps.forge.merge(r.pr, r.head, 'merge'); // a MERGE COMMIT, never a squash (decision 3: dependents connect by merge commit)
+    const res = await portsOf(deps, ctx.st(), r.id).forge.merge(r.pr, r.head, 'merge'); // a MERGE COMMIT, never a squash (decision 3: dependents connect by merge commit)
     if (!res.ok) { ctx.note(`${r.id}: merge refused by the forge — ${res.reason ?? 'unknown'}${res.detail ? `: ${res.detail}` : ''}`, { kind: 'deliver-refused', ticket: r.id, reason: res.reason ?? 'unknown', by: 'forge', pr: r.pr, head: head12(r.head), ...(res.detail ? { detail: res.detail } : {}) }); await orderImplementer(ctx, r.id, res.reason ?? 'unknown', res.detail ?? ''); return; }
     ctx.update((x) => withLoop(applyTicketPatch(flakyAtMerge(x, r.id, deps.now()), r.id, { status: 'merged' }, deps.now()), x.loop));
-    ctx.did(`merged ${r.id} (PR #${r.pr})`, { kind: 'merge', ticket: r.id, reason: 'approved-green-upstreams-merged', pr: r.pr, head: head12(r.head), dependents: r.dependents });
+    ctx.did(`merged ${r.id} (PR ${prLabel(ctx.st(), r.id, r.pr)})`, { kind: 'merge', ticket: r.id, reason: 'approved-green-upstreams-merged', pr: r.pr, head: head12(r.head), dependents: r.dependents });
   });
 }
 
@@ -991,9 +1019,17 @@ export function newCtx(deps: LoopDeps, pass: number, seen: Map<string, number>, 
     if (!updating) bump();
   };
   /** the journal: one JSON line per decision (fanout-loop-events.ts). */
+  // several repositories: a ticket's event names its repository (a pull request number repeats across them); read only once the ticket has one
+  const repoTags = new Map<string, string>();
+  const repoTag = (ticket: unknown): { repo?: string } => {
+    if (typeof ticket !== 'string' || !deps.repoPorts) return {};
+    let repo = repoTags.get(ticket);
+    if (!repo) { try { repo = readLoopState(deps.home, deps.run)?.tickets[ticket]?.repo; } catch { /* a tag is never a gate */ } if (repo) repoTags.set(ticket, repo); }
+    return repo ? { repo } : {};
+  };
   const emit = (ev: EventOrDup): void => {
     if (ev === DUP) return;
-    try { appendEvent(eventsFile(deps.home, deps.run), { ...ev, ts: deps.now(), pass, step: ctx.step }); } catch (e) { journalFailure(e); }
+    try { appendEvent(eventsFile(deps.home, deps.run), { ...repoTag(ev.ticket), ...ev, ts: deps.now(), pass, step: ctx.step }); } catch (e) { journalFailure(e); }
   };
   const ctx: LoopCtx = {
     note: (line, ev) => {
@@ -1153,7 +1189,7 @@ export async function runLoop(deps0: LoopDeps): Promise<LoopResult> {
       return;
     }
     const closePrs = async (): Promise<void> => { // #788 follow-up: a run that ends unmerged leaves no open PR (comment names the run + why; the branches stay)
-      const r = await closeRunPrs({ home: deps.home, run: deps.run, at: deps.now(), forge: deps.forge, step: 'finish', pass: passes }, exit, reason);
+      const r = await closeRunPrs({ home: deps.home, run: deps.run, at: deps.now(), forge: deps.forge, ...(deps.repoPorts ? { repoPorts: deps.repoPorts } : {}), step: 'finish', pass: passes }, exit, reason);
       if (r.closed.length || r.failed.length) deps.log(`run ended (exit ${exit}): ${r.closed.length} open PR(s) closed, branches kept${r.failed.length ? `; COULD NOT CLOSE ${r.failed.map((f) => `#${f.n}`).join(', ')}` : ''}`);
     };
     if (!deps.fleet.endRun) { await closePrs(); return; }
@@ -1246,8 +1282,8 @@ export async function runLoop(deps0: LoopDeps): Promise<LoopResult> {
     const timer = new PassTimer(loopMs(deps.now()));
     deps.calls?.reset();
     passStart(passes);
-    deps.git.beginPass?.(); deps.forge.beginPass?.(); // #823: what the ports read of the world in the last pass is forgotten; within this one it is read once
-    if (deps.forge.prefetch) { try { const cur = readLoopState(deps.home, deps.run); if (cur) deps.forge.prefetch(activeTickets(cur).flatMap((id) => (typeof cur.tickets[id].pr === 'number' ? [cur.tickets[id].pr as number] : []))); } catch { /* a prefetch is a speed-up, never a gate */ } } // #823: every open PR of the run is read at once
+    for (const p of allPorts(deps)) { p.git.beginPass?.(); p.forge.beginPass?.(); } // #823: what the ports read of the world in the last pass is forgotten; within this one it is read once
+    try { const cur = readLoopState(deps.home, deps.run); if (cur) for (const p of allPorts(deps)) p.forge.prefetch?.(activeTickets(cur).flatMap((id) => (typeof cur.tickets[id].pr === 'number' && portsOf(deps, cur, id).forge === p.forge ? [cur.tickets[id].pr as number] : []))); } catch { /* a prefetch is a speed-up, never a gate */ } // #823: every open PR of the run is read at once
     if (deps.signal && signalOk) { try { await deps.signal.mark(); } catch (e) { signalOk = false; deps.log(`wake signal unreadable (${(e instanceof Error ? e.message : String(e)).slice(0, 120)}): back to the ${Math.round(deps.options.pollMs / 1000)}s poll`); } } // what is already there is THIS pass's to read; what lands after ends the nap
     const ctx = newCtx(deps, passes, seen, waits);
     reportJournalGap(deps, passes);
