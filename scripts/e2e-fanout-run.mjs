@@ -150,7 +150,7 @@ const mutants = [
   ['MAJOR-1: a handled message is handled again (no idempotency)', [[L, "      if (h === 'done') return;\n", ""]]],
   ['MINOR-5: a port error on one ticket ends the run', [[L, "if (e instanceof LoopKilled || e instanceof SeatRefusal) throw e;", "throw e;"]]],
   ['MAJOR-2: the check set is never compared across polls (stable is a constant)', [[L, "const stable = s0.loop.checksSeen[t.head] === names;", "const stable = true;"]]],
-  ['MAJOR-2: every green check counts as having run a step', [[L, "steps: c.steps ?? null }));", "steps: 1 }));"]]],
+  ['MAJOR-2: every green check counts as having run a step', [[L, "steps: c.steps ?? null, ...(c.timedOut", "steps: 1, ...(c.timedOut"]]],
   ['MAJOR-2: the merge is a squash', [[L, "forge.merge(r.pr, r.head, 'merge')", "forge.merge(r.pr, r.head, 'squash')"]]],
   ['MINOR-2: a held start is a stall', [[L, "for (const x of r.waiting) { ctx.waitOn(`held:${x.ticket}`, holdMs); ctx.note(", "for (const x of r.waiting) { ctx.note("], [L, "for (const id of heldNow) ctx.waitOn(`held:${id}`, holdMs);", ""]]],
   ['MINOR-2: a CI still running is a stall', [[L, "if (dec.action === 'wait') { ctx.waitOn(`ci:${id}:${t.head}`, deps.options.stallMs); return; }", "if (dec.action === 'wait') return;"]]],
