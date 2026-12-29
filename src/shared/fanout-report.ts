@@ -60,6 +60,8 @@ export interface Report {
   noSharedBehaviour?: string[];
   /** `<ticket>/<check>`: a red job that went green on the one automatic re-run (#607: `TicketState.ci.flaky`). */
   flaky: string[];
+  /** merged WITHOUT these checks: cut by their job time limit and not required by GitHub on the target (fanout-ci-cut.ts). Absent = none. */
+  unproven?: Array<{ ticket: string; pr: number; check: string; job: string }>;
   costPerTicket: Record<string, TokenCost | null>;
   paused: PauseInfo | null;
   /** #655 — the environment pauses the loop waited out (how long, how many re-runs). */
@@ -115,6 +117,7 @@ export function buildReport(state: FanoutState, costs: Record<string, TokenCost 
     } else unfinished.push(id);
   }
   const all = choicesOf(state).map((c): ReportChoice => ({ n: c.n, ticket: c.ticket, question: c.question, rule: c.rule, answer: c.answer, pr: state.tickets[c.ticket]?.pr ?? null, branch: state.tickets[c.ticket]?.branch ?? null }));
+  const unproven = merged.flatMap((id) => (state.tickets[id].ci?.unproven ?? []).map((u) => ({ ticket: id, pr: u.pr, check: u.name, job: u.job })));
   const irreversible = all.filter(isIrreversibleChoice);
   const choices = [...irreversible, ...all.filter((c) => !isIrreversibleChoice(c))];
   return {
@@ -126,6 +129,7 @@ export function buildReport(state: FanoutState, costs: Record<string, TokenCost 
     ...(state.noSharedBehaviour?.length ? { noSharedBehaviour: state.noSharedBehaviour } : {}),
     ...(state.contracts?.length ? { contracts: state.contracts.map((c: ContractRecord): ReportContract => ({ id: c.id, owner: c.owner, must: c.must, ...(c.version && c.version > 1 ? { version: c.version, amendments: c.amendments } : {}), owned: lastContractAnswer(state, c.owner, c.id), consumers: c.consumers.map((t) => ({ ticket: t, answer: lastContractAnswer(state, t, c.id) })) })) } : {}),
     flaky: [...(state.startFlaky ?? []).map((c) => `start-check/${c}`), ...ids.flatMap((id) => flakyOf(state.tickets[id]).map((c) => `${id}/${c}`))],
+    ...(unproven.length ? { unproven } : {}),
     costPerTicket: Object.fromEntries(ids.map((id) => [id, costs[id] ?? null])),
     paused: pauseOf(state),
     waited: state.waited ?? [],
@@ -184,6 +188,10 @@ export function renderReport(r: Report): string {
     for (const f of r.findingsLeft) L.push(`  ${f.ticket}/${f.finding}  ${f.severity}  ${f.end}${f.note ? `: ${f.note}` : ''}`);
   }
   if (r.flaky.length) L.push(`flaky (red, then green on the re-run): ${r.flaky.join(', ')}`);
+  if (r.unproven?.length) {
+    L.push(`NOT PROVEN — merged without these checks, cut by their job time limit and not required by GitHub (${r.unproven.length}):`);
+    for (const u of r.unproven) L.push(`  ${u.ticket}  PR ${r.repos?.[u.ticket]?.repo ?? ''}#${u.pr}  ${u.check}  (job ${u.job})`);
+  }
   const per = (m: Record<string, number>): string => Object.entries(m).filter(([, n]) => n > 0).map(([id, n]) => `${id} ${n}`).join(' · ');
   const rc = r.moves.reconnects, rr = r.moves.extraReviewRounds;
   L.push(`re-connects (a CONNECT sent again because the upstream moved): ${rc ? `${rc.total}${rc.total ? ` — ${per(rc.perTicket)}` : ''}` : 'not measured'}`);

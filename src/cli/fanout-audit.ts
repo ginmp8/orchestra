@@ -38,7 +38,7 @@ export function runAudit(args: string[], deps: FanoutDeps): RunResult {
     try { journalFailed = readLoopState(home, run)?.loop.journalFailed ?? null; } catch { /* an unreadable loop.json must not hide the journal */ }
     let afterEnd: AuditInput['afterEnd'] = null;
     try { const ended = readLoopState(home, run)?.loop.ended; if (ended) afterEnd = afterEndOf(ended); } catch { /* the after-end count is evidence: never a gate on the audit */ }
-    const tickets = Object.entries(st?.tickets ?? {}).map(([id, t]) => ({ id, title: titleOf(t.spec), status: t.status, ...(t.repo ? { repo: t.repo } : {}) }));
+    const tickets = Object.entries(st?.tickets ?? {}).map(([id, t]) => ({ id, title: titleOf(t.spec), status: t.status, ...(t.repo ? { repo: t.repo } : {}), ...(t.ci?.unproven?.length ? { unproven: t.ci.unproven } : {}) }));
     const input: AuditInput = { run, file, events, bad, journalFailed, afterEnd, commands: recordedCommands(home, run), now: deps.now(), tickets: st?.plan?.tickets?.length ? orderBy(tickets, st.plan.tickets) : tickets };
     const ticket = p.vals['--ticket'];
     const warn = bad ? `warning: ${bad} unreadable line(s) in ${file} (a torn write after a kill?) — counted, not read\n` : '';

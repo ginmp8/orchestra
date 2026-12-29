@@ -1,0 +1,158 @@
+// A check cut by its job time limit (fanout-ci-cut.ts): the reads (annotations, GitHub's required checks) and the rule, on the dummy fleet and through the live ports.
+import test, { after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { cutKindOf, readCutByTime, readRequiredChecks, type CutGh } from './fanout-ci-cut.ts';
+import { decideDelivery, type DeliverCheck } from './fanout-deliver.ts';
+import { createLiveForge } from './fanout-loop-live-forge.ts';
+import { parseScenario, runDummyLoop, type Scenario } from './fanout-loop-dummy.ts';
+import { renderReport } from './fanout-report.ts';
+import { renderAudit } from './fanout-audit.ts';
+import { stepCi } from './fanout-loop-ci.ts';
+import type { ForgePort, GitPort } from './fanout-loop-ports.ts';
+import { applyTicketPatch, newState, parseState } from './fanout-state.ts';
+import { eventsFile, readEvents } from './fanout-loop-events.ts';
+
+const dir = path.join(path.dirname(new URL(import.meta.url).pathname), 'fanout-loop-scenarios');
+const made: string[] = [];
+after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
+const run = async (sc: unknown) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'fanout-ci-cut-'));
+  made.push(home);
+  const scenario: Scenario = parseScenario(sc);
+  const r = await runDummyLoop({ home, scenario, options: { stallMs: 30 * 60_000, maxPasses: 1500 } });
+  const events = readEvents(eventsFile(home, scenario.run!)).events;
+  const told = (t: string) => r.world.events.filter((e) => e.ev === 'ci-told' && e.ticket === t).length;
+  const corrections = (t: string) => events.filter((e) => e.kind === 'order' && e.ticket === t && String(e.order).startsWith('ci')).length;
+  const reruns = (t: string) => events.filter((e) => e.kind === 'ci-rerun' && e.ticket === t).map((e) => e.reason);
+  return { ...r, events, told, corrections, reruns };
+};
+/** one ticket, `ci` its runs in order, `required` what GitHub declares */
+const one = (ci: string[], required: string[] | null) => ({ version: 1, run: 'one', repo: { tickets: [{ id: 'T1', dependsOn: [], spec: 'spec/T1.md' }] }, requiredChecks: required, ci: { T1: ci } });
+
+test('the loop, one run: optional cut merges unproven, required cut is re-run once, cut twice parks only that ticket and its dependents', async () => {
+  const r = await run(JSON.parse(fs.readFileSync(path.join(dir, 'ci-cut.json'), 'utf8')));
+  assert.equal(r.result.exit, 3);
+  assert.deepEqual(r.result.report.merged, ['T1', 'T2']);
+  assert.deepEqual(r.result.report.parked.map((p) => [p.ticket, p.cause]), [['T3', 'ci'], ['T4', 'upstream']]);
+  assert.match(r.result.report.parked[0].reason, /required check "test" cut by the job time limit twice/);
+  assert.deepEqual(r.violations, []);
+  assert.deepEqual(r.reruns('T1'), [], 'not required: never re-run');
+  assert.deepEqual(r.reruns('T2'), ['time-limit']);
+  assert.deepEqual(r.reruns('T3'), ['time-limit'], 'exactly one re-run');
+  for (const t of ['T1', 'T2', 'T3']) assert.equal(r.corrections(t) + r.told(t), 0, `${t}: a cut asks nothing of its agent`);
+  assert.deepEqual(r.result.report.unproven?.map((u) => [u.ticket, u.check]), [['T1', 'build']]);
+  assert.match(renderReport(r.result.report), /NOT PROVEN[\s\S]*T1 {2}PR #\d+ {2}build {2}\(job job-/);
+  assert.ok(r.events.some((e) => e.kind === 'merge' && e.ticket === 'T1' && /^build \(job /.test(String((e.unproven as string[])?.[0]))), 'the journal names it for the audit');
+  assert.ok(!r.events.some((e) => e.kind === 'pause'), 'the same check cut on two pull requests is not an environment pause');
+});
+
+for (const [name, ci, required] of [
+  ['a real failure on a check that is not required', ['red:build', 'green'], ['test']],
+  ['a cancellation by concurrency or a human (no time-limit proof)', ['cancelled:build', 'green'], ['test']],
+  ['a time cut when GitHub declares no required check', ['cut:build', 'green'], []],
+  ['a time cut when the required checks cannot be read', ['cut:build', 'green'], null],
+] as Array<[string, string[], string[] | null]>) {
+  test(`${name} keeps today's behaviour: one re-run and the agent is told`, async () => {
+    const r = await run(one(ci, required));
+    assert.deepEqual(r.reruns('T1'), ['red-first-time']);
+    assert.equal(r.told('T1'), 1);
+    assert.deepEqual(r.result.report.merged, ['T1']);
+    assert.equal(r.result.report.unproven, undefined);
+  });
+}
+
+test('nothing declared: a cut that stays is never merged', async () => {
+  const r = await run(one(['cut:build', 'cut:build', 'cut:build', 'cut:build'], []));
+  assert.deepEqual(r.result.report.merged, []);
+  assert.deepEqual(r.violations, []);
+});
+
+const check = (name: string, state: DeliverCheck['state'], extra: Partial<DeliverCheck> = {}): DeliverCheck => ({ name, state, steps: state === 'success' ? 3 : null, ...extra });
+const head = 'a'.repeat(40);
+const decide = (checks: DeliverCheck[], githubRequired: string[] | null, approved = true) => decideDelivery({
+  pr: { state: 'OPEN', baseRefName: 'main', headRefOid: head, mergeable: 'MERGEABLE' }, checks, into: 'main', verifiedHead: head,
+  verdict: approved ? { round: 1, blocking: 0, major: 0, minor: 0, head } : null, waitedMs: 0, noChecksGraceMs: Number.MAX_SAFE_INTEGER, stable: true, githubRequired,
+});
+const cut = check('mutation', 'failure', { timedOut: true });
+
+test('delivery: merges past an optional cut only with an approval, every required check green and nothing else red or running', () => {
+  const ok = decide([check('ci-ok', 'success'), cut], ['ci-ok']);
+  assert.deepEqual([ok.action, ok.action === 'merge' && ok.unproven], ['merge', ['mutation']]);
+  assert.equal(decide([check('ci-ok', 'success'), cut], ['ci-ok'], false).action, 'refuse', 'no approval');
+  assert.equal(decide([check('ci-ok', 'success'), cut], ['mutation']).action, 'refuse', 'required');
+  assert.equal(decide([check('ci-ok', 'success'), cut, check('lint', 'failure')], ['ci-ok']).action, 'refuse', 'another red');
+  assert.equal(decide([check('ci-ok', 'success'), cut, check('e2e', 'pending')], ['ci-ok']).action, 'wait', 'another running');
+  assert.equal(decide([check('lint', 'success'), cut], ['ci-ok']).action, 'wait', 'a required check that never registered');
+  assert.equal(decide([check('lint', 'success'), check('ci-ok', 'neutral'), cut], ['ci-ok']).action, 'refuse', 'a required check skipped');
+  assert.equal(decide([check('ci-ok', 'success'), check('mutation', 'failure')], ['ci-ok']).action, 'refuse', 'a real failure');
+  for (const none of [[], null]) assert.equal(decide([check('ci-ok', 'success'), cut], none).action, 'refuse');
+  assert.equal(cutKindOf({ name: 'mutation', timedOut: true }, ['mutation']), 'required');
+});
+
+const answer = (body: unknown) => ({ code: 0, stdout: JSON.stringify(body), stderr: '' });
+const ghOf = (routes: Array<[RegExp, ReturnType<typeof answer>]>): CutGh => async (args) => routes.find(([re]) => re.test(args[1]))?.[1] ?? { code: 1, stdout: '', stderr: 'HTTP 502' };
+
+test('proof of a time cut: the annotation, never the word cancelled', async () => {
+  const note = (message: string) => ghOf([[/check-runs\/1\/annotations/, answer([{ message }])]]);
+  assert.equal(await readCutByTime(note('The job has exceeded the maximum execution time of 1h0m0s'), 'o/r', '1', 'CANCELLED'), true);
+  assert.equal(await readCutByTime(note('Canceling since a higher priority waiting request for ci-main exists'), 'o/r', '1', 'CANCELLED'), false);
+  assert.equal(await readCutByTime(note('The run was canceled by @someone.'), 'o/r', '1', 'CANCELLED'), false);
+  assert.equal(await readCutByTime(note('exceeded the maximum execution time'), 'o/r', '1', 'FAILURE'), false, 'a failure is a failure');
+  assert.equal(await readCutByTime(ghOf([[/annotations/, answer([])]]), 'o/r', '1', 'CANCELLED'), null);
+  assert.equal(await readCutByTime(ghOf([[/annotations/, { code: 1, stdout: '', stderr: 'gh: Not Found (HTTP 404)' }]]), 'o/r', '1', 'CANCELLED'), null);
+  await assert.rejects(readCutByTime(ghOf([]), 'o/r', '1', 'CANCELLED'), /unreadable/);
+});
+
+test('required checks: rulesets AND branch protection; nothing declared is [], anything unreadable is null', async () => {
+  const branch = (rs: unknown) => answer({ protected: !!rs, protection: { enabled: !!rs, required_status_checks: rs ?? { enforcement_level: 'off', contexts: [], checks: [] } } });
+  const rules = (list: unknown[]) => answer(list);
+  const ruled = { type: 'required_status_checks', parameters: { required_status_checks: [{ context: 'from-ruleset' }] } };
+  const read = (r: ReturnType<typeof answer>, b: ReturnType<typeof answer>) => readRequiredChecks(ghOf([[/rules\/branches\/release%2F1/, r], [/branches\/release%2F1$/, b]]), 'o/r', 'release/1');
+  assert.deepEqual(await read(rules([ruled]), branch({ enforcement_level: 'non_admins', contexts: ['classic'], checks: [{ context: 'classic-check' }] })), ['classic', 'classic-check', 'from-ruleset']);
+  assert.deepEqual(await read(rules([{ type: 'deletion' }]), branch(null)), []);
+  const bad = { code: 1, stdout: '', stderr: 'HTTP 403' };
+  assert.equal(await read(bad, branch(null)), null);
+  assert.equal(await read(rules([ruled]), bad), null);
+  assert.equal(await read(rules([ruled, { type: 'workflows' }]), branch(null)), null, 'required workflows: their check names cannot be listed');
+});
+
+test('live forge: a cancelled job is marked cut only with its annotation; the annotation is read once', async () => {
+  const calls: string[] = [];
+  const job = (name: string, id: number) => ({ __typename: 'CheckRun', name, status: 'COMPLETED', conclusion: 'CANCELLED', detailsUrl: `https://github.com/o/r/actions/runs/1/job/${id}` });
+  const forge = createLiveForge({ repo: 'o/r', gh: async (args) => {
+    calls.push(args.join(' '));
+    if (args[0] === 'pr') return answer({ state: 'OPEN', headRefOid: head, statusCheckRollup: [job('slow', 7), job('superseded', 8)] });
+    if (args[0] === 'api') return answer([{ message: args[1].includes('/7/') ? 'The job has exceeded the maximum execution time of 1h0m0s' : 'The operation was canceled.' }]);
+    return { code: 0, stdout: '', stderr: '' };
+  } });
+  assert.deepEqual((await forge.checks(1, head)).map((c) => [c.name, c.status, c.timedOut ?? false]), [['slow', 'red', true], ['superseded', 'red', false]]);
+  await forge.checks(1, head);
+  assert.equal(calls.filter((c) => c.includes('annotations')).length, 2);
+});
+
+test('a required check whose re-run has not started is not « cut twice »: no park, no second re-run', async () => {
+  let state = applyTicketPatch(newState('r', { now: '2026-12-29T10:00:00.000Z' }), 'T1', { status: 'started', branch: 'b', pr: 1, head }, '2026-12-29T10:00:00.000Z');
+  let job = '7', clock = Date.parse('2026-12-29T10:00:00.000Z');
+  const reruns: string[][] = [];
+  const pass = () => stepCi({ state, update: (m) => (state = m(state)), deps: {
+    run: 'r', now: () => new Date(clock).toISOString(), sleep: async () => {}, log: () => {}, options: {}, fleet: { live: () => true, wake: async () => { throw new Error('nothing to tell an agent'); } },
+    git: { head: async () => null, tree: async () => null, isMerged: async () => false } as unknown as GitPort,
+    forge: { checks: async () => [{ name: 'e2e', status: 'red', jobId: job, timedOut: true }], requiredChecks: async () => ['e2e'], rerun: async (_n: number, names: string[]) => { reruns.push(names); } } as unknown as ForgePort,
+  } });
+  await pass();
+  clock += 60 * 60_000;
+  await pass();
+  assert.deepEqual([reruns, state.tickets.T1.status], [[['e2e']], 'started']);
+  assert.deepEqual(parseState(JSON.parse(JSON.stringify(state))).tickets.T1.ci?.cut?.jobs, { e2e: '7' }, 'the record survives a restart of the loop');
+  job = '8';
+  await pass();
+  assert.deepEqual([reruns.length, state.tickets.T1.status, state.tickets.T1.parked?.cause], [1, 'parked', 'ci']);
+});
+
+test('the audit lists each unproven check: ticket, pull request, job', () => {
+  const out = renderAudit({ run: 'r', file: 'f', events: [], bad: 0, tickets: [{ id: 'T1', title: null, status: 'merged', unproven: [{ name: 'mutation', job: '162', pr: 901 }] }] }, {});
+  assert.match(out, /not proven +1 check\(s\).*T1 PR #901 mutation \(job 162\)/);
+});

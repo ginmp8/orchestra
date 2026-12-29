@@ -8,6 +8,7 @@ import type { CiJobLog, CiReport, ForgeCheck, ForgePort } from './fanout-loop-po
 import { junitVerdicts, parseJUnit, type JUnitCase } from './junit.ts';
 import type { ExecResult } from './fanout-loop-live-git.ts';
 import { FanoutStateError } from './fanout-state.ts';
+import { readCutByTime, readRequiredChecks } from './fanout-ci-cut.ts';
 import { classifyMergeFailure, isMergeConflict, isUserStep, normaliseRollupItem, parseActionsJobUrl, type RollupItem } from './fanout-deliver.ts';
 
 export type Gh = (args: string[]) => Promise<ExecResult>;
@@ -166,6 +167,17 @@ export function createLiveForge(deps: LiveForgeDeps): ForgePort & { /** the red-
     }
   }
 
+  const cuts = new Map<string, boolean>(); // job id → was it cut by its time limit (a finished job never changes; « no proof yet » is not kept)
+  async function timedOut(r: Row): Promise<boolean> {
+    const job = parseActionsJobUrl(r.detailsUrl ?? r.targetUrl)?.job;
+    if (!job) return false;
+    const kept = cuts.get(job);
+    if (kept !== undefined) return kept;
+    const got = await readCutByTime(deps.gh, deps.repo, job, r.conclusion ?? '');
+    if (got !== null) { if (cuts.size >= 200) cuts.delete(cuts.keys().next().value as string); cuts.set(job, got); }
+    return got === true;
+  }
+
   async function failedRuns(n: number, names: string[]): Promise<string[]> {
     const v = await view(n);
     const runs = new Set<string>();
@@ -212,11 +224,14 @@ export function createLiveForge(deps: LiveForgeDeps): ForgePort & { /** the red-
         const jobId = jobIdOf(r);
         const at = r.completedAt && !r.completedAt.startsWith('0001') ? r.completedAt : undefined;
         const extract = status === 'red' ? await logExtract(r, unfinished) : undefined;
+        const cut = status === 'red' && await timedOut(r);
         const steps = status === 'green' ? await stepsOf(r) : undefined;
-        return { name: nameOf(r), status, ...(jobId ? { jobId } : {}), ...(steps !== undefined ? { steps } : {}), ...(extract ? { logExtract: extract } : {}), ...(at ? { at } : {}) };
+        return { name: nameOf(r), status, ...(jobId ? { jobId } : {}), ...(steps !== undefined ? { steps } : {}), ...(extract ? { logExtract: extract } : {}), ...(at ? { at } : {}), ...(cut ? { timedOut: true as const } : {}) };
       }));
       });
     },
+
+    requiredChecks: (branch) => once(`required:${branch}`, () => readRequiredChecks(deps.gh, deps.repo, branch)),
 
     async rerun(n, names) {
       const runs = await failedRuns(n, names);

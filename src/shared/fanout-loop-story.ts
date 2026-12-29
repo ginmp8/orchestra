@@ -102,10 +102,10 @@ export function foldStory(s: Story, e: Ev): void {
       else if (reason === 'nomination-owed' || reason === 'no-state-change') say('no news: its agent was reminded', 'warn');
       return;
     case 'point-open': say(e.from ? `the agent of ${ticketText(txt(e.from))} reported a problem to fix in it` : 'an agent reported a problem to fix in it', 'warn'); return;
-    case 'ci-rerun': say('tests failed once and run again'); return;
+    case 'ci-rerun': say(reason === 'time-limit' ? 'a check hit its time limit and is run again' : 'tests failed once and run again'); return;
     case 'replace': say(e.role === 'reviewer' ? 'its reviewer stopped answering and was replaced' : 'its agent stopped answering and was replaced', 'warn'); return;
     case 'escalate': say('no progress: a person was told', 'warn'); return;
-    case 'merge': say(num(e.pr) ? `merged (PR ${e.repo ?? ''}#${num(e.pr)})` : 'merged', 'ok'); return;
+    case 'merge': say(num(e.pr) ? `merged (PR ${e.repo ?? ''}#${num(e.pr)})` : 'merged', 'ok', Array.isArray(e.unproven) ? `not proven: ${e.unproven.join(', ')}` : ''); return;
     case 'adopt': if (reason === 'merged-on-forge' || reason === 'merged-outside-the-loop' || reason === 'reconcile-verb') say(num(e.pr) ? `merged (PR #${num(e.pr)})` : 'merged', 'ok'); return;
     case 'park': say('parked: a person must decide', 'bad', PARK_WHY[reason] ?? firstSentence(txt(e.detail) || reason)); return;
     case 'unpark': case 'reopen': if (reason !== 'refused') say('taken up again'); return;

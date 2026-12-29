@@ -271,6 +271,10 @@ export interface CiRecord {
   flaky: string[];
   /** reds the run blamed on the environment: the check and the job id of the run that was red (null = the forge gave none) */
   env: Array<{ name: string; job: string | null; reran: boolean }>;
+  /** required checks cut by the job time limit and re-run on this head: the job ids of the cut runs (cut again = park) */
+  cut?: { at: string; jobs: Record<string, string> };
+  /** checks this head was merged WITHOUT: cut by time and not required by the forge (the report lists them) */
+  unproven?: Array<{ name: string; job: string; pr: number; head: string }>;
 }
 
 /** #588 (I3) — one brief sent to the ticket's reviewer: `kind` = first spawn / delta to the SAME live reviewer / a new reviewer after the old one died. `hash` = sha256 of `text`. */
@@ -844,10 +848,25 @@ export function findingOf(v: unknown, where: string): FindingRecord {
   return out;
 }
 /** #589 (I4) — the stored `reviews`: every field shape-checked, `n` strictly increasing from 1. */
+function cutRecordOf(v: Record<string, unknown>, at: string): Pick<CiRecord, 'cut' | 'unproven'> {
+  const out: Pick<CiRecord, 'cut' | 'unproven'> = {};
+  const str = (x: unknown): x is string => typeof x === 'string' && !!x.trim() && x.length <= 200 && !CTRL.test(x);
+  if (v.cut !== undefined) {
+    if (!isObj(v.cut) || !isObj(v.cut.jobs) || !Object.values(v.cut.jobs).every(str)) throw new FanoutStateError(`${at}.cut must be {at, jobs: {check: jobId}}`);
+    refuseUnknown(v.cut, new Set(['at', 'jobs']), `${at}.cut`);
+    out.cut = { at: isoOf(v.cut.at, `${at}.cut.at`), jobs: v.cut.jobs as Record<string, string> };
+  }
+  if (v.unproven !== undefined) {
+    if (!Array.isArray(v.unproven) || v.unproven.some((u) => !isObj(u) || !str(u.name) || !str(u.job) || !str(u.head) || !Number.isInteger(u.pr))) throw new FanoutStateError(`${at}.unproven must be [{name, job, pr, head}]`);
+    out.unproven = v.unproven as CiRecord['unproven'];
+  }
+  return out;
+}
+
 function ciRecordOf(v: unknown, where: string): CiRecord {
   const at = `${where}: ci`;
   if (!isObj(v)) throw new FanoutStateError(`${at} must be an object`);
-  refuseUnknown(v, new Set(['head', 'rerun', 'told', 'notice', 'reruns', 'seen', 'tells', 'flaky', 'env']), at);
+  refuseUnknown(v, new Set(['head', 'rerun', 'told', 'notice', 'reruns', 'seen', 'tells', 'flaky', 'env', 'cut', 'unproven']), at);
   if (typeof v.head !== 'string' || !HEX_SHA.test(v.head)) throw new FanoutStateError(`${at}.head must be a 7-40 lowercase hex sha`);
   const names = (x: unknown, k: string): string[] => { if (!Array.isArray(x) || x.some((d) => typeof d !== 'string' || !d.trim() || d.length > 200 || CTRL.test(d))) throw new FanoutStateError(`${at}.${k} must be an array of check names`); return x as string[]; };
   let rerun: CiRecord['rerun'] = null;
@@ -890,7 +909,7 @@ function ciRecordOf(v: unknown, where: string): CiRecord {
     if (e.job !== null && (typeof e.job !== 'string' || !e.job)) throw new FanoutStateError(`${at}.env[${i}].job must be a job id or null`);
     return { name: e.name, job: e.job as string | null, reran: e.reran === true };
   });
-  return { head: v.head, rerun, told, notice, reruns: (v.reruns as number | undefined) ?? 0, seen: names(v.seen ?? [], 'seen'), tells, flaky: names(v.flaky ?? [], 'flaky'), env };
+  return { head: v.head, rerun, told, notice, reruns: (v.reruns as number | undefined) ?? 0, seen: names(v.seen ?? [], 'seen'), tells, flaky: names(v.flaky ?? [], 'flaky'), env, ...cutRecordOf(v, at) };
 }
 
 function choiceVerdictsOf(v: unknown, where: string): Record<string, string> {

@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "run": "ci-cut",
+  "repo": {
+    "tickets": [
+      { "id": "T1", "dependsOn": [], "spec": "spec/T1.md" },
+      { "id": "T2", "dependsOn": [], "spec": "spec/T2.md" },
+      { "id": "T3", "dependsOn": [], "spec": "spec/T3.md" },
+      { "id": "T4", "dependsOn": ["T3"], "spec": "spec/T4.md" }
+    ]
+  },
+  "requiredChecks": ["test"],
+  "ci": {
+    "T1": ["cut:build"],
+    "T2": ["cut:test", "green"],
+    "T3": ["cut:test", "cut:test"]
+  }
+}

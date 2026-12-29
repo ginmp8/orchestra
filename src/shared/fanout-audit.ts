@@ -7,7 +7,7 @@ import { renderRunStages, renderTicketStages, stagesSummary, ticketStages, type 
 import { commandSummary, renderCommandTotals, renderTicketCommands, type CommandSummary } from './fanout-audit-commands.ts';
 import type { CommandRecord } from './fanout-commands.ts';
 
-export interface AuditTicket { id: string; title: string | null; status: string | null; /** several repositories: the ticket's own */ repo?: string }
+export interface AuditTicket { id: string; title: string | null; status: string | null; /** several repositories: the ticket's own */ repo?: string; /** the state's `ci.unproven` */ unproven?: Array<{ name: string; job: string; pr: number }> }
 export interface AuditInput { run: string; file: string; events: LoopEvent[]; bad: number; tickets: AuditTicket[]; /** loop.json's counter of the journal writes that failed (the journal cannot count its own gaps); absent = no loop.json / none */ journalFailed?: { count: number; reported?: number; last: string; at: string } | null; /** #788 rule 4 — what the members did after the run's release (computed by the verb from loop.json `ended` + the transcripts); absent = the run was not released (an older loop, or it never ended) */ afterEnd?: AfterEnd | null; /** #1155 — the clock an unmerged ticket's stages run to (absent = the journal's last line) */ now?: string; /** #1155 — the whole journal, when `events` is one ticket's: its stages read the others (merges, points) */ stageEvents?: LoopEvent[]; /** #1156 — the run's commands.jsonl; null = the run has none (« not measured »); absent = the caller did not read it, nothing is said */ commands?: CommandRecord[] | null }
 export interface PauseSpan { by: string; from: string; to: string | null; ms: number | null; actor?: string }
 export interface AuditSummary {
@@ -73,6 +73,8 @@ export interface AuditSummary {
   passTimes?: { count: number; medianMs: number; maxMs: number; byReason: Record<string, number>; mailDelays: number; medianDelayMs: number | null; maxDelayMs: number | null };
   parks: Array<{ ticket: string; reason: string; cause: string | null; actor: string | null }>;
   merges: number; reopens: number; adopts: number; ciReruns: number; flaky: number;
+  /** checks a ticket was merged without (cut by time, not required by GitHub) */
+  unproven: Array<{ ticket: string; pr: string; check: string; job: string }>;
   humanCommands: Array<{ at: string; kind: string; ticket: string | null; what: string }>;
   waits: { started: number; ended: number; expired: number };
   /** `count` = the events the loop could not write (loop.json); `saidInJournal` = how many a later pass said in the journal itself (`error` / `journal-write-failed`, field `lost`) */
@@ -110,7 +112,7 @@ export function summarize(i: AuditInput): AuditSummary {
     records: { total: 0, approve: 0, changesRequested: 0, findings: {}, actions: {} }, downgrades: { total: 0, items: [] }, asToday: { answers: 0, met: 0, unmet: 0 }, contracts: { answers: 0, met: 0, metEquivalent: 0, unmet: 0, points: { opened: 0, asked: 0, amended: 0, confirmed: 0, escalated: 0, mergedParties: 0 } },
     containers: { asked: 0, held: 0, freed: 0, stillHeld: 0, byWait: {} }, disagreements: { parked: 0, tickets: [] },
     choices: { total: 0, answeredByLoop: 0 }, points: { opened: 0, settled: 0, decided: 0, followUps: 0 },
-    pauses: { total: 0, byWho: {}, spans: [], ms: {} }, parks: [], merges: 0, reopens: 0, adopts: 0, ciReruns: 0, flaky: 0, humanCommands: [], waits: { started: 0, ended: 0, expired: 0 },
+    pauses: { total: 0, byWho: {}, spans: [], ms: {} }, parks: [], merges: 0, reopens: 0, adopts: 0, ciReruns: 0, flaky: 0, unproven: i.tickets.filter((t) => t.status === 'merged').flatMap((t) => (t.unproven ?? []).map((u) => ({ ticket: t.id, pr: `${t.repo ?? ''}#${u.pr}`, check: u.name, job: u.job }))), humanCommands: [], waits: { started: 0, ended: 0, expired: 0 },
     journalWriteFailed: { count: i.journalFailed?.count ?? 0, saidInJournal: 0, last: i.journalFailed?.last ?? null, at: i.journalFailed?.at ?? null },
   };
   for (const t of i.tickets) { if (t.status === 'merged') s.tickets.merged++; else if (t.status === 'parked') s.tickets.parked++; else s.tickets.other++; }
@@ -271,7 +273,7 @@ export function describe(e: LoopEvent): string {
     case 'release-hold': return 'the held start ended';
     case 'deadlock-break': return `DEADLOCK-BREAK point ${str(e.point)} (${str(e.reason)})`;
     case 'deliver-refused': return `DELIVER-REFUSED ${str(e.reason)} (${str(e.by)}) ${head}${e.detail ? ` — ${str(e.detail)}` : ''}`;
-    case 'merge': return `MERGE pr ${e.repo ? str(e.repo) : ''}#${str(e.pr)} ${head}`;
+    case 'merge': return `MERGE pr ${e.repo ? str(e.repo) : ''}#${str(e.pr)} ${head}${list(e.unproven).length ? ` — NOT PROVEN: ${list(e.unproven).join(', ')}` : ''}`;
     case 'adopt': return `${str(e.reason)}`;
     case 'pause': return `PAUSE by ${str(e.by)}${e.actor ? ` (${str(e.actor)})` : ''} — ${str(e.reason)}${e.check ? ` check ${str(e.check)}` : ''}${e.detail ? ` — ${str(e.detail)}` : ''}`;
     case 'pause-record': return `HOST PAUSE (${str(e.motive)}, ${str(e.mode)}) since ${str(e.since)} lasted ${mins(Number(e.durationMs) || 0)} — ${str(e.members)} member(s), ${str(e.interrupted)} interrupted`; // #756
@@ -359,6 +361,7 @@ export function renderSummary(s: AuditSummary, title: string, ticketScope = fals
   L.push(`  open points   opened ${s.points.opened}, settled ${s.points.settled}, decided ${s.points.decided}, follow-up tickets ${s.points.followUps}`);
   if (s.commands) L.push(renderCommandTotals(s.commands));
   L.push(`  ci            re-runs ${s.ciReruns}, flaky ${s.flaky}`);
+  if (s.unproven.length) L.push(`  not proven    ${s.unproven.length} check(s) merged without (cut by their time limit, not required by GitHub): ${s.unproven.map((u) => `${u.ticket} PR ${u.pr} ${u.check} (job ${u.job})`).join('; ')}`);
   if (s.ciMissing) L.push(`  ci-missing    ${s.ciMissing.detected} head(s) with no Actions run${s.ciMissing.tickets.length ? ` (${s.ciMissing.tickets.join(', ')})` : ''}; re-deliveries ${s.ciMissing.redeliveries}${Object.keys(s.ciMissing.byVia).length ? ` (${fmtCounts(s.ciMissing.byVia)})` : ''}, refused by the forge ${s.ciMissing.failed}; recovered ${s.ciMissing.recovered}${Object.keys(s.ciMissing.recoveredBy).length ? ` (${fmtCounts(s.ciMissing.recoveredBy)})` : ''}, unrecovered ${s.ciMissing.unrecovered}   (external pauses: see pauses)`);
   L.push(`  pauses        ${s.pauses.total}: ${fmtCounts(s.pauses.byWho)}`);
   if (!ticketScope && s.deferred) L.push(`  deferred      waited ${mins(s.deferred.waitedMs)} for ${[s.deferred.notBefore ? `not before ${s.deferred.notBefore}` : '', s.deferred.afterClosed.length ? `${s.deferred.afterClosed.map((n) => `#${n}`).join(', ')} closed` : ''].filter(Boolean).join(' + ') || 'its conditions'} — ${s.deferred.checks} check(s)${s.deferred.resumed ? `, resumed ${s.deferred.resumed}×` : ''}, ${s.deferred.released ? 'released: the vague started' : `STILL WAITING${s.deferred.open.length ? ` (open: ${s.deferred.open.map((n) => `#${n}`).join(', ')})` : ''}`}`);

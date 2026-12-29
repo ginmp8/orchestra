@@ -420,3 +420,40 @@ test('#487 the probe reads the TARGET ref on the --repo given, and a refused del
   assert.equal(r.result.combinedSuite, undefined);
   assert.equal(red.calls.filter((c) => c[0] === 'api').length, 0);
 });
+
+// A check cut by its job time limit (fanout-ci-cut.ts), through `deliver`: the annotation proves the cut, GitHub's rules + protection say what is required.
+function cutGh(required: string[] | 'unreadable', annotation = 'The job has exceeded the maximum execution time of 1h0m0s') {
+  const job = 'https://github.com/o/r/actions/runs/900/job/902';
+  const f = fakeGh({ views: [{ checks: [green(), { __typename: 'CheckRun', name: 'mutation', status: 'COMPLETED', conclusion: 'CANCELLED', detailsUrl: job }] }] });
+  const api = (body: unknown): GhResult => ({ code: 0, stdout: JSON.stringify(body), stderr: '' });
+  const gh = async (args: string[]): Promise<GhResult> => {
+    if (args[0] !== 'api') return f.gh(args);
+    if (args[1].includes('/check-runs/902/annotations')) return api([{ message: annotation }]);
+    if (args[1].includes('/rules/branches/')) return required === 'unreadable' ? { code: 1, stdout: '', stderr: 'HTTP 403' } : api([]);
+    if (args[1].includes('/branches/')) return api({ protected: true, protection: { required_status_checks: { enforcement_level: 'everyone', contexts: required === 'unreadable' ? [] : required, checks: [] } } });
+    return f.gh(args);
+  };
+  return { gh, merges: f.merges };
+}
+const gated = async (gh: DeliverDeps['gh']) => deliver(opts({ reviewVerdict: 'v', noReviewGate: false }), deps(gh, { v: verdictFile() }).d);
+
+test('a check cut by time that GitHub does not require: merged, and named as unproven', async () => {
+  const f = cutGh(['ci']);
+  const r = await gated(f.gh);
+  assert.deepEqual([r.exit, r.result.verdict, r.result.unproven], [0, 'merged', ['mutation']]);
+  assert.equal(f.merges().length, 1);
+});
+
+for (const [name, required, annotation] of [
+  ['the cut check is required', ['ci', 'mutation'], undefined],
+  ['no required check is declared', [], undefined],
+  ['the required checks cannot be read', 'unreadable', undefined],
+  ['the job was cancelled by concurrency', ['ci'], 'Canceling since a higher priority waiting request for x exists'],
+] as Array<[string, string[] | 'unreadable', string | undefined]>) {
+  test(`MUST-FAIL: ${name} → ci-red, no merge`, async () => {
+    const f = cutGh(required, annotation);
+    const r = await gated(f.gh);
+    assert.deepEqual([r.result.verdict, r.result.reason], ['refused', 'ci-red']);
+    assert.equal(f.merges().length, 0);
+  });
+}

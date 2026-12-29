@@ -69,7 +69,10 @@ export interface Scenario {
   run?: string;
   repo: { tickets: Array<{ id: string; dependsOn: string[]; spec: string; /** #675: the ticket's description the plan carries (default: one line, no criteria) */ specText?: string }>; plan?: Plan; /** #680: the contracts the plan carries (owner / consumers are scenario tickets) */ contracts?: Array<{ id: string; owner: string; must: string; consumers: string[]; /** Rule 2: default = a state trigger named after the contract */ trigger?: PlanContract['trigger'] }> };
   agents?: Record<string, { /** #731: the FIRST implementer's session takes NO turn on a message (not delivered / broken session): case `no-turn` */ deaf?: boolean; /** #731: the first N messages to the FIRST implementer start a turn that ends having read them and done nothing: case `ended-without-action` */ ignores?: number; /** #747 case 3: the FIRST implementer's turn ended waiting on a background job (a test run, a container) that runs this long from its spawn — its session reads idle, the host sees it working, and it acts on an order only once the job ends */ workingMs?: number; /** #753 rule 2: the FIRST implementer holds this many containers from its spawn (the host counts them: `FleetPort.containersOf`) */ containers?: number; /** #753 rule 2: it never stops them when asked (a member that ignores the order) */ keepsContainers?: boolean; /** #756 rule 2: the host COUNTS the containers as work (the pre-#756 `workingBy` = `container`) — the loop must read the member idle anyway */ hostCountsContainers?: boolean; /** #756 rule 3: the host reads the FIRST implementer idle through a stale `running` row (`idleVia` = `ended-running`) */ endedRunning?: boolean; implementer?: Step[]; /** the script of the 2nd+ implementer of the ticket (a respawn); default = `implementer` */ respawn?: Step[]; reviewer?: Step[] }>;
+  /** ticket → the result of each CI run of its PR, in order: `green` | `red:<check>` | `cut:<check>` (cancelled by its time limit) | `cancelled:<check>` (cancelled by concurrency / a human) */
   ci?: Record<string, string[]>;
+  /** what GitHub requires on the target ([] = none declared, null = unreadable); absent = a forge that cannot say */
+  requiredChecks?: string[] | null;
   /** #607's start check: what the checks of the EMPTY probe PR say — `green` (default) | `red:<check>` | `missing` (no check at all) */
   startCheck?: string;
   /** #930 — the git port reads the ticket's OWN patch (`patchCompare`): an approved head that moves with the same patch keeps its approval, a changed one is reviewed on the interdiff. Off = a port that cannot (every older scenario: a moved head is reviewed in full) */
@@ -118,8 +121,9 @@ export function parseScenario(raw: unknown): Scenario {
   if (raw.startCheck !== undefined && !(typeof raw.startCheck === 'string' && /^(green|missing|red:\S+)$/.test(raw.startCheck))) return bad('startCheck is "green" | "missing" | "red:<check>"');
   for (const [tk, list] of Object.entries(dummyIsObj(raw.ci) ? raw.ci : {})) {
     if (tk !== '*' && !ids.has(tk)) return bad(`ci.${tk} is not a ticket`);
-    if (!Array.isArray(list) || list.some((x) => x !== 'green' && !(typeof x === 'string' && /^red:\S+$/.test(x)))) return bad(`ci.${tk} is a list of "green" | "red:<check>"`);
+    if (!Array.isArray(list) || list.some((x) => x !== 'green' && !(typeof x === 'string' && /^(red|cut|cancelled):\S+$/.test(x)))) return bad(`ci.${tk} is a list of "green" | "red:<check>" | "cut:<check>" | "cancelled:<check>"`);
   }
+  if (raw.requiredChecks !== undefined && raw.requiredChecks !== null && !(Array.isArray(raw.requiredChecks) && raw.requiredChecks.every((x) => typeof x === 'string'))) return bad('requiredChecks is a list of check names, or null');
   for (const [tk, list] of Object.entries(dummyIsObj(raw.events) ? raw.events : {})) {
     if (!ids.has(tk)) return bad(`events.${tk} is not a ticket`);
     if (!Array.isArray(list) || list.some((e) => !dummyIsObj(e) || typeof e.at !== 'string' || (e.kind !== 'question' && e.kind !== 'no-safe-option'))) return bad(`events.${tk} is a list of {at, kind: question|no-safe-option}`);
@@ -762,8 +766,8 @@ export class DummyWorld {
     const lint: ForgeCheck = { name: 'lint', jobId: `job-${p.n}-${p.runs.indexOf(run)}-lint`, status: 'green', steps, at: this.iso(run.startedAt) };
     if (late !== undefined && this.t < run.startedAt + late) return [lint]; // the workflow has not registered its other checks yet
     if (this.t < run.doneAt) return DUMMY_CHECK_NAMES.map((name) => (name === 'lint' ? lint : { name, jobId: `job-${p.n}-${p.runs.indexOf(run)}-${name}`, status: 'pending' as const }));
-    const red = run.result.startsWith('red:') ? run.result.slice(4) : null;
-    return DUMMY_CHECK_NAMES.map((name) => ({ name, jobId: `job-${p.n}-${p.runs.indexOf(run)}-${name}`, steps, status: name === red || (red && !DUMMY_CHECK_NAMES.includes(red) && name === 'test') ? ('red' as const) : ('green' as const), at: this.iso(run.doneAt), ...(name === red ? { logExtract: `FAIL ${name}` } : {}) }));
+    const [, how, red = null] = /^(red|cut|cancelled):(.+)$/.exec(run.result) ?? [];
+    return DUMMY_CHECK_NAMES.map((name) => ({ name, jobId: `job-${p.n}-${p.runs.indexOf(run)}-${name}`, steps, status: name === red || (red && !DUMMY_CHECK_NAMES.includes(red) && name === 'test') ? ('red' as const) : ('green' as const), at: this.iso(run.doneAt), ...(name === red ? { logExtract: `FAIL ${name}` } : {}), ...(name === red && how === 'cut' ? { timedOut: true as const } : {}) }));
   }
   /** #715: reopen a PR closed without merging — refused when its branch is gone or the scenario says the forge refuses (`reopenRefused`) */
   reopenPr(n: number): void {
@@ -788,7 +792,9 @@ export class DummyWorld {
     this.branches.set(this.target, c);
     p.state = 'merged';
     p.mergedHead = head;
-    this.ev('merge', p.ticket, { n, head, tree: this.commits.get(head)?.tree, ci, commit: c });
+    const cut = /^cut:(.+)$/.exec(ci)?.[1]; // a check cut by time that the scenario's GitHub does not require: the judge reads the rest as green
+    const unproven = cut && this.sc.requiredChecks?.length && !this.sc.requiredChecks.includes(cut) ? cut : undefined;
+    this.ev('merge', p.ticket, { n, head, tree: this.commits.get(head)?.tree, ci: unproven ? 'green' : ci, ...(unproven ? { unproven } : {}), commit: c });
     return { ok: true };
   }
   dump(): void {
@@ -861,6 +867,7 @@ export function buildDummy(i: { home: string; run: string; scenario: Scenario; t
     async openPr({ branch, title }) { const t = ticketOfBranch(branch) ?? title.split(':')[0]; return { n: w.openPr(branch, t) }; },
     async prState(n) { const p = w.prs.get(n)!; return { state: p.state, head: p.mergedHead ?? w.branches.get(p.branch)!, mergeable: w.sc.faults?.mergeableUnknown?.includes(p.ticket) && p.state === 'open' ? 'UNKNOWN' : w.mergeableOf(p) }; },
     async checks(n, head) { return w.checks(n, head); },
+    ...(w.sc.requiredChecks !== undefined ? { requiredChecks: async () => w.sc.requiredChecks! } : {}),
     async rerun(n) { w.rerun(n); },
     async merge(n, matchHead, method) { return w.merge(n, matchHead, method); },
     async close(n, comment) { w.closePr(n, comment); },

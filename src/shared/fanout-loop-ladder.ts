@@ -16,6 +16,8 @@ import { ciAwaited } from './fanout-loop-ci-preread.ts';
 import { countsThrough, reviewOn } from './fanout-record.ts';
 import { parkTicket, type TicketStatus } from './fanout-state.ts';
 import { CI_REDELIVER_MAX } from './fanout-loop-ci-missing.ts';
+import { cutKindOf } from './fanout-ci-cut.ts';
+import { requiredFor } from './fanout-loop-ci.ts';
 
 /** Every state a non-terminal ticket can be in, by whose move it is (`turnOf`'s answer, as a key). */
 export const TURN_STATES = ['start', 'implementing', 'nominated-read', 'nomination', 'connect-wait', 'connect', 'open-pr', 'review-spawn', 'review', 'reread', 'corrections', 'open-point', 'upstream', 'order', 'order-replace', 'ci', 'ci-red'] as const;
@@ -135,7 +137,8 @@ async function readCiLife(ctx: LoopCtx, id: string, pr: number, head: string): P
   let checks: Awaited<ReturnType<LoopCtx['deps']['forge']['checks']>>;
   try { checks = await portsOf(ctx.deps, ctx.st(), id).forge.checks(pr, head); } catch { return; } // an unreadable forge is no sign either way (the outage rules own it)
   const sig = ciSigOf(checks);
-  const red = checks.filter((c) => c.status === 'red').map((c) => c.name).sort();
+  const required = await requiredFor(ctx.deps, ctx.st(), id, checks);
+  const red = checks.filter((c) => c.status === 'red' && !cutKindOf(c, required)).map((c) => c.name).sort(); // a check cut by time is not the implementer's turn (fanout-ci-cut.ts)
   const cur = ctx.st().loop.ciRead?.[id];
   if (!cur || cur.head !== head || cur.sig !== sig) ctx.update((x) => withLoop(x, { ...x.loop, ciRead: { ...x.loop.ciRead, [id]: { head, sig, red, at: ctx.deps.now() } } }));
   if (checks.length > 0) noteLife(ctx, id, `ci:${head}:${sig}`);

@@ -22,7 +22,7 @@ const CC = 'src/cli/fanout-choice.ts', CP = 'src/cli/fanout-open-point.ts', CS =
 
 /** [id, file, [[from, to], …], note?] — `from` must occur exactly once in `file`; note 'equivalent' = must SURVIVE. */
 export const MUTANTS = [
-  ['M01-merge-event-forgotten', L, [["{ kind: 'merge', ticket: r.id, reason: 'approved-green-upstreams-merged', pr: r.pr, head: head12(r.head), dependents: r.dependents }", 'DUP']]],
+  ['M01-merge-event-forgotten', L, [["{ kind: 'merge', ticket: r.id, reason: 'approved-green-upstreams-merged', pr: r.pr, head: head12(r.head), dependents: r.dependents, ...(r.unproven.length ? { unproven: r.unproven.map((u) => `${u.name} (job ${u.job})`) } : {}) }", 'DUP']]],
   ['M02-pr-open-event-forgotten', L, [["{ kind: 'pr-open', ticket: id, reason: 'nominated', pr: n, head: head12(t.head) }", 'DUP']]],
   ['M03-sync-order-event-forgotten', L, [["{ kind: preface ? 'reorder' : 'order', role: 'implementer', ...(preface ? { what: `the ${isSyncReason(reason) || reason === 'upstream-changed' ? 'SYNC' : 'FIX'} order's new head` } : {}), order: isSyncReason(reason) ? 'sync' : reason === 'upstream-changed' ? 'rebase' : 'fix', ticket: id, actor: t.implementer!, reason, n, pr: t.pr!, head: head12(t.head), ...(heads.list.length ? { upstreamHeads: heads.list } : {}) }", 'DUP']]],
   ['M04-connect-order-event-forgotten', L, [["{ kind: 'order', order: 'connect', ticket: id, upstream: up, actor: t.implementer, head: head12(a.head), reason: moved ? 'upstream-moved' : 'upstream-approved', n: 1, ...(heads.list.length ? { upstreamHeads: heads.list } : {}) }", 'DUP']]],

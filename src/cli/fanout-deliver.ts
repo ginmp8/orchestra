@@ -40,6 +40,7 @@ import {
   type UpstreamFacts,
   decideUpstreams,
 } from '../shared/fanout-deliver.ts';
+import { readCutByTime, readRequiredChecks } from '../shared/fanout-ci-cut.ts';
 import { decideDeliverReceipt, parseReceipt, type DeliverAcceptanceReason, type Receipt } from '../shared/fanout-acceptance.ts';
 import type { Acceptance, FanoutState, FollowUpReason, TicketState } from '../shared/fanout-state.ts';
 import { recordedVerdictOf } from '../shared/fanout-record.ts';
@@ -161,6 +162,8 @@ export interface DeliverResult {
   url?: string;
   /** The head the merge was bound to: the PR's real head (= the verified head unless #512's same-tree rule applied). */
   head?: string;
+  /** checks merged WITHOUT: cut by their job time limit and not required by GitHub on the target */
+  unproven?: string[];
   /** #512 — present when the verdict was kept by CONTENT: the PR head / the review verdict's head is another sha than `verifiedHead` with the same git tree. */
   viaTree?: { verifiedHead: string; tree: string };
   mergeCommit?: string;
@@ -331,7 +334,7 @@ export async function suiteCommandForTarget(opts: Pick<DeliverOpts, 'into' | 're
 }
 
 /** One snapshot of a PR: its state/head and its checks, an Actions check's step count read from the run (cached once terminal). Shared by `deliver` and `fanout gate` (#495). */
-export async function readPrChecks(ghOk: (args: string[]) => Promise<string>, prId: string, stepCache: Map<string, number>): Promise<{ view: PrSnapshot; checks: DeliverCheck[] }> {
+export async function readPrChecks(ghOk: (args: string[]) => Promise<string>, prId: string, stepCache: Map<string, number>): Promise<{ view: PrSnapshot; checks: DeliverCheck[]; rollup: RollupItem[] }> {
   const view = JSON.parse(
     await ghOk(['pr', 'view', prId, '--json', 'state,baseRefName,headRefOid,mergeable,statusCheckRollup']),
   ) as PrSnapshot & { statusCheckRollup?: RollupItem[] };
@@ -354,7 +357,7 @@ export async function readPrChecks(ghOk: (args: string[]) => Promise<string>, pr
     stepsByUrl.set(url, n);
   }
   const checks: DeliverCheck[] = rollup.map((it) => normaliseRollupItem(it, (u) => (u && stepsByUrl.has(u) ? (stepsByUrl.get(u) as number | null) : null)));
-  return { view, checks };
+  return { view, checks, rollup };
 }
 
 /** #506 — read what GitHub says about each upstream and whether the dependent's verified head sits on it. Any unreadable fact throws (could-not-check, exit 1). */
@@ -637,8 +640,18 @@ async function deliverGated(opts: DeliverOpts, deps: DeliverDeps): Promise<Deliv
     const stepCache = new Map<string, number>(); // `${run}/${job}` → steps; only terminal (success) jobs are cached
     const t0 = deps.now();
     let prevNames: string | null = null;
+    const cuts = new Map<string, boolean>(); // job id → cut by its time limit
     for (;;) {
-      const { view, checks } = await readPrChecks(ghOk, prId, stepCache);
+      const { view, checks, rollup } = await readPrChecks(ghOk, prId, stepCache);
+      // checks cut by their job time limit: proven per job, then judged by what GitHub requires on the target (read only when there is one)
+      for (const [k, it] of rollup.entries()) {
+        const job = parseActionsJobUrl(it.detailsUrl ?? it.targetUrl)?.job;
+        if (checks[k]?.state !== 'failure' || !job) continue;
+        let cut = cuts.get(job);
+        if (cut === undefined) { const got = await readCutByTime(gh, opts.repo, job, it.conclusion ?? ''); if (got !== null) cuts.set(job, got); cut = got === true; }
+        if (cut) checks[k] = { ...checks[k], timedOut: true };
+      }
+      const githubRequired = checks.some((c) => c.timedOut) ? await readRequiredChecks(gh, opts.repo, opts.into) : null;
       const names = JSON.stringify(checks.map((c) => c.name).sort());
       const stable = names === prevNames;
       prevNames = names;
@@ -653,7 +666,7 @@ async function deliverGated(opts: DeliverOpts, deps: DeliverDeps): Promise<Deliv
       headVia = headSameTree ? { verifiedHead, tree: (await treeOf(verifiedHead))! } : undefined;
       const d = decideDelivery({
         pr: view, checks, stable, requiredChecks: opts.requireChecks, into: opts.into, verifiedHead, verdict,
-        waitedMs: deps.now() - t0, noChecksGraceMs: opts.noChecksGraceMs, headSameTree, verdictSameTree, treesDiffer,
+        waitedMs: deps.now() - t0, noChecksGraceMs: opts.noChecksGraceMs, headSameTree, verdictSameTree, treesDiffer, githubRequired,
       });
       if (d.action === 'already-merged') return done({ verdict: 'already-merged', detail: 'the PR was already merged at the verified head (not re-gated by the review verdict or CI)', ...prInfo, head: view.headRefOid }, reviewGated);
       if (d.action === 'refuse') return done({ verdict: 'refused', reason: d.reason, detail: d.detail, ...prInfo, head: view.headRefOid }, reviewGated);
@@ -678,7 +691,7 @@ async function deliverGated(opts: DeliverOpts, deps: DeliverDeps): Promise<Deliv
           return done({ verdict: 'unchecked', reason: 'merge-failed', detail: `gh pr merge exited 0 but the PR is ${after.state ?? 'in an unknown state'} (merge queue / auto-merge?), not MERGED`, ...prInfo, head: d.head }, reviewGated);
         }
         const mergeCommit = after.mergeCommit?.oid ?? undefined;
-        return done({ verdict: 'merged', ...prInfo, head: d.head, ...(mergeCommit ? { mergeCommit } : {}) }, reviewGated);
+        return done({ verdict: 'merged', ...prInfo, head: d.head, ...(mergeCommit ? { mergeCommit } : {}), ...(d.unproven ? { unproven: d.unproven } : {}) }, reviewGated);
       }
       if (deps.now() - t0 + opts.intervalMs > opts.timeoutMs) {
         return done({ verdict: 'unchecked', reason: 'timeout', detail: `still waiting after ${Math.round((deps.now() - t0) / 1000)}s: ${d.why}`, ...prInfo }, reviewGated);
@@ -703,6 +716,7 @@ merged into <target> (upstream-not-merged), and only if its verified head still 
 and gated against (state builtOn; a fix round or refusal on the upstream since = upstream-changed: re-gate). Nominating and gating early is allowed; merging out of order is not.
 Content key (#512): a verdict is keyed on the git TREE, not the sha. The PR head, --verified-head and the review verdict's head may be different shas of ONE tree (rebase, author rewrite):
 the merge then binds to the REAL PR head (result head, viaTree:{verifiedHead,tree}); trees that differ, or cannot be read, keep the old sha refusals (head-moved, verdict-head-mismatch).
+Cut checks: a check cancelled by its job time limit that GitHub does not require on <target> (rulesets + branch protection) does not block an approved head whose every required check passed (result unproven:[…]); no readable required check = ci-red.
 A gate receipt for another sha holds only if its tree = the verified head's tree and its ticket = --ticket (acceptance-stale otherwise; a changed frozen set/command is still acceptance-stale).
 Follow-up (#514): a follow-up candidate on an already-merged ticket (\`state set --follow-up-of <merged> --fixes <ids>\`; or --ticket naming a merged ticket with a head other than the one it merged at, or carrying the branch/PR of one) is refused (exit 2, before any PR is opened) unless it fixes >= 1 BLOCKING|MAJOR finding recorded on the merged ticket: followup-undeclared | followup-no-finding | followup-unknown-finding | followup-minor-only | followup-base-not-merged. MINOR findings get no action — except (#552) a MINOR carrying a specSentence that is a literal sentence of the ticket's captured spec: it may be named in --fixes, and while unsettled / undecided it refuses the merge (exit 2, reason finding-unsettled, before any PR is opened). Code checks the sentence is IN the spec, not that it is really broken (judging that stays with the reviewer).
 Acceptance (#510): a ticket with frozen acceptance tests (the fanout state, \`fanout acceptance freeze\`) needs --acceptance <receipt.json> (the gate's

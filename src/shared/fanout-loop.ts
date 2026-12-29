@@ -9,7 +9,7 @@ import { applyPlan, type Plan } from './fanout-plan.ts';
 import { buildReport, collectCosts, reportExit, type Report } from './fanout-report.ts';
 import { LoopKilled } from './fanout-loop-kill.ts';
 import { stepCiReportProbe } from './fanout-loop-ci-report-probe.ts';
-import { flakyAtMerge, stepCi as runCi, stepPauseWatch as runPauseWatch, stepStartCheck as runStartCheck } from './fanout-loop-ci.ts';
+import { flakyAtMerge, requiredFor, withUnproven, stepCi as runCi, stepPauseWatch as runPauseWatch, stepStartCheck as runStartCheck } from './fanout-loop-ci.ts';
 import { runCorrections } from './fanout-loop-corrections.ts';
 import { renderRunChoices } from './fanout-brief-common.ts';
 import { PassTimer, nap, type CallMeter, type LoopSignal } from './fanout-loop-pass.ts';
@@ -36,6 +36,7 @@ import { portsOf, prLabel, reopenKey, runReposOf, targetOfTicket, type RunRepos 
 import { fileStatePort, stepEnd as runEnd, stepReconcile as runReconcile, type StatePort } from './fanout-relaunch.ts';
 import { cascadeEvents } from './fanout-cascade-events.ts';
 import { decideDelivery, decideUpstreams, type DeliverCheck, type UpstreamFacts } from './fanout-deliver.ts';
+import { cutKindOf } from './fanout-ci-cut.ts';
 import { STATE_VERSION, blockingMinors, applyTicketPatch, type FanoutState, FanoutStateError, newState, parkTicket, parkedTickets, pausedOf, planMissing, recordChoice, CHOICES_MAX, SeatRefusal, unmergedUpstreams, upstreamBlocker } from './fanout-state.ts';
 import { countsThrough, recordedVerdictOf, rereadOpen, reviewOn } from './fanout-record.ts';
 import { interdiffOf, stepCarry } from './fanout-loop-carry.ts';
@@ -839,7 +840,7 @@ async function releaseImplementer(ctx: LoopCtx, id: string, reason: string, o?: 
   await ctx.deps.fleet.replace(id);
 }
 
-interface Ready { id: string; readyAt: number; order: number; head: string; pr: number; dependents: number }
+interface Ready { id: string; readyAt: number; order: number; head: string; pr: number; dependents: number; unproven: Array<{ name: string; job: string; pr: number; head: string }> }
 /** #649 — per ticket, how many UNFINISHED tickets (not merged, not dropped) depend on it, directly or through others. Cycle-safe. */
 export function transitiveDependents(tickets: Record<string, { dependsOn: string[]; status: string }>): Record<string, number> {
   const open = Object.keys(tickets).filter((id) => tickets[id].status !== 'merged' && tickets[id].status !== 'dropped');
@@ -948,7 +949,8 @@ export async function stepDeliver(ctx: LoopCtx): Promise<void> {
     const names = checks.map((c) => c.name).sort().join(',');
     const stable = s0.loop.checksSeen[t.head] === names;
     if (!stable) ctx.update((x) => ({ ...x, loop: { ...x.loop, checksSeen: { ...x.loop.checksSeen, [t.head!]: names } } }));
-    const dc: DeliverCheck[] = checks.map((c) => ({ name: c.name, state: c.status === 'green' ? 'success' : c.status === 'red' ? 'failure' : 'pending', steps: c.steps ?? null }));
+    const dc: DeliverCheck[] = checks.map((c) => ({ name: c.name, state: c.status === 'green' ? 'success' : c.status === 'red' ? 'failure' : 'pending', steps: c.steps ?? null, ...(c.timedOut ? { timedOut: true as const } : {}) }));
+    const githubRequired = await requiredFor(deps, s0, id, checks);
     const verdict = recordedVerdictOf(s0, id, t.head, t.tree);
     const rec = verdict.ok ? verdict.recorded : null;
     if (!rec) { ctx.note(`${id}: not delivered — no recorded verdict on ${t.head.slice(0, 12)} (${!verdict.ok ? verdict.detail.slice(0, 160) : 'none'})`, { kind: 'skip', ticket: id, reason: 'no-verdict', head: head12(t.head) }); return; } // no recorded verdict on this content: nothing to merge on (defence in depth: `ctx.approved` already says so)
@@ -960,19 +962,26 @@ export async function stepDeliver(ctx: LoopCtx): Promise<void> {
     const dec = decideDelivery({
       pr: { state: 'OPEN', baseRefName: target, headRefOid: pr.head, mergeable: pr.mergeable ?? 'MERGEABLE' }, checks: dc, into: target, verifiedHead: t.head,
       verdict: { round: rec.round, blocking: rec.blocking, major: rec.major, minor: rec.minor, head: rec.head },
-      waitedMs: 0, noChecksGraceMs: Number.MAX_SAFE_INTEGER, stable, requiredChecks: deps.options.requiredChecks ?? [], verdictSameTree, headSameTree, treesDiffer: !loopSameSha(pr.head, t.head) && !!prTree && !headSameTree,
+      waitedMs: 0, noChecksGraceMs: Number.MAX_SAFE_INTEGER, stable, requiredChecks: deps.options.requiredChecks ?? [], verdictSameTree, headSameTree, treesDiffer: !loopSameSha(pr.head, t.head) && !!prTree && !headSameTree, githubRequired,
     });
     if (dec.action === 'wait') { ctx.waitOn(`ci:${id}:${t.head}`, deps.options.stallMs); return; } // a CI running / registering is work under way (bounded)
+    if (dec.action === 'refuse' && dec.reason === 'ci-red' && checks.every((c) => c.status !== 'red' || cutKindOf(c, githubRequired))) { // only checks cut by time are red: the CI step re-runs or parks, no agent has anything to fix
+      ctx.note(`${id}: not delivered — ${dec.detail}: cut by the job time limit, the CI step re-runs it once`, { kind: 'skip', ticket: id, reason: 'ci-cut-required', head: head12(t.head) });
+      ctx.waitOn(`ci:${id}:${t.head}`, deps.options.stallMs);
+      return;
+    }
     if (dec.action !== 'merge') { if (dec.action === 'refuse') { ctx.note(`${id}: not deliverable — ${dec.reason}: ${dec.detail}`, { kind: 'deliver-refused', ticket: id, reason: dec.reason, by: 'rules', head: head12(t.head), detail: dec.detail }); await orderImplementer(ctx, id, dec.reason, dec.detail); } return; }
     const upMergedAt = Math.max(0, ...t.dependsOn.map((u) => loopMs(s0.tickets[u].updatedAt)));
     const checkAt = Math.max(0, ...checks.map((c) => (c.at ? loopMs(c.at) : 0)));
-    ready.push({ id, readyAt: Math.max(loopMs(a.at), checkAt, upMergedAt), order: plan.indexOf(id), head: dec.head, pr: t.pr, dependents: dependents[id] ?? 0 });
+    const unproven = (dec.unproven ?? []).flatMap((name) => checks.filter((c) => c.name === name && c.timedOut).map((c) => ({ name, job: c.jobId ?? name, pr: t.pr!, head: t.head! })));
+    ready.push({ id, readyAt: Math.max(loopMs(a.at), checkAt, upMergedAt), order: plan.indexOf(id), head: dec.head, pr: t.pr, dependents: dependents[id] ?? 0, unproven });
   });
   for (const r of sortReady(ready)) await ctx.guard(`${r.id} merge`, async () => {
+    ctx.update((x) => withLoop(withUnproven(x, r.id, r.unproven, deps.now()), x.loop));
     const res = await portsOf(deps, ctx.st(), r.id).forge.merge(r.pr, r.head, 'merge'); // a MERGE COMMIT, never a squash (decision 3: dependents connect by merge commit)
-    if (!res.ok) { ctx.note(`${r.id}: merge refused by the forge — ${res.reason ?? 'unknown'}${res.detail ? `: ${res.detail}` : ''}`, { kind: 'deliver-refused', ticket: r.id, reason: res.reason ?? 'unknown', by: 'forge', pr: r.pr, head: head12(r.head), ...(res.detail ? { detail: res.detail } : {}) }); await orderImplementer(ctx, r.id, res.reason ?? 'unknown', res.detail ?? ''); return; }
+    if (!res.ok) { ctx.note(`${r.id}: merge refused by the forge — ${res.reason ?? 'unknown'}${res.detail ? `: ${res.detail}` : ''}`, { kind: 'deliver-refused', ticket: r.id, reason: res.reason ?? 'unknown', by: 'forge', pr: r.pr, head: head12(r.head), ...(res.detail ? { detail: res.detail } : {}) }); if (!(res.reason === 'ci-red' && r.unproven.length)) await orderImplementer(ctx, r.id, res.reason ?? 'unknown', res.detail ?? ''); return; } // `ci-red` on a head with cut checks = `deliver` could not read what is required: the next pass judges it again
     ctx.update((x) => withLoop(applyTicketPatch(flakyAtMerge(x, r.id, deps.now()), r.id, { status: 'merged' }, deps.now()), x.loop));
-    ctx.did(`merged ${r.id} (PR ${prLabel(ctx.st(), r.id, r.pr)})`, { kind: 'merge', ticket: r.id, reason: 'approved-green-upstreams-merged', pr: r.pr, head: head12(r.head), dependents: r.dependents });
+    ctx.did(`merged ${r.id} (PR ${prLabel(ctx.st(), r.id, r.pr)})`, { kind: 'merge', ticket: r.id, reason: 'approved-green-upstreams-merged', pr: r.pr, head: head12(r.head), dependents: r.dependents, ...(r.unproven.length ? { unproven: r.unproven.map((u) => `${u.name} (job ${u.job})`) } : {}) });
   });
 }
 

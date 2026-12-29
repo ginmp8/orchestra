@@ -11,6 +11,8 @@
 //   5. (#506) a dependent merges only after every upstream merged, and only on the upstream content it was built on and gated against
 //      (`decideUpstreams`): a dependent may be nominated and gated EARLY, but never merges stale or out of order.
 
+import { cutKindOf } from './fanout-ci-cut.ts';
+
 /** Exit codes of the verb — the 0/2/1 split of `verify-landed`: a refusal is an ANSWER, could-not-check is not. `pending` (3, #515, `fanout gate` only): the rest of the gate answered but the ticket's frozen tests had not landed within the wait — no round consumed, re-run after the freeze status. */
 export const DELIVER_EXIT = { merged: 0, refused: 2, unchecked: 1, pending: 3 } as const;
 
@@ -97,6 +99,8 @@ export function decideUpstreams(facts: UpstreamFacts[], into: string): UpstreamD
 
 /** One check on the PR head. `steps` = job step count when known (GitHub Actions job), `null` = not countable (external status). */
 export interface DeliverCheck {
+  /** a red PROVEN cut by the job time limit (fanout-ci-cut.ts) */
+  timedOut?: true;
   name: string;
   /** Normalised: pending (queued/in progress/expected), success, neutral (neutral/skipped), failure (everything else terminal). */
   state: 'pending' | 'success' | 'neutral' | 'failure';
@@ -133,6 +137,8 @@ export interface DecideInput {
   verdictSameTree?: boolean;
   /** #512 — the CLI READ both trees and they differ (vs. could not read): only changes the refusal's wording. */
   treesDiffer?: boolean;
+  /** The status checks the forge requires on `into` (fanout-ci-cut.ts). null / [] / absent = none known: a check cut by time is an ordinary red. */
+  githubRequired?: readonly string[] | null;
 }
 
 export type RefuseReason =
@@ -152,7 +158,7 @@ export type Decision =
   | { action: 'already-merged' }
   | { action: 'wait'; why: string }
   | { action: 'refuse'; reason: RefuseReason; detail: string }
-  | { action: 'merge'; head: string };
+  | { action: 'merge'; head: string; /** checks cut by the job time limit and not required by the forge: merged WITHOUT them */ unproven?: string[] };
 
 const short = (s: string): string => s.slice(0, 12);
 
@@ -227,7 +233,10 @@ export function decideDelivery(i: DecideInput): Decision {
   }
   if (pr.mergeable === 'CONFLICTING') return { action: 'refuse', reason: 'merge-conflict', detail: 'the PR conflicts with its base' };
 
-  const c = ciVerdict(checks, i.requiredChecks ?? [], i.stable);
+  // a check cut by time that the forge does not require proves nothing either way: left out, only for a recorded approval, and then EVERY required check must have run and passed
+  const unproven = verdict ? checks.filter((x) => x.state === 'failure' && cutKindOf(x, i.githubRequired) === 'optional') : [];
+  const required = unproven.length ? [...new Set([...(i.requiredChecks ?? []), ...i.githubRequired!])] : i.requiredChecks ?? [];
+  const c = ciVerdict(unproven.length ? checks.filter((x) => !unproven.includes(x)) : checks, required, i.stable);
   switch (c.kind) {
     case 'none':
       if (i.waitedMs < i.noChecksGraceMs) return { action: 'wait', why: 'no checks registered yet' };
@@ -245,7 +254,7 @@ export function decideDelivery(i: DecideInput): Decision {
     case 'green':
       break;
   }
-  return { action: 'merge', head: pr.headRefOid }; // the REAL head (= verifiedHead unless #512 proved the same tree): `gh pr merge --match-head-commit` binds to it
+  return { action: 'merge', ...(unproven.length ? { unproven: unproven.map((x) => x.name) } : {}), head: pr.headRefOid }; // the REAL head (= verifiedHead unless #512 proved the same tree): `gh pr merge --match-head-commit` binds to it
 }
 
 /** gh `statusCheckRollup` items (CheckRun / StatusContext) → {@link DeliverCheck}. `stepsOf(detailsUrl)` supplies the step count. */

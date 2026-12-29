@@ -53,7 +53,7 @@ export interface FleetPort {
   replaceReviewer?(ticket: string): Promise<void>;
 }
 
-export interface ForgeCheck { name: string; status: 'pending' | 'green' | 'red'; /** Interface log v1.1: MUST change on a re-run (#607's one-re-run-per-ticket rule reads it) */ jobId?: string; /** MAJOR-2: job step count when the forge knows it; 0 = a green that ran nothing (refused), absent = unknown (refused too: nothing proves it ran) */ steps?: number; logExtract?: string; /** additive: ISO time the check reached its status (the loop's readiness order reads it) */ at?: string }
+export interface ForgeCheck { name: string; status: 'pending' | 'green' | 'red'; /** Interface log v1.1: MUST change on a re-run (#607's one-re-run-per-ticket rule reads it) */ jobId?: string; /** MAJOR-2: job step count when the forge knows it; 0 = a green that ran nothing (refused), absent = unknown (refused too: nothing proves it ran) */ steps?: number; logExtract?: string; /** additive: ISO time the check reached its status (the loop's readiness order reads it) */ at?: string; /** a red the forge PROVES was cut by its job time limit (fanout-ci-cut.ts) */ timedOut?: true }
 
 /** #794 — one Actions job of a head as the LOOP reads it (never what a reviewer says of it): its state only; what ran is in the head's JUnit reports (#929). */
 export interface CiJobLog { name: string; jobId: string; status: 'pending' | 'green' | 'red' | 'skipped'; /** ISO time the job finished */ doneAt?: string }
@@ -69,6 +69,8 @@ export interface ForgePort {
   prState(n: number): Promise<{ state: 'open' | 'merged' | 'closed'; head: string; mergeable?: 'MERGEABLE' | 'CONFLICTING' | 'UNKNOWN' }>;
   checks(n: number, head: string): Promise<ForgeCheck[]>;
   rerun(n: number, names: string[]): Promise<void>;
+  /** The status checks the forge requires on `branch`; [] = none declared, null = unreadable. Absent = a port that cannot say: a check cut by time is an ordinary red. */
+  requiredChecks?(branch: string): Promise<string[] | null>;
   /** A MERGE COMMIT bound to `matchHead` (refused with `reason: 'head-moved'` when the PR head is another). */
   merge(n: number, matchHead: string, method: 'merge' | 'squash' | 'rebase'): Promise<{ ok: boolean; reason?: string; detail?: string }>;
   /** `comment` (#788 follow-up) = the line the forge posts with the close (the run's end: names the run and why); absent = a bare close. */
