@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { serveRpc } from '../shared/acces-mobile-rpc.ts';
+import { configureSlackListenings } from '../main/slack-listening.ts';
 import { createSlackRoutes, type SlackRoutes } from '../main/slack-routes.ts';
 import { configureLinkedThread, linkedThreadKey, resolveLinkedThread, pendingSlackRequests } from '../main/slack-linked-thread.ts';
 import { startFakeSlack, type FakeSlack } from './fake-slack.ts';
@@ -29,6 +30,7 @@ const here = path.dirname(new URL(import.meta.url).pathname);
 async function harness(settings: Partial<SlackBotSettings> = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slack-repo-test-'));
   configureLinkedThread(path.join(dir, 'fil-lie.json'));
+  configureSlackListenings(path.join(dir, 'ecoutes.json')); // a mention opens one
   const fake: FakeSlack = await startFakeSlack(TOKENS);
   const cfg: SlackBotSettings = { enabled: true, slackUserId: OWNER, defaultRepo: '/repos/orchestra', ...settings };
   const spawns: { repoPath: string; task: string }[] = [];
@@ -43,7 +45,8 @@ async function harness(settings: Partial<SlackBotSettings> = {}) {
       return { ok: true, id: `ws-${++n}` };
     },
     send: async () => {},
-    live: () => true,
+    workspaceState: () => 'live',
+    unarchive: async () => {},
     mobileBase: () => 'https://box.tail-net.ts.net:8445',
     turnInput: (id) => pendingSlackRequests(id)[0]?.prompt, // the ending turn is the oldest owed request's
     apiBase: () => fake.apiBase,
@@ -70,6 +73,7 @@ async function harness(settings: Partial<SlackBotSettings> = {}) {
       child.kill('SIGTERM');
       await fake.close();
       configureLinkedThread(null);
+      configureSlackListenings(null);
       fs.rmSync(dir, { recursive: true, force: true });
     },
   };

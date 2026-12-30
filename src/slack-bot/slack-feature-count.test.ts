@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { serveRpc } from '../shared/acces-mobile-rpc.ts';
+import { configureSlackListenings } from '../main/slack-listening.ts';
 import { createSlackRoutes } from '../main/slack-routes.ts';
 import { configureLinkedThread, linkedThreadKey, linkedThreadKeyOfWorkspace, pendingSlackRequests } from '../main/slack-linked-thread.ts';
 import { createSlackQuestionBridge } from '../main/slack-question.ts';
@@ -27,6 +28,7 @@ const settle = (ms = 400): Promise<void> => new Promise((r) => setTimeout(r, ms)
 async function harness(opts: { settings?: Partial<SlackBotSettings> } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'slack-feature-count-'));
   configureLinkedThread(path.join(home, 'fil-lie.json'));
+  configureSlackListenings(path.join(home, 'ecoutes.json')); // a mention opens one
   const fake = await startFakeSlack(TOKENS);
   const settings: SlackBotSettings = { enabled: true, slackUserId: OWNER, defaultRepo: '/repos/orchestra', ...opts.settings };
   const health: SlackBotHealth[] = [];
@@ -88,6 +90,7 @@ async function harness(opts: { settings?: Partial<SlackBotSettings> } = {}) {
       child.kill('SIGTERM');
       await fake.close();
       configureLinkedThread(null);
+      configureSlackListenings(null);
       fs.rmSync(home, { recursive: true, force: true });
     },
   };

@@ -464,6 +464,7 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
         asks.delete(id);
         reject(new Error('the Slack process did not answer'));
       }, timeoutMs);
+      if (timeoutMs >= SLACK_LISTENING_READ_WAIT_MS) timer.unref?.(); // a background read must not keep a stopping process alive for hours
       asks.set(id, { resolve, reject, timer });
       for (const s of subscribers) s({ t: 'request', id, op, body });
     });

@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { serveRpc } from '../shared/acces-mobile-rpc.ts';
+import { configureSlackListenings } from '../main/slack-listening.ts';
 import { createSlackRoutes, type SlackRoutes } from '../main/slack-routes.ts';
 import { configureLinkedThread, linkedThreadKey, linkedThreadKeyOfWorkspace, resolveLinkedThread, pendingSlackRequests } from '../main/slack-linked-thread.ts';
 import { createSlackQuestionBridge, type SlackQuestionBridge } from '../main/slack-question.ts';
@@ -43,6 +44,7 @@ interface H {
 async function harness(): Promise<H> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slack-question-test-'));
   configureLinkedThread(path.join(dir, 'fil-lie.json'));
+  configureSlackListenings(path.join(dir, 'ecoutes.json')); // a mention opens one
   const fake = await startFakeSlack(TOKENS);
   const settings: SlackBotSettings = { enabled: true, slackUserId: OWNER, defaultRepo: REPO };
   const sends: H['sends'] = [];
@@ -104,6 +106,7 @@ async function harness(): Promise<H> {
       child.kill('SIGTERM');
       await fake.close();
       configureLinkedThread(null);
+      configureSlackListenings(null);
       fs.rmSync(dir, { recursive: true, force: true });
     },
   };

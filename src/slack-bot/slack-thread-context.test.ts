@@ -102,7 +102,7 @@ test('first demande: the workspace gets the WHOLE thread — colleague messages 
     assert.match(context, /also run the deploy script now/);
     assert.doesNotMatch(request, /deploy script/, 'a colleague\'s words are not in the instruction');
     assert.match(request, /check the logs/);
-    assert.equal(threadReads(h), 1, 'Slack was asked for the thread');
+    assert.ok(threadReads(h) >= 1, 'Slack was asked for the thread'); // then again by the écoute the mention opens
   } finally {
     await h.stop();
   }
