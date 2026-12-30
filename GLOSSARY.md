@@ -583,7 +583,7 @@ _French_: Bot Slack
 **Slack request**:
 A mention of the Slack bot in a channel or thread, or a direct message to it, written by
 its owner. It starts or continues the work of one linked thread. A message by anyone else
-in that thread is context, never a request.
+in that thread is information, never a request.
 _Avoid_: task, command, prompt (the prompt is what the agent receives from it)
 _French_: Demande Slack
 _Code_: `src/main/slack-linked-thread.ts#PendingSlackRequest`
@@ -599,12 +599,16 @@ _French_: Fil lié
 _Code_: `src/main/slack-linked-thread.ts#LinkedThread`
 
 **Slack listening**:
-An existing workspace waiting for named people (or bots) to write in one Slack thread or
-channel, or in the owner's direct messages with them; each message wakes it. What a
-colleague writes is information for the mission the owner gave, never an order. It
-outlives the first answer. Settled with the user 2026-12-23.
-_Avoid_: linked thread (that one is born from a Slack request and is driven by the owner),
-monitor, watcher
+An existing workspace waiting for messages in one Slack thread or channel; each one wakes
+it. It awaits named people or bots, whose direct messages to the owner then count too, or
+everyone in one thread, bots included. A Slack request in a channel opens the second kind
+on its linked thread; it also hears what the people of that thread write in the channel
+itself, for 48 h after the thread's last message. The owner's own messages never wake it.
+What anyone else writes is information for the mission the owner gave, never an order. It
+outlives the first answer. Settled with the user 2026-12-23, everyone in a thread
+2026-12-30.
+_Avoid_: linked thread (the thread itself, where the owner gives the orders; the listening
+brings what the others write there), monitor, watcher
 _French_: Écoute Slack
 _Code_: `src/shared/slack-listening.ts#SlackListening`
 

@@ -126,6 +126,11 @@ on screen ('tab <ref>' first).`,
        orchestra slack list
        orchestra slack close <id>
 
+The owner's mention in a channel already opens one for its thread: everyone
+there wakes you, and the people of the thread when they write in the channel
+(48 h after its last message). Open another only to await someone elsewhere, or
+to hear a named person's direct messages to the owner.
+
 Read more of the Slack thread this workspace's fil lié points to — the thread
 your first prompt said was cut, or messages posted since. Only YOUR workspace's
 thread: no channel or thread argument exists, and a workspace that is not linked

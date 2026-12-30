@@ -175,7 +175,7 @@ export async function startFakeSlack(tokens: { bot: string; app: string; user?: 
         if (failure) return reply({ ok: false, error: failure });
         return reply(page(method, body, (threads.get(String(body.channel)) ?? []) as { ts: string; thread_ts?: string }[]));
       }
-      if (method === 'auth.test') return reply({ ok: true, user_id: 'U0BOT', team_id: 'T0TEAM' });
+      if (method === 'auth.test') return reply({ ok: true, user_id: 'U0BOT', team_id: 'T0TEAM', url: 'https://example.slack.com/' });
       if (method === 'conversations.info') {
         const name = channelNames.get(String(body.channel));
         return reply(name ? { ok: true, channel: { id: body.channel, name } } : { ok: false, error: 'channel_not_found' });

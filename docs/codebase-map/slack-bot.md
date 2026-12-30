@@ -94,7 +94,7 @@ The CLI reads a slash command only when it OPENS a message (one per message), an
 
 ## Which turn answers a demande (#1232)
 
-- **Rule, every workspace:** a turn's text is posted only for a demande whose `prompt` is in that turn's input (`turnEnded`, `cutBlock`): never a turn typed in Orchestra, CLI-started (`sdkCliTurn`), an écoute's or an auto-resume. A turn that ALSO read a message a person typed in Orchestra (`typedInputs` = `sdkTypedTurnInputs`, `typedBeside`; a picture alone counts; wake orders and agents' messages do not) or an écoute's message posts nothing. NOT covered: an answer to the agent's question card given in Orchestra is part of the demande's own turn, whose reply is posted. A demande stored with no prompt (older version; `text` of 0.5.507 is read as its prompt) is never posted.
+- **Rule, every workspace:** a turn's text is posted only for a demande whose `prompt` is in that turn's input (`turnEnded`, `cutBlock`): never a turn typed in Orchestra, CLI-started (`sdkCliTurn`), an écoute's or an auto-resume. A turn that ALSO read a message a person typed in Orchestra (`typedInputs` = `sdkTypedTurnInputs`, `typedBeside`; a picture alone counts; wake orders and agents' messages do not) or an écoute's message from another place than the demande's thread posts nothing. NOT covered: an answer to the agent's question card given in Orchestra is part of the demande's own turn, whose reply is posted. A demande stored with no prompt (older version; `text` of 0.5.507 is read as its prompt) is never posted.
 - **A restart mid-turn** changes nothing here: the re-attached session holds the turn again and its end is delivered (#1238, session-keeper.md § A restart mid-turn). A demande still due that no turn carried and none will (a turn end lost: a keeper from before #1238) is told once and kept.
 - A demande's reply stays on disk with its reaction until `/slack/replied` (`StoredAgentPost.reaction`), like an agent's post: a restart between the two offers it again.
 - **Nothing posted ⇒ said in Orchestra, never in Slack:** a warning line in the conversation + the unread bell (`sdkTellSlackUnsent`, `Workspace.sdkSlackNotices`, texts in `src/shared/slack-unsent.ts`).
@@ -234,6 +234,19 @@ An agent runs `orchestra slack open <thread link> --await <id|name>…` (also `s
 - **Process ops:** `check-thread` (place access with its join, then `conversations.replies` for a thread, then `auth.test`), `list-users` (`users.list` + `bots.info`, scope `users:read`).
 - **Feature report:** `slack-listen` (#56): `slack open` = use; a failed wake is recorded on `/slack/ecoute`.
 - **Tests:** `slack-listening-criteria.test.ts` (criteria 1–12, running `slack-listening.real-host.rig.ts`: real CLI, hooks socket, host, Slack process, fake Slack; only the SDK's `query` faked), `shared/slack-listening.test.ts`, `main/slack-listening.test.ts`.
+
+### The écoute a mention opens (2026-12-30)
+
+The owner's mention in a channel (`listenToThread`, `slack-routes.ts`, after `/slack/start` and an announced `/slack/send`) opens an écoute with `everyone: true` and nobody in `awaited` on that thread, one per workspace and thread. Never from a direct message, nor in a thread whose écoute the owner stopped.
+
+- **Who wakes** (`heardByEveryone`, `slack-listening.ts`): anyone and any bot in the thread, never the owner nor Orchestra's bot (its own id unknown ⇒ nothing wakes, or the agent would wake itself). At the top level of the channel: a PERSON who wrote in the thread or was mentioned there (`SlackThreadCrowd`), until 48 h (`SLACK_BESIDE_WINDOW_S`) after the thread's last message. Not in other threads.
+- **The crowd is memory only**: the thread is read whole at the opening and at every reconnection (`readThreadsAndBeside`, `history.ts`; `catchup.opened`), and nothing of the channel is judged before that (`hold`). The floor starts at the mention: what came before it is in the request's context.
+- **Answering beside the thread:** each channel message that woke it is kept in `beside` (last 50) and may be answered under (`slackListeningCovers`); the answer adds that thread to `threads`, heard like the first.
+- **Direct messages** are heard only for people NAMED with `orchestra slack add`.
+- **The reply to the mention** is posted even when its turn read messages of this écoute (`heardOnlyIn`); one from elsewhere still keeps it in Orchestra.
+- **Stop:** `closeSlackListening(id, true)` (the app's button, `slack ecoute-stop`) records the thread in `stopped` of `ecoutes.json`; the agent's own `slack close` does not, so the next mention reopens it.
+- **Author names** are asked by op `names` (`naming`: in order, or a later message would hide the waiting one). Views say « tout le monde ».
+- Tests: end of `src/slack-bot/slack-listening-talk.test.ts`; rig arms `mention-ecoute*`; mutants `mention-*`.
 
 ### Nothing is lost after a gap (#1077)
 

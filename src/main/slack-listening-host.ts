@@ -41,7 +41,7 @@ const directNote = (c: SlackDmCoverage): string =>
     ? 'What they write your owner in a direct message wakes you too. It is private: never repeat it in a thread — ask your owner instead.'
     : `Direct messages are NOT covered: ${c.reason ?? 'unknown reason'}.`;
 
-const describe = (e: SlackListening): string => `${e.id}  awaiting ${e.awaited.map((a) => `${a.name} (${a.id})`).join(', ')}  in ${e.link}${e.threadTs ? '' : ' (whole channel)'}  since ${new Date(e.openedAt).toISOString().replace(/\.\d{3}Z$/, 'Z')}`;
+const describe = (e: SlackListening): string => `${e.id}  awaiting ${[...(e.everyone ? ['everyone in the thread'] : []), ...e.awaited.map((a) => `${a.name} (${a.id})`)].join(', ')}  in ${e.link}${e.threadTs ? '' : ' (whole channel)'}  since ${new Date(e.openedAt).toISOString().replace(/\.\d{3}Z$/, 'Z')}`;
 
 export async function slackListenReply(msg: Record<string, unknown>, deps: SlackListenDeps): Promise<SlackListenReply> {
   const id = typeof msg.id === 'string' ? msg.id.trim() : '';
@@ -54,7 +54,7 @@ export async function slackListenReply(msg: Record<string, unknown>, deps: Slack
 
   if (msg.action === 'list') {
     const mine = listSlackListenings(id);
-    return { ok: true, ecoutes: mine, text: mine.length ? [...mine.map(describe), directNote(await deps.directMessages())].join('\n') : 'no open écoute' };
+    return { ok: true, ecoutes: mine, text: mine.length ? [...mine.map(describe), ...(mine.some((e) => e.awaited.length) ? [directNote(await deps.directMessages())] : [])].join('\n') : 'no open écoute' };
   }
   if (msg.action === 'close') {
     const ecouteId = typeof msg.ecouteId === 'string' ? msg.ecouteId.trim() : '';

@@ -44,6 +44,24 @@ export async function readSlackSince(api: SlackApi, place: { channel: string; th
   return conversationSince(api, channel, oldest);
 }
 
+/** An écoute opened by a mention: its threads WHOLE (who is in them is read from it), and the channel's top level from `oldest` until
+ *  `besideS` seconds after their last message. A thread deleted from Slack reads as empty. */
+export async function readThreadsAndBeside(api: SlackApi, place: { channel: string; threads: string[]; oldest: string; besideS: number }): Promise<RawSlackMessage[]> {
+  const { channel, threads, oldest, besideS } = place;
+  const all = new Map<unknown, RawSlackMessage>();
+  for (const ts of threads) {
+    try {
+      for (const m of await pages(api, 'conversations.replies', { channel, ts })) all.set(m.ts, m);
+    } catch (e) {
+      if (!(e instanceof SlackReadError && e.code === 'thread_not_found')) throw e;
+    }
+  }
+  const last = Math.max(0, ...[...all.keys()].map(Number));
+  const until = (last + besideS).toFixed(6);
+  if (last && compareTs(until, oldest) > 0) for (const m of await pages(api, 'conversations.history', { channel, oldest, latest: until })) if (!all.has(m.ts)) all.set(m.ts, m);
+  return [...all.values()].map(asLive);
+}
+
 /** #1082: what a direct conversation received since `oldest`, read with the user token; only what was written since then comes out. */
 export const readPrivateSince = (api: SlackApi, channel: string, oldest: string): Promise<RawSlackMessage[]> => conversationSince(api, channel, oldest, 'user');
 

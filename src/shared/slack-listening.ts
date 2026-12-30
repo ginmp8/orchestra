@@ -19,8 +19,15 @@ export interface SlackListening {
   channel: string;
   /** The listened thread root; absent is reserved for the whole-channel écoute (#1076). */
   threadTs?: string;
-  /** Never empty. */
+  /** Never empty, unless `everyone`. */
   awaited: SlackAwaited[];
+  /** Opened by the owner's mention: whoever writes in the thread wakes it, bots included, and what its people write at the top level of the
+   *  channel for {@link SLACK_BESIDE_WINDOW_S} after the thread's last message. `awaited` may still name people (their direct messages count). */
+  everyone?: true;
+  /** `everyone`: threads under a channel message the agent answered; heard like `threadTs`. */
+  threads?: string[];
+  /** `everyone`: channel messages it was woken by: the agent may answer under them. */
+  beside?: string[];
   /** The Slack link given at open. */
   link: string;
   openedAt: number;
@@ -105,6 +112,40 @@ function personMessageFrom(payload: unknown): SlackListenedMessage | null {
   return { team, channel, ts, ...(threadTs ? { threadTs } : {}), user, ...(botId ? { botId } : {}), text };
 }
 
+/** How long after its last message a thread still hears its people at the top level of the channel. */
+export const SLACK_BESIDE_WINDOW_S = 48 * 3600;
+
+/** What an `everyone` écoute knows of its thread, rebuilt from Slack at every (re)connection. */
+export interface SlackThreadCrowd {
+  /** Who wrote in the thread or was mentioned there. */
+  people: Set<string>;
+  lastTs: string;
+}
+
+/** The threads an écoute hears; none for a whole channel. */
+export const slackListeningThreads = (e: SlackListening): string[] => (e.threadTs ? [e.threadTs, ...(e.threads ?? [])] : []);
+
+/** May the agent write in this thread of the écoute's channel? */
+export const slackListeningCovers = (e: SlackListening, threadTs: string): boolean => !e.threadTs || slackListeningThreads(e).includes(threadTs) || !!e.beside?.includes(threadTs);
+
+const inThreads = (m: SlackListenedMessage, e: SlackListening): boolean => slackListeningThreads(e).includes(m.threadTs ?? m.ts);
+
+/** `crowd` after this message, when it belongs to the écoute's threads. */
+export function noticeSlackThreadMessage(e: SlackListening, m: SlackListenedMessage, crowd: SlackThreadCrowd | undefined): SlackThreadCrowd | undefined {
+  if (!e.everyone || m.dm || m.team !== e.team || m.channel !== e.channel || !inThreads(m, e)) return crowd;
+  const next = crowd ?? { people: new Set<string>(), lastTs: m.ts };
+  for (const id of [m.user, ...[...m.text.matchAll(/<@([UW][A-Z0-9]+)(?:\|[^>]*)?>/g)].map((x) => x[1])]) next.people.add(id);
+  if (compareTs(m.ts, next.lastTs) > 0) next.lastTs = m.ts;
+  return next;
+}
+
+/** `everyone`: does this message of the channel wake it? A bot only in the thread; a person of the thread also beside it. */
+function heardByEveryone(m: SlackListenedMessage, e: SlackListening, crowd: SlackThreadCrowd | undefined): boolean {
+  if (inThreads(m, e)) return true;
+  if (m.threadTs || m.botId || m.user.startsWith('B') || !crowd?.people.has(m.user)) return false;
+  return Number(m.ts) - Number(crowd.lastTs) <= SLACK_BESIDE_WINDOW_S;
+}
+
 /** Is this message in the place the écoute listens to? A thread écoute: replies of that thread only. A whole-channel one: all of the channel. */
 function inPlace(m: SlackListenedMessage, e: SlackListening): boolean {
   if (m.team !== e.team) return false;
@@ -118,11 +159,20 @@ export function matchSlackListenings(
   message: SlackListenedMessage,
   ecoutes: SlackListening[],
   exclude: { ownerId: string; botUserId?: string },
+  crowdOf: (e: SlackListening) => SlackThreadCrowd | undefined = () => undefined,
 ): SlackListening[] {
   if (message.user === exclude.ownerId || (exclude.botUserId && message.user === exclude.botUserId)) return [];
   return ecoutes.filter((e) => {
     const floor = message.dm ? e.lastPrivateTs : e.lastDeliveredTs;
-    return inPlace(message, e) && e.awaited.some((a) => a.id === message.user || a.id === message.botId) && !(floor && compareTs(message.ts, floor) <= 0);
+    if (floor && compareTs(message.ts, floor) <= 0) return false;
+    if (e.everyone && !message.dm) {
+      // Without the bot's own id its posts could not be told apart, and the agent would wake itself.
+      if (!exclude.botUserId || message.team !== e.team || message.channel !== e.channel) return false;
+      if (heardByEveryone(message, e, crowdOf(e))) return true;
+      if (message.threadTs) return false;
+      return e.awaited.some((a) => a.id === message.user || a.id === message.botId); // named: also beside the thread, at any time
+    }
+    return inPlace(message, e) && e.awaited.some((a) => a.id === message.user || a.id === message.botId);
   });
 }
 
@@ -244,6 +294,12 @@ export function buildSlackListeningPrompt(ecoute: SlackListening, messages: Slac
     const body = replaceMentions(clipped ? m.text.slice(0, SLACK_LISTENING_ITEM_MAX) : m.text, names) || '(no text)';
     const f = fenceFor(body);
     parts.push(`${ITEM_HEADING}\nauthor: ${oneLine(m.author)}\nplace: ${oneLine(m.place)}\nts: ${m.ts} · ${isoOf(m.ts)}\n${f}text\n${body}${clipped ? '\n[… message clipped]' : ''}\n${f}`);
+  }
+  if (ecoute.everyone) {
+    parts.push(
+      "This écoute was opened by your owner's mention: it hears everyone in your Slack thread, and what the people of the thread write at the top level of the channel. " +
+        'Such a channel message may have nothing to do with your thread: then do nothing. Answer one under it with `--to <the link of its place line>`.',
+    );
   }
   parts.push(`The écoute stays open. Close it when you have what you need: \`orchestra slack close ${ecoute.id}\`.`);
   parts.push(slackListeningRules(ecoute)); // #1078: after the items, which parseSlackListeningPrompt reads

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { SlackBotSettingsView } from '../../shared/slack-bot';
 import { slackStripCopy } from '../../shared/slack-state';
-import { alsoPrivateText, countText, NO_DIRECT_MESSAGES_TEXT, placeText, sinceText, whoText } from '../../shared/slack-listening-view';
+import { alsoPrivateText, countText, namesSomeone, NO_DIRECT_MESSAGES_TEXT, placeText, sinceText, whoText } from '../../shared/slack-listening-view';
 import { spaceLabel } from '../../shared/space-name';
 import { useStore } from '../store';
 import { SlackLogo } from './SlackLogo';
@@ -74,12 +74,12 @@ export function SlackBotStrip({ onOpen }: { onOpen: () => void }) {
       {open && (
         <>
           {down && <div className="se-fleet-note">Rien n’est entendu pour l’instant.</div>}
-          {ecoutes?.noDirectMessages && <div className="se-fleet-note se-info" data-se-no-dm="1">{NO_DIRECT_MESSAGES_TEXT}</div>}
+          {ecoutes?.noDirectMessages && namesSomeone(list) && <div className="se-fleet-note se-info" data-se-no-dm="1">{NO_DIRECT_MESSAGES_TEXT}</div>}
           <div className="se-fleet-list" role="list" aria-label="Écoutes Slack">
             {list.map((e) => {
               const w = workspaces.find((x) => x.id === e.workspaceId);
               const name = w ? spaceLabel(w) : e.workspaceId;
-              const detail = `attend ${whoText(e)} · ${placeText(e)}${alsoPrivateText(!!ecoutes?.noDirectMessages)} · ${sinceText(e.openedAt, clock)}`;
+              const detail = `attend ${whoText(e)} · ${placeText(e)}${alsoPrivateText(!!ecoutes?.noDirectMessages, e)} · ${sinceText(e.openedAt, clock)}`;
               return (
                 <div className="se-fleet-row" role="listitem" key={e.id} data-se-item={e.id}>
                   <SlackLogo down={down} />

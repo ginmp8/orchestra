@@ -46,12 +46,12 @@ const OWNER_CHECK_MAIN = "if (body.user !== s.slackUserId) return { ok: false, e
 
 /** The ticket's four must-fail arms, each as the source edit that breaks it. */
 const ARMS: [string, [string, string, string][]][] = [
-  ['a non-awaited author wakes', [['src/shared/slack-listening.ts', 'inPlace(message, e) && e.awaited.some((a) => a.id === message.user || a.id === message.botId) &&', 'inPlace(message, e) &&']]],
-  ['a closed écoute wakes', [['src/main/slack-listening.ts', 'save(next);\n  return true;', 'return true;']]],
+  ['a non-awaited author wakes', [['src/shared/slack-listening.ts', 'inPlace(message, e) && e.awaited.some((a) => a.id === message.user || a.id === message.botId);', 'inPlace(message, e);']]],
+  ['a closed écoute wakes', [['src/main/slack-listening.ts', 'save(next, [...stopped.filter((k) => !now.includes(k)), ...now].slice(-STOPPED_MAX));', 'void next;']]],
   [
     'a message wakes twice',
     [
-      ['src/shared/slack-listening.ts', '&& !(floor && compareTs(message.ts, floor) <= 0);', ';'],
+      ['src/shared/slack-listening.ts', 'if (floor && compareTs(message.ts, floor) <= 0) return false;', ''],
       ['src/main/slack-listening-turn.ts', 'share.messages.filter((m) => !(floorOf(m) && compareTs(m.ts, floorOf(m)!) <= 0))', 'share.messages.filter(() => true)'],
       ['src/main/slack-listening-turn.ts', '!accepted.has(keyOf(ecoute, m)) && !claimed.has(keyOf(ecoute, m))', 'true'],
     ],

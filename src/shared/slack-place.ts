@@ -2,7 +2,7 @@
 // never from the caller — `--to` only CHOOSES among them.
 
 import { linkedThreadKeyOf, parseLinkedThreadKey } from './slack-core.ts';
-import type { SlackListening } from './slack-listening.ts';
+import { slackListeningCovers, type SlackListening } from './slack-listening.ts';
 
 export interface SlackPlace {
   /** The fil lié key form (team:channel[:threadTs]) — what an agent post is recorded under. */
@@ -38,7 +38,7 @@ function linkedThreadPlaces(linkedThreadKeys: readonly string[]): SlackPlace[] {
 export function slackPlaceAllowed(place: SlackPlace, linkedThreadKeys: readonly string[], ecoutes: readonly SlackListening[]): boolean {
   if (linkedThreadKeys.includes(place.key)) return true;
   if (place.channel.startsWith('D') || !place.threadTs) return false;
-  return ecoutes.some((e) => e.channel === place.channel && place.key === linkedThreadKeyOf({ team: e.team, channel: e.channel, threadTs: place.threadTs }) && (!e.threadTs || e.threadTs === place.threadTs));
+  return ecoutes.some((e) => e.channel === place.channel && place.key === linkedThreadKeyOf({ team: e.team, channel: e.channel, threadTs: place.threadTs }) && slackListeningCovers(e, place.threadTs!));
 }
 
 function listed(linkedThreadKeys: readonly string[], ecoutes: readonly SlackListening[]): string {
@@ -68,7 +68,7 @@ export function resolveSlackPlace(to: string | undefined, linkedThreadKeys: read
     const root = link.threadTs ?? link.ts;
     const mine = own.find((p) => p.channel === link.channel && (!p.threadTs || p.threadTs === root));
     if (mine) return { ok: true, place: mine };
-    const e = ecoutes.find((x) => x.channel === link.channel && (!x.threadTs || x.threadTs === root));
+    const e = ecoutes.find((x) => x.channel === link.channel && slackListeningCovers(x, root));
     const place = e ? { key: linkedThreadKeyOf({ team: e.team, channel: e.channel, threadTs: root }), channel: e.channel, threadTs: root } : undefined;
     return place && slackPlaceAllowed(place, linkedThreadKeys, ecoutes) ? { ok: true, place } : refuse('that is not a place you may write in');
   }
@@ -78,7 +78,7 @@ export function resolveSlackPlace(to: string | undefined, linkedThreadKeys: read
   const [id, ts] = target.split(':');
   const e = ecoutes.find((x) => x.id === id);
   if (!e) return refuse('that is not a place you may write in (a closed écoute is not one)');
-  const root = e.threadTs ?? ts;
+  const root = e.everyone && ts && slackListeningCovers(e, ts) ? ts : (e.threadTs ?? ts);
   if (!root || !SLACK_TS.test(root) || (ts !== undefined && ts !== root)) return refuse(`écoute ${e.id} listens to a whole channel: name the thread, ${e.id}:<thread ts>, or pass a message link`);
   const place = { key: linkedThreadKeyOf({ team: e.team, channel: e.channel, threadTs: root }), channel: e.channel, threadTs: root };
   return slackPlaceAllowed(place, linkedThreadKeys, ecoutes) ? { ok: true, place } : refuse('that is not a place you may write in');

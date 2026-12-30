@@ -463,7 +463,7 @@ test('criterion 6 (must-fail): a post outside the listened place, an edit of a m
 /** The ticket's must-fail arms, each as the source edit that breaks it. */
 const ARMS: [string, [string, string, string][]][] = [
   ['a post outside the listened place', [
-    ['src/shared/slack-place.ts', 'const e = ecoutes.find((x) => x.channel === link.channel && (!x.threadTs || x.threadTs === root));', 'const e = ecoutes[0];'],
+    ['src/shared/slack-place.ts', 'const e = ecoutes.find((x) => x.channel === link.channel && slackListeningCovers(x, root));', 'const e = ecoutes[0];'],
     ['src/shared/slack-place.ts', 'if (linkedThreadKeys.includes(place.key)) return true;', 'return true;'],
   ]],
   ['an edit of a message the agent did not write', [['src/main/slack-linked-thread.ts', 'x.workspaceId === workspaceId && x.ts === ts', 'x.workspaceId === workspaceId']]],
@@ -508,7 +508,151 @@ test('criterion 8: the codebase map covers the new pieces, and the fixtures hold
   const map = fs.readFileSync(new URL('../../docs/codebase-map/slack-bot.md', import.meta.url), 'utf8');
   for (const piece of ['slack-place.ts', 'slack-listening-rules.ts', '/slackListeningRules', '--to']) assert.ok(map.includes(piece), `the map names ${piece}`);
   const me = fs.readFileSync(new URL(import.meta.url), 'utf8');
-  for (const id of me.match(/'[UCDT]0[A-Z0-9]+'/g) ?? []) assert.match(id, /^'(U0(OWNER01|OTHER00[23])|U0BOT0001|U0BOT|C0(CHANNEL1|ELSEWHERE|NOWHERE01)|D0COLLEAG1|T0TEAM)'$/);
+  for (const id of me.match(/'[UCDT]0[A-Z0-9]+'/g) ?? []) assert.match(id, /^'(U0(OWNER01|OTHER00[23])|U0BOT0001|U0BOT|C0(CHANNEL1|ELSEWHERE|NOWHERE01)|D0COLLEAG1|D0BOTDM001|T0TEAM|U0NEW0000[12]|U0HELPBOT1)'$/);
+});
+
+// ---- the écoute a mention opens: everyone in the thread, and its people beside it ----
+
+const HOUR = 3600;
+const at = (s: number): string => `${1700000500 + s}.000100`;
+const plain = (user: string, text: string, ts: string, threadTs?: string, extra?: Record<string, unknown>) => ({ user, channel: CHAN, text, ts, ...(threadTs ? { threadTs } : {}), ...(extra ? { extra } : {}) });
+const heard = (h: Harness, ws: string): string[] => h.wakes.filter((w) => w.id === ws).flatMap((w) => parseSlackListeningPrompt(w.text)!.map((m) => m.text));
+const ready = (h: Harness, ws: string) => h.fake.waitFor(() => listSlackListenings(ws)[0]?.link.startsWith('https://example.slack.com/') === true, 8000, 'the thread to be read');
+
+/** The colleague asked in a thread, then the owner mentioned the bot there. */
+async function mentioned(h: Harness, more: { ts: string; user?: string; bot_id?: string; text: string; thread_ts?: string }[] = []): Promise<string> {
+  h.fake.setUsers([{ id: COLLEAGUE, profile: { display_name: 'Alice' } }, { id: STRANGER, profile: { display_name: 'Bob' } }]);
+  h.fake.setThread(CHAN, [{ ts: THREAD, user: COLLEAGUE, text: 'the export is broken', thread_ts: THREAD }, { ts: at(10), user: OWNER, text: '<@U0BOT> look', thread_ts: THREAD }, ...more]);
+  await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: '<@U0BOT> look', ts: at(10), threadTs: THREAD }));
+  await h.fake.waitFor(() => listSlackListenings().length === 1, 8000, 'the écoute');
+  const ws = listSlackListenings()[0].workspaceId;
+  await ready(h, ws);
+  return ws;
+}
+
+test('a mention opens the écoute of its thread: everyone and every bot there wakes the agent, never the owner nor Orchestra', async () => {
+  const h = await harness();
+  try {
+    // written while the workspace was being created: read again, not lost
+    const ws = await mentioned(h, [{ ts: at(12), user: STRANGER, text: 'meanwhile', thread_ts: THREAD }]);
+    await h.fake.waitFor(() => heard(h, ws).length === 1, 8000, 'the message written meanwhile');
+    await h.fake.deliver(h.fake.channelMessage(plain('U0NEW00001', 'a newcomer', at(20), THREAD)));
+    await h.fake.deliver(h.fake.channelMessage(plain('U0HELPBOT1', 'done', at(21), THREAD, { bot_id: 'B0HELP0001' })));
+    await h.fake.deliver(h.fake.channelMessage(plain(OWNER, 'thanks all', at(22), THREAD)));
+    await h.fake.deliver(h.fake.channelMessage(plain('U0BOT', 'my own post', at(23), THREAD, { bot_id: 'B0SELF0001' })));
+    await h.fake.waitFor(() => heard(h, ws).length === 3, 8000, 'both wakes');
+    await quiet();
+    assert.deepEqual(heard(h, ws), ['meanwhile', 'a newcomer', 'done']);
+    assert.equal(parseSlackListeningPrompt(h.wakes[0].text)![0].author, 'Bob', 'an author nobody named reads as a name');
+    assert.equal(h.spawns.length, 1, 'a colleague starts nothing');
+    assert.deepEqual(h.fake.reactionsOn(CHAN, at(20)), []);
+  } finally {
+    await h.stop();
+  }
+});
+
+test('beside the thread: its people wake the agent for 48 h, others and bots do not; the agent answers under the message and hears that thread', async () => {
+  const h = await harness();
+  try {
+    const ws = await mentioned(h, [{ ts: at(12), user: OWNER, text: `ask <@${STRANGER}>`, thread_ts: THREAD }]);
+    await h.fake.deliver(h.fake.channelMessage(plain('U0NEW00001', 'unknown person', at(100))));
+    await h.fake.deliver(h.fake.channelMessage(plain(COLLEAGUE, 'in another thread', at(101), at(90))));
+    await h.fake.deliver(h.fake.channelMessage(plain('U0HELPBOT1', 'deployed', at(102), undefined, { bot_id: 'B0HELP0001' })));
+    await h.fake.deliver(h.fake.channelMessage(plain(STRANGER, 'the key is in the vault', at(103))));
+    await h.fake.deliver(h.fake.channelMessage(plain(COLLEAGUE, 'late but inside', at(12 + 48 * HOUR - 60))));
+    await h.fake.deliver(h.fake.channelMessage(plain(COLLEAGUE, 'too late', at(12 + 48 * HOUR + 60))));
+    await h.fake.waitFor(() => heard(h, ws).length === 2, 8000, 'the two wakes');
+    await quiet();
+    assert.deepEqual(heard(h, ws), ['the key is in the vault', 'late but inside']);
+    const refused = await h.cli(ws, 'slack', 'reply', '--to', linkOf(CHAN, at(100)), 'x');
+    assert.equal(refused.code, 1, 'a channel message it was not woken by stays closed');
+    const place = parseSlackListeningPrompt(h.wakes[0].text)![0].place;
+    const ok = await h.cli(ws, 'slack', 'reply', '--to', place.split(' ').at(-1)!, 'Got it');
+    assert.equal(ok.code, 0, ok.err);
+    assert.deepEqual([messages(h).at(-1)!.channel, messages(h).at(-1)!.thread_ts], [CHAN, at(103)]);
+    await h.fake.deliver(h.fake.channelMessage(plain('U0NEW00002', 'and the staging one?', at(49 * HOUR), at(103))));
+    await h.fake.waitFor(() => heard(h, ws).length === 3, 8000, 'the reply under it');
+  } finally {
+    await h.stop();
+  }
+});
+
+test('stopped by the owner it stays stopped there; closed by the agent, the next mention opens it again; a direct message opens none', async () => {
+  const h = await harness();
+  try {
+    const ws = await mentioned(h);
+    const again = async (ts: string): Promise<void> => {
+      const n = h.sends.length;
+      await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: '<@U0BOT> again', ts, threadTs: THREAD }));
+      await h.fake.waitFor(() => h.sends.length === n + 1, 8000, 'the later demande');
+      await quiet();
+    };
+    await again(at(30));
+    assert.equal(listSlackListenings(ws).length, 1, 'one écoute per thread');
+    closeSlackListening(listSlackListenings(ws)[0].id);
+    await again(at(31));
+    assert.equal(listSlackListenings(ws).length, 1);
+    closeSlackListening(listSlackListenings(ws)[0].id, true);
+    configureSlackListenings(path.join(h.dir, 'ecoutes.json')); // a restart
+    await again(at(32));
+    assert.equal(listSlackListenings(ws).length, 0);
+    h.fake.setIms([{ id: 'D0BOTDM001', user: OWNER }]);
+    await h.fake.deliver(h.fake.dm({ user: OWNER, channel: 'D0BOTDM001', text: 'something else', ts: at(40) }));
+    await h.fake.waitFor(() => h.spawns.length === 2, 8000, 'its workspace');
+    await quiet();
+    assert.equal(listSlackListenings().length, 0);
+  } finally {
+    await h.stop();
+  }
+});
+
+test('the reply to the mention is posted over a message of its own thread read in the same turn, not over one from elsewhere', async () => {
+  const h = await harness();
+  try {
+    const ws = await mentioned(h);
+    await h.fake.deliver(h.fake.channelMessage(plain(COLLEAGUE, 'same thread', at(20), THREAD)));
+    await h.fake.waitFor(() => h.wakes.length === 1, 8000, 'the wake');
+    h.turnInput.set(ws, `${h.spawns[0].task.trim()}\n\n${h.wakes[0].text}`);
+    h.routes.onAgentEvent(ws, turnEnd(1, 'Here is the cause.'));
+    await h.fake.waitFor(() => messages(h).length === 1, 8000, 'the reply');
+    assert.match(String(messages(h)[0].text), /Here is the cause/);
+
+    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: '<@U0BOT> and now?', ts: at(30), threadTs: THREAD }));
+    await h.fake.waitFor(() => h.sends.length === 1, 8000, 'the later demande');
+    listen(h, ws, OTHER_CHAN, THREAD);
+    await h.fake.deliver(h.fake.channelMessage({ user: COLLEAGUE, channel: OTHER_CHAN, text: 'elsewhere', ts: at(31), threadTs: THREAD }));
+    await h.fake.waitFor(() => h.wakes.length === 2, 8000, 'the other wake');
+    h.turnInput.set(ws, `${h.sends[0].text.trim()}\n\n${h.wakes[1].text}`);
+    h.routes.onAgentEvent(ws, turnEnd(2, 'secret words'));
+    await quiet();
+    assert.equal(messages(h).length, 1);
+  } finally {
+    await h.stop();
+  }
+});
+
+test('after a gap the thread and the channel beside it are read again; what was already delivered is not', async () => {
+  const h = await harness();
+  try {
+    const ws = await mentioned(h);
+    await h.fake.deliver(h.fake.channelMessage(plain(COLLEAGUE, 'heard live', at(20), THREAD)));
+    await h.fake.waitFor(() => heard(h, ws).length === 1, 8000, 'the live wake');
+    h.fake.setDown(true);
+    await h.fake.waitFor(() => h.fake.connections() === 0, 8000, 'the outage');
+    h.fake.setThread(CHAN, [
+      { ts: THREAD, user: COLLEAGUE, text: 'the export is broken', thread_ts: THREAD },
+      { ts: at(20), user: COLLEAGUE, text: 'heard live', thread_ts: THREAD },
+      { ts: at(30), user: STRANGER, text: 'missed in the thread', thread_ts: THREAD },
+      { ts: at(31), user: STRANGER, text: 'missed beside it' },
+      { ts: at(32), user: 'U0NEW00001', text: 'not theirs' },
+    ]);
+    h.fake.setDown(false);
+    await h.fake.waitFor(() => heard(h, ws).length === 3, 20000, 'the missed ones');
+    await quiet();
+    assert.deepEqual(heard(h, ws), ['heard live', 'missed in the thread', 'missed beside it']);
+  } finally {
+    await h.stop();
+  }
 });
 
 test('outbound mentions: `slack reply`, `slack edit` and the turn reply turn @Name into a mention of the thread’s people, and warn about the others', async () => {

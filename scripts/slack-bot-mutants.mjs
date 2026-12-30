@@ -61,13 +61,13 @@ const MUTANTS = [
   ['M34-edit-any-ts', 'src/main/slack-routes.ts', [["const posted = agentPostedKeys(workspaceId, ts);", "const posted = agentPostedKeys(workspaceId, ts).length ? agentPostedKeys(workspaceId, ts) : own;"]], 'an agent may edit a message it did not post (a human\'s, the turn reply, another workspace\'s) (#873)'],
   ['M35-edit-not-recorded', 'src/main/slack-routes.ts', [["if (owner && typeof body.ts === 'string' && SLACK_TS.test(body.ts)) recordAgentPostedTs(", "if (false) recordAgentPostedTs("]], 'a confirmed agent post is never recorded as the workspace\'s own ⇒ `slack edit` refuses every ts (#873)'],
   ['M36-edit-other-workspace', 'src/main/slack-linked-thread.ts', [["postedTsList.filter((x) => x.workspaceId === workspaceId && x.ts === ts)", "postedTsList.filter((x) => x.ts === ts)"]], 'a ts another workspace posted passes the own-post check (#873)'],
-  ['M37-ecoute-stop-closes-nothing', 'src/main/slack-listening-views.ts', [["stop: (id) => closeSlackListening(id)", "stop: (id) => !!id"]], 'the Stop button reports success and the écoute stays open on the host (#1079)'],
+  ['M37-ecoute-stop-closes-nothing', 'src/main/slack-listening-views.ts', [["stop: (id) => closeSlackListening(id, true)", "stop: (id) => !!id"]], 'the Stop button reports success and the écoute stays open on the host (#1079)'],
   ['M38-ecoute-views-deaf-to-store', 'src/main/slack-listening-views.ts', [["const off = onSlackListeningsChanged(refresh);", "const off = (): void => void onSlackListeningsChanged;"]], 'a close on the host is never pushed: the views keep a closed écoute (#1079)'],
   ['M39-ecoute-down-hidden', 'src/main/slack-listening-views.ts', [["const next = { down: deps.down(), ", "const next = { down: false, "]], 'Slack is gone and no view says so (#1079)'],
   ['M40-ecoute-turn-not-shown', 'src/shared/agent-render-items.ts', [["const slack = m.role === 'user' && !m.origin ? parseSlackListeningPrompt(m.text ?? '') : null;", "const slack = null as ReturnType<typeof parseSlackListeningPrompt>;"]], 'the turn an écoute started shows the raw fenced prompt, not the Slack message (#1079)'],
   ['M41-ecoute-channel-unnamed', 'src/slack-bot/bot.ts', [["? { ok: true, result: name }", "? { ok: true, result: channel }"]], 'the views show a channel id for the place (#1079)'],
   ['M42-ecoute-health-not-told', 'src/main/slack-host.ts', [["noteClientsChanged(); // #458: Slack connected = a client that can answer a parked request\n      healthChanged();", "noteClientsChanged(); // #458: Slack connected = a client that can answer a parked request"]], 'the views never hear that Slack came or went: they stay green while deaf (#1079)'],
-  ['M43-post-anywhere', 'src/shared/slack-place.ts', [["const e = ecoutes.find((x) => x.channel === link.channel && (!x.threadTs || x.threadTs === root));", "const e = ecoutes[0];"], ["if (linkedThreadKeys.includes(place.key)) return true;", "return true;"]], 'an agent posts outside the place it listens to (#1078)'],
+  ['M43-post-anywhere', 'src/shared/slack-place.ts', [["const e = ecoutes.find((x) => x.channel === link.channel && slackListeningCovers(x, root));", "const e = ecoutes[0];"], ["if (linkedThreadKeys.includes(place.key)) return true;", "return true;"]], 'an agent posts outside the place it listens to (#1078)'],
   ['M44-closed-place-editable', 'src/main/slack-routes.ts', [["places = places.filter((p) => slackPlaceAllowed(p, own, ecoutes));", ""]], 'a message of a closed écoute can still be edited (#1078)'],
   ['M45-dm-writable', 'src/shared/slack-place.ts', [["if (place.channel.startsWith('D') || !place.threadTs) return false;", "if (!place.threadTs) return false;"]], 'an agent posts in a direct message with a colleague (#1078)'],
   ['M46-colleague-note-back', 'src/slack-bot/bot.ts', [["if (decision.kind === 'ignore') {", "if (decision.kind === 'ignore') {\n      if (decision.reason === 'not-owner' && !ev.plain) await d.api.call('chat.postMessage', { channel: ev.channel, text: 'This bot acts only for its owner.' });"]], 'a colleague gets the automatic refusal again (#1078)'],
@@ -99,11 +99,16 @@ const MUTANTS = [
   ['wait-refused-ok-in-context', 'src/main/slack-host.ts', [["hidden: (key, m) => isWaitThread(key)", 'hidden: (key, m) => false && isWaitThread(key)']], 'a refused « ok » comes back to the agent as thread context (#1138)', WAIT_RIG],
   ['wait-missed-posted', 'src/shared/slack-wait.ts', [["    i.wait.line !== MISSED_WAIT_LINE &&\n", '']], 'a wait the human opened by « il m’attendait » is sent (#1138)', WAIT_RIG],
   ['wait-posted-twice', 'src/main/slack-wait.ts', [["if (posting.has(id) || posted(wait) || !eligible(wait)) return;", 'if (posting.has(id) || !eligible(wait)) return;']], 'a wait is posted again after a change or a restart (#1138)', WAIT_RIG],
+  ['mention-ecoute-deaf-to-bots', 'src/shared/slack-listening.ts', [["if (inThreads(m, e)) return true;", "if (inThreads(m, e)) return !m.botId;"]], 'a bot answering in the thread wakes nobody'],
+  ['mention-ecoute-beside-forever', 'src/shared/slack-listening.ts', [["<= SLACK_BESIDE_WINDOW_S;", "<= Infinity;"]], 'the channel wakes the agents of old threads for ever'],
+  ['mention-ecoute-beside-anyone', 'src/shared/slack-listening.ts', [["|| !crowd?.people.has(m.user)) return false;", "|| !crowd) return false;"]], 'anyone writing in the channel wakes the agent'],
+  ['mention-ecoute-stop-forgotten', 'src/main/slack-listening.ts', [["byOwner && e.everyone ?", "!byOwner && e.everyone ?"]], "the owner's Stop is undone by the next mention"],
+  ['mention-reply-over-elsewhere', 'src/main/slack-routes.ts', [["!mixed && heardOnlyIn(workspaceId, d.key ?? linkKey ?? '', rest)", "!mixed"]], "the reply of a turn that read a message from elsewhere is posted in the thread"],
   ['private-non-awaited-sent', 'src/slack-bot/bot.ts', [["if (!a.ids?.some((x) => x === heard.user || x === heard.botId)) return;", '']], 'a direct message by someone nobody awaits is sent to main (#1082)'],
   ['private-user-token-posts', 'src/slack-bot/api.ts', [["if (!Object.hasOwn(SLACK_USER_METHOD_SCOPES, method)) return { ok: false, error: 'user_token_is_read_only' };", '']], 'the user token is used to post (#1082)'],
 ];
 
-const PARTS = 4; // package.json: test:slack-bot-mutants (part 1/4), -2 … -4; .github/ci-rigs.json has one entry per part (src/shared/mutant-part.test.ts pins them)
+const PARTS = 5; // package.json: test:slack-bot-mutants (part 1/5), -2 … -5; .github/ci-rigs.json has one entry per part (src/shared/mutant-part.test.ts pins them)
 const args = process.argv.slice(2);
 const budgetBad = partProblem(MUTANTS.length, PARTS);
 /** One mutant, its edits grouped by the file they change. */

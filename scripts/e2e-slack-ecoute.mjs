@@ -161,6 +161,16 @@ try {
   await cdp.eval(`document.querySelector('.av-view.active [data-se-wake-msg="1700000003.000100"]').scrollIntoView({ block: 'end' }); 1`); await sleep(500);
   await shot('woken-turn-rich');
 
+  // 5b — the owner's mention in the listened thread: its workspace now hears everyone there; Stop is remembered for that thread
+  fake.setThread('C0PRODUIT1', [{ ts: '1700000000.000100', user: 'U0AWALICE1', text: 'l’export est cassé', thread_ts: '1700000000.000100' }]);
+  await fake.deliver(fake.mention({ user: OWNER, channel: 'C0PRODUIT1', text: '<@U0BOT> regarde', ts: '1700000050.000100', threadTs: '1700000000.000100', team: 'T0RIGTEAM' }));
+  const all = await waitFor(async () => { const s = await state(); const l = s.strip?.lines.find((x) => x.text.includes('tout le monde')); return l?.href.startsWith('https://example.slack.com/') ? { s, l } : null; }, 30000, 'the écoute the mention opened');
+  clause('mention-ecoute', all.l.text.includes('un fil de #produit') && !all.l.text.includes('messages privés') && all.l.stop === 'Arrêter' && all.s.marks.find((m) => m.ws === WS1)?.count === '2' && all.s.fleet.rows.some((r) => r.text.includes('tout le monde')), JSON.stringify({ line: all.l, marks: all.s.marks, rows: all.s.fleet.rows }));
+  await shot('mention-ecoute');
+  await click(`.av-view.active [data-se-strip] [data-se-stop="${all.l.id}"]`);
+  await waitFor(async () => (await state()).strip?.lines.length === 1, 10000, 'the views after its Stop');
+  clause('mention-ecoute-stop', JSON.stringify(JSON.parse(fs.readFileSync(storeFile, 'utf8')).stopped) === JSON.stringify(['T0RIGTEAM:C0PRODUIT1:1700000000.000100']), fs.readFileSync(storeFile, 'utf8').slice(-120));
+
   // 6 — Slack disconnected: logo, strip and list say so in red
   await fake.close();
   const down = await waitFor(async () => { const s = await state(); return s.marks[0]?.logo === 'down' && s.strip?.state === 'down' && s.fleet?.tone === 'bad' ? s : null; }, 40000, 'the red views');

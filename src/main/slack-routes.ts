@@ -10,14 +10,14 @@ import type { SlackWaitReply } from './slack-wait.ts';
 import type { SlackBotHealth, SlackBotSettings, SlackDmCoverage } from '../shared/slack-bot.ts';
 import { checkSlackStartRepo, type SlackRepoRow } from '../shared/slack-repo.ts';
 import { findLinkedThreadByWorkspace, linkedThreadKeysOfWorkspace, questionKeysOfWorkspace, pendingSlackRequests, recordLinkedThread, resolveLinkedThread, setLinkedThreadReply, setPendingSlackRequests, pendingSlackWorkspaces, recordAgentPostedTs, setStoredAgentPosts, storedAgentPosts, agentPostedKeys, type PendingSlackRequest } from './slack-linked-thread.ts';
-import { resolveSlackPlace, slackPlaceAllowed, type SlackPlace } from '../shared/slack-place.ts';
+import { parseSlackLink, resolveSlackPlace, slackPlaceAllowed, slackPlaceLink, type SlackPlace } from '../shared/slack-place.ts';
 import { cutBlock, typedBeside } from '../shared/slack-turn-input.ts';
-import { SLACK_LISTENING_OPENING } from '../shared/slack-listening.ts';
+import { SLACK_BESIDE_WINDOW_S, SLACK_LISTENING_OPENING } from '../shared/slack-listening.ts';
 import { SLACK_UNSENT_PENDING, SLACK_UNSENT_PRIVATE, SLACK_UNSENT_UNKNOWN } from '../shared/slack-unsent.ts';
 import { configureContinueLinkedThread, continueLinkedThread, type ThreadItem, type WorkspaceState } from './slack-continue.ts';
-import { matchSlackListenings, slackPrivatePlace, type SlackListening, type SlackListenedMessage } from '../shared/slack-listening.ts';
+import { matchSlackListenings, noticeSlackThreadMessage, parseSlackListeningPrompt, slackListeningCovers, slackListeningThreads, slackPrivatePlace, type SlackListening, type SlackListenedMessage, type SlackThreadCrowd } from '../shared/slack-listening.ts';
 import { slackMessageLink } from '../shared/slack-listening-channel.ts';
-import { closeSlackListening, listSlackListenings } from './slack-listening.ts';
+import { addSlackListeningThread, closeSlackListening, listSlackListenings, openSlackListening, recordSlackListeningBeside, setSlackListeningLink, slackListeningStopped } from './slack-listening.ts';
 import { wakeSlackListening } from './slack-listening-turn.ts';
 import { isSlackTs } from '../shared/slack-thread-prompt.ts';
 import type { RpcHandlers } from '../shared/acces-mobile-rpc.ts';
@@ -39,6 +39,7 @@ export const AGENT_POST_MAX = 12_000;
 const OWNER_THREAD_WAIT_MS = 120_000;
 /** #1077: a re-read waits out every `Retry-After` Slack asks; a process that dies rejects it at once. */
 const SLACK_LISTENING_READ_WAIT_MS = 2 * 3600_000;
+const NAMES_WAIT_MS = 5_000;
 
 export interface SlackTurnEnd {
   seq: number;
@@ -200,15 +201,43 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
     return s.enabled && s.slackUserId ? { ownerId: s.slackUserId, ...(botUserId ? { botUserId } : {}) } : null;
   };
 
+  /** The people of each thread an `everyone` écoute hears; the catch-up fills it before any of its messages is judged. */
+  const crowds = new Map<string, SlackThreadCrowd>();
+  const crowdOf = (e: SlackListening): SlackThreadCrowd | undefined => crowds.get(e.id);
+  function notice(e: SlackListening, m: SlackListenedMessage): void {
+    const crowd = noticeSlackThreadMessage(e, m, crowds.get(e.id));
+    if (crowd) crowds.set(e.id, crowd);
+  }
+  /** Slack names of authors no écoute names; asked once, in order: a later message must not be delivered first and hide the waiting one. */
+  const names = new Map<string, string>();
+  const naming = new Map<string, Promise<void>>();
+
   /** The ONE wake of an écoute, for a live message and one read again. */
   function wakeListening(e: SlackListening, message: SlackListenedMessage): void {
     const exclude = excluded();
-    if (!exclude || !matchSlackListenings(message, [e], exclude).length) return;
-    const author = e.awaited.find((a) => a.id === message.user || a.id === message.botId)?.name ?? message.user;
+    if (!exclude || !matchSlackListenings(message, [e], exclude, crowdOf).length) return;
+    if (e.everyone && !message.dm && !message.threadTs) recordSlackListeningBeside(e.id, message.ts);
+    const named = e.awaited.find((a) => a.id === message.user || a.id === message.botId)?.name;
+    if (!naming.has(e.id) && (named || !e.everyone || names.has(message.user))) return wakeAs(e, message, named ?? names.get(message.user) ?? message.user);
+    const next = (naming.get(e.id) ?? Promise.resolve())
+      .then(async () => {
+        if (named || names.has(message.user)) return;
+        const found = (await request('names', { ids: [message.user] }, NAMES_WAIT_MS).catch(() => ({}))) as Record<string, string>;
+        for (const [id, name] of Object.entries(found)) names.set(id, name);
+      })
+      .then(() => {
+        if (naming.get(e.id) === next) naming.delete(e.id);
+        wakeAs(e, message, named ?? names.get(message.user) ?? message.user);
+      });
+    naming.set(e.id, next);
+  }
+
+  function wakeAs(e: SlackListening, message: SlackListenedMessage, author: string): void {
+    const inThread = e.threadTs && (!e.everyone || message.threadTs === e.threadTs);
     // A whole channel: the message's own link says where it was said (and which thread to answer in).
     const place = message.dm
       ? slackPrivatePlace(message.channel, e.id)
-      : e.threadTs ? `channel ${e.channel}, thread ${e.link}` : `channel ${e.channel}, ${message.threadTs ? 'in a thread' : 'top level'}, ${slackMessageLink(e.link, message)}`;
+      : inThread ? `channel ${e.channel}, thread ${e.link}` : `channel ${e.channel}, ${message.threadTs ? 'in a thread' : 'top level'}, ${slackMessageLink(e.link, message)}`;
     wakeSlackListening(e.id, { ts: message.ts, user: message.user, author, place, text: message.text.slice(0, SLACK_PROMPT_MAX), ...(message.dm ? { channel: message.channel, dm: true as const } : {}) });
   }
 
@@ -216,10 +245,16 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
   const catchup = createSlackListeningCatchup({
     list: openSlackListenings,
     read: async (place) => {
-      const r = (await request('read-since', place, SLACK_LISTENING_READ_WAIT_MS)) as { messages: SlackListenedMessage[]; failed?: { channel?: string; private?: string }; botUserId?: string };
+      const r = (await request('read-since', { ...place, ...(place.threads ? { besideS: SLACK_BESIDE_WINDOW_S } : {}) }, SLACK_LISTENING_READ_WAIT_MS)) as { messages: SlackListenedMessage[]; failed?: { channel?: string; private?: string }; botUserId?: string; teamUrl?: string };
       if (r.botUserId) botUserId = r.botUserId;
+      if (place.threads && !botUserId) throw new Error("the bot's own id is unknown: its posts could not be told apart");
+      // The mention did not say the team's address: the views' link is made whole here.
+      if (r.teamUrl && place.threads && place.threadTs) {
+        for (const e of listSlackListenings()) if (e.everyone && e.team === place.team && e.channel === place.channel && e.threadTs === place.threadTs) setSlackListeningLink(e.id, slackMessageLink(r.teamUrl, { channel: e.channel, ts: e.threadTs }));
+      }
       return { messages: r.messages, failed: r.failed };
     },
+    notice,
     wake: wakeListening,
     info,
   });
@@ -232,9 +267,49 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
     const message: SlackListenedMessage = { team: str(body.team), channel: str(body.channel), ts: str(body.ts), ...(str(body.threadTs) ? { threadTs: str(body.threadTs) } : {}), user: str(body.user), ...(str(body.botId) ? { botId: str(body.botId) } : {}), text: str(body.text).slice(0, SLACK_PROMPT_MAX), ...(body.dm === true && str(body.channel).startsWith('D') ? { dm: true as const } : {}) };
     if (!message.team || !message.channel || !message.user || !isSlackTs(message.ts)) return { ok: false, taken: false, error: 'bad message' };
     const open = openSlackListenings();
-    const matched = matchSlackListenings(message, open, exclude);
-    for (const e of matched) if (!catchup.hold(e.id, message)) wakeListening(e, message);
-    return { ok: true, taken: matched.length > 0 }; // `taken` = it wakes someone
+    let taken = false; // it wakes someone
+    for (const e of open) {
+      // Its thread is not read yet: who is in it is unknown, so nothing can be judged — not even that this message wakes nobody.
+      const near = !!e.everyone && !message.dm && e.team === message.team && e.channel === message.channel;
+      if (near && catchup.hold(e.id, message)) continue;
+      notice(e, message);
+      if (!matchSlackListenings(message, [e], exclude, crowdOf).length) continue;
+      taken = true;
+      if (near || !catchup.hold(e.id, message)) wakeListening(e, message);
+    }
+    return { ok: true, taken };
+  }
+
+  /** The owner's mention in a channel: its workspace now hears everyone in that thread, unless the owner stopped it there. */
+  function listenToThread(workspaceId: string, key: string, mentionTs: string): void {
+    const at = parseLinkedThreadKey(key);
+    if (!at?.threadTs || at.channel.startsWith('D')) return;
+    const place = { team: at.team, channel: at.channel, threadTs: at.threadTs };
+    try {
+      if (slackListeningStopped(place)) return;
+      if (listSlackListenings(workspaceId).some((e) => e.everyone && e.team === at.team && e.channel === at.channel && slackListeningThreads(e).includes(place.threadTs))) return;
+      // From the mention on: what came before it is in the request's own context.
+      const e = openSlackListening({ workspaceId, ...place, awaited: [], everyone: true, link: slackPlaceLink(place), lastDeliveredTs: mentionTs });
+      catchup.opened(e.id);
+    } catch (err) {
+      info(`slack: the thread ${key} is not listened to: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  /** Did every listened message in what a turn read come from the thread of `key` (or the écoute its mention opened)? */
+  function heardOnlyIn(workspaceId: string, key: string, input: string): boolean {
+    const from = input.indexOf(SLACK_LISTENING_OPENING);
+    if (from < 0) return true;
+    const where = parseLinkedThreadKey(key);
+    const items = parseSlackListeningPrompt(input.slice(from));
+    if (!items || !where?.threadTs) return false;
+    const own = listSlackListenings(workspaceId).filter((e) => e.everyone && e.team === where.team && e.channel === where.channel && slackListeningThreads(e).includes(where.threadTs!));
+    return items.every((m) => {
+      const link = parseSlackLink(m.place.split(' ').at(-1) ?? '');
+      if (!link || link.channel !== where.channel) return false;
+      const root = link.threadTs ?? link.ts;
+      return root === where.threadTs || own.some((e) => slackListeningCovers(e, root));
+    });
   }
 
   /** The ONE gate every state-changing route passes: the feature is on and the author is the configured owner. */
@@ -268,7 +343,7 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
   function listenerOf(key: string): string | undefined {
     const at = parseLinkedThreadKey(key);
     if (!at?.threadTs) return undefined;
-    const ids = new Set(slackListeningsOf().filter((e) => e.team === at.team && e.channel === at.channel && e.threadTs === at.threadTs && deps.workspaceState(e.workspaceId) === 'live').map((e) => e.workspaceId));
+    const ids = new Set(slackListeningsOf().filter((e) => e.team === at.team && e.channel === at.channel && slackListeningThreads(e).includes(at.threadTs!) && deps.workspaceState(e.workspaceId) === 'live').map((e) => e.workspaceId));
     return ids.size === 1 ? [...ids][0] : undefined;
   }
 
@@ -329,10 +404,11 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
     if (stuck.length) tell(workspaceId, SLACK_UNSENT_PENDING);
     // #1232: the turn also read something typed in Orchestra: its final text may answer that, so it stays here.
     const prompts = owed.flatMap((d) => (d.prompt ? [d.prompt] : []));
-    // A message of an écoute in the same turn may carry a colleague's private words: that text stays here too.
-    const mixed = (deps.typedInputs?.(workspaceId) ?? []).some((t) => typedBeside(t, prompts) !== '') || rest.includes(SLACK_LISTENING_OPENING);
-    if (taken.length && mixed) tell(workspaceId, SLACK_UNSENT_PRIVATE);
-    else for (const d of own.values()) post(workspaceId, linkKey, ev, d, ev.resultText);
+    const mixed = (deps.typedInputs?.(workspaceId) ?? []).some((t) => typedBeside(t, prompts) !== '');
+    // So may a listened message from elsewhere (a colleague's private words). One of the request's own thread hides nothing from it.
+    const postable = [...own.values()].filter((d) => !mixed && heardOnlyIn(workspaceId, d.key ?? linkKey ?? '', rest));
+    if (postable.length < own.size) tell(workspaceId, SLACK_UNSENT_PRIVATE);
+    for (const d of postable) post(workspaceId, linkKey, ev, d, ev.resultText);
     for (const d of dropped) post(workspaceId, linkKey, ev, d, null);
   }
 
@@ -420,6 +496,7 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
       if (!r.ok) return { ok: false, error: r.error, ...(r.failed ? { failed: true as const } : {}) };
       delivered = true;
       wait?.delivered();
+      if (announce) listenToThread(r.workspaceId, c.key, c.ts);
       if (r.how === 'recreated') {
         const early = earlyTurnEnds.get(r.workspaceId);
         earlyTurnEnds.delete(r.workspaceId);
@@ -469,6 +546,7 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
       if (!res.ok || !res.id) return { ok: false, error: res.startError ?? res.error ?? 'spawn failed', ...(res.id || res.failed ? { failed: true as const } : {}) };
       recordLinkedThread(c.key, res.id);
       pending.set(res.id, [{ ts: c.ts, at, key: c.key, prompt: sent.trim(), ...(footer ? { footer } : {}) }]);
+      listenToThread(res.id, c.key, c.ts);
       info(`demande slack: workspace ${res.id} started for thread ${c.key}`);
       const early = earlyTurnEnds.get(res.id);
       earlyTurnEnds.delete(res.id);
@@ -800,6 +878,8 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
       if (!raw) return { ok: false, error: 'nothing to post: the text is empty' };
       if (raw.length > AGENT_POST_MAX) return { ok: false, error: `the text is too long (${raw.length} > ${AGENT_POST_MAX} characters) — post the outcome, not the log` };
       if (!subscribers.size) return { ok: false, error: 'the Slack process is not running — nothing was posted' };
+      // Answering under a channel message: the discussion goes on there, so that thread is heard too.
+      for (const e of threadTs ? listSlackListenings(workspaceId) : []) if (e.everyone && e.channel === channel && e.beside?.includes(threadTs!)) addSlackListeningThread(e.id, threadTs!);
       const id = nextId++;
       const posted = formatSlackFollowUp({ text: raw, workspaceId, mobileBase: deps.mobileBase() });
       setStoredAgentPosts([...storedAgentPosts(), { id, key, workspaceId, channel, ...(threadTs ? { threadTs } : {}), text: posted, mentions: true, at: now() }]);

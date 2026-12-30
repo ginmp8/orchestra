@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useStore } from '../store';
-import { alsoPrivateText, markLabel, NO_DIRECT_MESSAGES_TEXT, placeText, sinceText, whoText, type SlackListeningView } from '../../shared/slack-listening-view';
+import { alsoPrivateText, markLabel, namesSomeone, NO_DIRECT_MESSAGES_TEXT, placeText, sinceText, whoText, type SlackListeningView } from '../../shared/slack-listening-view';
 import { SlackLogo } from './SlackLogo';
 
 /** The wall clock while something on screen shows « depuis … ». */
@@ -89,11 +89,11 @@ export function SlackListeningMark({ wsId }: { wsId: string }) {
                 <div>
                   Attend <span className="se-who">{whoText(e)}</span>
                 </div>
-                <div className="se-where">dans {placeText(e)}{alsoPrivateText(noDirect)}</div>
+                <div className="se-where">dans {placeText(e)}{alsoPrivateText(noDirect, e)}</div>
                 <div className="se-since">{sinceText(e.openedAt, now)}</div>
               </div>
             ))}
-            {noDirect && <div className="se-since" data-se-no-dm="1">{NO_DIRECT_MESSAGES_TEXT}</div>}
+            {noDirect && namesSomeone(list) && <div className="se-since" data-se-no-dm="1">{NO_DIRECT_MESSAGES_TEXT}</div>}
           </div>,
           document.body,
         )}
@@ -126,14 +126,14 @@ export function SlackListeningStrip({ workspaceId }: { workspaceId: string }) {
               >
                 {placeText(e)}
               </a>
-              {alsoPrivateText(noDirect)}
+              {alsoPrivateText(noDirect, e)}
             </span>
           </span>
           <span className="se-since">{sinceText(e.openedAt, now)}</span>
           <StopSlackListening ecoute={e} />
         </div>
       ))}
-      {noDirect && <div className="se-line se-since" data-se-no-dm="1">{NO_DIRECT_MESSAGES_TEXT}</div>}
+      {noDirect && namesSomeone(list) && <div className="se-line se-since" data-se-no-dm="1">{NO_DIRECT_MESSAGES_TEXT}</div>}
     </div>
   );
 }

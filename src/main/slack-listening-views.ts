@@ -65,5 +65,5 @@ export function createSlackListeningViews(deps: SlackListeningViewsDeps): SlackL
   }
 
   const off = onSlackListeningsChanged(refresh);
-  return { snapshot, stop: (id) => closeSlackListening(id), refresh, dispose: off };
+  return { snapshot, stop: (id) => closeSlackListening(id, true), refresh, dispose: off };
 }

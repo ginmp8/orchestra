@@ -2,7 +2,7 @@
 // and what was missed takes the SAME match + wake as a live message — slack-listening-turn.ts owns the gates, the retry and `lastDeliveredTs`.
 // Electron-free: the open écoutes, the Slack read and the wake are injected.
 
-import { parseSlackListeningPrompt, slackListeningFloor, SLACK_PRIVATE_PLACE, type SlackListening, type SlackListenedMessage } from '../shared/slack-listening.ts';
+import { parseSlackListeningPrompt, slackListeningFloor, slackListeningThreads, SLACK_PRIVATE_PLACE, type SlackListening, type SlackListenedMessage } from '../shared/slack-listening.ts';
 import { compareTs } from '../shared/slack-thread-prompt.ts';
 import { listSlackListenings } from './slack-listening.ts';
 
@@ -11,7 +11,9 @@ export interface SlackListeningCatchupDeps {
   list: () => SlackListening[];
   /** The Slack process's `read-since`: every message of the place since `oldest`, and (#1082) what each of `dm` wrote the owner since theirs. */
   /** `channelRead`: the listened place was already read, only the private conversations (`dm`) are still asked. */
-  read: (place: { team: string; channel: string; threadTs?: string; oldest: string; dm: { user: string; oldest: string }[]; channelRead?: true }) => Promise<{ messages: SlackListenedMessage[]; failed?: Partial<Record<Part, string>> }>;
+  read: (place: { team: string; channel: string; threadTs?: string; oldest: string; dm: { user: string; oldest: string }[]; channelRead?: true; threads?: string[] }) => Promise<{ messages: SlackListenedMessage[]; failed?: Partial<Record<Part, string>> }>;
+  /** An `everyone` écoute's place was read: each message, oldest first and before its wake (who is in the thread, since when it is quiet). */
+  notice?: (ecoute: SlackListening, message: SlackListenedMessage) => void;
   /** Wake this écoute with the message, when it matches. */
   wake: (ecoute: SlackListening, message: SlackListenedMessage) => void;
   info?: (line: string) => void;
@@ -20,6 +22,8 @@ export interface SlackListeningCatchupDeps {
 export interface SlackListeningCatchup {
   /** The Slack socket (re)connected: every listened place is read again. */
   connected(): void;
+  /** An écoute opened by a mention: its thread is read now, for its people and what was written since. */
+  opened(ecouteId: string): void;
   /** A live message for an écoute not read again yet: kept (true), so it cannot be delivered before the missed ones and hide them. */
   hold(ecouteId: string, message: SlackListenedMessage): boolean;
   stop(): void;
@@ -84,7 +88,7 @@ export function createSlackListeningCatchup(d: SlackListeningCatchupDeps): Slack
           const entry = behind.get(e.id);
           if (!entry) continue;
           try {
-            const r = await d.read({ team: e.team, channel: e.channel, ...(e.threadTs ? { threadTs: e.threadTs } : {}), oldest: slackListeningFloor(e), dm: entry.done.has('private') ? [] : privateFloors(e), ...(entry.done.has('channel') ? { channelRead: true as const } : {}) });
+            const r = await d.read({ team: e.team, channel: e.channel, ...(e.threadTs ? { threadTs: e.threadTs } : {}), ...(e.everyone ? { threads: slackListeningThreads(e) } : {}), oldest: slackListeningFloor(e), dm: entry.done.has('private') ? [] : privateFloors(e), ...(entry.done.has('channel') ? { channelRead: true as const } : {}) });
             for (const why of Object.values(r.failed ?? {}) as string[]) d.info?.(`slack écoute ${e.id}: read failed: ${why.slice(0, 200)}`);
             read.push({ id: e.id, entry, messages: r.messages, failed: r.failed ?? {} });
           } catch (err) {
@@ -103,7 +107,11 @@ export function createSlackListeningCatchup(d: SlackListeningCatchupDeps): Slack
           // `conversations.replies` always returns the thread's root: a READ message at or before the floor is not a missed one.
           const private_ = new Map(privateFloors(e).map((p) => [p.user, p.oldest]));
           const again = r.messages.filter((m) => compareTs(m.ts, m.dm ? (private_.get(m.user) ?? private_.get(m.botId ?? '') ?? slackListeningFloor(e, true)) : slackListeningFloor(e)) > 0);
-          for (const m of [...again, ...held.map(([, m]) => m)].sort((a, b) => compareTs(a.ts, b.ts))) d.wake(e, m);
+          const missed = new Set([...again, ...held.map(([, m]) => m)]);
+          for (const m of [...new Set([...(e.everyone ? r.messages : []), ...missed])].sort((a, b) => compareTs(a.ts, b.ts))) {
+            d.notice?.(e, m);
+            if (missed.has(m)) d.wake(e, m);
+          }
         }
       }
     } finally {
@@ -122,6 +130,10 @@ export function createSlackListeningCatchup(d: SlackListeningCatchupDeps): Slack
       failures = 0;
       // synchronously: a live message right after this call is already held
       for (const e of d.list()) behind.set(e.id, { held: behind.get(e.id)?.held ?? new Map(), done: new Set() });
+      void pass();
+    },
+    opened(ecouteId) {
+      behind.set(ecouteId, { held: new Map(), done: new Set() });
       void pass();
     },
     hold(ecouteId, message) {

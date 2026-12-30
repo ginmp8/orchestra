@@ -10,7 +10,7 @@ import { slackDmMessageFrom, slackListenedMessageFrom, slackUserLabel, type Slac
 import { routeStartSlackRequest } from '../shared/slack-start-route.ts';
 import type { SlackRepoRow } from '../shared/slack-repo.ts';
 import { slackErrorText, type SlackApi } from './api.ts';
-import { readPrivateSince, readSlackSince, SlackReadError } from './history.ts';
+import { readPrivateSince, readSlackSince, readThreadsAndBeside, SlackReadError } from './history.ts';
 import { ensurePlaceReadable } from './place-access.ts';
 import { createPrivateAccess, isUserTokenDead } from './private.ts';
 
@@ -75,10 +75,13 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
   const seen = new Set<string>();
   let botUserId: string | undefined;
   let teamId: string | undefined;
+  /** `https://<team>.slack.com/`, from `auth.test`. */
+  let teamUrl: string | undefined;
   /** Asked only when something needs it, and again while unknown. */
-  async function knowBot(): Promise<void> {
-    if (botUserId) return;
+  async function knowBot(withUrl = false): Promise<void> {
+    if (botUserId && (teamUrl || !withUrl)) return;
     const who = await d.api.call('auth.test', {});
+    if (who.ok && typeof who.url === 'string') teamUrl = who.url;
     if (who.ok && typeof who.user_id === 'string') botUserId = who.user_id;
     else d.log(`auth.test: ${who.error ?? 'no user_id'}`);
   }
@@ -571,12 +574,14 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
       if (!/^[CDG][A-Z0-9]+$/.test(channel) || !isSlackTs(oldest) || (threadTs !== undefined && !isSlackTs(threadTs))) return void (await respond({ ok: false, error: 'bad read request' }));
       // #1082: the listened place and the private conversations are read apart: one that cannot be read must not hold back the other.
       const why = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+      const threads = Array.isArray(m.body?.threads) ? m.body.threads.map(String).filter(isSlackTs) : [];
+      const besideS = Number(m.body?.besideS) || 0;
       const messages: SlackListenedMessage[] = [];
       const failed: { channel?: string; private?: string } = {};
       if (m.body?.channelRead !== true) {
         try {
           const read: SlackListenedMessage[] = []; // all or nothing: history comes newest first
-          for (const r of await readSlackSince(d.api, { channel, oldest, ...(threadTs ? { threadTs } : {}) })) {
+          for (const r of await (threads.length ? readThreadsAndBeside(d.api, { channel, threads, oldest, besideS }) : readSlackSince(d.api, { channel, oldest, ...(threadTs ? { threadTs } : {}) }))) {
             const heard = slackListenedMessageFrom({ team_id: team, event: { ...r, type: 'message', channel } });
             if (heard) read.push(await withBotUser(heard, true)); // one at a time: `bots.info` is asked once per bot
           }
@@ -588,12 +593,23 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
       try {
         const people = (Array.isArray(m.body?.dm) ? (m.body.dm as { user?: unknown; oldest?: unknown }[]) : []).flatMap((p) => (typeof p.user === 'string' && typeof p.oldest === 'string' && isSlackTs(p.oldest) ? [{ user: p.user, oldest: p.oldest }] : []));
         messages.push(...(await readPrivate(team, people)));
-        await knowBot();
+        await knowBot(threads.length > 0);
       } catch (e) {
         failed.private = why(e);
       }
       learnPeople(messages.map((x) => x.text).join(' '));
-      return void (await respond({ ok: true, result: { messages: messages.map(withNames), failed, ...(botUserId ? { botUserId } : {}) } }));
+      return void (await respond({ ok: true, result: { messages: messages.map(withNames), failed, ...(botUserId ? { botUserId } : {}), ...(teamUrl ? { teamUrl } : {}) } }));
+    }
+    if (m.op === 'names') {
+      // The authors of messages no écoute names.
+      const ids = Array.isArray(m.body?.ids) ? m.body.ids.map(String).filter((id) => /^[BUW][A-Z0-9]+$/.test(id)) : [];
+      await learnNames(ids.filter((id) => !id.startsWith('B')));
+      for (const bot of ids.filter((id) => id.startsWith('B') && !people.has(id))) {
+        const r = await d.api.call('bots.info', { bot });
+        const name = (r.bot as { name?: unknown } | undefined)?.name;
+        if (r.ok && typeof name === 'string') people.set(bot, name.replace(/[<>|]/g, ''));
+      }
+      return void (await respond({ ok: true, result: Object.fromEntries(ids.flatMap((id) => (people.has(id) ? [[id, people.get(id)]] : []))) }));
     }
     if (m.op === 'eyes') {
       const [channel, ts, swap] = [String(m.body?.channel ?? ''), String(m.body?.ts ?? ''), m.body?.swap];

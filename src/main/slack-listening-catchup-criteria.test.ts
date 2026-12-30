@@ -79,7 +79,7 @@ const ARMS: [string, number, [string, string, string][]][] = [
     [['src/main/slack-listening-turn.ts', '  let ok = false;\n  try {', '  record();\n  let ok = false;\n  try {']],
   ],
   ['the pending copy of an unaccepted turn is replayed too', 3, [['src/main/agent-sdk.ts', '.filter((p) => !isUnacceptedSlackListeningTurn(wsId, p.text));', ';']]],
-  ['a live message overtakes the ones missed', 2, [['src/main/slack-routes.ts', 'if (!catchup.hold(e.id, message)) wakeListening(e, message);', 'wakeListening(e, message);']]],
+  ['a live message overtakes the ones missed', 2, [['src/main/slack-routes.ts', 'if (near || !catchup.hold(e.id, message)) wakeListening(e, message);', 'wakeListening(e, message);']]],
   ['only one page of history is read', 7, [['src/slack-bot/history.ts', "if (!cursor) break;", 'break;']]],
 ];
 
