@@ -69,6 +69,8 @@ export interface StoredAgentPost {
   /** #1232: a demande's REPLY (not an agent post): the reaction swapped with it — kept until Slack confirms, like a post. */
   reaction?: 'white_check_mark' | 'x';
   reactionTs?: string;
+  /** The agent's own words: `@Name`s are turned into mentions when it is posted. */
+  mentions?: true;
 }
 
 /** #873: a message `orchestra slack reply` posted (Slack confirmed its ts) — the ONLY messages `orchestra slack edit` may change. */

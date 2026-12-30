@@ -4,7 +4,7 @@
 // workspace, is refused. No argument names a channel or a thread. The post itself goes through main's outbox (`routes.postFromAgent`).
 
 export type SlackReplyReply =
-  | { ok: true; ts?: string; queued?: true }
+  | { ok: true; ts?: string; queued?: true; unresolved?: string[] }
   | { ok: false; code: 'unregistered' | 'superseded' | 'unknown-workspace' | 'no-fil-lie' | 'unavailable' | 'bad-request'; error: string };
 
 export interface SlackReplyDeps {
@@ -17,7 +17,7 @@ export interface SlackReplyDeps {
   /** #1078: the workspace has an open écoute Slack. */
   listens?(workspaceId: string): boolean;
   /** Queue the post (refuses a place the workspace may not write in, the feature off, the Slack process down). */
-  post(workspaceId: string, text: string, to?: string): Promise<{ ok: true; ts?: string; queued?: true } | { ok: false; error: string }>;
+  post(workspaceId: string, text: string, to?: string): Promise<{ ok: true; ts?: string; queued?: true; unresolved?: string[] } | { ok: false; error: string }>;
 }
 
 export async function slackReplyReply(msg: Record<string, unknown>, deps: SlackReplyDeps): Promise<SlackReplyReply> {

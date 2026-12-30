@@ -10,6 +10,7 @@ export const REPLY_COMMAND_NOTE =
   'Run it when work you delegated is finished (the result, in a few lines) or when you need the owner to decide something — never for progress updates. ' +
   'What the owner tells you inside Orchestra stays private unless the owner asks you to post something in the thread — then post it with `orchestra slack reply`. ' +
   'Fix a typo with `orchestra slack edit <ts> "<text>"` (ts: what reply printed), not a 2nd reply. ' +
+  '`@Name` or `<@U…>` pings. ' +
   '**Format every Slack message on the first send.** One point: one line. Several points: a bold heading per block, a blank line between blocks, one bullet per item. Write each ticket or PR as a link with a few plain words beside it, and group a long list by theme. Number the questions you ask, with their options as bullets.';
 
 export const SLACK_LINKED_THREAD_INSTRUCTION = `[orchestra] ${REPLY_COMMAND_NOTE}`;

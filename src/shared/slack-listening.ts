@@ -178,6 +178,9 @@ export function slackUserLabel(u: SlackDirectoryUser): string {
 }
 
 const norm = (s: string | undefined): string => (s ?? '').trim().toLowerCase();
+
+/** The names a person answers to, typed by a human or an agent: display name, real name, handle. */
+export const slackNamesOf = (u: SlackDirectoryUser): string[] => [u.displayName, u.realName, u.name].map((x) => (x ?? '').trim()).filter(Boolean);
 const MAX_CANDIDATES = 10;
 
 function candidateList(users: SlackDirectoryUser[]): string {
@@ -205,9 +208,9 @@ export function resolveSlackAwaited(
     let found: SlackDirectoryUser[] = asId ? people.filter((u) => u.id === asId || u.botId === asId) : [];
     if (!found.length && !mention) {
       const n = norm(q.replace(/^@/, ''));
-      found = people.filter((u) => [u.displayName, u.realName, u.name].some((x) => norm(x) === n));
+      found = people.filter((u) => slackNamesOf(u).some((x) => norm(x) === n));
       if (!found.length && !asId) {
-        const near = n ? people.filter((u) => [u.displayName, u.realName, u.name].some((x) => norm(x).includes(n))) : [];
+        const near = n ? people.filter((u) => slackNamesOf(u).some((x) => norm(x).includes(n))) : [];
         return { ok: false, error: `no Slack person is called « ${q} »${near.length ? ` — did you mean: ${candidateList(near)}` : ' — pass their Slack id (U…, or B… for a webhook bot) or their exact name'}` };
       }
     }

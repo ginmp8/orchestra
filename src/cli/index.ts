@@ -108,6 +108,7 @@ import { resolveBody, splitAtSeparator } from './body-args.ts';
 import { checkSpawnName } from '../shared/naming-policy.ts';
 import { parseSlackReadArgs } from '../shared/slack-thread-prompt.ts';
 import { parseSlackChannelLink, slackChannelLinkOf } from '../shared/slack-listening-channel.ts';
+import { unresolvedMentionWarning } from '../shared/slack-outbound-mentions.ts';
 import { browserChildEnv, mapBrowserFailure, prepareBrowserCommand, redactEndpoint } from '../shared/browser-cli.ts';
 import { SIGNIN_EXIT, type SignInOutcome } from '../shared/signin.ts';
 import {
@@ -2102,6 +2103,7 @@ async function main(rawArgv: string[]): Promise<void> {
             ? `posted ${String(ryRes.ts)}\n`
             : 'queued — Slack has not confirmed yet; it will be posted (do NOT run the command again)\n',
         );
+        if (Array.isArray(ryRes.unresolved)) process.stderr.write(`${unresolvedMentionWarning(ryRes.unresolved.map(String), `fix it with \`orchestra slack edit ${String(ryRes.ts)} "…"${ryTo.value ? ` --to ${ryTo.value}` : ''}\`, not a second reply`)}\n`);
         return;
       }
       if (args[0] === 'edit') {
@@ -2123,6 +2125,7 @@ async function main(rawArgv: string[]): Promise<void> {
         const edRes = await request('/slackEdit', { id: edId, key: process.env.ORCHESTRA_SESSION_KEY ?? '', ts: edTs, text: edText, ...(edTo.value ? { to: edTo.value } : {}) }, { timeoutMs: 45_000 });
         if (!edRes.ok) fail(`orchestra slack edit: ${edRes.error ?? 'this Orchestra app does not serve the Slack bot or predates slack edit (an older build answers unknown routes with an empty reply) — update the app'}`);
         process.stdout.write(`edited ${edTs}\n`);
+        if (Array.isArray(edRes.unresolved)) process.stderr.write(`${unresolvedMentionWarning(edRes.unresolved.map(String), 'edit the message again')}\n`);
         return;
       }
       if (args[0] === 'open' || args[0] === 'add' || args[0] === 'list' || args[0] === 'close') {

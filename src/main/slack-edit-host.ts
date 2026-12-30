@@ -3,7 +3,7 @@
 // table links to `id`, no argument names a channel; only `ts` and `text` are read. Whether `ts` is a message THIS workspace posted is routes' check.
 
 export type SlackEditReply =
-  | { ok: true }
+  | { ok: true; unresolved?: string[] }
   | { ok: false; code: 'unregistered' | 'superseded' | 'unknown-workspace' | 'no-fil-lie' | 'unavailable' | 'bad-request'; error: string };
 
 export interface SlackEditDeps {
@@ -13,7 +13,7 @@ export interface SlackEditDeps {
   /** #1078: the workspace has an open écoute Slack. */
   listens?(workspaceId: string): boolean;
   /** Edit the message (refuses a ts the workspace did not post, the feature off, the Slack process down). */
-  edit(workspaceId: string, ts: string, text: string, to?: string): Promise<{ ok: true } | { ok: false; error: string }>;
+  edit(workspaceId: string, ts: string, text: string, to?: string): Promise<{ ok: true; unresolved?: string[] } | { ok: false; error: string }>;
 }
 
 export async function slackEditReply(msg: Record<string, unknown>, deps: SlackEditDeps): Promise<SlackEditReply> {

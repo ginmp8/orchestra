@@ -15,7 +15,7 @@ const RULES = [
 /** The rules with the way to write back: `ecoute` names the place for `--to` (a whole channel needs the thread too). */
 export function slackListeningRules(ecoute?: { id: string; threadTs?: string }): string {
   const to = !ecoute ? '<Slack message link | écoute id (`orchestra slack list`)>' : ecoute.threadTs ? ecoute.id : `${ecoute.id}:<thread ts>`;
-  return [SLACK_LISTENING_RULES_HEADER, ...RULES, `- To write where you listen: \`orchestra slack reply --to ${to} "<text>"\`; correct it with \`orchestra slack edit <ts> "<text>"\`.`].join('\n');
+  return [SLACK_LISTENING_RULES_HEADER, ...RULES, `- To write where you listen: \`orchestra slack reply --to ${to} "<text>"\`; correct it with \`orchestra slack edit <ts> "<text>"\`. \`@Name\` notifies a person of the thread (their exact name, else \`<@U…>\`).`].join('\n');
 }
 
 /** The SessionStart hook script: asks the host whether THIS workspace listens (hooks route /slackListeningRules) and prints the rules only then. */

@@ -61,10 +61,18 @@ export interface SlackOutboxItem {
   reactionTs: string;
   /** #818: a plain note in the thread (an agent's question, a hint) — no reaction, and it is NOT the bot's last reply (`lastReplyTs` stays). */
   note?: boolean;
+  /** An agent's own words (turn reply, `slack reply`): the Slack process turns its `@Name`s into mentions of the thread's people. */
+  mentions?: true;
 }
 
-export type AgentPostResult = { ok: true; ts?: string; queued?: true } | { ok: false; error: string };
-export type AgentEditResult = { ok: true } | { ok: false; error: string };
+export type AgentPostResult = { ok: true; ts?: string; queued?: true; unresolved?: string[] } | { ok: false; error: string };
+export type AgentEditResult = { ok: true; unresolved?: string[] } | { ok: false; error: string };
+
+/** The names the Slack process left as text, as `{ unresolved }` to spread (nothing when none). */
+function unresolvedOf(v: unknown): { unresolved?: string[] } {
+  const names = Array.isArray(v) ? v.filter((n): n is string => typeof n === 'string').slice(0, 20).map((n) => n.slice(0, 80)) : [];
+  return names.length ? { unresolved: names } : {};
+}
 
 export interface SlackRoutesDeps {
   settings: () => SlackBotSettings;
@@ -168,10 +176,10 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
   const lastTurn = new Map<string, string>();
   const earlyTurnEnds = new Map<string, { at: number; ev: SlackTurnEnd }>();
   let nextId = 1;
-  const agentWaiters = new Map<number, (ts: string) => void>();
+  const agentWaiters = new Map<number, (ts: string, unresolved: unknown) => void>();
   // #850: agent posts Slack never confirmed (an app restart in between) are re-offered to the next Slack process.
   for (const p of storedAgentPosts()) {
-    outbox.push({ id: p.id, key: p.key, channel: p.channel, ...(p.threadTs ? { threadTs: p.threadTs } : {}), text: p.text, reaction: p.reaction ?? 'white_check_mark', reactionTs: p.reactionTs ?? '', ...(p.reaction ? {} : { note: true }) });
+    outbox.push({ id: p.id, key: p.key, channel: p.channel, ...(p.threadTs ? { threadTs: p.threadTs } : {}), text: p.text, reaction: p.reaction ?? 'white_check_mark', reactionTs: p.reactionTs ?? '', ...(p.reaction ? {} : { note: true }), ...(p.mentions ? { mentions: true } : {}) });
     nextId = Math.max(nextId, p.id + 1);
   }
   const asks = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
@@ -345,7 +353,7 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
       workspaceId,
       mobileBase: deps.mobileBase(),
     });
-    const item = { id: nextId++, key, channel: where.channel, ...(where.threadTs ? { threadTs: where.threadTs } : {}), text: reply.text, reaction: reply.reaction, reactionTs: target.ts };
+    const item = { id: nextId++, key, channel: where.channel, ...(where.threadTs ? { threadTs: where.threadTs } : {}), text: reply.text, reaction: reply.reaction, reactionTs: target.ts, mentions: true as const };
     // #1232: owed on disk until Slack confirms it: an app restart in between no longer loses it.
     setStoredAgentPosts(storedAgentPosts().concat({ ...item, at: now() }));
     push(item);
@@ -706,7 +714,7 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
             const owner = agentPost.workspaceId ?? resolveLinkedThread(agentPost.key)?.workspaceId;
             if (owner && typeof body.ts === 'string' && SLACK_TS.test(body.ts)) recordAgentPostedTs({ workspaceId: owner, key: agentPost.key, ts: body.ts });
           }
-          if (typeof body.ts === 'string' && SLACK_TS.test(body.ts)) agentWaiters.get(id)?.(body.ts);
+          if (typeof body.ts === 'string' && SLACK_TS.test(body.ts)) agentWaiters.get(id)?.(body.ts, body.unresolved);
           agentWaiters.delete(id);
           if (!item.note && typeof body.ts === 'string' && SLACK_TS.test(body.ts)) setLinkedThreadReply(item.key, body.ts);
           return { ok: true };
@@ -794,20 +802,20 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
       if (!subscribers.size) return { ok: false, error: 'the Slack process is not running — nothing was posted' };
       const id = nextId++;
       const posted = formatSlackFollowUp({ text: raw, workspaceId, mobileBase: deps.mobileBase() });
-      setStoredAgentPosts([...storedAgentPosts(), { id, key, workspaceId, channel, ...(threadTs ? { threadTs } : {}), text: posted, at: now() }]);
-      const confirmed = new Promise<string | undefined>((resolve) => {
+      setStoredAgentPosts([...storedAgentPosts(), { id, key, workspaceId, channel, ...(threadTs ? { threadTs } : {}), text: posted, mentions: true, at: now() }]);
+      const confirmed = new Promise<{ ts: string; unresolved: unknown } | undefined>((resolve) => {
         const timer = setTimeout(() => {
           agentWaiters.delete(id);
           resolve(undefined);
         }, AGENT_POST_WAIT_MS);
-        agentWaiters.set(id, (ts) => {
+        agentWaiters.set(id, (ts, unresolved) => {
           clearTimeout(timer);
-          resolve(ts);
+          resolve({ ts, unresolved });
         });
       });
-      push({ id, key, channel, ...(threadTs ? { threadTs } : {}), text: posted, reaction: 'white_check_mark', reactionTs: '', note: true });
-      const ts = await confirmed;
-      return ts ? { ok: true, ts } : { ok: true, queued: true };
+      push({ id, key, channel, ...(threadTs ? { threadTs } : {}), mentions: true, text: posted, reaction: 'white_check_mark', reactionTs: '', note: true });
+      const done = await confirmed;
+      return done ? { ok: true, ts: done.ts, ...unresolvedOf(done.unresolved) } : { ok: true, queued: true };
     },
     async editFromAgent(workspaceId, ts, text, to) {
       const s = deps.settings();
@@ -838,8 +846,9 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
       if (!subscribers.size) return { ok: false, error: 'the Slack process is not running — nothing was edited' };
       const body = formatSlackFollowUp({ text: raw, workspaceId, mobileBase: deps.mobileBase() }); // the link `reply` appends is kept
       try {
-        await request('update-message', { channel: places[0].channel, ts, text: body });
-        return { ok: true };
+        const { channel, threadTs } = places[0];
+        const r = (await request('update-message', { channel, ts, text: body, mentions: true, ...(threadTs ? { threadTs } : {}) })) as { unresolved?: unknown } | undefined;
+        return { ok: true, ...unresolvedOf(r?.unresolved) };
       } catch (e) {
         return { ok: false, error: e instanceof Error ? e.message : 'slack edit failed' };
       }

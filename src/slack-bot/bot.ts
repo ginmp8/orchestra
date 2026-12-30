@@ -5,6 +5,7 @@ import { decideSlackEvent, eventKey, isGroupDmPayload, mentionName, parseLinkedT
 import { escapeSlackText } from '../shared/slack-core.ts';
 import { slackTextOf } from '../shared/slack-blocks-text.ts';
 import { isSlackTs, sharedTextOf } from '../shared/slack-thread-prompt.ts';
+import { linkSlackMentions, mayHoldMention, type LinkedMentions } from '../shared/slack-outbound-mentions.ts';
 import { slackDmMessageFrom, slackListenedMessageFrom, slackUserLabel, type SlackDirectoryUser, type SlackListenedMessage } from '../shared/slack-listening.ts';
 import { routeStartSlackRequest } from '../shared/slack-start-route.ts';
 import type { SlackRepoRow } from '../shared/slack-repo.ts';
@@ -36,8 +37,24 @@ const USER_PAGES_MAX = 50;
 /** The people are listed again for an unknown id at most this often. */
 const PEOPLE_RETRY_MS = 10 * 60_000;
 const NAME_WAIT_MS = 2_000;
+/** How long a post waits to know the thread's people; past it the `@Name`s stay text. */
+const MENTION_WAIT_MS = 8_000;
+const THREAD_PAGES_MAX = 10;
 const MENTION = /<@([UW][A-Z0-9]+)>/g;
 const mentionedIds = (text: string): string[] => [...text.matchAll(SLACK_MENTION)].map((m) => m[1]);
+
+interface RawSlackUser {
+  id?: unknown;
+  name?: unknown;
+  real_name?: unknown;
+  deleted?: unknown;
+  profile?: { display_name?: unknown; real_name?: unknown; bot_id?: unknown };
+}
+
+function directoryUser(id: string, u: RawSlackUser): SlackDirectoryUser {
+  const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
+  return { id, name: str(u.name), realName: str(u.profile?.real_name) ?? str(u.real_name), displayName: str(u.profile?.display_name), ...(str(u.profile?.bot_id) ? { botId: str(u.profile?.bot_id) } : {}), ...(u.deleted === true ? { deleted: true } : {}) };
+}
 
 /** The bot's user id as the event itself names it (`authorizations`): the fallback while `auth.test` has not answered. */
 function authorizedBot(payload: unknown): string | undefined {
@@ -67,9 +84,9 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
   }
 
   /** `p`, or nothing after the bound: a demande is never failed or held back by a lookup. */
-  async function soon(p: Promise<unknown>): Promise<void> {
+  async function soon(p: Promise<unknown>, ms = NAME_WAIT_MS): Promise<void> {
     let timer: NodeJS.Timeout | undefined;
-    await Promise.race([p.catch((e) => d.log(`lookup failed: ${e instanceof Error ? e.message : String(e)}`)), new Promise<void>((r) => (timer = setTimeout(r, d.nameWaitMs ?? NAME_WAIT_MS)))]);
+    await Promise.race([p.catch((e) => d.log(`lookup failed: ${e instanceof Error ? e.message : String(e)}`)), new Promise<void>((r) => (timer = setTimeout(r, d.nameWaitMs ?? ms)))]);
     clearTimeout(timer);
   }
 
@@ -132,11 +149,7 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
       const sent = { limit: 200, ...(cursor ? { cursor } : {}) };
       const r = await d.api.call('users.list', sent);
       if (!r.ok || !Array.isArray(r.members)) return slackErrorText('users.list', r, sent);
-      for (const u of r.members as { id?: unknown; name?: unknown; real_name?: unknown; deleted?: unknown; profile?: { display_name?: unknown; real_name?: unknown; bot_id?: unknown } }[]) {
-        if (typeof u.id !== 'string') continue;
-        const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
-        users.push({ id: u.id, name: str(u.name), realName: str(u.profile?.real_name) ?? str(u.real_name), displayName: str(u.profile?.display_name), ...(str(u.profile?.bot_id) ? { botId: str(u.profile?.bot_id) } : {}), ...(u.deleted === true ? { deleted: true } : {}) });
-      }
+      for (const u of r.members as RawSlackUser[]) if (typeof u.id === 'string') users.push(directoryUser(u.id, u));
       cursor = String((r.response_metadata as { next_cursor?: unknown } | undefined)?.next_cursor ?? '');
       if (!cursor) break;
     }
@@ -162,14 +175,48 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
       Promise.all(
         unknown.map(async (id) => {
           const r = await d.api.call('users.info', { user: id });
-          const u = r.user as { name?: unknown; real_name?: unknown; profile?: { display_name?: unknown; real_name?: unknown } } | undefined;
+          const u = r.user as RawSlackUser | undefined;
           if (!r.ok || !u) return d.log(`users.info: ${r.error ?? 'no user'}`);
-          const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
-          const label = slackUserLabel({ id, name: str(u.name), realName: str(u.profile?.real_name) ?? str(u.real_name), displayName: str(u.profile?.display_name) });
+          const label = slackUserLabel(directoryUser(id, u));
           if (label !== id) people.set(id, label.replace(/[<>|]/g, ''));
         }),
       ),
     );
+  }
+
+  const profiles = new Map<string, SlackDirectoryUser>();
+
+  /** Who takes part in a thread: its authors and everyone mentioned there. All or nothing: a person left out could share a name. */
+  async function participants(channel: string, threadTs: string): Promise<SlackDirectoryUser[]> {
+    const ids = new Set<string>();
+    let cursor = '';
+    for (let page = 0; page < THREAD_PAGES_MAX; page++) {
+      const sent = { channel, ts: threadTs, limit: 200, ...(cursor ? { cursor } : {}) };
+      const r = await d.api.call('conversations.replies', sent);
+      if (!r.ok || !Array.isArray(r.messages)) throw new Error(slackErrorText('conversations.replies', r, sent));
+      for (const m of r.messages as { user?: unknown }[]) {
+        if (typeof m.user === 'string') ids.add(m.user);
+        for (const id of mentionedIds(`${slackTextOf(m)} ${sharedTextOf(m)}`)) ids.add(id);
+      }
+      cursor = String((r.response_metadata as { next_cursor?: unknown } | undefined)?.next_cursor ?? '');
+      if (!cursor) break;
+    }
+    if (cursor) throw new Error('thread too long to list its people');
+    await Promise.all(
+      [...ids].filter((id) => !profiles.has(id)).map(async (id) => {
+        const r = await d.api.call('users.info', { user: id });
+        if (r.ok && r.user) profiles.set(id, directoryUser(id, r.user as RawSlackUser));
+        else if (r.error !== 'user_not_found') throw new Error(`users.info: ${r.error ?? 'no user'}`);
+      }),
+    );
+    return [...ids].flatMap((id) => profiles.get(id) ?? []);
+  }
+
+  /** The `@Name`s of an agent's message, as mentions of the thread's people. Never fails or holds back the post. */
+  async function linkMentions(channel: string, threadTs: string | undefined, text: string): Promise<LinkedMentions> {
+    let found: SlackDirectoryUser[] = [];
+    if (threadTs && mayHoldMention(text)) await soon(participants(channel, threadTs).then((p) => void (found = p)), MENTION_WAIT_MS);
+    return linkSlackMentions(text, found);
   }
 
   /** A text of the owner's as the agent reads it: each mention with the person's name. */
@@ -412,15 +459,16 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
   }
 
   async function onReply(msg: unknown): Promise<void> {
-    const m = msg as { t?: string; item?: { id?: number; channel?: string; threadTs?: string; text?: string; reaction?: string; reactionTs?: string } };
+    const m = msg as { t?: string; item?: { id?: number; channel?: string; threadTs?: string; text?: string; reaction?: string; reactionTs?: string; mentions?: boolean } };
     const it = m?.item;
     if (m?.t !== 'reply' || !it || typeof it.id !== 'number' || !it.channel || typeof it.text !== 'string') return;
     let ts: string | undefined;
+    const { text, unresolved } = it.mentions ? await linkMentions(it.channel, it.threadTs, it.text) : { text: it.text, unresolved: [] };
     // Slack hiccups (5xx, ratelimited) for up to ~2 min are ridden out here; past that the item stays unacked and main replays it to the next process.
     for (let attempt = 0; attempt < 6 && !ts; attempt++) {
       const r = await d.api.call('chat.postMessage', {
         channel: it.channel,
-        text: it.text,
+        text,
         ...(it.threadTs ? { thread_ts: it.threadTs } : {}),
         unfurl_links: false,
         unfurl_media: false,
@@ -434,7 +482,7 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
     if (!ts) return; // left unacked: main replays it to the next process
     for (let i = 0; i < 3; i++) {
       // The post is done: confirm it at once, or a restart would replay (and double-post) the item.
-      if (await d.rpc.call('/slack/replied', { id: it.id, ts }).then(() => true, () => false)) break;
+      if (await d.rpc.call('/slack/replied', { id: it.id, ts, ...(unresolved.length ? { unresolved } : {}) }).then(() => true, () => false)) break;
     }
     if (it.reactionTs && (it.reaction === 'white_check_mark' || it.reaction === 'x')) {
       await react('reactions.remove', 'eyes', it.channel, it.reactionTs);
@@ -455,9 +503,11 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
       const ts = String(m.body?.ts ?? '');
       const text = typeof m.body?.text === 'string' ? m.body.text : '';
       if (!/^[CDG][A-Z0-9]+$/.test(channel) || !/^\d{1,12}\.\d{1,9}$/.test(ts) || !text) return void (await respond({ ok: false, error: 'bad update request' }));
-      const sent = { channel, ts, text };
+      const threadTs = typeof m.body?.threadTs === 'string' ? m.body.threadTs : undefined;
+      const linked = m.body?.mentions === true ? await linkMentions(channel, threadTs, text) : { text, unresolved: [] };
+      const sent = { channel, ts, text: linked.text };
       const r = await d.api.call('chat.update', sent);
-      return void (await respond(r.ok ? { ok: true, result: { ts } } : { ok: false, error: slackErrorText('chat.update', r, sent) }));
+      return void (await respond(r.ok ? { ok: true, result: { ts, ...(linked.unresolved.length ? { unresolved: linked.unresolved } : {}) } } : { ok: false, error: slackErrorText('chat.update', r, sent) }));
     }
     if (m.op === 'post-owner-thread') {
       // #1081: the root of a question thread. `channel` = the owner's member id, so Slack posts in the bot's direct message with them.

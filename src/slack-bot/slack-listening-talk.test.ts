@@ -10,7 +10,7 @@ import path from 'node:path';
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import { serveRpc } from '../shared/acces-mobile-rpc.ts';
 import { createSlackRoutes, type SlackRoutes } from '../main/slack-routes.ts';
-import { configureLinkedThread, linkedThreadKey, linkedThreadKeyOfWorkspace, resolveLinkedThread } from '../main/slack-linked-thread.ts';
+import { configureLinkedThread, linkedThreadKey, linkedThreadKeyOfWorkspace, resolveLinkedThread, setStoredAgentPosts } from '../main/slack-linked-thread.ts';
 import { closeSlackListening, configureSlackListenings, listSlackListenings, openSlackListening } from '../main/slack-listening.ts';
 import { configureSlackListeningTurn } from '../main/slack-listening-turn.ts';
 import { dispatchSlackReplyRequest, setSlackReplyDeps } from '../main/slack-reply-host.ts';
@@ -509,4 +509,73 @@ test('criterion 8: the codebase map covers the new pieces, and the fixtures hold
   for (const piece of ['slack-place.ts', 'slack-listening-rules.ts', '/slackListeningRules', '--to']) assert.ok(map.includes(piece), `the map names ${piece}`);
   const me = fs.readFileSync(new URL(import.meta.url), 'utf8');
   for (const id of me.match(/'[UCDT]0[A-Z0-9]+'/g) ?? []) assert.match(id, /^'(U0(OWNER01|OTHER00[23])|U0BOT0001|U0BOT|C0(CHANNEL1|ELSEWHERE|NOWHERE01)|D0COLLEAG1|T0TEAM)'$/);
+});
+
+test('outbound mentions: `slack reply`, `slack edit` and the turn reply turn @Name into a mention of the thread’s people, and warn about the others', async () => {
+  const h = await harness();
+  try {
+    h.fake.setUsers([
+      { id: OWNER, name: 'olive', profile: { display_name: 'Olive' } },
+      { id: COLLEAGUE, name: 'bob.durand', real_name: 'Bob Durand', profile: { display_name: 'Bob' } },
+      { id: STRANGER, name: 'alice.martin', profile: { display_name: 'Alice' } },
+      { id: 'U0BOT0001', profile: { display_name: 'Chloé' } },
+    ]);
+    // Bob wrote; Alice is only mentioned there; Chloé takes no part.
+    h.fake.setThread(CHAN, [{ ts: THREAD, user: COLLEAGUE, text: `ask <@${STRANGER}>` }, { ts: '1700000501.000100', user: OWNER, text: 'ok' }]);
+    const e = listen(h, 'ws-l', CHAN, THREAD);
+    const reads = () => h.web().filter((m) => m === 'conversations.replies').length;
+
+    const plain = await h.cli('ws-l', 'slack', 'reply', '--to', e.id, 'no mention');
+    assert.equal(plain.code, 0, plain.err);
+    assert.equal(reads(), 0, 'no thread read without an @');
+
+    const sent = await h.cli('ws-l', 'slack', 'reply', '--to', e.id, "@bob C'est bon, @Alice. `@Bob` @here @Chloé");
+    assert.equal(sent.code, 0, sent.err);
+    assert.equal(messages(h)[1].text, `<@${COLLEAGUE}> C'est bon, <@${STRANGER}>. \`@Bob\` @here @Chloé`);
+    assert.match(sent.err, /@Chloé not turned into a mention/);
+    assert.match(sent.err, /<@THEIR_SLACK_ID>/);
+    assert.match(sent.err, new RegExp(`slack edit ${postedTs(sent.out)}`));
+    assert.doesNotMatch(sent.err, /@Bob|@Alice|@here/i);
+
+    const edit = await h.cli('ws-l', 'slack', 'edit', postedTs(sent.out), '@Olive and @Zed');
+    assert.equal(edit.code, 0, edit.err);
+    assert.equal(updates(h)[0].text, `<@${OWNER}> and @Zed`);
+    assert.match(edit.err, /@Zed not turned into a mention/);
+    const clean = await h.cli('ws-l', 'slack', 'edit', postedTs(sent.out), '@Bob');
+    assert.doesNotMatch(clean.err, /not turned into/, 'no warning when every name resolved');
+
+    // the thread cannot be read: the message is posted anyway, and says so
+    h.fake.failNext('conversations.replies', 'not_in_channel');
+    const blind = await h.cli('ws-l', 'slack', 'reply', '--to', e.id, '@Bob again');
+    assert.equal(blind.code, 0, blind.err);
+    assert.equal(messages(h)[2].text, '@Bob again');
+    assert.match(blind.err, /@Bob not turned into a mention/);
+
+    // the automatic turn reply
+    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: '<@U0BOT> tell them', ts: '1700000510.000100', threadTs: THREAD }));
+    await h.fake.waitFor(() => h.sends.length === 1);
+    h.turnInput.set('ws-l', h.sends[0].text);
+    h.routes.onAgentEvent('ws-l', turnEnd(1, 'Done @Olive, thanks @Bob.'));
+    await h.fake.waitFor(() => messages(h).length === 4, 8000, 'the turn reply');
+    assert.ok(String(messages(h)[3].text).startsWith(`Done <@${OWNER}>, thanks <@${COLLEAGUE}>.`), String(messages(h)[3].text));
+  } finally {
+    await h.stop();
+  }
+});
+
+test('outbound mentions: an unconfirmed agent post replayed to a new Slack process is still linked; a system note never is', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slack-replay-'));
+  try {
+    configureLinkedThread(path.join(dir, 'fil-lie.json'));
+    setStoredAgentPosts([{ id: 7, key: 'T0TEAM:C0CHANNEL1:1700000500.000100', channel: CHAN, threadTs: THREAD, text: '@Bob', mentions: true, at: Date.now() }]);
+    configureLinkedThread(path.join(dir, 'fil-lie.json')); // read back from disk, as after a restart
+    const routes = createSlackRoutes({ settings: () => ({ enabled: true, slackUserId: OWNER, defaultRepo: REPO }) } as unknown as Parameters<typeof createSlackRoutes>[0]);
+    const pushed: { item: { text: string; mentions?: boolean } }[] = [];
+    routes.handlers.stream!('/slack/events', (m) => void pushed.push(m as (typeof pushed)[number]));
+    routes.postNote('T0TEAM:C0CHANNEL1:1700000500.000100', '@Bob');
+    assert.deepEqual(pushed.map((p) => p.item.mentions), [true, undefined]);
+  } finally {
+    configureLinkedThread(null);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
