@@ -1,7 +1,7 @@
 // The Slack process's behaviour (#813): an event → the owner check → 👀 → main's `/slack/start` | `/slack/send`; main's reply items
 // → one thread post + the reaction swap. Every decision is `shared/slack-core.ts`; main re-checks everything on its side.
 
-import { decideSlackEvent, eventKey, isGroupDmPayload, mentionName, parseLinkedThreadKey, removeBotMention, renderMentions, slackEventFrom, SLACK_MENTION, stripMentions, type SlackCoreSettings, type SlackDecision } from '../shared/slack-core.ts';
+import { decideSlackEvent, eventKey, isGroupDmPayload, mentionName, parseLinkedThreadKey, removeBotMention, renderMentions, slackEventFrom, SLACK_MENTION, type SlackCoreSettings, type SlackDecision } from '../shared/slack-core.ts';
 import { escapeSlackText } from '../shared/slack-core.ts';
 import { slackTextOf } from '../shared/slack-blocks-text.ts';
 import { isSlackTs, sharedTextOf } from '../shared/slack-thread-prompt.ts';
@@ -291,23 +291,16 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
     // Is this thread already linked? Only the owner's events are looked up — the DECISION (and its owner check) is the core's, before anything is sent
     // anywhere, 👀 included.
     let linked = false;
-    let held = false;
     if (ev.dm && ev.user === settings.slackUserId) settings.botDmChannel = await botDmChannel(ev.user);
     // #1080: nothing of another direct conversation (its ids included) leaves this process.
     if (ev.user === settings.slackUserId && (!ev.dm || ev.channel === settings.botDmChannel)) {
-      const looked = (await d.rpc.call('/slack/lookup', { key: eventKey(ev) })) as { linked?: boolean; listener?: boolean; held?: boolean };
-      held = looked?.held === true;
+      const looked = (await d.rpc.call('/slack/lookup', { key: eventKey(ev) })) as { linked?: boolean; listener?: boolean };
       // #1078: a MENTION in a thread one workspace listens to is a later demande of it (main links the thread); a plain message is not.
       linked = looked?.linked === true || (looked?.listener === true && !ev.plain && !ev.dm);
       // Which mention is the bot's own address. Still unknown after this ⇒ every mention stays in the request.
       if (!botUserId && !authorizedBot(payload)) await soon(knowBot());
       settings.botUserId = botUserId ?? authorizedBot(payload);
       if (!settings.botUserId) d.log('the bot user id is unknown: its own mention stays in the request');
-    }
-    // #1140: a plain reply under a held mention is the choice (the core would drop it: the thread is linked to nothing).
-    if (held && ev.plain && ev.user === settings.slackUserId) {
-      const r = await hold(ev.user, { key: eventKey(ev), channel: ev.channel, ts: ev.ts, prompt: await readable(stripMentions(ev.text, settings.botUserId)) }, true, '');
-      return typeof r === 'object' ? startHeld(ev.user, settings, r) : undefined;
     }
     const decision = decideSlackEvent({ ...ev, linked }, settings);
     if (decision.kind === 'ignore') {
@@ -335,7 +328,7 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
       } else if (ans.handled) await react('reactions.add', 'white_check_mark', decision.channel, decision.ts);
       return;
     }
-    // #1140: a message that would start a demande is first offered to main — held while a sent wait is open, or read as the choice.
+    // #1140: a message that would start a demande is first offered to main — a bare answer is held while a sent wait is open, or read as the choice.
     if (decision.kind === 'start') {
       const r = await hold(ev.user, decision, ev.threadTs !== undefined, await readable(sharedTextOf((payload as { event?: unknown }).event)));
       if (r !== 'start') return r === undefined ? undefined : startHeld(ev.user, settings, r);
@@ -343,7 +336,7 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
     return startSlackRequest(ev.user, decision);
   }
 
-  /** #1140: « nouvelle demande »: the held message starts, in ITS thread — the choice may have been written in the list's. */
+  /** #1140: « nouvelle demande »: the held message starts, in ITS thread. */
   function startHeld(user: string, settings: SlackCoreSettings, h: HeldStart): Promise<void> {
     return startSlackRequest(user, { kind: 'start', key: h.key, channel: h.channel, threadTs: h.ts, ts: h.ts, prompt: h.prompt, repoPath: settings.defaultRepo });
   }

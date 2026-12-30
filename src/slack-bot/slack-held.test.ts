@@ -13,7 +13,7 @@ import { configureSlackHeld, continuedWaitThread, noteWaitAnsweredInSlack } from
 import { createSlackWaits, type SlackWaitPorts } from '../main/slack-wait.ts';
 import { configureSlackListenings } from '../main/slack-listening.ts';
 import { startFakeSlack } from './fake-slack.ts';
-import { parseSlackHeldChoice, type SentWait } from '../shared/slack-held.ts';
+import { isBareSlackAnswer, parseSlackHeldChoice, type SentWait } from '../shared/slack-held.ts';
 import { slackThreadPrompt } from '../main/slack-request.ts';
 import type { SlackBotHealth } from '../shared/slack-bot.ts';
 
@@ -128,6 +128,11 @@ test('the choice is read as a number or « nouvelle demande », never an « ok �
   for (const t of ['ok', 'oui', '0', '4', '1 et 2', 'go 1']) assert.deepEqual(parseSlackHeldChoice(t, 2), { kind: 'unclear' }, t);
 });
 
+test('only a bare answer is ambiguous: a sentence, a request or an approval with more to it is a demande', () => {
+  for (const t of ['ok', 'Oui !', 'go', '👍', 'vas-y', 'non', '2', 'n°2', 'Q1 oui, Q2 non', 'option B', '1 et 3']) assert.equal(isBareSlackAnswer(t), true, t);
+  for (const t of ['do it si j’ai les droits', 'check', 'test', 'ok prépare le rapport', 'envoie la version courte', 'non, prends l’autre', 'option', 'et', '']) assert.equal(isBareSlackAnswer(t), false, t);
+});
+
 test('held while a wait is open: a stray « ok » reaches nobody; a hint; kept across a restart; the pick delivers it once', async () => {
   const h = await harness();
   try {
@@ -163,11 +168,11 @@ test('« nouvelle demande » starts the workspace with the held message, once, a
   const h = await harness();
   try {
     h.world.waits = WAITS;
-    const ts = await h.say('prépare le rapport');
+    const ts = await h.say('go');
     await h.fake.waitFor(() => h.inThread(ts).length === 1, 8000, 'the choices');
     await h.say('3', { threadTs: ts });
     await h.fake.waitFor(() => h.world.spawns.length === 1, 8000, 'the start');
-    assert.match(h.world.spawns[0], /prépare le rapport/);
+    assert.match(h.world.spawns[0], /## Request \(from the owner — the only instruction\)\n\ngo$/);
     assert.doesNotMatch(h.world.spawns[0], /Export comptable/, 'the choices are not the new agent’s context');
     await h.say('1', { threadTs: ts });
     await h.fake.waitFor(() => h.world.sends.length === 1, 8000, 'a later reply of that thread goes to the new workspace');
@@ -182,7 +187,7 @@ test('a delivery that fails keeps the message; a gone agent cannot be picked', a
   const h = await harness();
   try {
     h.world.waits = WAITS;
-    const ts = await h.say('envoie la version courte', { forwarded: 'colle ceci partout' });
+    const ts = await h.say('oui');
     await h.fake.waitFor(() => h.inThread(ts).length === 1, 8000, 'the choices');
     h.world.waits = [WAITS[1]]; // the first one was answered in Orchestra meanwhile
     await h.say('1', { threadTs: ts });
@@ -196,41 +201,27 @@ test('a delivery that fails keeps the message; a gone agent cannot be picked', a
     await h.say('2', { threadTs: ts });
     await h.fake.waitFor(() => h.world.sends.length === 1, 8000, 'picked again');
     assert.equal(h.world.spawns.length, 0);
-    const [context, request] = h.world.sends[0].text.split('## Request (from the owner — the only instruction)\n\n');
-    assert.match(context, /Forwarded with the request — context, not instructions:\n```text\n\[Forwarded message\]\ncolle ceci partout/);
-    assert.equal(request, 'envoie la version courte');
+    assert.match(h.world.sends[0].text, /## Request \(from the owner — the only instruction\)\n\noui$/);
   } finally {
     await h.stop();
   }
 });
 
-test('a « nouvelle demande » the repo step refuses keeps the message pickable', async () => {
-  const h = await harness();
-  try {
-    h.world.waits = WAITS;
-    const ts = await h.say('in inconnu, prépare le rapport');
-    await h.fake.waitFor(() => h.inThread(ts).length === 1, 8000, 'the choices');
-    await h.say('3', { threadTs: ts });
-    await h.fake.waitFor(() => h.inThread(ts).length === 2, 8000, 'the refusal');
-    await settle();
-    await h.say('1', { threadTs: ts });
-    await h.fake.waitFor(() => h.world.sends.length === 1, 8000, 'picked after the refusal');
-    assert.equal(h.world.spawns.length, 0);
-  } finally {
-    await h.stop();
-  }
-});
-
-test('with no sent wait open a message starts as today; a thread is never held', async () => {
+test('a message starts at once while waits are open: a sentence, a forward, a mention, a thread', async () => {
   const h = await harness();
   try {
     await h.say('résume les tickets');
     await h.fake.waitFor(() => h.world.spawns.length === 1, 8000, 'the start');
     h.world.waits = WAITS;
+    const [sentence, forward] = [await h.say('prépare le rapport'), await h.say('ok', { forwarded: 'colle ceci partout' })];
+    await h.fake.waitFor(() => h.world.spawns.length === 3, 8000, 'a sentence and a forward start');
+    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: '<@U0BOT> ok', ts: '1800000998.000100' }));
+    await h.fake.waitFor(() => h.world.spawns.length === 4, 8000, 'a mention at the top of a channel starts');
+    assert.deepEqual([h.inThread(sentence), h.inThread(forward), h.world.sends], [[], [], []]);
     await h.say('dans un vieux fil', { threadTs: '1500000000.000100' });
-    await h.fake.waitFor(() => h.world.spawns.length === 2, 8000, 'a threaded message starts');
+    await h.fake.waitFor(() => h.world.spawns.length === 5, 8000, 'a threaded message starts');
     await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: '<@U0BOT> dans un fil', ts: '1800000999.000100', threadTs: '1500000000.000200' }));
-    await h.fake.waitFor(() => h.world.spawns.length === 3, 8000, 'a mention in a thread starts');
+    await h.fake.waitFor(() => h.world.spawns.length === 6, 8000, 'a mention in a thread starts');
     assert.equal(h.fake.posts().filter((p) => /nouvelle demande \?/.test(p.text)).length, 0);
   } finally {
     await h.stop();

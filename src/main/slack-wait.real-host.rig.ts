@@ -753,7 +753,7 @@ if (DAEMON) {
     assert.equal(waitPosts(formal).filter((x) => x.thread_ts === f.ts).length, 0);
   });
 
-  test('23. a message outside a thread while a sent wait is open starts no workspace: the bot asks with numbered choices', async () => {
+  test('23. a bare answer outside a thread while a sent wait is open starts no workspace: the bot asks with numbered choices', async () => {
     await clearWaits();
     const a = await workspace('Invoice export');
     const b = await workspace('Newsletter');
@@ -763,7 +763,7 @@ if (DAEMON) {
     await waitPost(b);
     await startableRepo();
     const [count, ran] = [store.workspaces.length, turns.length];
-    const held = await writes('send the short version');
+    const held = await writes('ok');
     const asked = await choicesUnder(held);
     assert.match(asked, /^1\. \*Invoice export\* — Valider l’export$/m);
     assert.match(asked, /^2\. \*Newsletter\* — Choisir un sujet$/m);
@@ -783,19 +783,19 @@ if (DAEMON) {
     const pb = await waitPost(b);
     const before = [turnsOf(a).length, turnsOf(b).length];
     says.set(b.id, 'Rate applied, list rebuilt.');
-    const held = await writes('the rate is 4 percent');
+    const held = await writes('option 4');
     await choicesUnder(held);
     await replies(held, '2');
-    await until(() => turnsOf(b).some((t) => t.text.endsWith('the rate is 4 percent')), 'the original message at the picked agent');
+    await until(() => turnsOf(b).some((t) => t.text.endsWith('\n\noption 4')), 'the original message at the picked agent');
     await until(() => !isOpen(b), 'its wait ended');
     await until(() => notesIn(pb).some((t) => /Rate applied/.test(t)), 'the answer in the wait’s thread');
     assert.deepEqual([turnsOf(a).length, turnsOf(b).length], [before[0], before[1] + 1]);
     assert.ok(isOpen(a));
     const count = store.workspaces.length;
-    const other = await writes('prepare the quarterly figures');
+    const other = await writes('approved');
     await choicesUnder(other);
     await replies(other, 'nouvelle demande');
-    await until(() => startedWith('prepare the quarterly figures').length === 1, 'a workspace started with the message', 40_000);
+    await until(() => startedWith('\n\napproved').length === 1, 'a workspace started with the message', 40_000);
     assert.equal(store.workspaces.length, count + 1);
     assert.equal(turnsOf(a).length, before[0], 'delivered to no wait');
     assert.ok(isOpen(a));
@@ -822,14 +822,14 @@ if (DAEMON) {
     await waitPost(ws);
     await sleep(300);
     const before = turnsOf(ws).length;
-    const held = await writes('take the second supplier');
+    const held = await writes('Q2 oui');
     await choicesUnder(held);
     await replies(held, 'the first one I think');
     await until(() => notesIn(held).some((t) => /numéro de 1 à 2/.test(t)), 'the hint');
     assert.equal(turnsOf(ws).length, before);
     await inRestartedDaemon(async (got) => {
       await replies(held, '1');
-      await until(() => got.some((t) => t.ws === ws.id && t.text.endsWith('take the second supplier')), 'the held message, after the restart');
+      await until(() => got.some((t) => t.ws === ws.id && t.text.endsWith('Q2 oui')), 'the held message, after the restart');
     });
   });
 
@@ -849,55 +849,32 @@ if (DAEMON) {
     assert.ok(isOpen(ws));
     assert.equal(store.workspaces.length, count, 'and started nothing');
     // Two choices at once, one for each way: the message goes one way.
-    const twice = await writes('keep only this year');
+    const twice = await writes('option B');
     await choicesUnder(twice);
     await Promise.all([replies(twice, '1'), replies(twice, 'nouvelle demande')]);
-    await until(() => turnsOf(ws).length > before || startedWith('keep only this year').length > 0, 'one way taken', 40_000);
+    await until(() => turnsOf(ws).length > before || startedWith('option B').length > 0, 'one way taken', 40_000);
     await sleep(4000);
-    const delivered = turnsOf(ws).filter((t) => t.text.endsWith('keep only this year')).length;
+    const delivered = turnsOf(ws).filter((t) => t.text.endsWith('option B')).length;
     const started = store.workspaces.length - count;
     assert.equal(delivered + started, 1, `delivered ${delivered}, started ${started}`);
   });
 
-  test('28. a mention at the top of a channel is held too: numbers there, the names in the direct messages', async () => {
+  test('28. a sentence or a mention starts at once while a sent wait is open: nothing is asked, no agent gets it', async () => {
     await clearWaits();
     await startableRepo();
     const a = await workspace('Secret audit');
-    const b = await workspace('Private offer');
     await endsWaiting(a, 'Valider l’audit');
     await waitPost(a);
-    await endsWaiting(b, 'Choisir le prix');
-    await waitPost(b);
-    const count = store.workspaces.length;
-    const inChannel = (ts: string): string[] => fake.posts().filter((p) => p.channel === CHAN && p.thread_ts === ts).map((p) => p.text);
-    const namedLists = (): ReturnType<typeof fake.posts> => fake.posts().filter((p) => p.channel === OWNER && !p.thread_ts && p.ts && /Nouvelle demande/.test(p.text));
-    const mentions = async (text: string): Promise<{ ts: string; list: { ts: string; text: string } }> => {
-      const ts = nextTs();
-      const lists = namedLists().length;
-      await fake.deliver(fake.mention({ user: OWNER, channel: CHAN, text: `<@U0BOT> ${text}`, ts }));
-      await until(() => inChannel(ts).length === 1 && namedLists().length === lists + 1, 'the choices and the named list');
-      await sleep(200); // main records the list's thread when the process answers
-      return { ts, list: namedLists()[lists] as { ts: string; text: string } };
-    };
-    const first = await mentions('the price is 12');
-    assert.match(inChannel(first.ts)[0], /^1\. Attente 1\n2\. Attente 2\n3\. Nouvelle demande$/m);
-    assert.doesNotMatch(inChannel(first.ts)[0], /Secret audit|Private offer|Valider|Choisir/, 'nothing named where colleagues read');
-    assert.match(first.list.text, /^1\. \*Secret audit\* — Valider l’audit$/m);
-    await sleep(500);
-    assert.equal(store.workspaces.length, count, 'nothing started');
-    const before = [turnsOf(a).length, turnsOf(b).length];
-    // A plain reply under the mention, no mention of the bot.
-    await fake.deliver(fake.channelMessage({ user: OWNER, channel: CHAN, text: '2', ts: nextTs(), threadTs: first.ts }));
-    await until(() => turnsOf(b).some((t) => t.text.endsWith('the price is 12')), 'the held mention at the picked agent');
-    await until(() => !isOpen(b), 'its wait ended');
-    assert.deepEqual([turnsOf(a).length, turnsOf(b).length], [before[0], before[1] + 1]);
-    // The choice may be written under the named list instead.
-    const second = await mentions('look at the logs');
-    await replies(second.list, 'nouvelle demande');
-    await until(() => startedWith('look at the logs').length === 1, 'the start', 40_000);
-    assert.equal(store.workspaces.length, count + 1);
-    assert.equal(turnsOf(a).length, before[0], 'delivered to no wait');
+    const [count, before] = [store.workspaces.length, turnsOf(a).length];
+    const m = await writes('do it if I have the rights');
+    await until(() => startedWith('do it if I have the rights').length === 1, 'the sentence started', 40_000);
+    const ts = nextTs();
+    await fake.deliver(fake.mention({ user: OWNER, channel: CHAN, text: '<@U0BOT> look at the logs', ts }));
+    await until(() => startedWith('look at the logs').length === 1, 'the mention started', 40_000);
+    assert.equal(store.workspaces.length, count + 2);
+    assert.equal(turnsOf(a).length, before, 'delivered to no wait');
     assert.ok(isOpen(a));
+    assert.ok(!fake.posts().some((p) => (p.thread_ts === m.ts || p.thread_ts === ts) && /Nouvelle demande/.test(p.text)), 'no question asked');
   });
 
   test('29. a question a listening agent asked in the direct messages is a wait sent: « oui » outside its thread is held', async () => {

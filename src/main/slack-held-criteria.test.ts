@@ -21,7 +21,7 @@ const passed = (n: number): void => {
 for (const [n, subtests, what] of [
   [1, [21], 'after an answer in the thread, the agent’s reply and its next wait are posted there'],
   [2, [22], 'after an answer in Orchestra, the next wait opens a new thread'],
-  [3, [23, 28, 29, 30], 'a message outside a thread while a sent wait is open starts no workspace: numbered choices, « nouvelle demande » among them'],
+  [3, [23, 28, 29, 30], 'a bare answer outside a thread while a sent wait is open starts no workspace: numbered choices, « nouvelle demande » among them; anything else starts'],
   [4, [24], 'the picked wait receives the original message; « nouvelle demande » starts the workspace with it'],
   [5, [25], 'with no sent wait open, a message outside a thread starts a workspace as today'],
   [6, [26], 'an unreadable choice gets a hint; the held message survives a restart'],

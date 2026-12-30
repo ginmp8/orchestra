@@ -9,10 +9,6 @@ export interface HeldMessage {
   key: string;
   ts: string;
   text: string;
-  /** A held channel mention: the direct-message thread of its named list — a choice written there counts too. */
-  listKey?: string;
-  /** What the message forwarded, if anything. */
-  shared?: string;
   /** The waits as numbered when the question was posted. */
   options: SentWait[];
   at: number;
@@ -70,7 +66,7 @@ function save(): void {
 }
 
 export function heldMessage(key: string): HeldMessage | undefined {
-  const h = load().held.find((x) => x.key === key || x.listKey === key);
+  const h = load().held.find((x) => x.key === key);
   return h ? { ...h } : undefined;
 }
 

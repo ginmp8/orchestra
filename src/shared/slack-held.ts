@@ -1,6 +1,7 @@
-// #1140 — the owner writes to the bot OUTSIDE a thread while a wait was sent to him: the message is held and the bot asks, in its thread,
+// #1140 — the owner writes a bare answer (« ok », « 2 ») to the bot OUTSIDE a thread while a wait was sent to him: it is held and the bot asks, in its thread,
 // which wait it answers or whether it is a new demande. Pure: the words posted and the reading of the choice.
 import { escapeSlackText } from './slack-core.ts';
+import { isBareApproval } from './slack-wait.ts';
 
 /** One wait that was sent to the owner and is still open: its thread (`key`) is where a picked message is delivered. */
 export interface SentWait {
@@ -13,6 +14,16 @@ export interface SentWait {
 }
 
 export const SLACK_NEW_REQUEST_LABEL = 'Nouvelle demande';
+
+const ANSWER_CORE = /^(?:non|no|nope|nan|q?\d{1,2}|[a-e])$/;
+const ANSWER_FILLER = /^(?:option|choix|et|and|n)$/;
+
+/** Words that only make sense as an answer (« ok », « non », « 2 », « option B »). Anything else is a demande: a wait is answered in ITS thread. */
+export function isBareSlackAnswer(text: string): boolean {
+  if (isBareApproval(text)) return true;
+  const words = text.replace(/<@[A-Z0-9]+(?:\|[^>]*)?>/g, ' ').toLowerCase().split(/[\s.,;:!…()°-]+/).filter(Boolean);
+  return words.some((w) => ANSWER_CORE.test(w)) && words.every((w) => ANSWER_CORE.test(w) || ANSWER_FILLER.test(w) || isBareApproval(w));
+}
 
 const oneLine = (s: string, max: number): string => {
   const t = s.replace(/\s+/g, ' ').trim();
@@ -46,18 +57,6 @@ export function parseSlackHeldChoice(text: string, waits: number): SlackHeldChoi
   const n = m ? Number(m[1]) : 0;
   if (n >= 1 && n <= waits) return { kind: 'wait', index: n - 1 };
   return n === waits + 1 ? { kind: 'new' } : { kind: 'unclear' };
-}
-
-/** #1140: the same question under a CHANNEL mention, where colleagues read: numbers only, no agent name nor wait line. */
-export function formatSlackHeldChoicesShared(waits: number): string {
-  return [
-    ':raised_hand: *Ce message répond à une attente, ou c’est une nouvelle demande ?* Rien ne part tant que tu n’as pas choisi.',
-    '',
-    ...Array.from({ length: waits }, (_, i) => `${i + 1}. Attente ${i + 1}`),
-    `${waits + 1}. ${SLACK_NEW_REQUEST_LABEL}`,
-    '',
-    '_Réponds par un numéro dans ce fil. La liste nommée est dans nos messages privés._',
-  ].join('\n');
 }
 
 export function formatSlackHeldHint(waits: number): string {
