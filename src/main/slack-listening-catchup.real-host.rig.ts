@@ -253,7 +253,7 @@ test('1. on every reconnection each listened place is read from the last deliver
     assert.equal(readsOf(a)[reads].oldest, floor, 'read from the last delivered message');
     assert.ok(readsOf(b).length >= 1, 'every listened place is read');
     await until(() => delivered(w)[0] === stamps[3] && delivered(w)[1] === stamps[2], 'the delivery to be recorded');
-    await until(() => fake.reactionsOn(CHAN, stamps[0]).join() === 'eyes', '👀 on a message read again');
+    assert.deepEqual(fake.reactionsOn(CHAN, stamps[0]), [], 'no 👀 on a message read again');
     assert.deepEqual(fake.reactionsOn(CHAN, stamps[1]), []);
   }
 });
@@ -343,7 +343,7 @@ test('3. a message counts as delivered only once the host accepted the turn: a c
   await owner('a long task');
   await until(() => turnsOf(w.id).length === 1, 'the running turn');
   const ts = await say(t, ALICE, 'while you work');
-  await until(() => fake.reactionsOn(CHAN, ts).join() === 'eyes', 'taken');
+  await until(() => turnModule.slackListeningOwed(w.id).includes(ts), 'taken');
   await owner('a follow-up');
   finish(w.id); // the follow-up runs; the écoute turn is handed to the session, queued behind it
   await until(() => turnsOf(w.id).length === 2 && sdk.sdkPauseActivity(w.id)?.queued === 1, 'the écoute turn queued');

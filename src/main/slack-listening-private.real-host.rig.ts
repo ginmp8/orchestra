@@ -372,9 +372,13 @@ test("5. nothing is ever posted or reacted to in the owner's conversation with a
     const r = await cli(w, ['slack', 'reply', '--to', to, 'answering in private']);
     if (to !== e.id) assert.notEqual(r.code, 0, r.out);
   }
-  await fake.deliver(fake.channelMessage({ user: ALICE, channel: CHAN, text: 'and here in public', ts: now(), threadTs: e.thread.ts }));
-  // Control: what IS written to Slack is recorded — the channel message gets its reaction.
-  await until(() => fake.calls.some((c) => c.method === 'reactions.add' && c.body.channel === CHAN), 'the channel reaction');
+  const said = now();
+  await fake.deliver(fake.channelMessage({ user: ALICE, channel: CHAN, text: 'and here in public', ts: said, threadTs: e.thread.ts }));
+  await until(() => turnsOf(w).length === 2, 'the public wake');
+  // Control: what IS written to Slack is recorded — the agent's own post in the channel.
+  assert.equal((await cli(w, ['slack', 'reply', '--to', e.thread.link, 'answering in public'])).code, 0);
+  await until(() => fake.calls.some((c) => c.method === 'chat.postMessage' && c.body.channel === CHAN), 'the channel post');
+  assert.deepEqual(fake.reactionsOn(CHAN, said), [], 'an écoute puts no 👀');
   assert.deepEqual(writesInPrivate(from), []);
   ecoutes.closeSlackListening(e.id);
 });

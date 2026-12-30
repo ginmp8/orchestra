@@ -192,17 +192,16 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
     return s.enabled && s.slackUserId ? { ownerId: s.slackUserId, ...(botUserId ? { botUserId } : {}) } : null;
   };
 
-  /** The ONE wake of an écoute, for a live message and one read again. True when the message matches. */
-  function wakeListening(e: SlackListening, message: SlackListenedMessage): boolean {
+  /** The ONE wake of an écoute, for a live message and one read again. */
+  function wakeListening(e: SlackListening, message: SlackListenedMessage): void {
     const exclude = excluded();
-    if (!exclude || !matchSlackListenings(message, [e], exclude).length) return false;
+    if (!exclude || !matchSlackListenings(message, [e], exclude).length) return;
     const author = e.awaited.find((a) => a.id === message.user || a.id === message.botId)?.name ?? message.user;
     // A whole channel: the message's own link says where it was said (and which thread to answer in).
     const place = message.dm
       ? slackPrivatePlace(message.channel, e.id)
       : e.threadTs ? `channel ${e.channel}, thread ${e.link}` : `channel ${e.channel}, ${message.threadTs ? 'in a thread' : 'top level'}, ${slackMessageLink(e.link, message)}`;
     wakeSlackListening(e.id, { ts: message.ts, user: message.user, author, place, text: message.text.slice(0, SLACK_PROMPT_MAX), ...(message.dm ? { channel: message.channel, dm: true as const } : {}) });
-    return true;
   }
 
   // #1077
@@ -213,10 +212,7 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
       if (r.botUserId) botUserId = r.botUserId;
       return { messages: r.messages, failed: r.failed };
     },
-    wake: (e, message) => {
-      // 👀 as for a live one — never in the owner's conversation with a colleague (#1082).
-      if (wakeListening(e, message) && !message.dm) void request('eyes', { channel: message.channel, ts: message.ts }).catch(() => {});
-    },
+    wake: wakeListening,
     info,
   });
 
@@ -230,7 +226,7 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
     const open = openSlackListenings();
     const matched = matchSlackListenings(message, open, exclude);
     for (const e of matched) if (!catchup.hold(e.id, message)) wakeListening(e, message);
-    return { ok: true, taken: matched.length > 0 }; // `taken` = it wakes someone (👀)
+    return { ok: true, taken: matched.length > 0 }; // `taken` = it wakes someone
   }
 
   /** The ONE gate every state-changing route passes: the feature is on and the author is the configured owner. */

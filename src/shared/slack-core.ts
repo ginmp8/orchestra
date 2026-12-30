@@ -141,7 +141,7 @@ export function eventKey(event: SlackEvent): string {
 export function decideSlackEvent(event: SlackEvent, settings: SlackCoreSettings): SlackDecision {
   const ownerUserId = settings.slackUserId;
   if (!ownerUserId) return { kind: 'ignore', reason: 'not-configured' };
-  // Nothing runs for anyone else, and nothing is sent to them (#1078): 👀 means an écoute took the message, nothing means nobody did.
+  // Nothing runs for anyone else, and nothing is sent to them (#1078); an écoute reads without reacting.
   if (event.user !== ownerUserId) return { kind: 'ignore', reason: 'not-owner' };
   // #1080: the owner also writes to colleagues: only the conversation with the bot, positively identified, is a demande.
   if (event.dm && (!settings.botDmChannel || event.channel !== settings.botDmChannel)) return { kind: 'ignore', reason: 'not-bot-dm' };

@@ -7,7 +7,7 @@ Tracer #813; the next tickets build on its frozen names (`decideSlackEvent`, `fo
 **The owner check is the ONE gate on what runs** (sessions run in `bypassPermissions`): `decideSlackEvent` ignores any `event.user !== settings.slackUserId`
 BEFORE a 👀 or a call to main, and main re-checks `body.user` on every `/slack/start` / `/slack/send` (a forged call from the process is refused). Fail closed:
 no configured owner ⇒ everything ignored; a channel `message` is never a demande (the mention arrives as `app_mention` — acting on both would run it twice); it is only offered to the open écoutes (§ Écoute Slack).
-A colleague's mention or DM is ignored in silence (#1078: the automatic refusal is gone — 👀 means an écoute took the message, nothing means nobody did).
+A colleague's mention or DM is ignored in silence (#1078: the automatic refusal is gone). An écoute never reacts: 👀 is only on the owner's demandes.
 
 ## Mentions in what the agent reads
 
@@ -228,7 +228,7 @@ An agent runs `orchestra slack open <thread link> --await <id|name>…` (also `s
 | `src/main/slack-listening-turn.ts` | `deliverSlackListening` / `wakeSlackListening`: one turn per workspace per channel+ts, behind Pause + Admission; an agent whose CLI reads mid-turn (`sdkReadsMidTurn`) gets it in the running turn (#1216); else the running turn is waited out, so all the workspace's écoutes received goes in the ONE next turn (their prompts joined); `lastDeliveredTs` moves only once that turn STARTED (`sdkWakeUntilStarted`). Held = retried every 5 s; refused or thrown away unrun (Escape, session death) = one feature-report failure per message and a retry after 2 s doubling to 10 min. A thrown-away écoute turn leaves no `sdkPendingPrompts` copy, so a Restart / recycle cannot replay it on top of the retry, even when that withdrawal is still waiting on a slow disk (`session-keeper.md`, write chain) |
 | `src/main/slack-listening-host.ts` | hooks route `/slackListen {id, key, action, link?, awaited?, ecouteId?}` (identity as `/slackReply`); open refuses with the reason (bot off / disconnected / not in the channel) |
 
-- **Receive:** `bot.ts` offers every non-DM person message to `/slack/ecoute` (fd 3) BEFORE the demande decision; main matches and answers `taken` ⇒ 👀. Direct messages: § Private messages.
+- **Receive:** `bot.ts` offers every non-DM person message to `/slack/ecoute` (fd 3) BEFORE the demande decision; main matches and answers `taken` (no reaction: an écoute never puts a 👀, live or read again). Direct messages: § Private messages.
 - **Turn end:** a turn whose input parses as an écoute turn consumes no pending demande (`turnInput` = `sdkLastTurnInput`), so nothing is posted — unless it was cut (Escape, session death), which threw the queued demandes away: they are then accounted as after any interrupted turn.
 - **Process ops:** `check-thread` (place access with its join, then `conversations.replies` for a thread, then `auth.test`), `list-users` (`users.list` + `bots.info`, scope `users:read`).
 - **Feature report:** `slack-listen` (#56): `slack open` = use; a failed wake is recorded on `/slack/ecoute`.
@@ -239,7 +239,7 @@ An agent runs `orchestra slack open <thread link> --await <id|name>…` (also `s
 `src/main/slack-listening-catchup.ts` (`createSlackListeningCatchup`, built by `createSlackRoutes`) only re-reads; the wake is the live one (`wakeListening` → `wakeSlackListening`), so the gates, the retry and `lastDeliveredTs` stay in `slack-listening-turn.ts`.
 - **Trigger:** `/slack/health` `connected` (every socket `hello`: after a sleep or an outage, or a process / app / daemon restart) marks each open écoute behind SYNCHRONOUSLY; a live message for it is held and leaves with the re-read — delivered first, it would move `lastDeliveredTs` past the missed ones.
 - **Read:** op `read-since` → `src/slack-bot/history.ts`: every cursor page since `lastDeliveredTs` (else the opening), mapped by `slackListenedMessageFrom` like a live event. `patient` (`api.ts`): the whole `Retry-After`, up to 30 times; one read at a time. A custom-name bot gets its bot user as on a live event (`withBotUser`); here a failed `bots.info` (other than `bot_not_found` / `missing_scope`) fails the read, so the place is read again. A whole-channel place also reads threads answered during the gap, whatever their parent's age: the channel is walked back to its start at EVERY reconnection (999 per page), and live messages of that workspace wait for it.
-- **Wake:** all of one workspace's places are read, then woken in one tick → one turn, oldest first across places (`slack-listening-turn.ts`); 👀 through op `eyes`. A failed read keeps its held messages and retries (5 s → 60 s); a dead process rejects what it was asked.
+- **Wake:** all of one workspace's places are read, then woken in one tick → one turn, oldest first across places (`slack-listening-turn.ts`). A failed read keeps its held messages and retries (5 s → 60 s); a dead process rejects what it was asked.
 - **Pending prompts:** `recoverPendingPrompts` never replays an écoute turn the host had not accepted (`isUnacceptedSlackListeningTurn`): the turn module's retry or the re-read brings it, both would wake twice.
 - Test: `src/main/slack-listening-catchup-criteria.test.ts` (rig `slack-listening-catchup.real-host.rig.ts`, real Pause and Admission; must-fail arms as mutants).
 
@@ -273,7 +273,7 @@ An awaited person who answers the owner in a direct message wakes the agent too.
 - **Routes (fd 3):** `/slack/awaited` (the awaited ids + the owner's id, only while the feature is on), `/slack/dm` (coverage, told at start and on a dead token); `/slack/hello` hands the user token and the owner id.
 - **Not covered is said:** `slack open|add|list` output (`directNote`), Settings, the bubble / composer strip / sidebar list (`noDirectMessages`).
 - **Secret:** keyring only (Settings, `orchestra settings set slack.user-token --stdin`); the wizard shows where to paste it and writes nothing.
-- **Never posted there:** `slack-place.ts` refuses a `D` channel; the catch-up sends 👀 only for non-private messages; the standing rules say not to repeat a private message in a thread.
+- **Never posted there:** `slack-place.ts` refuses a `D` channel; an écoute reacts to nothing; the standing rules say not to repeat a private message in a thread.
 - **The owner's own messages to a colleague** start nothing because a demande needs the bot's own conversation (#1080); enable `message.im` « on behalf of users » in the Slack app only AFTER the release that contains #1082.
 - **Catch-up reach:** `readPrivateSince` walks the direct conversation back to its start, like a channel, to find the threads answered during the gap; only what was written since the floor leaves the process.
 - **Tests:** `src/main/slack-listening-private-criteria.test.ts` (rig `slack-listening-private.real-host.rig.ts`), the must-fail arms in `slack-bot.test.ts` (mutants `private-non-awaited-sent`, `private-user-token-posts`).

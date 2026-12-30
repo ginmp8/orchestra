@@ -41,6 +41,7 @@ const { setSlackToken } = await import('./secrets.ts');
 const { registerSessionKey } = await import('./session-identity-host.ts');
 const pauseGate = await import('./pause-gate.ts');
 const ecoutes = await import('./slack-listening.ts');
+const listeningTurn = await import('./slack-listening-turn.ts');
 const { recordLinkedThread, linkedThreadKey } = await import('./slack-linked-thread.ts');
 const { parseSlackListeningPrompt } = await import('../shared/slack-listening.ts');
 
@@ -278,7 +279,7 @@ test("3. an awaited person's message in the thread starts a host turn carrying a
   await sdk.sdkSend(w.id, 'typed by the owner', undefined, undefined, undefined, false, false, 'human');
   assert.deepEqual(human, [w.id], 'positive control: a human turn is seen by the same observer');
   pauseGate.setPauseHumanTurnObserver(null);
-  await until(() => fake.reactionsOn(CHAN, ts).join() === 'eyes', '👀');
+  assert.deepEqual(fake.reactionsOn(CHAN, ts), [], 'an écoute puts no 👀');
 });
 
 test('4. a message by anyone else, by the owner or by the bot itself wakes nothing and gets no 👀', async () => {
@@ -309,7 +310,7 @@ test('5. a message received during a turn is delivered on the next one; the same
   await until(() => turnsOf(w.id).length === 1, 'the running turn');
   await say(t, ALICE, 'second, while you work', second);
   await say(t, ALICE, 'and also', alsoSecond);
-  await until(() => fake.reactionsOn(CHAN, alsoSecond).join() === 'eyes', 'the host to take them');
+  await until(() => listeningTurn.slackListeningOwed(w.id).includes(alsoSecond), 'the host to take them');
   await sleep(200);
   assert.equal(turnsOf(w.id).length, 1, 'not injected into the running turn');
   assert.equal(ecoutes.listSlackListenings(w.id)[0].lastDeliveredTs, first, 'not marked delivered before their turn started');
@@ -324,7 +325,7 @@ test('5. a message received during a turn is delivered on the next one; the same
   await say(t, ALICE, 'start something long', running_);
   await until(() => turnsOf(w.id).length === 3, 'the long turn');
   await say(t, ALICE, 'sent before the Escape', afterEscape);
-  await until(() => fake.reactionsOn(CHAN, afterEscape).join() === 'eyes', 'taken');
+  await until(() => listeningTurn.slackListeningOwed(w.id).includes(afterEscape), 'taken');
   holding.delete(w.id);
   await sdk.sdkInterrupt(w.id);
   await until(() => turnsOf(w.id).length === 4, 'the turn after the Escape');
@@ -345,7 +346,7 @@ test('5. a message received during a turn is delivered on the next one; the same
   await say(t1, ALICE, 'alice answers', t1.next());
   const bobs = t2.next();
   await say(t2, BOB, 'bob answers', bobs);
-  await until(() => fake.reactionsOn(CHAN, bobs).join() === 'eyes', 'taken');
+  await until(() => listeningTurn.slackListeningOwed(two.id).includes(bobs), 'taken');
   finish(two.id);
   await until(() => turnsOf(two.id).length === 2, 'the next turn');
   assert.deepEqual(parseSlackListeningPrompt(turnsOf(two.id)[1].text)!.map((m) => m.text), ['alice answers', 'bob answers']);
@@ -363,7 +364,7 @@ test('5. a message received during a turn is delivered on the next one; the same
     await until(() => turnsOf(two.id).length === before_ + 1, 'the running turn');
     const at = t2.next();
     await say(t2, BOB, what, at);
-    await until(() => fake.reactionsOn(CHAN, at).join() === 'eyes', 'taken');
+    await until(() => listeningTurn.slackListeningOwed(two.id).includes(at), 'taken');
     await sdk.sdkSend(two.id, `follow-up ${what}`, undefined, undefined, undefined, false, false, 'human');
     // #1075-op3, a slow disk: the write of the écoute turn's pending copy is still in flight when the turn is thrown away, so the
     // withdrawal of that copy waits behind it — the recovery must not read the list before it.
@@ -447,7 +448,7 @@ test('7. two workspaces listening to the same thread are both woken; a workspace
   await sleep(300);
   assert.equal(turnsOf(a.id).length, 1);
   assert.equal(store.workspaces.length, spawned, 'no demande');
-  assert.deepEqual(fake.reactionsOn(CHAN, ts), ['eyes']);
+  assert.deepEqual(fake.reactionsOn(CHAN, ts), []);
 });
 
 test('8. nothing is posted automatically at the end of a turn started by an écoute', async () => {
@@ -534,7 +535,7 @@ test("10. must-fail arms: a non-awaited author does not wake, a closed écoute d
   assert.equal(turnsOf(w.id).length, 1, 'once');
   assert.equal(turnsOf(closed.id).length, 0, 'closed');
   assert.equal(store.workspaces.length, spawned, 'no demande started a workspace');
-  assert.deepEqual(fake.reactionsOn(CHAN, ts), ['eyes']);
+  assert.deepEqual(fake.reactionsOn(CHAN, ts), []);
   assert.equal(posted(), before_, 'no automatic text to the colleague, no reply');
 });
 
@@ -699,7 +700,7 @@ test('W6. a person can be added to an open écoute without losing or repeating a
   await heard(BOB, 'before being awaited', at(), t);
   const queued = at();
   await heard(ALICE, 'I hand over to Bob', queued, t);
-  await until(() => fake.reactionsOn(CHAN, queued).join() === 'eyes', 'taken');
+  await until(() => listeningTurn.slackListeningOwed(w.id).includes(queued), 'taken');
   assert.notEqual((await cli(intruder, ['slack', 'add', id, '--await', 'Bob'])).code, 0, "another workspace's écoute");
   const added = await cli(w, ['slack', 'add', id, '--await', 'Bob', '--await', 'Alice']);
   assert.equal(added.code, 0, added.err);

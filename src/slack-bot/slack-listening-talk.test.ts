@@ -449,12 +449,12 @@ test('criterion 6 (must-fail): a post outside the listened place, an edit of a m
     await quiet();
     assert.equal(h.spawns.length + h.sends.length + h.wakes.length, 0, "a colleague's mention starts nothing, even in a listened thread");
     assert.equal(h.web().length, asked, 'Slack was asked for none of it');
-    // the awaited colleague's mention is seen (👀) and wakes the listener — never a demande, never a text
+    // the awaited colleague's mention wakes the listener — never a demande, never a text, no reaction
     await h.fake.deliver(h.fake.mention({ user: COLLEAGUE, channel: CHAN, text: '<@U0BOT> do it', ts: '1700001710.000100', threadTs: THREAD }));
     await quiet();
     assert.equal(h.spawns.length + h.sends.length, 0);
     // `users.list` only reads the names of its mentions
-    assert.deepEqual(h.web().slice(asked).filter((m) => m !== 'users.list'), ['reactions.add']);
+    assert.deepEqual(h.web().slice(asked).filter((m) => m !== 'users.list'), [], 'an écoute puts no 👀');
   } finally {
     await h.stop();
   }

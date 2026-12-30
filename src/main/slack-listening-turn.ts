@@ -207,6 +207,9 @@ async function flush(workspaceId: string): Promise<void> {
   }
 }
 
+/** The `ts` of the messages the workspace's écoutes took and have not delivered yet (rigs: « the host took it »). */
+export const slackListeningOwed = (workspaceId: string): string[] => owedBy(workspaceId).flatMap((s) => s.messages.map((m) => m.ts));
+
 /** A message an écoute took: deliver it now, with whatever the workspace's écoutes still owe. */
 export function wakeSlackListening(ecouteId: string, message: SlackListeningItem): void {
   const workspaceId = listSlackListenings().find((e) => e.id === ecouteId)?.workspaceId;

@@ -248,7 +248,7 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
     return out;
   }
 
-  /** #1075: every message the bot sees is offered to main's écoutes (main decides who it wakes); one an écoute takes gets 👀. */
+  /** #1075: every message the bot sees is offered to main's écoutes (main decides who it wakes). An écoute never reacts to a message. */
   function offerToSlackListenings(payload: unknown): Promise<void> {
     const m = slackListenedMessageFrom(payload);
     if (!m) return Promise.resolve();
@@ -259,7 +259,6 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
         async (r) => {
           if ((r as { taken?: boolean } | undefined)?.taken !== true) return;
           learnPeople(m.text);
-          await react('reactions.add', 'eyes', m.channel, m.ts);
         },
         (e) => {
           offered.delete(id); // main did not answer: a redelivery asks again
@@ -559,7 +558,7 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
       if (swap !== undefined) {
         await react('reactions.remove', 'eyes', channel, ts);
         if (swap === 'white_check_mark') await react('reactions.add', swap, channel, ts);
-      } else await react('reactions.add', 'eyes', channel, ts); // #1077: a message read again woke someone
+      } else await react('reactions.add', 'eyes', channel, ts); // #1140: the owner's held message, before its delivery
       return void (await respond({ ok: true }));
     }
     if (m.op !== 'read-thread') return void (await respond({ ok: false, error: 'unknown op' }));
