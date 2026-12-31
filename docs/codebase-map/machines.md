@@ -1,0 +1,24 @@
+# Machines: one app attached to several hosts (ADR 0021)
+
+Terms: `GLOSSARY.md` § Machines. The host and the single-machine attach transport: `hostd.md`.
+
+## Files
+| File | What |
+|---|---|
+| `src/shared/machines.ts` | `Machine {name, ssh, home?}`, `machineProblem` (name / ssh destination / home checks), repository keys `repoKey` / `parseRepoKey`, `MachineStatus` |
+| `src/shared/machine-routes.ts` | `ROUTES`: which machine answers EVERY member of `HOST_API_METHODS` (workspace, repo, create, merge, split, gate, wait, active, local); `RESULT_KIND`, `tagWorkspace` / `tagRepo`, gate ids (`slot * 2^32 + id`) |
+| `src/main/fleet-link.ts` | `createFleetLink(local)`: a `HostdClient` over every machine — routes calls, joins lists, filters and tags pushes |
+| `src/main/machine-link.ts` | `createMachineLink`: tunnel + attach for one machine, both rebuilt on any loss, retried until `close()` |
+| `src/main/machine-tunnel.ts` | `openSshTunnel`: reads the remote home + token over SSH, `ssh -N -L <local.sock>:<remote hostd-attach.sock>`; `ORCHESTRA_SSH`-style binary override via `opts.ssh` |
+
+Nothing calls `createFleetLink` / `createMachineLink` yet (the app wiring is the next slice).
+
+## Rules to keep
+- **No machine configured = today's app**: `createFleetLink` passes every call and push straight to the local link until a first `setMachine` (`fleet-link.test.ts`).
+- **A new host method needs a route** (`machine-routes.test.ts`): first argument a workspace id → `workspace`; a repository path → `repo`; a list of everything → `merge` (+ a `join` case if it is not an array).
+- **The trust rule** (`fleet-link.ts` header): an id the Local machine holds stays local; a Remote machine's rows, pushes, keys and parked requests naming an id that is not its own are dropped; gate ids outside `[1, 2^32)` are dropped; its `outputFile` paths are keyed `<machine>:<path>` and never opened here. A new push channel is DROPPED unless handled in `onRemotePush` / `SNAPSHOTS`.
+- A machine link beats (`heartbeatMs`, announced as `beatMs` in the hello); the remote host drops a client silent for three beats, so a vanished laptop stops counting as attached (notifications queue instead of being lost). A client that announced none (the local app) is never dropped.
+- A Remote machine's requests to the app (`{rq, …}`) are answered « refused »; its `host:open` is dropped.
+- Merged calls wait 4 s for a machine, then use its last answer: a dead link never holds the local list.
+- The attach client's own reconnect is not used for a machine (its token changes at each host start): `machine-link.ts` rebuilds.
+- `machine` on `Workspace` / `RepoEntry` is added by the app and never stored.
