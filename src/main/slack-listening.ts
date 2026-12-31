@@ -84,7 +84,7 @@ function save(next: SlackListening[], nextStopped = stopped): void {
 
 const copy = (e: SlackListening): SlackListening => ({ ...e, awaited: e.awaited.map((a) => ({ ...a })), ...(e.threads ? { threads: [...e.threads] } : {}), ...(e.beside ? { beside: [...e.beside] } : {}) });
 
-export function openSlackListening(input: { workspaceId: string; team: string; channel: string; threadTs?: string; awaited: SlackAwaited[]; link: string; everyone?: true; lastDeliveredTs?: string }): SlackListening {
+export function openSlackListening(input: { workspaceId: string; team: string; channel: string; threadTs?: string; awaited: SlackAwaited[]; link: string; everyone?: true; dm?: true; lastDeliveredTs?: string }): SlackListening {
   if (!input.awaited.length && !(input.everyone && input.threadTs)) throw new Error('an écoute needs at least one awaited person');
   const ecoute: SlackListening = {
     id: randomUUID().slice(0, 8),
@@ -94,6 +94,7 @@ export function openSlackListening(input: { workspaceId: string; team: string; c
     ...(input.threadTs ? { threadTs: input.threadTs } : {}),
     awaited: input.awaited.map((a) => ({ id: a.id, name: a.name })),
     ...(input.everyone ? { everyone: true as const } : {}),
+    ...(input.dm ? { dm: true as const } : {}),
     link: input.link,
     openedAt: Date.now(),
     ...(input.lastDeliveredTs ? { lastDeliveredTs: input.lastDeliveredTs } : {}),

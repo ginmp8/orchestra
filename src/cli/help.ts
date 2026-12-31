@@ -121,15 +121,16 @@ on screen ('tab <ref>' first).`,
     detail: `usage: orchestra slack read [--limit N] [--before <ts>]
        orchestra slack reply [--to <place>] "<text>"   (or --body-file <path|->)
        orchestra slack edit <ts> "<text>" [--to <place>]   (or --body-file <path|->)
-       orchestra slack open <thread link> [--whole-channel] --await <Slack id or name> [--await …]
+       orchestra slack open <thread link> [--whole-channel] [--dm] --await <Slack id or name> [--await …]
        orchestra slack add <id> --await <Slack id or name> [--await …]
        orchestra slack list
        orchestra slack close <id>
 
 The owner's mention in a channel already opens one for its thread: everyone
 there wakes you, and the people of the thread when they write in the channel
-(48 h after its last message). Open another only to await someone elsewhere, or
-to hear a named person's direct messages to the owner.
+(48 h after its last message). It hears no direct message. Open another only to
+await someone elsewhere, or (--dm) to hear a named person's direct messages to
+the owner.
 
 Read more of the Slack thread this workspace's fil lié points to — the thread
 your first prompt said was cut, or messages posted since. Only YOUR workspace's
@@ -176,9 +177,11 @@ order). It stays open until you close it or the workspace is archived or deleted
 do not poll or wait. A message link hears that thread only; --whole-channel hears
 every message of the channel, top level and threads. The bot joins a public
 channel by itself; a private one needs the owner to type /invite @Orchestra.
-Waiting for an answer in a DIRECT MESSAGE to your owner: open any channel thread
-and --await that person — what they write your owner in a direct message wakes you
-too (open says so when it is not covered). A direct message's own link is refused.
+Direct messages are NOT heard by default. Only when you wait for an answer in a
+DIRECT MESSAGE to your owner, open a channel thread with --dm and --await that
+person: everything they write your owner in a direct message, related or not, then
+wakes you too (open says so when it is not covered). add follows the écoute:
+with --dm or without. A direct message's own link is refused.
 Name people or bots by Slack id (B… for a webhook bot) or exact name — an unknown
 or ambiguous name is refused with the candidates. add awaits more people on an
 open écoute. add, list and close act on YOUR écoutes only.`,

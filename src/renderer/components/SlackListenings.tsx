@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useStore } from '../store';
-import { alsoPrivateText, markLabel, namesSomeone, NO_DIRECT_MESSAGES_TEXT, placeText, sinceText, whoText, type SlackListeningView } from '../../shared/slack-listening-view';
+import { alsoPrivateText, markLabel, asksDirect, NO_DIRECT_MESSAGES_TEXT, placeText, sinceText, whoText, type SlackListeningView } from '../../shared/slack-listening-view';
 import { SlackLogo } from './SlackLogo';
 
 /** The wall clock while something on screen shows « depuis … ». */
@@ -93,7 +93,7 @@ export function SlackListeningMark({ wsId }: { wsId: string }) {
                 <div className="se-since">{sinceText(e.openedAt, now)}</div>
               </div>
             ))}
-            {noDirect && namesSomeone(list) && <div className="se-since" data-se-no-dm="1">{NO_DIRECT_MESSAGES_TEXT}</div>}
+            {noDirect && asksDirect(list) && <div className="se-since" data-se-no-dm="1">{NO_DIRECT_MESSAGES_TEXT}</div>}
           </div>,
           document.body,
         )}
@@ -133,7 +133,7 @@ export function SlackListeningStrip({ workspaceId }: { workspaceId: string }) {
           <StopSlackListening ecoute={e} />
         </div>
       ))}
-      {noDirect && namesSomeone(list) && <div className="se-line se-since" data-se-no-dm="1">{NO_DIRECT_MESSAGES_TEXT}</div>}
+      {noDirect && asksDirect(list) && <div className="se-line se-since" data-se-no-dm="1">{NO_DIRECT_MESSAGES_TEXT}</div>}
     </div>
   );
 }

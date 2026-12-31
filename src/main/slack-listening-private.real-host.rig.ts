@@ -164,9 +164,10 @@ const thread = (): { ts: string; link: string } => {
   return { ts: `${base}.000100`, link: `https://team.slack.com/archives/${CHAN}/p${base}000100` };
 };
 
+/** `people` may hold `--dm`. */
 async function open(ws: { id: string; key: string }, ...people: string[]): Promise<{ id: string; out: string; thread: { ts: string; link: string } }> {
   const t = thread();
-  const r = await cli(ws, ['slack', 'open', t.link, ...people.flatMap((p) => ['--await', p])]);
+  const r = await cli(ws, ['slack', 'open', t.link, ...people.flatMap((p) => (p === '--dm' ? [p] : ['--await', p]))]);
   assert.equal(r.code, 0, r.err || r.out);
   return { id: /^listening (\S+)/.exec(r.out)![1], out: r.out, thread: t };
 }
@@ -234,7 +235,7 @@ beforeEach(() => {
 // Declared first: no user token yet.
 test('8. without the token, écoutes still work in channels, and the command and the app say that direct messages are not covered', async () => {
   const w = await workspace('bare');
-  const e = await open(w, ALICE);
+  const e = await open(w, '--dm', ALICE);
   assert.match(e.out, /Direct messages are NOT covered: no user token/);
   assert.match((await cli(w, ['slack', 'list'])).out, /Direct messages are NOT covered/);
   assert.deepEqual((await apiHandlers.slackBot()).directMessages, { covered: false, reason: 'no user token (Settings > Bot Slack)' });
@@ -259,11 +260,30 @@ const tokenSet = (): Promise<void> =>
     assert.deepEqual((await apiHandlers.slackBot()).directMessages, { covered: true });
   })());
 
-test("1. an écoute covers by default the owner's direct messages with its awaited people; the message says it came from a private conversation", async () => {
+test("1. an écoute hears the owner's direct messages only when opened with --dm; the message says it came from a private conversation", async () => {
   await tokenSet();
-  const w = await workspace('default');
-  const e = await open(w, ALICE); // nothing asks for direct messages
+  // Without --dm: nothing is said about direct messages, none wakes, none is read again after a gap.
+  const quietWs = await workspace('default');
+  const plain = await open(quietWs, ALICE);
+  assert.doesNotMatch(plain.out + (await cli(quietWs, ['slack', 'list'])).out, /direct message/i);
+  assert.equal('dm' in ecoutes.listSlackListenings(quietWs.id)[0], false, 'stored like an écoute of an older build: no field');
+  await dm(ALICE, DM_ALICE, 'MARKER-DEFAULT-LIVE');
+  const reads = userCalls().length;
+  fake.setThread(DM_ALICE, [{ ts: now(), user: ALICE, text: 'MARKER-DEFAULT-MISSED' }]);
+  fake.setDown(true);
+  await until(() => host.slackBotView().health.state !== 'connected', 'the disconnection');
+  fake.setDown(false);
+  await connected();
+  await sleep(3000);
+  assert.deepEqual(userCalls().slice(reads).filter((c) => /^conversations\.(history|replies)$/.test(c.method)), [], 'no direct conversation is read');
+  assert.equal(turnsOf(quietWs).length, 0);
+  assert.deepEqual(tapped().split('\n').filter((l) => l.startsWith('MAIN') && l.includes('MARKER-DEFAULT')), []);
+  fake.setThread(DM_ALICE, []);
+  // With --dm, beside it, awaiting the same person: only that one gets the message.
+  const w = await workspace('asked');
+  const e = await open(w, '--dm', ALICE);
   assert.match(e.out, /What they write your owner in a direct message wakes you too/);
+  assert.match((await cli(w, ['slack', 'list'])).out, /\+ direct messages \(--dm\)[\s\S]*What they write your owner/);
   assert.equal((await apiHandlers.slackEcoutes()).noDirectMessages, undefined);
   const sent = now();
   await dm(ALICE, DM_ALICE, 'the key is in the safe', sent);
@@ -273,13 +293,26 @@ test("1. an écoute covers by default the owner's direct messages with its await
   assert.match(turnsOf(w)[0].text, /author: Alice[\s\S]*the key is in the safe/);
   // What the conversation view shows for that turn.
   assert.deepEqual(wakePlace(parseSlackListeningPrompt(turnsOf(w)[0].text)![0].place, {}), { text: 'message privé' });
+  // `add` follows the écoute.
+  const addedQuiet = await cli(quietWs, ['slack', 'add', plain.id, '--await', BOB]);
+  assert.equal(addedQuiet.code, 0, addedQuiet.err);
+  assert.doesNotMatch(addedQuiet.out, /direct message/i);
+  await dm(BOB, DM_BOB, 'MARKER-ADDED-QUIET');
+  await quiet();
+  assert.deepEqual(holding('MARKER-ADDED-QUIET'), []);
+  assert.match((await cli(w, ['slack', 'add', e.id, '--await', BOB])).out, /What they write your owner/);
+  await dm(BOB, DM_BOB, 'bob in private');
+  await until(() => turnsOf(w).length === 2, 'the added person in private');
+  assert.match(turnsOf(w)[1].text, /author: Bob[\s\S]*bob in private/);
+  assert.equal(turnsOf(quietWs).length, 0);
+  ecoutes.closeSlackListening(plain.id);
   ecoutes.closeSlackListening(e.id);
 });
 
 test("2. a direct message whose author is not awaited is dropped in the Slack process: never sent to the host, stored or logged", async () => {
   await tokenSet();
   const w = await workspace('drop');
-  const e = await open(w, ALICE);
+  const e = await open(w, '--dm', ALICE);
   await dm(STRANGER, DM_STRANGER, 'MARKER-NOT-AWAITED');
   await dm(ALICE, 'D0ALICEBOT', 'MARKER-TO-THE-BOT'); // an awaited person writing to the BOT: not the owner's conversation
   await dm(ALICE, DM_ALICE, 'MARKER-AWAITED'); // control, handled after the other one
@@ -297,7 +330,7 @@ test('3. a message by the owner to a colleague never starts a workspace, wakes a
   await tokenSet();
   const from = fake.calls.length;
   const w = await workspace('owner');
-  const e = await open(w, ALICE);
+  const e = await open(w, '--dm', ALICE);
   const workspaces = (): number => store.workspaces.length;
   const start = workspaces();
   // Control: the start path is live here — the owner's mention in a channel starts a workspace.
@@ -364,7 +397,7 @@ test("5. nothing is ever posted or reacted to in the owner's conversation with a
   await tokenSet();
   const from = fake.calls.length;
   const w = await workspace('silent');
-  const e = await open(w, ALICE);
+  const e = await open(w, '--dm', ALICE);
   await dm(ALICE, DM_ALICE, 'can you check the invoice');
   await until(() => turnsOf(w).length === 1, 'the private wake');
   await quiet(); // the turn has ended
@@ -386,7 +419,7 @@ test("5. nothing is ever posted or reacted to in the owner's conversation with a
 test("6. the agent's rules say not to repeat in a thread what was said in private, and to ask the owner instead", async () => {
   await tokenSet();
   const w = await workspace('rules');
-  const e = await open(w, ALICE);
+  const e = await open(w, '--dm', ALICE);
   await dm(ALICE, DM_ALICE, 'between us, the date slips');
   await until(() => turnsOf(w).length === 1, 'the private wake');
   const rule = /What someone told you in private stays private: ask the owner before repeating it in a thread\./;
@@ -407,7 +440,7 @@ test('7. the catch-up after a disconnection covers these conversations', async (
   const before = now();
   await sleep(20);
   const w = await workspace('gap');
-  const e = await open(w, ALICE);
+  const e = await open(w, '--dm', ALICE);
   fake.setDown(true);
   await until(() => host.slackBotView().health.state !== 'connected', 'the disconnection');
   const asked = now(); // the owner's question, before the gap, answered in its thread during it
@@ -445,7 +478,7 @@ test('7. the catch-up after a disconnection covers these conversations', async (
 test('7b. a private conversation that cannot be read does not hold back the channel, and is read again', async () => {
   await tokenSet();
   const w = await workspace('half');
-  const e = await open(w, ALICE);
+  const e = await open(w, '--dm', ALICE);
   fake.setThread(DM_ALICE, [{ ts: now(), user: ALICE, text: 'private, read on the second try' }]);
   fake.setThread(CHAN, [{ ts: e.thread.ts, user: OWNER, text: 'the question' }, { ts: now(), thread_ts: e.thread.ts, user: ALICE, text: 'public, read at once' }]);
   fake.setDown(true);
@@ -466,7 +499,7 @@ test('7b. a private conversation that cannot be read does not hold back the chan
 test('9. group direct messages are not covered', async () => {
   await tokenSet();
   const w = await workspace('group');
-  const e = await open(w, ALICE);
+  const e = await open(w, '--dm', ALICE);
   await fake.deliver(fake.channelMessage({ user: ALICE, channel: 'G0GROUP001', text: 'MARKER-GROUP', ts: now(), extra: { channel_type: 'mpim' } }));
   await dm(ALICE, DM_ALICE, 'one to one'); // control
   await until(() => turnsOf(w).length === 1, 'the 1:1 wake');
@@ -486,9 +519,9 @@ test('10. must-fail: a non-awaited direct message stored or logged; the owner’
   await tokenSet();
   const from = fake.calls.length;
   const w = await workspace('must');
-  const e = await open(w, BOB);
+  const e = await open(w, '--dm', BOB);
   ecoutes.closeSlackListening(e.id); // BOB is no longer awaited
-  const still = await open(w, ALICE);
+  const still = await open(w, '--dm', ALICE);
   const start = store.workspaces.length;
   await dm(BOB, DM_BOB, 'MARKER-CLOSED-ECOUTE');
   await dm(OWNER, DM_BOB, 'MARKER-OWNER-TO-BOB');

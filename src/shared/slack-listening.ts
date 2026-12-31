@@ -24,6 +24,8 @@ export interface SlackListening {
   /** Opened by the owner's mention: whoever writes in the thread wakes it, bots included, and what its people write at the top level of the
    *  channel for {@link SLACK_BESIDE_WINDOW_S} after the thread's last message. `awaited` may still name people (their direct messages count). */
   everyone?: true;
+  /** `slack open --dm`: the owner's direct messages with the awaited people wake it too. Absent = they are never heard or read. */
+  dm?: true;
   /** `everyone`: threads under a channel message the agent answered; heard like `threadTs`. */
   threads?: string[];
   /** `everyone`: channel messages it was woken by: the agent may answer under them. */
@@ -149,7 +151,7 @@ function heardByEveryone(m: SlackListenedMessage, e: SlackListening, crowd: Slac
 /** Is this message in the place the écoute listens to? A thread écoute: replies of that thread only. A whole-channel one: all of the channel. */
 function inPlace(m: SlackListenedMessage, e: SlackListening): boolean {
   if (m.team !== e.team) return false;
-  if (m.dm) return true; // #1082: every écoute covers the owner's direct messages with its awaited people
+  if (m.dm) return e.dm === true; // #1082: only for an écoute opened with `--dm`
   if (m.channel !== e.channel) return false;
   return e.threadTs ? m.threadTs === e.threadTs : true;
 }
@@ -189,7 +191,7 @@ export type SlackThreadLink = { channel: string; threadTs: string };
 
 /** #1082: the ONE refusal of a direct message's link, with or without `--whole-channel`. */
 export const SLACK_DM_LINK_REFUSAL =
-  'a direct message is not listened to by itself — pass the link of a thread in a channel: that écoute also hears the awaited people’s direct messages to the owner';
+  'a direct message is not listened to by itself — pass the link of a thread in a channel: opened with --dm, it also hears the awaited people’s direct messages to the owner';
 
 /** `https://<ws>.slack.com/archives/<channel>/p<ts>[?thread_ts=<root>]` — a reply's link listens to its thread (`thread_ts`), else the message IS the root. */
 export function parseSlackThreadLink(link: string): { ok: true; place: SlackThreadLink } | { ok: false; error: string } {

@@ -678,7 +678,7 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
         case '/slack/awaited': {
           // #1082: whose direct messages the process may pass on — asked before it sends anything about one.
           const who = excluded();
-          return who ? { ok: true, ownerId: who.ownerId, ids: [...new Set(openSlackListenings().flatMap((e) => e.awaited.map((a) => a.id)))] } : { ok: false };
+          return who ? { ok: true, ownerId: who.ownerId, ids: [...new Set(openSlackListenings().flatMap((e) => (e.dm ? e.awaited.map((a) => a.id) : [])))] } : { ok: false };
         }
         case '/slack/dm': {
           const reason = typeof body.reason === 'string' ? body.reason.slice(0, 200) : undefined;

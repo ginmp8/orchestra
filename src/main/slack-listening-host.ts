@@ -41,7 +41,10 @@ const directNote = (c: SlackDmCoverage): string =>
     ? 'What they write your owner in a direct message wakes you too. It is private: never repeat it in a thread — ask your owner instead.'
     : `Direct messages are NOT covered: ${c.reason ?? 'unknown reason'}.`;
 
-const describe = (e: SlackListening): string => `${e.id}  awaiting ${[...(e.everyone ? ['everyone in the thread'] : []), ...e.awaited.map((a) => `${a.name} (${a.id})`)].join(', ')}  in ${e.link}${e.threadTs ? '' : ' (whole channel)'}  since ${new Date(e.openedAt).toISOString().replace(/\.\d{3}Z$/, 'Z')}`;
+const describe = (e: SlackListening): string => `${e.id}  awaiting ${[...(e.everyone ? ['everyone in the thread'] : []), ...e.awaited.map((a) => `${a.name} (${a.id})`)].join(', ')}  in ${e.link}${e.threadTs ? '' : ' (whole channel)'}  since ${new Date(e.openedAt).toISOString().replace(/\.\d{3}Z$/, 'Z')}${e.dm ? '  + direct messages (--dm)' : ''}`;
+
+/** The line about direct messages, only when one of `list` hears them. */
+const directLines = async (list: SlackListening[], deps: SlackListenDeps): Promise<string> => (list.some((e) => e.dm && e.awaited.length) ? `\n${directNote(await deps.directMessages())}` : '');
 
 export async function slackListenReply(msg: Record<string, unknown>, deps: SlackListenDeps): Promise<SlackListenReply> {
   const id = typeof msg.id === 'string' ? msg.id.trim() : '';
@@ -54,7 +57,7 @@ export async function slackListenReply(msg: Record<string, unknown>, deps: Slack
 
   if (msg.action === 'list') {
     const mine = listSlackListenings(id);
-    return { ok: true, ecoutes: mine, text: mine.length ? [...mine.map(describe), ...(mine.some((e) => e.awaited.length) ? [directNote(await deps.directMessages())] : [])].join('\n') : 'no open écoute' };
+    return { ok: true, ecoutes: mine, text: mine.length ? `${mine.map(describe).join('\n')}${await directLines(mine, deps)}` : 'no open écoute' };
   }
   if (msg.action === 'close') {
     const ecouteId = typeof msg.ecouteId === 'string' ? msg.ecouteId.trim() : '';
@@ -111,13 +114,13 @@ export async function slackListenReply(msg: Record<string, unknown>, deps: Slack
   if (existing) {
     const added = addSlackListeningAwaited(existing.id, who.awaited);
     if (!added) return { ok: false, code: 'refused', error: `the écoute « ${existing.id} » was closed meanwhile` };
-    return { ok: true, ecoute: added, text: `listening ${describe(added)}\n${directNote(await deps.directMessages())}` };
+    return { ok: true, ecoute: added, text: `listening ${describe(added)}${await directLines([added], deps)}` };
   }
-  const ecoute = openSlackListening({ workspaceId: id, team: check.team, channel, ...(threadTs ? { threadTs } : {}), awaited: who.awaited, link });
+  const ecoute = openSlackListening({ workspaceId: id, team: check.team, channel, ...(threadTs ? { threadTs } : {}), awaited: who.awaited, link, ...(msg.dm === true ? { dm: true as const } : {}) });
   return {
     ok: true,
     ecoute,
-    text: `listening ${describe(ecoute)}\nEach of their messages there wakes you — do not poll or wait. Close it with \`orchestra slack close ${ecoute.id}\`.\n${directNote(await deps.directMessages())}`,
+    text: `listening ${describe(ecoute)}\nEach of their messages there wakes you — do not poll or wait. Close it with \`orchestra slack close ${ecoute.id}\`.${await directLines([ecoute], deps)}`,
   };
 }
 

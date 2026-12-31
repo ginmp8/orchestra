@@ -36,7 +36,7 @@ await sleep(2500);
 // The second agent and the host's écoute table are on disk BEFORE the app starts (the host keeps the table in memory).
 const WS2 = 'ws-se-2';
 const now = Date.now();
-const e = (id, workspaceId, channel, who, age, threadTs) => ({ id, workspaceId, team: 'T0RIGTEAM', channel, ...(threadTs ? { threadTs } : {}), awaited: who.map((name, i) => ({ id: `U0AW${id}${i}`, name })), link: `https://demo.slack.com/archives/${channel}/p1700000000000100`, openedAt: now - age });
+const e = (id, workspaceId, channel, who, age, threadTs) => ({ id, workspaceId, team: 'T0RIGTEAM', channel, ...(id === 'e-infra' ? {} : { dm: true }), ...(threadTs ? { threadTs } : {}), awaited: who.map((name, i) => ({ id: `U0AW${id}${i}`, name })), link: `https://demo.slack.com/archives/${channel}/p1700000000000100`, openedAt: now - age });
 const storeFileOf = (world) => path.join(world.ohome, 'slack', 'ecoutes.json');
 const seed = (world) => {
   const file = path.join(world.ohome, 'userData', 'orchestra', 'store.json');
@@ -133,7 +133,7 @@ try {
   await cdp.eval(`window.orchestra.setSlackBotToken('user', ${q(TOKENS.user)}).then(() => 1)`, 30000);
   const covered = await waitFor(async () => { const s = await state(); return s.fleet?.tone === 'ok' && s.strip && !s.strip.noDm && !s.fleet.noDm ? s : null; }, 30000, 'the views once direct messages are covered');
   const DM = 'et dans tes messages privés', texts = (x) => [...x.strip.lines, ...x.fleet.rows].map((r) => r.text);
-  clause('dm-covered', covered.strip.lines.length === 2 && covered.fleet.rows.length === 3 && texts(covered).every((t) => t.includes(DM)) && !texts(s1).some((t) => t.includes(DM)), JSON.stringify(texts(covered)));
+  clause('dm-covered', covered.strip.lines.length === 2 && covered.fleet.rows.length === 3 && texts(covered).every((t) => t.includes(DM) !== t.includes('#infra')) && !texts(s1).some((t) => t.includes(DM)), JSON.stringify(texts(covered)));
   await shot('dm-covered');
 
   // 5 — Stop closes the écoute on the host and every view follows

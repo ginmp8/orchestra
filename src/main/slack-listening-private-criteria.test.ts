@@ -21,7 +21,7 @@ const passed = (n: number): void => {
 };
 
 for (const [n, what] of [
-  [1, "an écoute covers by default the owner's direct messages with its awaited people; the message says it came from a private conversation"],
+  [1, "an écoute hears the owner's direct messages only when opened with --dm; the message says it came from a private conversation"],
   [2, 'a direct message whose author is not awaited is dropped in the Slack process: never sent to the host, stored or logged'],
   [3, 'a message by the owner to a colleague never starts a workspace, wakes an agent or gets a reaction'],
   [4, "the user token is kept in the keyring only, set from the settings and the wizard, never in a log, a setting or the process's environment, and only reads"],

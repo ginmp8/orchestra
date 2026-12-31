@@ -71,3 +71,14 @@ test('#1082: a direct message link gets the same refusal with and without --whol
   assert.equal(whole.error, thread.error);
   assert.match(whole.error, /also hears the awaited people’s direct messages/);
 });
+
+test('direct messages wake only an écoute opened with them; one stored with no field reads as without', () => {
+  const direct: SlackListenedMessage = { team: 'T0TEAM', channel: 'D0ALICE001', ts: '1700000001.000100', user: 'U0ALICE01', text: 'private', dm: true };
+  const exclude = { ownerId: 'U0OWNER01', botUserId: 'U0BOT' };
+  const ids = (list: SlackListening[]): string[] => matchSlackListenings(direct, list, exclude).map((e) => e.id);
+  assert.deepEqual(ids([ecoute]), []);
+  assert.deepEqual(ids([{ ...ecoute, threadTs: undefined }]), [], 'a whole channel too');
+  assert.deepEqual(ids([{ ...ecoute, everyone: true }]), [], 'a mention écoute with a named person too');
+  assert.deepEqual(ids([ecoute, { ...ecoute, id: 'e2', dm: true }]), ['e2']);
+  assert.deepEqual(ids([{ ...ecoute, everyone: true, dm: true }]), ['e1']);
+});

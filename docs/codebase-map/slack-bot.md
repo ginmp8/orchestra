@@ -242,7 +242,7 @@ The owner's mention in a channel (`listenToThread`, `slack-routes.ts`, after `/s
 - **Who wakes** (`heardByEveryone`, `slack-listening.ts`): anyone and any bot in the thread, never the owner nor Orchestra's bot (its own id unknown ⇒ nothing wakes, or the agent would wake itself). At the top level of the channel: a PERSON who wrote in the thread or was mentioned there (`SlackThreadCrowd`), until 48 h (`SLACK_BESIDE_WINDOW_S`) after the thread's last message. Not in other threads.
 - **The crowd is memory only**: the thread is read whole at the opening and at every reconnection (`readThreadsAndBeside`, `history.ts`; `catchup.opened`), and nothing of the channel is judged before that (`hold`). The floor starts at the mention: what came before it is in the request's context.
 - **Answering beside the thread:** each channel message that woke it is kept in `beside` (last 50) and may be answered under (`slackListeningCovers`); the answer adds that thread to `threads`, heard like the first.
-- **Direct messages** are heard only for people NAMED with `orchestra slack add`.
+- **Direct messages** are never heard by this écoute (no `--dm`); open another with `slack open --dm`.
 - **The reply to the mention** is posted even when its turn read messages of this écoute (`heardOnlyIn`); one from elsewhere still keeps it in Orchestra.
 - **Stop:** `closeSlackListening(id, true)` (the app's button, `slack ecoute-stop`) records the thread in `stopped` of `ecoutes.json`; the agent's own `slack close` does not, so the next mention reopens it.
 - **Author names** are asked by op `names` (`naming`: in order, or a later message would hide the waiting one). Views say « tout le monde ».
@@ -275,7 +275,7 @@ Before manifest v3 the app asked for no `mpim:*` scope and subscribed to no `mes
 
 ### Private messages (#1082, ADR 0017)
 
-An awaited person who answers the owner in a direct message wakes the agent too. Every écoute covers it (no flag): coverage is at run time = a user token is stored, valid and the OWNER's. Group direct messages are not covered (no `mpim` user scope or event).
+An awaited person who answers the owner in a direct message wakes the agent too, ONLY for an écoute opened with `slack open --dm` (`SlackListening.dm`; absent, so also every older stored écoute and the mention's, = never heard, never read: `inPlace`, the catch-up's `privateFloors`, `/slack/awaited`). `add` follows the écoute. Coverage is at run time = a user token is stored, valid and the OWNER's. Group direct messages are not covered (no `mpim` user scope or event).
 
 | Piece | Role |
 |---|---|
@@ -285,7 +285,7 @@ An awaited person who answers the owner in a direct message wakes the agent too.
 | `src/shared/slack-listening.ts` | `slackDmMessageFrom`; `lastPrivateTs` = the private floor (separate from `lastDeliveredTs`); `since` on a person added later (nothing earlier is read); the wake's place is `slackPrivatePlace` (« private conversation: … »), which `parseSlackListeningPrompt` and `wakePlace` read |
 
 - **Routes (fd 3):** `/slack/awaited` (the awaited ids + the owner's id, only while the feature is on), `/slack/dm` (coverage, told at start and on a dead token); `/slack/hello` hands the user token and the owner id.
-- **Not covered is said:** `slack open|add|list` output (`directNote`), Settings, the bubble / composer strip / sidebar list (`noDirectMessages`).
+- **Not covered is said** (only for a `--dm` écoute): `slack open|add|list` output (`directNote`), Settings, the bubble / composer strip / sidebar list (`noDirectMessages`).
 - **Secret:** keyring only (Settings, `orchestra settings set slack.user-token --stdin`); the wizard shows where to paste it and writes nothing.
 - **Never posted there:** `slack-place.ts` refuses a `D` channel; an écoute reacts to nothing; the standing rules say not to repeat a private message in a thread.
 - **The owner's own messages to a colleague** start nothing because a demande needs the bot's own conversation (#1080); enable `message.im` « on behalf of users » in the Slack app only AFTER the release that contains #1082.
@@ -301,7 +301,7 @@ The views of the open écoutes. The écoute record, its store and the woken turn
 | `src/main/slack-listening-views.ts` | `createSlackListeningViews({down, channelName, push})` — the ONE feed: `listSlackListenings()` + each channel's `#name` + `down` (nothing heard) = `SlackListeningSnapshot`; recomputed on `onSlackListeningsChanged` and on every health change (`refresh`), pushed only when it changes; `stop(id)` = `closeSlackListening`. Wired by `slack-host.ts` (`slackListeningViews`: `down` = `slackBotView().health.state !== 'connected'`, `healthChanged` after `setHealth` / child exit / stop / start; channel names = the Slack process op `channel-name` → `conversations.info`, `channels:read` + `groups:read`, manifest v7) |
 | `src/shared/slack-listening-view.ts` | PURE: the view types, the wording (who / « un fil de #x » / « depuis … » / count / mark label), `newerSlackListenings` (`rev` grows across host restarts) |
 | `src/shared/ipc.ts` `slackEcoutes` / `onSlackEcoutes` / `stopSlackEcoute` | host methods (forwarded by the daemon), push `slack:ecoutes`; CLI `orchestra slack ecoutes`, `orchestra slack ecoute-stop <id>`, `orchestra watch slack-ecoutes` |
-| `src/renderer/components/SlackListenings.tsx` | the row mark (`SlackListeningMark`, in `RowRight`: colour logo, count above one, read-only bubble on hover / focus, nothing to click) and the strip above the composer (`SlackListeningStrip`: per écoute who, where as a link to the thread, « et dans tes messages privés » while they are covered (`alsoPrivateText`), since when, « Arrêter ») |
+| `src/renderer/components/SlackListenings.tsx` | the row mark (`SlackListeningMark`, in `RowRight`: colour logo, count above one, read-only bubble on hover / focus, nothing to click) and the strip above the composer (`SlackListeningStrip`: per écoute who, where as a link to the thread, « et dans tes messages privés » for a `--dm` écoute while they are covered (`alsoPrivateText`), since when, « Arrêter ») |
 | `src/renderer/components/SlackBotStrip.tsx` | with écoutes: « N écoutes », folded by default, unfolds into every agent's list with a Stop each; « Réglages » opens Settings > Bot Slack; shown (red) even with the feature off while écoutes exist |
 | `src/renderer/components/agent/SlackWakeRow.tsx` | the woken turn: author, place, time, text — `buildRenderItems` kind `slack-ecoute`, read by #1075's `parseSlackListeningPrompt` (a host turn: no origin), same live and on reload; its `channel C…, thread <link>` place reads « un fil de #x » (`wakePlace`) |
 | `src/shared/slack-mrkdwn.ts` | PURE `slackToMarkdown`: the row's text, Slack mrkdwn → the markdown `MarkdownView` renders (links, styles, lists, quotes, mentions); a message stored on one line by an older build gets its items and paragraphs back |

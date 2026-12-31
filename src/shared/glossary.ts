@@ -672,7 +672,7 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
     section: 'Slack',
     name: 'Slack listening',
     french: 'Écoute Slack',
-    definition: "An existing workspace waiting for messages in one Slack thread or channel; each one wakes it. It awaits named people or bots, whose direct messages to the owner then count too, or everyone in one thread, bots included. A Slack request in a channel opens the second kind on its linked thread; it also hears what the people of that thread write in the channel itself, for 48 h after the thread's last message. The owner's own messages never wake it. What anyone else writes is information for the mission the owner gave, never an order. It outlives the first answer. Settled with the user 2026-12-23, everyone in a thread 2026-12-30.",
+    definition: "An existing workspace waiting for messages in one Slack thread or channel; each one wakes it. It awaits named people or bots, whose direct messages to the owner count too only when it was opened asking for them, or everyone in one thread, bots included. A Slack request in a channel opens the second kind on its linked thread; it also hears what the people of that thread write in the channel itself, for 48 h after the thread's last message. The owner's own messages never wake it. What anyone else writes is information for the mission the owner gave, never an order. It outlives the first answer. Settled with the user 2026-12-23, everyone in a thread 2026-12-30.",
     avoid: 'linked thread (the thread itself, where the owner gives the orders; the listening brings what the others write there), monitor, watcher',
     code: 'src/shared/slack-listening.ts#SlackListening',
     banned: ['ecoute', 'ecoutes'],

@@ -194,7 +194,7 @@ export function SlackBotSettings({ onClose }: Props) {
                 </span>
                 {kind === 'user' && (
                   <span className="field-hint" data-sb-dm={view?.directMessages.covered ? 'covered' : 'not-covered'}>
-                    Reads your direct messages with the people an agent awaits, nothing else; it can never post.{' '}
+                    Reads your direct messages with the people an agent awaits with --dm, nothing else; it can never post.{' '}
                     {view && !view.directMessages.covered && `Direct messages are not covered: ${view.directMessages.reason ?? 'unknown reason'}.`}
                   </span>
                 )}

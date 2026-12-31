@@ -19,10 +19,10 @@ export interface SlackListeningSnapshot {
 
 export const NO_DIRECT_MESSAGES_TEXT = 'Messages privés non couverts';
 
-/** What follows the place when the awaited people's direct messages to the owner wake the agent too (#1082). */
-export function alsoPrivateText(noDirect: boolean, e?: Pick<SlackListening, 'awaited' | 'everyone'>): string {
-  if (noDirect || (e && !e.awaited.length)) return '';
-  return e?.everyone ? ` et ${namesText(e.awaited)} dans tes messages privés` : ' et dans tes messages privés';
+/** What follows the place when the écoute was opened with `--dm`: the awaited people's direct messages to the owner wake the agent too (#1082). */
+export function alsoPrivateText(noDirect: boolean, e: Pick<SlackListening, 'awaited' | 'everyone' | 'dm'>): string {
+  if (noDirect || !e.dm || !e.awaited.length) return '';
+  return e.everyone ? ` et ${namesText(e.awaited)} dans tes messages privés` : ' et dans tes messages privés';
 }
 
 /** An answer that is no snapshot (a host or a test stub that does not serve écoutes) is ignored. */
@@ -31,8 +31,8 @@ export const newerSlackListenings = (cur: SlackListeningSnapshot | null, next: S
 /** « Alice », « Alice et Bob », « Alice, Bob et Chloé »; « tout le monde » for an écoute opened by a mention. */
 export const whoText = (e: Pick<SlackListening, 'awaited' | 'everyone'>): string => (e.everyone ? 'tout le monde' : namesText(e.awaited));
 
-/** Is « direct messages not covered » worth saying? Only for people an écoute names. */
-export const namesSomeone = (list: Pick<SlackListening, 'awaited'>[]): boolean => list.some((e) => e.awaited.length > 0);
+/** Is « direct messages not covered » worth saying? Only when an écoute asked for them. */
+export const asksDirect = (list: Pick<SlackListening, 'awaited' | 'dm'>[]): boolean => list.some((e) => e.dm && e.awaited.length > 0);
 
 function namesText(awaited: SlackListening['awaited']): string {
   const names = awaited.map((a) => a.name);

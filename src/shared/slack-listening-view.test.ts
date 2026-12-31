@@ -19,13 +19,13 @@ test('wording: who, where, since, count, the mark label', () => {
   assert.equal(sinceText(0, 25 * 60_000), 'depuis 25 min');
   assert.equal(sinceText(0, 2 * 3_600_000 + 1), 'depuis 2 h');
   assert.equal(sinceText(0, 72 * 3_600_000), 'depuis 3 j');
-  assert.equal(alsoPrivateText(false), ' et dans tes messages privés');
-  assert.equal(alsoPrivateText(true), '', 'nothing promised while direct messages are not covered');
+  assert.equal(alsoPrivateText(false, view({ dm: true })), ' et dans tes messages privés');
+  assert.equal(alsoPrivateText(true, view({ dm: true })), '', 'nothing promised while direct messages are not covered');
   const all = view({ everyone: true, awaited: [] });
   assert.equal(whoText(all), 'tout le monde');
-  assert.equal(alsoPrivateText(false, all), '', 'nobody is named, so no private message is read');
-  assert.equal(alsoPrivateText(false, { ...all, awaited: [{ id: 'U0A', name: 'Alice' }] }), ' et Alice dans tes messages privés');
-  assert.equal(alsoPrivateText(false, view()), ' et dans tes messages privés');
+  assert.equal(alsoPrivateText(false, { ...all, dm: true }), '', 'nobody is named, so no private message is read');
+  assert.equal(alsoPrivateText(false, { ...all, dm: true, awaited: [{ id: 'U0A', name: 'Alice' }] }), ' et Alice dans tes messages privés');
+  assert.equal(alsoPrivateText(false, view()), '', 'an écoute without --dm says nothing about them');
   assert.equal(countText(0), 'aucune écoute');
   assert.equal(countText(2), '2 écoutes');
   assert.equal(markLabel([view()], true), 'Slack coupé — Attend Alice');

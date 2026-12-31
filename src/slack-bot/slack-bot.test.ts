@@ -932,7 +932,7 @@ test('#1082: a direct message no écoute awaits never reaches main; the user tok
   try {
     configureSlackListenings(path.join(h.dir, 'ecoutes.json'));
     h.states.set('ws-dm', 'live');
-    openSlackListening({ workspaceId: 'ws-dm', team: 'T0TEAM', channel: CHAN, threadTs: '1700000000.000100', awaited: [{ id: 'U0ALICE01', name: 'alice' }], link: `https://team.slack.com/archives/${CHAN}/p1700000000000100` });
+    openSlackListening({ workspaceId: 'ws-dm', team: 'T0TEAM', channel: CHAN, threadTs: '1700000000.000100', awaited: [{ id: 'U0ALICE01', name: 'alice' }], link: `https://team.slack.com/archives/${CHAN}/p1700000000000100`, dm: true });
     await connected(h);
     await h.fake.deliver(h.fake.dm({ user: COLLEAGUE, channel: 'D0OTHER001', text: 'not for Orchestra', ts: '1700000001.000100' }));
     await h.fake.deliver(h.fake.dm({ user: 'U0ALICE01', channel: 'D0ALICE001', text: 'the awaited answer', ts: '1700000002.000100' }));

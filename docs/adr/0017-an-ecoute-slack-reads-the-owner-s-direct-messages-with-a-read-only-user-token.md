@@ -15,6 +15,6 @@ An agent waiting for a colleague's answer misses it when the colleague answers t
 ## Consequences
 
 - Orchestra stores a token that can read all the owner's direct messages; it is kept in the keyring like the other Slack tokens.
-- While an écoute is active, the agent reads everything an awaited person writes to the owner, related or not.
+- While an écoute is active, the agent reads everything an awaited person writes to the owner, related or not. Since 2026-12-31 only for an écoute opened with `--dm` (off by default): an unrelated private message had woken an agent.
 - The owner's messages to colleagues now arrive as events. Only the conversation between the owner and the bot may start a demande; reading any direct message by the owner as one would start a workspace at each message to a colleague.
 - Nothing is ever posted in the owner's conversation with a colleague.

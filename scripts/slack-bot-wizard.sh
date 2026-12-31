@@ -260,11 +260,11 @@ step "Still on 'Install App': copy the 'Bot User OAuth Token' (starts xoxb-)."
 note "Updating an app installed before manifest v7: 'App Manifest' → paste the new manifest → Save → 'Install App' → 'Reinstall to Workspace'."
 note "v6 adds channels:join: the bot joins a public channel by itself when an agent listens there. Until then such a command is refused and names the permission."
 note "v7 adds channels:read and groups:read: the app's écoute views show the channel name instead of its id."
-note "v8 adds a read-only user token (im:history, im:read) and the event message.im on behalf of you: an écoute then hears an awaited person who answers you in a direct message. Reinstall only once Orchestra itself is up to date."
+note "v8 adds a read-only user token (im:history, im:read) and the event message.im on behalf of you: an écoute opened with --dm then hears an awaited person who answers you in a direct message. Reinstall only once Orchestra itself is up to date."
 ask_matching BOT_TOKEN "Paste the bot token (hidden, checked here, NOT saved):" '^xoxb-[A-Za-z0-9-]{10,}$' "a bot token (xoxb-…)" secret
 
 stage "Copy your user token (optional: direct messages)"
-say "With it, an agent that awaits someone also wakes when they answer YOU in a direct message. Without it, écoutes hear channels only."
+say "With it, an agent that awaits someone with --dm also wakes when they answer YOU in a direct message. Without it, écoutes hear channels only."
 note "It can only read your direct messages (scopes im:history, im:read): posting with it is refused by Slack. Everything from someone nobody awaits is dropped at once."
 step "Still on 'Install App': copy the 'User OAuth Token' (starts xoxp-). Press Enter on an empty line to skip."
 ask_matching USER_TOKEN "Paste the user token (hidden, checked here, NOT saved):" '^(xoxp-[A-Za-z0-9-]{10,})?$' "a user token (xoxp-…)" secret

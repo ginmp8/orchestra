@@ -40,8 +40,9 @@ interface Behind {
 const RETRY_MS = 5_000;
 const RETRY_MAX_MS = 60_000;
 
-/** Where each person's direct messages are read again from: the last private delivery or the opening, never before they were awaited. */
+/** Where each person's direct messages are read again from (`--dm` écoutes only): the last private delivery or the opening, never before they were awaited. */
 function privateFloors(e: SlackListening): { user: string; oldest: string }[] {
+  if (!e.dm) return [];
   const floor = slackListeningFloor(e, true);
   return e.awaited.map((a) => {
     const since = a.since ? (a.since / 1000).toFixed(6) : floor;
