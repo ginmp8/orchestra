@@ -47,6 +47,9 @@ export const HOST_API_METHODS: readonly string[] = [
   'clearAccountApiKey',
   'setRepoAccount',
   'setRepoSlackWaitMessages',
+  'listMachines',
+  'addMachine',
+  'removeMachine',
   'migrateWorkspaceAccount',
   'getAccountUsage',
   'getAllAccountUsage',
@@ -265,6 +268,7 @@ export const FRONTEND_PUSH_COMMANDS: Readonly<Record<string, string>> = {
 };
 export const WINDOW_PLUMBING_PUSHES: Readonly<Record<string, string>> = {
   onHostLink: 'the window\'s own link to the daemon',
+  onMachinesStatus: 'the window\'s own links to the Remote machines',
   onPtyData: 'the raw bytes of a terminal drawn in the window',
   onPtyExit: 'the end of a terminal drawn in the window',
   onVoiceEvent: 'the transcript of the window\'s microphone',
