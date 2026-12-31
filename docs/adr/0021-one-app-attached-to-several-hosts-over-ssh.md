@@ -19,7 +19,7 @@ Decided with the user on 2026-12-31: a workspace and its whole run live on one m
 
 `orchestra --machine <name> …` runs that machine's CLI over SSH. Nothing of the calling session goes with it: over there the caller is the **human** (no self-approval refusal, no paused-run refusal), and nothing records which agent asked. Every fleet role but the coordinator is refused it, and `machine update`: by the CLI itself (it reads the worktree's role and sees the real arguments) and by the role guard. Neither is a sandbox: who holds the SSH key can reach the machine without the CLI.
 
-**A workspace's family crosses the machines** (2026-12-31). A workspace of a Remote machine launched from a workspace here shows under it, with its machine's mark, and counts in it like a local child. The link is kept on the Local machine only (`machine-family.json`): the other machine never gets an id of this one, and a `parentId` it sends can only name a row of its own. The link is a **display fact and a notice address**, no authority: a run stays on one machine, a Pause covers one machine, an archive or delete here never reaches over there. A parent that is archived, deleted or unknown leaves the row at the top level; nothing is lost.
+**A workspace's family crosses the machines** (2026-12-31). A workspace of a Remote machine launched from a workspace here shows under it, with its machine's mark, and counts in it like a local child. The link is kept on the Local machine only (`machine-family.json`): the other machine never gets an id of this one, and a `parentId` it sends can only name a row of its own. The link is a **display fact and a notice address**, no authority: a run stays on one machine, a Pause covers one machine, an archive or delete here never reaches over there. A parent that is archived, deleted or unknown leaves the row at the top level; nothing is lost. The end of a linked loop is told to its parent by the Local host, which looks over ssh (nothing is pushed from the other machine to this one).
 
 ## Considered options
 
@@ -30,6 +30,6 @@ Decided with the user on 2026-12-31: a workspace and its whole run live on one m
 
 ## Consequences
 
-- Agents of two machines share no bus: they cannot message each other, and a Boucle started on another machine sends no end notice back.
+- Agents of two machines share no bus: they cannot message each other, and a Boucle started on another machine cannot mail its launcher itself: the Local host looks for its end (see above).
 - The two machines may run different builds; the attach protocol number is the gate (#846), and a method the older side lacks fails on its own.
 - A silent SSH cut leaves the remote host holding the old link: the app's identity in the hello takes it back (`isSameClient`).

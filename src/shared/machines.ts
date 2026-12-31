@@ -100,4 +100,11 @@ export interface MachineChild {
   /** To name it again (`detach <branch>`). */
   branch?: string;
   at?: number;
+  /** The end notice (`machine-watch.ts`): ever seen running / running at the last look, WHICH end was told, looks in a row that found it
+   *  stopped with no end on record, and « this is an agent » (no end to look for). */
+  seenRunning?: boolean;
+  live?: boolean;
+  told?: string;
+  quiet?: number;
+  agent?: boolean;
 }
